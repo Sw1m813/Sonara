@@ -1,0 +1,66 @@
+---
+import '@fontsource-variable/inter';
+import '../styles/global.css';
+import type { Dict } from '../i18n';
+import { base } from '../i18n';
+import { links } from '../lib/site';
+interface Props { d: Dict; alt: { href: string; hreflang: string }[] }
+const { d, alt } = Astro.props;
+const site = Astro.site ?? Astro.url;
+const url = new URL(Astro.url.pathname, site).href;
+// Public files are addressed through the GitHub Pages base path
+const favicon = `${base}favicon.png`;
+// Structured data for the app itself
+const ldJson = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'JMusic',
+  applicationCategory: 'MultimediaApplication',
+  operatingSystem: 'Android',
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  downloadUrl: links.latestRelease,
+  description: d.description,
+  url,
+  license: links.license,
+  inLanguage: d.htmlLang,
+});
+---
+<!doctype html>
+<html lang={d.htmlLang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{d.title}</title>
+    <meta name="description" content={d.description} />
+    <meta name="keywords" content={d.keywords} />
+    {/* Baidu: states the page works on phones, which it prefers over a separate mobile URL */}
+    <meta name="applicable-device" content="pc,mobile" />
+    <link rel="sitemap" type="application/xml" href={new URL(`${base}sitemap.xml`, site).href} />
+    <meta name="theme-color" content="#ffffff" />
+    {/* Light is the default; a saved choice is applied before the first paint */}
+    <script is:inline>
+      try {
+        if (localStorage.getItem('theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+      } catch (e) {
+        // Private mode: stay on the default light theme
+      }
+    </script>
+    <link rel="icon" type="image/png" href={favicon} />
+    <link rel="apple-touch-icon" href={favicon} />
+    {alt.map((a) => <link rel="alternate" hreflang={a.hreflang} href={a.href} />)}
+    <link rel="canonical" href={url} />
+    <script type="application/ld+json" set:html={ldJson} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="JMusic" />
+    <meta property="og:locale" content={d.htmlLang.replace('-', '_')} />
+    <meta property="og:url" content={url} />
+    <meta property="og:title" content={d.title} />
+    <meta property="og:description" content={d.description} />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={d.title} />
+    <meta name="twitter:description" content={d.description} />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
