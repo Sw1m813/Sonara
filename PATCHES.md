@@ -4,3 +4,5 @@
 
 | App | File Path | Module | Reason | Added In Phase |
 | :--- | :--- | :--- | :--- | :--- |
+| desktop | `apps/desktop/pubspec.yaml` | core | Add local path dependency on `ypm_extensions_core` | Phase 0 |
+| android | `apps/android/pubspec.yaml` | core | Add local path dependency on `ypm_extensions_core` | Phase 0 |
