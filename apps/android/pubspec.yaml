@@ -31,6 +31,8 @@ dependencies:
   pinyin: ^3.3.0
   pointycastle: ^4.0.0
   qr_flutter: ^4.1.0
+  ypm_extensions_core:
+    path: ../../packages/ypm_extensions_core
 
 dev_dependencies:
   file_selector_platform_interface: ^2.7.0

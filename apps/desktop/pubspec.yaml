@@ -30,6 +30,8 @@ dependencies:
   pinyin: ^3.3.0
   pointycastle: ^4.0.0
   qr_flutter: ^4.1.0
+  ypm_extensions_core:
+    path: ../../packages/ypm_extensions_core
 
 dependency_overrides:
   # Temporary until a pub.dev release of media_kit_libs_windows_audio includes
