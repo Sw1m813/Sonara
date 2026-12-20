@@ -1,6 +1,6 @@
 # 验收清单与发版记录（v1.1.0-rc.1）
 
-> 已完成 `v1.1.0` 全部三大阶段（Phase A 低功耗优化、Phase B macOS 原生与 CI、Phase C 上游 `v3.2.0` 插件增量向后兼容）及 3 项实用增强（按文件夹听歌、Windows 单实例唤醒与隔离、Android 应用内 APK 更新器），仓库已转为 **Public**，双端安装包均已本地编出并完成 SSH 签名发布。
+> 已完成 `v1.1.0` 全部三大阶段（Phase A 低功耗优化、Phase B macOS 原生与 CI、Phase C 上游 `v3.2.0` 插件增量向后兼容）及 3 项实用增强（按文件夹听歌、Windows 单实例唤醒与隔离、Android 应用内 APK 更新器），双端安装包均已本地编出并完成 SSH 签名发布（当前仓库仍为 **Private**）。
 
 ---
 
@@ -33,7 +33,7 @@
 - [x] **Windows 单实例唤醒与数据隔离**：`Local\Sw1m813.MusicPlayerNext.SingleInstance` 互斥量 + `SetPropW`/`EnumWindows` 唤醒已有或托盘隐藏窗口；`window.json` 隔离至 `%APPDATA%\MusicPlayerNext\window.json`。
 - [x] **Android 应用内 GitHub Release 更新器**：`Sw1m813/music-player-next` Release 检测、流式下载 APK 至 `cacheDir/updates/update.apk`、`FileProvider` 安装与按版本跳过。
 - [x] **发版前审查修复（3 项）**：Android `updater.dart` 缓存路径对齐、`theme_ui.dart` `Listenable.merge` 即时高亮、`library.dart` 文件夹标签守卫。
-- [x] **GPL-3.0 合规与 Public 仓库**：各包 `LICENSE` / `THIRD_PARTY_NOTICES.md` 完好保留，仓库已切换为 Public。
+- [x] **GPL-3.0 合规**：各包 `LICENSE` / `THIRD_PARTY_NOTICES.md` 完好保留，且零 `package:flutter/material.dart` 引入。
 
 ---
 
@@ -42,4 +42,4 @@
 1. **Windows 覆盖升级与单实例**：直接运行 `MusicPlayerNext-1.1.0-rc.1-windows-x64-setup.exe` 覆盖升级 → 最小化到托盘后再次双击快捷方式确认直接唤醒原窗口。
 2. **Android 覆盖升级与更新器**：安装 `MusicPlayerNext-android-arm64.apk` 覆盖 `v1.0.0-rc.3` → 进入「设置 → 关于」点击检查更新确认正常读取 GitHub Releases。
 3. **文件夹听歌与独立歌词源**：切换至本地音源打开「文件夹」标签测试顺序/随机播放；在「设置 → 外观主题」测试「独立歌词插件来源」切换高亮与回退。
-4. **CI 监控**：推送后在 GitHub Actions 确认 `core`、`desktop`、`desktop-macos`、`android`、`compliance` 五项任务全部绿色通过。
+4. **CI 状态（待账户解除计费/配额限制后重跑）**：Run `50620169862` 的 5 个任务均因 GitHub 账户 Billing & plans / Private 仓库配额限制未启动（非代码或测试失败）；解除限制或将仓库转为 Public 后点击 Re-run 即可验证含 `desktop-macos` 在内的全部 5 项 CI 任务。
