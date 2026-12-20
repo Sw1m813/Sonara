@@ -24,6 +24,8 @@ class LyricsGeometrySpec {
     this.subSmall = 0.8,
     this.gap = 34,
     this.subGap = 8,
+    this.lineHeight = 1.1,
+    this.fontFamily,
   });
 
   final List<LyricLine> lines;
@@ -39,6 +41,10 @@ class LyricsGeometrySpec {
 
   /// Vertical gap between rows and between the lyrics and translation inside a row.
   final double gap, subGap;
+
+  /// Active line-height multiplier and optional custom lyrics font family.
+  final double lineHeight;
+  final String? fontFamily;
 
   String mainText(int row) =>
       mode == LyricMode.trans && lines[row].trans.isNotEmpty
@@ -63,7 +69,9 @@ class LyricsGeometrySpec {
       small == other.small &&
       subSmall == other.subSmall &&
       gap == other.gap &&
-      subGap == other.subGap;
+      subGap == other.subGap &&
+      lineHeight == other.lineHeight &&
+      fontFamily == other.fontFamily;
 
   @override
   int get hashCode => Object.hash(
@@ -78,6 +86,8 @@ class LyricsGeometrySpec {
     subSmall,
     gap,
     subGap,
+    lineHeight,
+    fontFamily,
   );
 }
 
@@ -118,19 +128,28 @@ class LyricsGeometry {
   );
 
   factory LyricsGeometry.measure(LyricsGeometrySpec spec) {
-    final heights = <(double, int, F, double, String), double>{};
-    double measure(String s, double size, FontWeight w, F f, double h) =>
-        heights.putIfAbsent((size, w.value, f, h, s), () {
-          final tp = TextPainter(
-            text: cjkSpan(s, ts(size, w: w, f: f, h: h)),
-            textDirection: TextDirection.ltr,
-            textScaler: spec.textScaler,
-            locale: spec.locale,
-          )..layout(maxWidth: spec.maxWidth);
-          final height = tp.height;
-          tp.dispose();
-          return height;
-        });
+    final heights = <(double, int, F, double, bool, String), double>{};
+    double measure(
+      String s,
+      double size,
+      FontWeight w,
+      F f,
+      double h, {
+      bool lyrics = false,
+    }) => heights.putIfAbsent((size, w.value, f, h, lyrics, s), () {
+      final tp = TextPainter(
+        text: cjkSpan(
+          s,
+          lyrics ? tsLyrics(size, w: w, f: f, h: h) : ts(size, w: w, f: f, h: h),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: spec.textScaler,
+        locale: spec.locale,
+      )..layout(maxWidth: spec.maxWidth);
+      final height = tp.height;
+      tp.dispose();
+      return height;
+    });
 
     final count = spec.lines.length;
     final tops = List<double>.filled(count, 0);
@@ -142,7 +161,14 @@ class LyricsGeometry {
     var maxBrowse = 0.0;
     for (var i = 0; i < count; i++) {
       tops[i] = y;
-      final mainHeight = measure(spec.mainText(i), spec.big, w900, F.wide, 1.1);
+      final mainHeight = measure(
+        spec.mainText(i),
+        spec.big,
+        w900,
+        F.wide,
+        spec.lineHeight,
+        lyrics: true,
+      );
       mainHeights[i] = mainHeight;
       final sub = spec.subText(i);
       final subHeight = sub == null

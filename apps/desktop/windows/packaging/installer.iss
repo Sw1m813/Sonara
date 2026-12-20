@@ -8,27 +8,27 @@
 #ifndef AppArch
   #define AppArch "x64"
 #endif
-#define AppUserModelId "0xTangerine.YesPlayMusic"
+#define AppUserModelId "Sw1m813.MusicPlayerNext"
 
 [Setup]
-AppId={{6F2C3E2A-6E1B-4C55-9C2A-3D2B0E9A7B10}
-AppName=YesPlayMusic
+AppId={{B7A8E4D2-3C91-4F6E-9A25-8D41F2C6E901}
+AppName=MusicPlayerNext
 AppVersion={#AppVersion}
-AppPublisher=0xTangerine
-AppPublisherURL=https://github.com/qier222/YesPlayMusic
-AppSupportURL=https://github.com/qier222/YesPlayMusic/issues
-AppUpdatesURL=https://github.com/qier222/YesPlayMusic/releases
-DefaultDirName={autopf}\YesPlayMusic-3
-DefaultGroupName=YesPlayMusic
+AppPublisher=Sw1m813
+AppPublisherURL=https://github.com/Sw1m813/music-player-next
+AppSupportURL=https://github.com/Sw1m813/music-player-next/issues
+AppUpdatesURL=https://github.com/Sw1m813/music-player-next/releases
+DefaultDirName={autopf}\MusicPlayerNext
+DefaultGroupName=MusicPlayerNext
 DisableProgramGroupPage=yes
 LicenseFile=..\..\LICENSE
 OutputDir=..\..\dist
 #ifdef OutputBaseFilename
 OutputBaseFilename={#OutputBaseFilename}
 #elif AppArch == "arm64"
-OutputBaseFilename=YesPlayMusic-{#AppVersion}-windows-arm64-setup
+OutputBaseFilename=MusicPlayerNext-{#AppVersion}-windows-arm64-setup
 #elif AppArch == "x64"
-OutputBaseFilename=YesPlayMusic-{#AppVersion}-windows-x64-setup
+OutputBaseFilename=MusicPlayerNext-{#AppVersion}-windows-x64-setup
 #else
 #error Unsupported AppArch; expected x64 or arm64
 #endif
@@ -70,12 +70,12 @@ Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ign
 #endif
 
 [Icons]
-Name: "{autoprograms}\YesPlayMusic"; Filename: "{app}\YesPlayMusic.exe"; AppUserModelID: "{#AppUserModelId}"
-Name: "{autodesktop}\YesPlayMusic"; Filename: "{app}\YesPlayMusic.exe"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
+Name: "{autoprograms}\MusicPlayerNext"; Filename: "{app}\YesPlayMusic.exe"; AppUserModelID: "{#AppUserModelId}"
+Name: "{autodesktop}\MusicPlayerNext"; Filename: "{app}\YesPlayMusic.exe"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "YesPlayMusic"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "MusicPlayerNext"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\data\flutter_assets\assets\app_icon.png"; Flags: uninsdeletekey
 
 [Run]
-Filename: "{app}\YesPlayMusic.exe"; Description: "{cm:LaunchProgram,YesPlayMusic}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\YesPlayMusic.exe"; Description: "{cm:LaunchProgram,MusicPlayerNext}"; Flags: nowait postinstall skipifsilent

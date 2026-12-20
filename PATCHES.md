@@ -13,7 +13,9 @@
 | desktop | `apps/desktop/lib/theme.dart` | theme | 新增 `ActiveThemeStyle activeTheme` 全局配置、`tsLyrics(...)` 歌词独立字体、`uiFontFamily` 与 `glassOpacity` 覆盖（默认状态与上游 100% 一致） | Phase 4 |
 | desktop | `apps/desktop/lib/shell.dart` | connect / theme | `MiniPlayer` 增加 `ConnectGlyph` 按钮弹窗；支持 `activeTheme.showSidebar` 折叠左侧栏并保留左上角一键恢复按钮 | Phase 2 / 4 |
 | desktop | `apps/desktop/lib/pages/settings.dart` | connect / theme | 新增 `SettingsTab.appearance`（主题引擎）与 `SettingsTab.connect`（Connect 配对与诊断），使用自定义矢量图标 | Phase 2 / 4 |
-| desktop | `apps/desktop/lib/pages/now_playing.dart` | theme | 接入 `coverRadius`、`lyricsFontSize`、`lyricsLineHeight`、`lyricsAlign`、`tsLyrics` 与受 `reducedBlurMode` 保护的 `ImageFiltered` 非当前行模糊 | Phase 4 |
+| desktop | `apps/desktop/lib/pages/now_playing.dart` | theme | 接入 `coverRadius`、`lyricsFontSize`、`lyricsLineHeight`、`lyricsAlign`、`tsLyrics`、`paletteMixStrength`、`translationScale` 与受 `reducedBlurMode` 保护的 `ImageFiltered` 非当前行模糊 | Phase 4 / RC1 |
+| desktop | `apps/desktop/lib/pages/lyrics_geometry.dart` | theme | `LyricsGeometrySpec` 纳入 `lineHeight`/`fontFamily` 缓存键并使用 `tsLyrics` 测量主歌词行，修复行距/字体切换重叠 | RC1 |
+| desktop | `apps/desktop/windows/packaging/installer.iss` | packaging | 改为独立 `AppId`、`AppUserModelId`、`MusicPlayerNext` 安装目录与快捷方式，支持与官方 YesPlayMusic 并存安装 | RC1 |
 | desktop | `apps/desktop/lib/pages/playlist.dart` | theme | 接入 `activeTheme.compactTrackList` 紧凑歌曲列表行高 | Phase 4 |
 | android | `apps/android/pubspec.yaml` | core / connect / theme | 添加 `ypm_extensions_core` 本地依赖、`mobile_scanner ^7.5.1` 相机扫码依赖并注册 `assets/themes/` | Phase 0 / 2 / 4 |
 | android | `apps/android/pubspec.lock` | core / connect | 锁定 Flutter 3.50.1、`ypm_extensions_core` 与 `mobile_scanner` | Phase 0 / 2 |
@@ -28,5 +30,6 @@
 | android | `apps/android/lib/theme.dart` | theme | 同桌面端：新增 `ActiveThemeStyle activeTheme`、`tsLyrics(...)`、`uiFontFamily` 与 `glassOpacity` 覆盖 | Phase 4 |
 | android | `apps/android/lib/shell.dart` | connect | 在 `MiniPlayer` 与 `MobileMiniPlayer` 增加 `ConnectGlyph` 按钮弹窗 | Phase 2 |
 | android | `apps/android/lib/pages/settings.dart` | connect / theme | 在移动端与平板/桌面布局均新增 `SettingsTab.appearance` 与 `SettingsTab.connect` | Phase 2 / 4 |
-| android | `apps/android/lib/pages/now_playing.dart` | theme | 同桌面端：接入 `coverRadius`、`lyricsFontSize`、`lyricsLineHeight`、`lyricsAlign`、`tsLyrics` 与 `reducedBlurMode` 保护模糊 | Phase 4 |
+| android | `apps/android/lib/pages/now_playing.dart` | theme | 同桌面端：接入 `coverRadius`、`lyricsFontSize`、`lyricsLineHeight`、`lyricsAlign`、`tsLyrics`、`paletteMixStrength`、`translationScale` 与 `reducedBlurMode` 保护模糊 | Phase 4 / RC1 |
+| android | `apps/android/lib/pages/lyrics_geometry.dart` | theme | 同桌面端：`LyricsGeometrySpec` 纳入 `lineHeight`/`fontFamily` 缓存键并使用 `tsLyrics` 测量主歌词行 | RC1 |
 | android | `apps/android/lib/pages/playlist.dart` | theme | 接入 `activeTheme.compactTrackList` 紧凑歌曲列表行高 | Phase 4 |

@@ -129,6 +129,7 @@ class ConnectController extends ChangeNotifier {
   String _lastQueueSig = '';
   String _lastBroadcastSig = '';
   double _lastPositionSent = -1;
+  int _lastPositionSentAtMs = 0;
 
   bool get initialized => _initialized;
   bool get isServerRunning => _server?.isRunning ?? false;
@@ -362,7 +363,7 @@ class ConnectController extends ChangeNotifier {
         portProvider: () => boundPort,
         fingerprintSha256: identity!.fingerprintSha256,
       );
-      _startTimers();
+      _ensureTimersRunning();
       _statusMessage = 'Running on port $boundPort';
     } catch (e) {
       diagnostics.add('E', 'server', 'Start failed: $e');
@@ -390,15 +391,15 @@ class ConnectController extends ChangeNotifier {
     _notify();
   }
 
-  void _startTimers() {
-    _stopTimers();
-    _driftTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+  void _ensureTimersRunning() {
+    _driftTimer ??= Timer.periodic(const Duration(seconds: 6), (_) {
       if (app.playing && (_server?.peers.isNotEmpty == true || clientConnected)) {
         emitLocalState(force: true);
       }
     });
-    _interpTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (remoteSnapshot?.playing == true && clientConnected) {
+    _interpTimer ??= Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (remoteSnapshot?.playing == true &&
+          (clientConnected || (_server?.peers.isNotEmpty ?? false))) {
         _notify();
       }
     });
@@ -480,6 +481,7 @@ class ConnectController extends ChangeNotifier {
     remoteSnapshot = null;
     activeRemotePeer = null;
     clientConnected = false;
+    if (!isServerRunning) _stopTimers();
     await _syncAndroidRemoteVolume(false);
     _statusMessage = 'Disconnected';
     _notify();
@@ -527,8 +529,9 @@ class ConnectController extends ChangeNotifier {
     }
   }
 
-  Future<void> handoffToActivePeer() async {
-    final peer = activeRemotePeer ??
+  Future<void> handoffToActivePeer({PairedDeviceRecord? targetPeer}) async {
+    final peer = targetPeer ??
+        activeRemotePeer ??
         (_server?.peers.isNotEmpty == true ? _server!.peers.first.record : null);
     if (peer == null) {
       _statusMessage = 'No connected peer to hand off';
@@ -615,15 +618,10 @@ class ConnectController extends ChangeNotifier {
   }
 
   void requestRemotePullHandoff() {
-    final snap = remoteSnapshot;
-    if (snap == null) return;
-    _executeIncomingHandoff(
-      HandoffRequestPayload(
-        handoffId: _randomId('pull'),
-        snapshot: snap,
-      ),
-      fromPeer: activeRemotePeer,
-    );
+    if (!clientConnected && (_server?.peers.isEmpty ?? true)) return;
+    sendRemoteCommand(ConnectCommandAction.requestHandoff);
+    _statusMessage = 'Requesting playback transfer from peer...';
+    _notify();
   }
 
   PlaybackSnapshot buildLocalSnapshot({bool includeQueue = false}) {
@@ -679,30 +677,43 @@ class ConnectController extends ChangeNotifier {
     );
   }
 
+  String _currentBroadcastSig() =>
+      '${app.track.key}|${app.playing}|${app.volume.toStringAsFixed(2)}|${app.muted}|${app.shuffle}|${app.repeatMode.name}|${app.index}|${app.queue.length}';
+
   void _onAppStateChanged() {
     if (_disposed || _suppressLocalEmit) return;
     if (_server?.peers.isEmpty != false && !clientConnected) return;
     if (handoffGuard.shouldSuppressLocalPauseBroadcast() && !app.playing) {
       return;
     }
-    final sig =
-        '${app.track.key}|${app.playing}|${app.volume.toStringAsFixed(2)}|${app.muted}|${app.shuffle}|${app.repeatMode.name}|${app.index}|${app.queue.length}';
-    final posDelta = (app.position - _lastPositionSent).abs();
+    final sig = _currentBroadcastSig();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (sig != _lastBroadcastSig) {
       _lastBroadcastSig = sig;
       _lastPositionSent = app.position;
+      _lastPositionSentAtMs = nowMs;
       emitLocalState(force: true);
-    } else if (posDelta >= 1.5) {
-      _lastPositionSent = app.position;
-      _seekThrottle?.cancel();
-      _seekThrottle = Timer(const Duration(milliseconds: 100), () {
-        emitLocalState(force: true);
-      });
+    } else {
+      final elapsedSec = (app.playing && _lastPositionSentAtMs > 0)
+          ? (nowMs - _lastPositionSentAtMs) / 1000.0
+          : 0.0;
+      final jumpDelta = ((app.position - _lastPositionSent) - elapsedSec).abs();
+      if (_lastPositionSent >= 0 && jumpDelta >= 1.5) {
+        _lastPositionSent = app.position;
+        _lastPositionSentAtMs = nowMs;
+        _seekThrottle?.cancel();
+        _seekThrottle = Timer(const Duration(milliseconds: 100), () {
+          emitLocalState(force: true);
+        });
+      }
     }
   }
 
   void emitLocalState({bool force = false}) {
     if (_disposed || (!force && _suppressLocalEmit)) return;
+    _lastBroadcastSig = _currentBroadcastSig();
+    _lastPositionSent = app.position;
+    _lastPositionSentAtMs = DateTime.now().millisecondsSinceEpoch;
     final snap = buildLocalSnapshot();
     final msg = ConnectMessage(
       type: ConnectMessageType.stateUpdate,
@@ -719,9 +730,11 @@ class ConnectController extends ChangeNotifier {
     clientConnected = connected;
     activeRemotePeer = connected ? peer : null;
     if (connected) {
+      _ensureTimersRunning();
       _statusMessage = 'Connected to ${peer?.deviceName ?? 'peer'}';
       unawaited(_syncAndroidRemoteVolume(true));
     } else {
+      if (!isServerRunning) _stopTimers();
       _statusMessage = 'Disconnected';
       unawaited(_syncAndroidRemoteVolume(false));
     }
@@ -812,7 +825,7 @@ class ConnectController extends ChangeNotifier {
           _notify();
         }
       case ConnectMessageType.command:
-        _applyRemoteCommand(msg);
+        _applyRemoteCommand(msg, fromPeer: fromPeer);
       case ConnectMessageType.handoffRequest:
         final req = HandoffRequestPayload.fromJson(msg.payload);
         await _executeIncomingHandoff(req, fromPeer: fromPeer, replyServer: replyServer);
@@ -837,9 +850,13 @@ class ConnectController extends ChangeNotifier {
     }
   }
 
-  void _applyRemoteCommand(ConnectMessage msg) {
+  void _applyRemoteCommand(ConnectMessage msg, {PairedDeviceRecord? fromPeer}) {
     final action = ConnectCommandAction.fromWire(msg.payload['action'] as String?);
     if (action == null) return;
+    if (action == ConnectCommandAction.requestHandoff) {
+      unawaited(handoffToActivePeer(targetPeer: fromPeer));
+      return;
+    }
     _suppressLocalEmit = true;
     try {
       switch (action) {
@@ -879,6 +896,8 @@ class ConnectController extends ChangeNotifier {
           final i = (msg.payload['index'] as num?)?.toInt();
           if (i != null) app.playQueueAt(i);
         case ConnectCommandAction.replaceQueue:
+          break;
+        case ConnectCommandAction.requestHandoff:
           break;
       }
     } finally {
@@ -1013,7 +1032,24 @@ class ConnectController extends ChangeNotifier {
 
     _suppressLocalEmit = true;
     try {
-      app.playTrack(resolvedTrack);
+      final incomingQueue = req.snapshot.queue;
+      if (incomingQueue != null && incomingQueue.isNotEmpty) {
+        final queueTracks = incomingQueue.map(_buildTrackFromRef).toList();
+        final targetIdx = req.snapshot.queueIndex.clamp(0, queueTracks.length - 1);
+        queueTracks[targetIdx] = resolvedTrack;
+        app.playList(
+          queueTracks,
+          start: targetIdx,
+          shuffled: req.snapshot.shuffle,
+        );
+      } else {
+        app.playTrack(resolvedTrack);
+      }
+      app.setLoopMode(switch (req.snapshot.repeatMode) {
+        ConnectRepeatMode.all => LoopMode.all,
+        ConnectRepeatMode.one => LoopMode.one,
+        ConnectRepeatMode.off => LoopMode.off,
+      });
       final now = DateTime.now().millisecondsSinceEpoch;
       final expectedMs = PeerStateArbiter.interpolatePositionMs(req.snapshot, now);
       if (expectedMs > 500) {

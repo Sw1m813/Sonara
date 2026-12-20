@@ -2,7 +2,20 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
-## [v1.0.0-rc1] — 2026-12-20（本地已完成，待审阅推送）
+## [v1.0.0-rc.1] — 2026-12-20（Pre-release）
+
+### 修复（Fixed — 发版前代码审计 7 项真实 Bug）
+1. **歌词行高/字体切换重叠跳动**：`lyrics_geometry.dart`（双端）将 `lineHeight` 与 `fontFamily` 纳入 `LyricsGeometrySpec` 缓存键并用 `tsLyrics(...)` 测量主歌词行，消除自定义行距/字体下的错位重叠。
+2. **「切到本机」Pull 接力不暂停原端且断 L3 本地流**：核心协议新增 `ConnectCommandAction.requestHandoff`；双端 `requestRemotePullHandoff()` 改为向原端发送接力请求指令，由原端注册 L3 白名单/Token/`handoffGuard` 后发起双向正式接力。
+3. **跨端接力丢弃播放队列**：双端 `_executeIncomingHandoff()` 在 `snapshot.queue` 非空时改用 `app.playList(...)` 完整恢复队列、`queueIndex`、`shuffle` 与 `repeatMode`。
+4. **正常播放每 1.5s 误触发 Seek 广播**：双端 `_onAppStateChanged()` 扣除正常播放流逝时间，仅在真实 Seek 跳变 `>= 1.5s` 时触发节流广播；并在 `emitLocalState()` 同步 `_lastBroadcastSig` / `_lastPositionSent`。
+5. **纯 Client / 纯 Server 角色定时器缺失**：双端统一为 `_ensureTimersRunning()`，在 `startService()` 与 `_onClientConnectionChanged(true, ...)` 均确保漂移校验与 500ms 进度插值定时器启动。
+6. **主题引擎 `paletteMixStrength` 与 `translationScale` 未在播放页生效**：双端 `now_playing.dart`（含桌面/平板/手机视图）接入背景封面混色强度与翻译字号比例。
+7. **诊断页异步自测缺少 `mounted` 校验**：双端 `connect_ui.dart` 在 `await c.runLoopbackHealthCheck()` 后补充 `if (!mounted) return;`，防止关闭设置页触发 `setState() called after dispose()`。
+
+### 安装包与测试（Packaging & Tests）
+- **Windows Inno Setup 共存安装器**：更新 `apps/desktop/windows/packaging/installer.iss` 为独立 `AppId`、`AppUserModelId`、`MusicPlayerNext` 安装目录与快捷方式，可与官方 YesPlayMusic 并存安装。
+- **回归单测补齐**：`packages/ypm_extensions_core`（20/20 通过）、双端 `test/extensions/`（各 7/7 通过，新增 `regression_bugs_test.dart` 覆盖歌词几何缓存、Pull 接力指令、完整队列恢复与正常播放非 Seek 抑制）。
 
 ### 新增（Added）
 - **共享纯 Dart 核心包 `packages/ypm_extensions_core`（GPL-3.0）**：
@@ -43,4 +56,4 @@
 ### 兼容性与合规（Compatibility & Compliance）
 - **QuickJS 社区插件 API 100% 零改动**：`git diff upstream-ref..HEAD -- apps/desktop/lib/plugin apps/android/lib/plugin` 为空。
 - 完整保留根目录、`packages/ypm_extensions_core` 与双端 `LICENSE`、`THIRD_PARTY_NOTICES.md`；全部新增源码文件包含 SPDX `GPL-3.0-or-later` 版权头。
-- 所有本地提交均使用 SSH ed25519 签名（未推送，保持仓库为 Private）。
+- 所有提交均使用 SSH ed25519 签名，仓库保持 Private。

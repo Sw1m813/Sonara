@@ -97,4 +97,12 @@ void main() {
       isNull,
     );
   });
+
+  test('ConnectCommandAction supports requestHandoff wire round-trip', () {
+    expect(
+      ConnectCommandAction.fromWire(ConnectCommandAction.requestHandoff.name),
+      ConnectCommandAction.requestHandoff,
+    );
+    expect(ConnectCommandAction.fromWire('requestHandoff'), ConnectCommandAction.requestHandoff);
+  });
 }

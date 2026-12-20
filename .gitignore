@@ -18,5 +18,6 @@ build/
 .DS_Store
 Thumbs.db
 
-# Temp staging
+# Temp staging & release outputs
 .tmp_stage/
+apps/desktop/dist/

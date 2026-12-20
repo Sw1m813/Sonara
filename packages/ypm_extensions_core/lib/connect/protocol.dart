@@ -67,6 +67,7 @@ enum ConnectCommandAction {
   setRepeat,
   playQueueAt,
   replaceQueue,
+  requestHandoff,
   volumeDelta;
 
   static ConnectCommandAction? fromWire(String? raw) {

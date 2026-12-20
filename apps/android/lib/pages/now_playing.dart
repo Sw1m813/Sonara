@@ -117,7 +117,10 @@ class NowPlayingPage extends StatelessWidget {
       duration: const Duration(milliseconds: 1200),
       curve: Curves.easeInOut,
       builder: (context, pal) => ColoredBox(
-        color: pal.deep,
+        color: activeTheme.isDefault
+            ? pal.deep
+            : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
+                  pal.deep),
         child: ClipRect(
           child: LayoutBuilder(
             builder: (context, box) => Stack(
@@ -824,7 +827,12 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           textScaler: MediaQuery.textScalerOf(context),
           locale: Localizations.maybeLocaleOf(context),
           big: activeTheme.isDefault ? widget.big : activeTheme.lyricsFontSize,
-          subBig: widget.subBig,
+          subBig: activeTheme.isDefault
+              ? widget.subBig
+              : (activeTheme.lyricsFontSize * activeTheme.translationScale)
+                    .clamp(12.0, 32.0),
+          lineHeight: activeTheme.isDefault ? 1.1 : activeTheme.lyricsLineHeight,
+          fontFamily: activeTheme.isDefault ? null : activeTheme.lyricsFontFamily,
           gap: widget.gap,
         );
         final geometry = lyricsGeometryFor(spec);
@@ -1756,7 +1764,10 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
       duration: const Duration(milliseconds: 1200),
       curve: Curves.easeInOut,
       builder: (context, pal) => ColoredBox(
-        color: pal.deep,
+        color: activeTheme.isDefault
+            ? pal.deep
+            : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
+                  pal.deep),
         child: SafeArea(
           child: Column(
             children: [

@@ -544,6 +544,7 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                         label: '回环自测',
                         onTap: () async {
                           final ok = await c.runLoopbackHealthCheck();
+                          if (!mounted) return;
                           setState(() => _feedback = ok ? '回环自测通过' : '自测失败');
                         },
                       ),

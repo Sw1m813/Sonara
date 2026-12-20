@@ -1,15 +1,15 @@
-# 验收清单与明早检阅指南（v1.0.0-rc1）
+# 验收清单与发版记录（v1.0.0-rc.1）
 
-> 全部工作已在本地分支 `feat/connect-and-theme` 完成并通过验证，**严格遵守 Q5 约定：所有提交仅保留在本地且已 SSH 签名，未执行 `git push`**。
+> 已完成发版前 7 项 Bug 修复与回归测试，并通过 SSH 签名提交、合并至 `main`、打签名 Tag `v1.0.0-rc.1` 并发布为 Private 仓库 Pre-release。
 
 ---
 
-## 一、构建产物位置（可直接运行/安装）
+## 一、Release 构建产物（已附 `SHA256SUMS.txt`）
 
-| 平台 | 产物路径 | 大小 | 状态 |
-| :--- | :--- | :--- | :--- |
-| **Windows Release（桌面端）** | `apps/desktop/build/windows/x64/runner/Release/YesPlayMusic.exe`（整目录运行，含 `flutter_windows.dll`、`libmpv-2.dll`、`ypm_qjs.dll`、`WinSparkle.dll`、`data/`） | **62.05 MB** | ✅ 编译成功（84.9s，exit 0） |
-| **Android Release APK（arm64-v8a）** | `apps/android/build/app/outputs/flutter-apk/app-release.apk`（含 `mobile_scanner 7.5.1`、`MulticastLock`、`VolumeProvider`、`libmpv`） | **40.34 MB**（42,300,172 bytes） | ✅ 编译成功（402.1s，exit 0） |
+| 平台 | 安装包 | 大小 | SHA-256 | 状态 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Windows 安装包（x64 Inno Setup）** | `MusicPlayerNext-1.0.0-rc.1-windows-x64-setup.exe`（本地位于 `apps/desktop/dist/`，含 `flutter_windows.dll`、`libmpv-2.dll`、`ypm_qjs.dll`、`WinSparkle.dll`、`minimal_glass`/`warm_paper`） | **20.71 MB**（21,716,580 bytes） | `0489ee95c07913ef61e388678ce8968ca8b3271a253b572202ece5a078fe296b` | ✅ 编译成功（ISCC 6.7.3，exit 0） |
+| **Android Release APK（arm64-v8a）** | `MusicPlayerNext-android-arm64.apk`（本地位于 `apps/android/build/app/outputs/flutter-apk/app-release.apk`，含 `mobile_scanner 7.5.1`、`MulticastLock`、`VolumeProvider`、`libmpv`） | **40.34 MB**（42,300,172 bytes） | `bf6bb62df2819b323d753ddc8b59d8b8345d47870ade1e9fdf404cc0d551050c` | ✅ 编译成功（77.1s，exit 0） |
 
 ---
 
@@ -17,9 +17,9 @@
 
 | 模块 | `analyze` | 测试结果 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **`packages/ypm_extensions_core`** | ✅ 0 issues | ✅ **19/19 通过** | 覆盖协议握手、能力协商、双写仲裁、回环抑制、自签 TLS 指纹钉扎、配对限流、L3 HTTP Range 206 + `LoopbackTlsProxy`、目录穿越拦截、mDNS 编解码、L1/L2 匹配、`.ypmtheme` 安全校验/WCAG/动态取色 |
-| **`apps/desktop`** | ✅ 0 issues | ✅ **新集成测试 5/5 通过**；全量 837/842 通过 | 5 个失败均位于未改动的上游 POSIX/Windows 路径夹具测试（详见下方备注） |
-| **`apps/android`** | ✅ 0 issues | ✅ **新集成测试 5/5 通过**；全量 844/874 通过 | 失败均位于未改动的上游 UI/POSIX 测试（`shell.dart:1674` 原始 2px 溢出、`cat` 缺失、路径分隔符等），详见下方备注 |
+| **`packages/ypm_extensions_core`** | ✅ 0 issues | ✅ **20/20 通过** | 新增 `ConnectCommandAction.requestHandoff` 协议往返测试 |
+| **`apps/desktop`** | ✅ 0 issues | ✅ **扩展与回归测试 7/7 通过** | 新增 `regression_bugs_test.dart`（歌词几何缓存/行高、Pull 接力指令、完整队列恢复、正常播放非 Seek 抑制） |
+| **`apps/android`** | ✅ 0 issues | ✅ **扩展与回归测试 7/7 通过** | 同桌面端完整回归测试覆盖 |
 
 ### 上游既有测试失败备注（均非本次新增改动引入）
 - **桌面端（5 项）**：

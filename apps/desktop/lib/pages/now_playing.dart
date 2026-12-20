@@ -114,7 +114,10 @@ class NowPlayingPage extends StatelessWidget {
       duration: const Duration(milliseconds: 1200),
       curve: Curves.easeInOut,
       builder: (context, pal) => ColoredBox(
-        color: pal.deep,
+        color: activeTheme.isDefault
+            ? pal.deep
+            : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
+                  pal.deep),
         child: ClipRect(
           child: LayoutBuilder(
             builder: (context, box) => Stack(
@@ -751,6 +754,12 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           textScaler: MediaQuery.textScalerOf(context),
           locale: Localizations.maybeLocaleOf(context),
           big: activeTheme.isDefault ? 40 : activeTheme.lyricsFontSize,
+          subBig: activeTheme.isDefault
+              ? 18
+              : (activeTheme.lyricsFontSize * activeTheme.translationScale)
+                    .clamp(12.0, 32.0),
+          lineHeight: activeTheme.isDefault ? 1.1 : activeTheme.lyricsLineHeight,
+          fontFamily: activeTheme.isDefault ? null : activeTheme.lyricsFontFamily,
         );
         final geometry = lyricsGeometryFor(spec);
         final activeRow = _scrolling ? -1 : playing;
