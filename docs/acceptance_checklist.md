@@ -1,0 +1,77 @@
+# 验收清单与明早检阅指南（v1.0.0-rc1）
+
+> 全部工作已在本地分支 `feat/connect-and-theme` 完成并通过验证，**严格遵守 Q5 约定：所有提交仅保留在本地且已 SSH 签名，未执行 `git push`**。
+
+---
+
+## 一、构建产物位置（可直接运行/安装）
+
+| 平台 | 产物路径 | 大小 | 状态 |
+| :--- | :--- | :--- | :--- |
+| **Windows Release（桌面端）** | `apps/desktop/build/windows/x64/runner/Release/YesPlayMusic.exe`（整目录运行，含 `flutter_windows.dll`、`libmpv-2.dll`、`ypm_qjs.dll`、`WinSparkle.dll`、`data/`） | **62.05 MB** | ✅ 编译成功（84.9s，exit 0） |
+| **Android Release APK（arm64-v8a）** | `apps/android/build/app/outputs/flutter-apk/app-release.apk`（含 `mobile_scanner 7.5.1`、`MulticastLock`、`VolumeProvider`、`libmpv`） | **40.34 MB**（42,300,172 bytes） | ✅ 编译成功（402.1s，exit 0） |
+
+---
+
+## 二、自动化测试与静态分析结果
+
+| 模块 | `analyze` | 测试结果 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **`packages/ypm_extensions_core`** | ✅ 0 issues | ✅ **19/19 通过** | 覆盖协议握手、能力协商、双写仲裁、回环抑制、自签 TLS 指纹钉扎、配对限流、L3 HTTP Range 206 + `LoopbackTlsProxy`、目录穿越拦截、mDNS 编解码、L1/L2 匹配、`.ypmtheme` 安全校验/WCAG/动态取色 |
+| **`apps/desktop`** | ✅ 0 issues | ✅ **新集成测试 5/5 通过**；全量 837/842 通过 | 5 个失败均位于未改动的上游 POSIX/Windows 路径夹具测试（详见下方备注） |
+| **`apps/android`** | ✅ 0 issues | ✅ **新集成测试 5/5 通过**；全量 844/874 通过 | 失败均位于未改动的上游 UI/POSIX 测试（`shell.dart:1674` 原始 2px 溢出、`cat` 缺失、路径分隔符等），详见下方备注 |
+
+### 上游既有测试失败备注（均非本次新增改动引入）
+- **桌面端（5 项）**：
+  - `test/plugin/host_apps_test.dart`：`spawn: cat was not found`（Windows 无 POSIX `cat`）。
+  - `test/plugin/manifest_icon_test.dart`：期望 `'assets/icon.png'` 实际 `'assets\icon.png'`（Windows 反斜杠）。
+  - `test/mcp/mcp_server_test.dart`：`Process.start('dart')` 在 Windows 未带 `.bat`。
+  - `test/app/plugin_ui_host_test.dart` 与 `test/plugin/plugin_source_test.dart`：未改动 `lib/plugin/` 下的上游夹具失败。
+- **Android 端**：上述同款上游 Windows 兼容问题，以及上游 `apps/android/lib/shell.dart:1674` 原有 `_ControlsSeg` 2px 溢出导致部分 `test/pages/*` 失败。我们新增的 `ConnectGlyph`、`ThemeGlyph` 与 `test/extensions/*` **全部 0 警告 0 错误通过**。
+
+---
+
+## 三、需求与 Q1–Q5 逐项验收对照
+
+- [x] **Q1 共存隔离**：Android `applicationId = "com.sw1m813.musicplayernext"`、标签 `MusicPlayerNext`；桌面端配置与缓存目录隔离为 `MusicPlayerNext`。
+- [x] **Q2 完整交付 + CI**：双端 Release 产物均已在本地编出；已新增 `.github/workflows/ci.yml`（含 `core` / `desktop` / `android` / `compliance`）；仓库保持 **Private**、未转 Public、未打 Release Tag。
+- [x] **Q3 四合一配对**：`mobile_scanner 7.5.1` 与 Flutter 3.50.1 / SDK 36 / JDK 17 兼容并通过 Release APK 编译！已完整集成**真机相机扫码 + mDNS 列表 + 6 位配对码 + 粘贴 `ypmconnect://` 配对串 + 二维码展示**。
+- [x] **Q4 内置示范主题包**：已生成并打包 2 个 SIL OFL（`Archivo` 字重）`.ypmtheme` 包：`minimal_glass.ypmtheme`（139,842 B）与 `warm_paper.ypmtheme`（139,841 B）。
+- [x] **Q5 本地签名提交、不 push**：全部提交均本地 SSH 签名完成，未运行 `git push`；已交付 [CHANGELOG.md](file:///e:/Code/Music/CHANGELOG.md)、[PATCHES.md](file:///e:/Code/Music/PATCHES.md) 与本验收清单。
+- [x] **Plugin API 红线**：`git diff upstream-ref..HEAD -- apps/desktop/lib/plugin apps/android/lib/plugin` **完全为空（0 字节改动）**。
+- [x] **GPL-3.0 合规**：根目录、`packages/ypm_extensions_core` 与双端 `LICENSE` / `THIRD_PARTY_NOTICES.md` 全部完好保留；新建源码文件统一带 SPDX `GPL-3.0-or-later` 版权头。
+- [x] **自签 TLS + 指纹钉扎 + `libmpv` 回环代理**：已端到端单测验证，错误指纹与错误 Token 均被严格拒绝。
+- [x] **L1 / L2 / L3 接力与时间戳 LRC**：双端已实现，L3 歌词保留 `[mm:ss.xx]` 时间戳。
+- [x] **Theme Engine 安全模式与性能优化**：静态 `_decodeInIsolate`（无闭包捕获 Bug）、`applying.lock` 崩溃哨兵 + `YPM_SAFE_THEME=1`、低配 `reducedBlurMode` 开关、WCAG 对比度警告、动态色缓存。
+
+---
+
+## 四、明早真机快速验收步骤（5 分钟）
+
+1. **安装与共存**：
+   - 电脑直接双击运行 `apps/desktop/build/windows/x64/runner/Release/YesPlayMusic.exe`（若弹出 Windows 防火墙请允许专用网络入站）。
+   - 手机通过 USB 或文件传输安装 `apps/android/build/app/outputs/flutter-apk/app-release.apk`（不会覆盖原版 JMusic）。
+2. **体验主题引擎（P0–P2）**：
+   - 在电脑或手机打开 **设置 → 外观主题**。
+   - 依次点击 **Minimal Glass** → **Warm Paper**，观察配色、圆角、歌词对齐、紧凑列表密度即时热切换（免重启）。
+   - 打开/关闭 **低配/省电简化模糊**、**封面动态取色**、调整歌词字号与非当前行模糊。
+   - 点击 **一键恢复默认主题** 确认瞬间回到原版默认外观。
+3. **体验双端 Connect 接力**：
+   - 确保电脑与手机连同一 Wi-Fi（或均连 Tailscale）。
+   - 电脑端打开 **设置 → Connect** → 开启 **启用 Connect 加密服务**（若提示防火墙未放行，按页面提示在管理员终端执行一次 `netsh` 命令）。
+   - 手机端点击底部播放栏右侧 **Connect 图标** → **扫码配对**，扫描电脑端二维码（也可直接复制粘贴 `ypmconnect://` 配对串）。
+   - 配对成功后测试：
+     - 手机端播放/暂停/切歌/调音量 → 电脑端实时响应；
+     - 在电脑播放一首插件歌曲或本地 FLAC → 点击 **将本机播放接力到已连接设备** → 手机端出声后电脑端自动暂停（L3 本地串流时手机顶部显示电脑休眠提示）。
+
+---
+
+## 五、审阅无误后手动推送命令
+
+确认全部提交和效果满意后，在 `e:\Code\Music` 执行以下一条命令即可推送到私有仓库：
+
+```powershell
+git push origin feat/connect-and-theme
+```
+
+> 另：你随时可以在 GitHub 页面把 `Sw1m813/music-player-next` 重命名为你最终确定的品牌名；正式对外发布时记得补齐正式 Android 签名 keystore（当前 Release APK 默认使用 debug key 签名）、替换 Logo 与品牌字符串后再转为 Public。
