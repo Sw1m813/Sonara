@@ -86,9 +86,9 @@ Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueTy
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MusicPlayerNext Connect TCP"""; Flags: runhidden waituntilterminated
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MusicPlayerNext Connect UDP"""; Flags: runhidden waituntilterminated
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MusicPlayerNext Connect mDNS"""; Flags: runhidden waituntilterminated
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MusicPlayerNext Connect TCP"" dir=in action=allow profile=private protocol=TCP localport=37421 program=""{app}\YesPlayMusic.exe"""; Flags: runhidden waituntilterminated
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MusicPlayerNext Connect UDP"" dir=in action=allow profile=private protocol=UDP localport=37422 program=""{app}\YesPlayMusic.exe"""; Flags: runhidden waituntilterminated
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MusicPlayerNext Connect mDNS"" dir=in action=allow profile=private protocol=UDP localport=5353 program=""{app}\YesPlayMusic.exe"""; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MusicPlayerNext Connect TCP"" dir=in action=allow profile=any protocol=TCP localport=37421 program=""{app}\YesPlayMusic.exe"""; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MusicPlayerNext Connect UDP"" dir=in action=allow profile=any protocol=UDP localport=37422 program=""{app}\YesPlayMusic.exe"""; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MusicPlayerNext Connect mDNS"" dir=in action=allow profile=any protocol=UDP localport=5353 program=""{app}\YesPlayMusic.exe"""; Flags: runhidden waituntilterminated
 Filename: "{app}\YesPlayMusic.exe"; Description: "{cm:LaunchProgram,MusicPlayerNext}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

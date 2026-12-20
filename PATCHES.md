@@ -6,7 +6,7 @@
 
 | App | File Path | Module | Reason | Added In Phase |
 | :--- | :--- | :--- | :--- | :--- |
-| desktop | `apps/desktop/pubspec.yaml` | core / theme | 添加 `ypm_extensions_core` 本地路径依赖、注册 `assets/themes/` 并递增至 `3.1.1+2` | Phase 0 / 4 / RC2 |
+| desktop | `apps/desktop/pubspec.yaml` | core / theme | 添加 `ypm_extensions_core` 本地路径依赖、注册 `assets/themes/` 并递增至 `3.1.1+3` | Phase 0 / 4 / RC2 / RC3 |
 | desktop | `apps/desktop/pubspec.lock` | core | 锁定 Flutter 3.50.1 与 `ypm_extensions_core` 依赖 | Phase 0 |
 | desktop | `apps/desktop/lib/main.dart` | core / theme | 启动时调用 `state.initExtensions()`，监听 `themeRevision` 原地重建树，窗口标题隔离为 `MusicPlayerNext` | Phase 2–4 |
 | desktop | `apps/desktop/lib/state.dart` | isolation / connect / theme | 隔离 `supportDir()` 与 `_cacheDir()` 为 `MusicPlayerNext`（保留 `_testRoot`）；挂载 `connect` 与 `themeEngine`；接入 `connect_l3` 流与歌词；升级 `isDark` 与 `applyTheme()`（含 P2 动态取色）；`dispose()` 释放 | Phase 2–4 |
@@ -15,7 +15,7 @@
 | desktop | `apps/desktop/lib/pages/settings.dart` | connect / theme | 新增 `SettingsTab.appearance`（主题引擎）与 `SettingsTab.connect`（Connect 配对与诊断），使用自定义矢量图标 | Phase 2 / 4 |
 | desktop | `apps/desktop/lib/pages/now_playing.dart` | theme | 接入 `coverRadius`、`lyricsFontSize`、`lyricsLineHeight`、`lyricsAlign`、`tsLyrics`、`paletteMixStrength`、`translationScale` 与受 `reducedBlurMode` 保护的 `ImageFiltered` 非当前行模糊 | Phase 4 / RC1 |
 | desktop | `apps/desktop/lib/pages/lyrics_geometry.dart` | theme | `LyricsGeometrySpec` 纳入 `lineHeight`/`fontFamily` 缓存键并使用 `tsLyrics` 测量主歌词行，修复行距/字体切换重叠 | RC1 |
-| desktop | `apps/desktop/windows/packaging/installer.iss` | packaging | 独立 `AppId`/`AppUserModelId` 共存安装器、自动检测原地覆盖升级、自动添加/卸载专用网络防火墙规则（TCP 37421 / UDP 37422 / UDP 5353） | RC1 / RC2 |
+| desktop | `apps/desktop/windows/packaging/installer.iss` | packaging | 独立 `AppId`/`AppUserModelId` 共存安装器、自动检测原地覆盖升级、自动添加/卸载防火墙规则（`profile=any`，TCP 37421 / UDP 37422 / UDP 5353） | RC1 / RC2 / RC3 |
 | desktop | `apps/desktop/lib/pages/playlist.dart` | theme | 接入 `activeTheme.compactTrackList` 紧凑歌曲列表行高 | Phase 4 |
 | android | `apps/android/pubspec.yaml` | core / connect / theme | 添加 `ypm_extensions_core` 本地依赖、`mobile_scanner ^7.5.1`、注册 `assets/themes/` 并递增至 `3.1.2+3` | Phase 0 / 2 / 4 / RC2 |
 | android | `apps/android/pubspec.lock` | core / connect | 锁定 Flutter 3.50.1、`ypm_extensions_core` 与 `mobile_scanner` | Phase 0 / 2 |

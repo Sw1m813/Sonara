@@ -1423,14 +1423,14 @@ class ConnectController extends ChangeNotifier {
     if (!Platform.isWindows) return;
     final port = listeningPort > 0 ? listeningPort : config.port;
     _firewallHint =
-        'netsh advfirewall firewall add rule name="MusicPlayerNext Connect" dir=in action=allow protocol=TCP localport=$port';
+        'netsh advfirewall firewall add rule name="MusicPlayerNext Connect TCP" dir=in action=allow profile=any protocol=TCP localport=$port';
     try {
       final res = await Process.run('netsh', [
         'advfirewall',
         'firewall',
         'show',
         'rule',
-        'name=MusicPlayerNext Connect',
+        'name=MusicPlayerNext Connect TCP',
       ]);
       _firewallAllowed = res.exitCode == 0;
     } catch (_) {

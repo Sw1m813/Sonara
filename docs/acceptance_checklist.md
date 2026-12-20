@@ -1,6 +1,6 @@
-# 验收清单与发版记录（v1.0.0-rc.2）
+# 验收清单与发版记录（v1.0.0-rc.3）
 
-> 已完成 Spotify Connect 无感局域网发现、AirPlay 式首次 6 位 PIN 配对、虚拟网卡/`fdfd::` 根治修复、Windows 智能原地覆盖升级与自动防火墙放行，并通过 SSH 签名提交、合并至 `main`、打签名 Tag `v1.0.0-rc.2` 并发布为 Private 仓库 Pre-release。
+> 已修复 Windows 默认 `Public` 网络下防火墙规则只放行 `Private` 导致手机端 TCP `37421` 配对超时的问题，并补充 `vgate` 虚拟网卡过滤与防火墙诊断规则名对齐；已 SSH 签名提交、合并至 `main`、打签名 Tag `v1.0.0-rc.3` 并发布为 Private 仓库 Pre-release。
 
 ---
 
@@ -8,8 +8,8 @@
 
 | 平台 | 安装包 | 大小 | SHA-256 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows 安装包（x64 Inno Setup）** | `MusicPlayerNext-1.0.0-rc.2-windows-x64-setup.exe`（本地位于 `apps/desktop/dist/`，自动检测原地升级 + 自动配置专用网络防火墙 TCP `37421` / UDP `37422` / UDP `5353`） | **20.73 MB**（21,733,181 bytes） | `03d0bda42f1b47a48bdc311b3f489edd336481b5ea0e05227cab05432777d45e` | ✅ 编译成功（ISCC 6.7.3，exit 0） |
-| **Android Release APK（arm64-v8a）** | `MusicPlayerNext-android-arm64.apk`（`version: 3.1.2+3`，可直接覆盖升级 RC1；含 `mobile_scanner 7.5.1`、`MulticastLock`、`VolumeProvider`、`libmpv`） | **40.47 MB**（42,431,244 bytes） | `82f5e45ffc76e28a8b98d2154ba4fcb7cb7408df1b56980909321fe9b8aac72c` | ✅ 编译成功（139.5s，exit 0） |
+| **Windows 安装包（x64 Inno Setup）** | `MusicPlayerNext-1.0.0-rc.3-windows-x64-setup.exe`（`version: 3.1.1+3`，自动检测原地升级 + `profile=any` 防火墙放行 TCP `37421` / UDP `37422` / UDP `5353`） | **20.73 MB**（21,734,407 bytes） | `ae1f3ea93e444faad3d7f6e5347e67356dd181f0035ec8a8708dea744c72f909` | ✅ 编译成功（ISCC 6.7.3，exit 0） |
+| **Android Release APK（arm64-v8a）** | `MusicPlayerNext-android-arm64.apk`（沿用已验证 `3.1.2+3`，无需重编） | **40.47 MB**（42,431,244 bytes） | `82f5e45ffc76e28a8b98d2154ba4fcb7cb7408df1b56980909321fe9b8aac72c` | ✅ 已验证（exit 0） |
 
 ---
 

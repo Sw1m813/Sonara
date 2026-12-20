@@ -85,6 +85,7 @@ const List<String> _virtualIfaceTokens = [
   'vmware',
   'virtualbox',
   'vbox',
+  'vgate',
   'zerotier',
   'radmin',
   'hamachi',

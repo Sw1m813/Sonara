@@ -2,6 +2,16 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.0.0-rc.3] — 2026-12-20（Windows 公用网络防火墙规则修复）
+
+### 修复（Fixed）
+- **Windows 防火墙规则支持公用网络（`profile=any`）**：修复了 RC2 安装包仅在 `Private` 配置文件放行入站规则，导致 Windows 默认标为 `Public` 的 Wi-Fi / 以太网静默丢弃手机端 TCP `37421` 配对请求（3 秒超时）的问题。
+- **虚拟网卡黑名单补充 `vgate`**：`packages/ypm_extensions_core` 的 `_virtualIfaceTokens` 新增 `'vgate'`，进一步避免虚拟网卡干扰候选地址排序。
+- **防火墙诊断规则名对齐**：桌面端 `_checkWindowsFirewall()` 改为检测 `MusicPlayerNext Connect TCP`，提示命令同步带上 `profile=any`。
+- **版本号递增**：桌面端 `3.1.1+3`（Android APK 未改动，沿用已验证的 `3.1.2+3`）。
+
+---
+
 ## [v1.0.0-rc.2] — 2026-12-20（Spotify Connect 无感发现与 AirPlay PIN 配对）
 
 ### 新增与改进（Added / Changed）
