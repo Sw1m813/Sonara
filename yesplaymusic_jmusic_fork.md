@@ -1,8 +1,8 @@
-# YesPlayMusic & JMusic 双端互通与外观扩展开发规划（v2.1）
+# YesPlayMusic & JMusic 双端互通与外观扩展开发规划（v2.2）
 
-## v2.1 核心决策摘要
+## v2.2 核心决策摘要
 
-| 维度 | v2.1 最终定稿 |
+| 维度 | v2.2 最终定稿 |
 | :--- | :--- |
 | **仓库与交付节奏** | **单一私有 Monorepo（`Sw1m813/music-player-next`，定名后更名并转 Public）** + `feat/connect-and-theme` 单主分支，**全量完成后统一发版** |
 | **冻结上游基线** | **`YesPlayMusic v3.1.1`**（最后一个 Flutter 稳定版；注：上游 `main`/3.2 已切换 Go/MyGo）+ **`JMusic v3.1.2`**，双端同构 Flutter |
@@ -292,3 +292,57 @@ music-player-next/                    # 私有 Monorepo（定名后更名并转 
 
 本项目遵循 [GPL-3.0](./LICENSE) 开源协议。所有新增模块版权归本项目作者所有，第三方组件许可证详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 ```
+
+---
+
+## 10. `v1.1.0` 升级规划与架构定案（2026-12-20）
+
+### 10.1 里程碑状态
+- **`v1.0.0-rc.3` 双端真机联调已跑通**：Windows（`3.1.1+3`，`profile=any` 防火墙规则）× Android（`3.1.2+3`）在同一局域网下已验证**自动发现、AirPlay 式首次 6 位 PIN 配对、记住设备与跨端 Connect 接力**可用。
+
+### 10.2 架构定案：坚守 Flutter 三端同构，不转 Go / MyGo（上游 `v3.2.0`）
+上游 `qier222/YesPlayMusic v3.2.0`（2026-12-19）将桌面端从 Flutter 重写为 Go 1.27.3 + `egoist/mygo`，但 `zhuzhengjundev/JMusic` 仍停留在 Flutter `v3.1.2`。结合本项目核心诉求（**未来上 macOS、极致能效比、少折腾、兼容上游全部插件**），正式定案如下：
+
+| 维度 | 结论与客观依据 |
+| :--- | :--- |
+| **双端 / 三端同构** | `packages/ypm_extensions_core`（Connect + Theme Engine）100% 共享于 Windows / macOS / Android；转 Go/MyGo 会导致桌面与 Android 永久分裂为两套代码 |
+| **能效比与底层性能** | 音频解码（`libmpv` C）、插件沙箱（`QuickJS` C）、图形渲染（Metal/Skia C++）本身就是原生层；坚守 Flutter 仅多 ~40–80MB 常驻内存，通过后台零重绘与按需定时器即可达成极低功耗 |
+| **维护成本** | `egoist/mygo` 为早期小众框架；坚守 Flutter 可零重写成本复用仓库现有 `apps/desktop/macos` 工程 |
+| **插件生态兼容性** | 上游 `v3.2.0` 明确声明 `Plugins and their API are unchanged`（JS 协议与宿主语言无关）；只需按需增量补齐新接口即可 100% 通吃 |
+
+### 10.3 Phase A：Flutter 极致能效比与低功耗优化（P0，不触碰 `lib/plugin/`）
+目标：后台纯听歌时 **GPU 渲染归零、CPU 仅剩 `libmpv` 解码（<1%）**，内存平稳可控。
+
+1. **Connect 500ms 进度插值按需启停**：在双端 `connect_controller.dart` 将 `_interpTimer` 改为引用计数 `attachRemoteProgressUi()` / `detachRemoteProgressUi()`，仅当 Connect 弹窗打开时才运行 500ms 节拍，关闭弹窗即零唤醒。
+2. **局域网 UDP 发现自适应退避**：在 `packages/ypm_extensions_core/lib/connect/discovery.dart` 中，已连上设备或处于后台/最小化时，广播周期自动降频至 **20–30 秒**；打开 Connect 弹窗时仍立即 `sendProbeNow()` 保持 `<300ms` 秒发现。
+3. **窗口最小化 / 后台零重绘守卫**：监听 `AppLifecycleState.hidden / paused`，后台听歌时暂停歌词非当前行高斯模糊、频谱跳动与封面动效，切回前台瞬间恢复。
+4. **图片缓存上限与内存防膨胀**：在双端 `main.dart` 为 `PaintingBinding.instance.imageCache` 设定上限（桌面 120 张 / 120MB，Android 80 张 / 80MB），防止长歌单快速滚动后常驻内存持续爬升。
+5. **验收指标**：后台连续播放 10 分钟，对比优化前后的 CPU 占用、GPU 唤醒次数与内存峰值。
+
+### 10.4 Phase B：macOS 原生适配与 CI 自动构建检查（P0）
+目标：借助 GitHub Actions `macos-latest` 提前打通 macOS 编译打包与 macOS 15+ 局域网权限暗坑。
+
+1. **macOS 15+ 局域网 Connect 权限声明**：
+   - `apps/desktop/macos/Runner/Info.plist` 新增 `NSLocalNetworkUsageDescription` 与 `NSBonjourServices`（`_ypmconnect._tcp`）。
+   - `apps/desktop/macos/Runner/Release.entitlements` 补齐 `com.apple.security.network.server = true`。
+2. **macOS 并存隔离核查**：
+   - `apps/desktop/macos/Runner/Configs/AppInfo.xcconfig` 隔离 `PRODUCT_BUNDLE_IDENTIFIER` 为 `com.sw1m813.musicplayernext`、应用名 `MusicPlayerNext`。
+   - 核查桌面端 `AppState.supportDir()` 在 `Platform.isMacOS` 下使用 `~/Library/Application Support/MusicPlayerNext`。
+3. **CI 接入 `macos-latest` 构建**：
+   - `.github/workflows/ci.yml` 新增 `desktop-macos` job（执行 `flutter analyze`、`flutter test test/extensions`、`flutter build macos --release` 并上传 `.app` artifact）。
+   - 调整 Windows / Android CI job 优先运行 `flutter test test/extensions`，避免上游未改动的 POSIX 夹具导致 CI 误报。
+
+### 10.5 Phase C：上游 `v3.2.0` 插件新能力向后兼容（P1，按需开关）
+> **红线策略升级**：原约定为“零改动 `apps/*/lib/plugin/**`”。实施 Phase C 时调整为：**严禁破坏现有 3.1 插件 API，仅允许增量向后兼容扩展，且每个新接口必须补齐契约单测。**
+
+| 优先级 | 插件 / 宿主特性 | 设计说明 |
+| :--- | :--- | :--- |
+| **高优** | `followedArtists` 艺人接口双模式兼容 | 优先调用 `followedArtists`；旧版插件仅支持 `library({kind: "artists"})` 时自动回退，新老插件 100% 通吃 |
+| **高优** | `AudioStream.expiresAt` 自动续期 + 截断重试 | 播放地址过期或流被截短提前结束时，保留当前进度重新请求 `stream()` 续播一次 |
+| **中优** | 独立歌词插件选择 | 允许在设置中指定支持 `lyrics` 的插件作为全局独立歌词来源（与当前音源解耦） |
+| **低优（可选）** | `player: ["control"]` 插件控播权限 | 默认关闭、按插件独立授权/撤销；无外部桥接需求可延后 |
+
+### 10.6 可选附加项（后续版本按需合入）
+- **Android 应用内更新**（借鉴 `JMusic main` 分支）：检测 GitHub Release 新版本并应用内下载安装 APK。
+- **按一级文件夹听歌**（借鉴 `YesPlayMusic v3.2.0`）：在本地音乐库新增可开关的「文件夹」页签。
+- **Windows 单实例唤窗**：再次启动 `YesPlayMusic.exe` 时自动唤回已有窗口。

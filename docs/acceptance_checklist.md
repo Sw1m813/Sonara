@@ -11,6 +11,8 @@
 | **Windows 安装包（x64 Inno Setup）** | `MusicPlayerNext-1.0.0-rc.3-windows-x64-setup.exe`（`version: 3.1.1+3`，自动检测原地升级 + `profile=any` 防火墙放行 TCP `37421` / UDP `37422` / UDP `5353`） | **20.73 MB**（21,734,407 bytes） | `ae1f3ea93e444faad3d7f6e5347e67356dd181f0035ec8a8708dea744c72f909` | ✅ 编译成功（ISCC 6.7.3，exit 0） |
 | **Android Release APK（arm64-v8a）** | `MusicPlayerNext-android-arm64.apk`（沿用已验证 `3.1.2+3`，无需重编） | **40.47 MB**（42,431,244 bytes） | `82f5e45ffc76e28a8b98d2154ba4fcb7cb7408df1b56980909321fe9b8aac72c` | ✅ 已验证（exit 0） |
 
+> **真机联调确认（2026-12-20）**：`v1.0.0-rc.3` 双端（Windows `3.1.1+3` × Android `3.1.2+3`）局域网 Connect 自动发现、AirPlay 6 位 PIN 配对与跨端播放已实测跑通。下一版 `v1.1.0` 升级规划见 [yesplaymusic_jmusic_fork.md](file:///e:/Code/Music/yesplaymusic_jmusic_fork.md) 第 10 节。
+
 ---
 
 ## 二、自动化测试与静态分析结果
