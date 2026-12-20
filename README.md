@@ -1,7 +1,10 @@
 # MusicPlayerNext (`music-player-next`)
 
-> 跨设备 **Connect 无感接力** + **`.ypmtheme` 外观主题引擎** 增强版音乐播放器（Flutter 双端/三端同构 Monorepo，GPL-3.0）。  
-> A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo built on Flutter (GPL-3.0).
+> **上游原仓库 / Upstream Repositories**：基于 [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic)（`v3.1.1`，最后一个 Flutter 稳定版）与 [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic)（`v3.1.2`）构建，原项目版权归原作者所有。  
+> Built on [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic) (`v3.1.1`, last Flutter release) and [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic) (`v3.1.2`). All credit for the base players belongs to the original authors.
+
+跨设备 **Connect 无感接力** + **`.ypmtheme` 外观主题引擎** 增强版音乐播放器（Flutter 双端/三端同构 Monorepo，GPL-3.0）。  
+A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo built on Flutter (GPL-3.0).
 
 <p align="center">
   <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/music-player-next/releases">Releases</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./yesplaymusic_jmusic_fork.md">Roadmap (v2.2)</a>
