@@ -9,6 +9,7 @@ import 'package:yesplaymusic/music/source.dart';
 import 'package:yesplaymusic/plugin/plugin_source.dart';
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/updater.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 class _LyricsProvider extends Source {
   @override
@@ -156,5 +157,72 @@ void main() {
     expect(compareReleaseTags('v1.1.0-rc.1', 'v1.0.0-rc.3'), greaterThan(0));
     expect(compareReleaseTags('v1.1.0-rc.1', 'v1.1.0-rc.1'), 0);
     expect(compareReleaseTags('v1.0.0-rc.3', 'v1.1.0-rc.1'), lessThan(0));
+  });
+
+  test('RC2: Spotify Connect single active output intercepts playTrack and releases on switch back', () async {
+    final app = AppState();
+    try {
+      await app.connect.init();
+      const peer = PairedDeviceRecord(
+        deviceId: 'phone-1',
+        deviceName: 'My Phone',
+        hosts: ['192.168.1.20'],
+        port: 37421,
+        fingerprintSha256: 'def',
+        token: 'tok',
+        pairedAtMs: 1,
+      );
+
+      app.connect.debugSetClientConnection(true, peer);
+      expect(app.connect.isControllingRemote, isFalse);
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final remotePlaySnap = PlaybackSnapshot(
+        originDeviceId: peer.deviceId,
+        revision: 1,
+        timestampMs: now,
+        playing: true,
+        positionMs: 5000,
+        positionCapturedAtMs: now,
+        durationMs: 210000,
+        volume: 0.6,
+        muted: false,
+        shuffle: false,
+        repeatMode: ConnectRepeatMode.off,
+        currentTrack: const ConnectTrackRef(
+          title: 'Phone Song',
+          artist: 'Artist',
+          durationMs: 210000,
+        ),
+      );
+      await app.connect.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.stateUpdate,
+          id: 'st-1',
+          payload: {'snapshot': remotePlaySnap.toJson()},
+        ),
+        fromPeer: peer,
+      );
+      expect(app.connect.isControllingRemote, isTrue);
+      expect(app.connect.shouldShowRemotePlayer, isTrue);
+
+      app.playTrack(
+        const Track(
+          title: 'Picked On PC',
+          artist: 'Artist',
+          album: 'Album',
+          cover: '',
+          seconds: 190,
+        ),
+      );
+      expect(app.playing, isFalse);
+      expect(app.connect.remoteTrack?.title, 'Picked On PC');
+
+      app.connect.switchOutputToThisDevice();
+      expect(app.connect.isControllingRemote, isFalse);
+      expect(forkReleaseTag, 'v1.1.0-rc.2');
+    } finally {
+      app.dispose();
+    }
   });
 }

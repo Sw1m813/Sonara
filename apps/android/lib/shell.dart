@@ -333,62 +333,77 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     final insets = MediaQuery.paddingOf(context);
     // Space the keyboard covers, so the page stays fully visible above it
     final ime = MediaQuery.viewInsetsOf(context).bottom;
-    const navH = MobileNavBar.height;
-    final barH = app.hasQueue ? MobileMiniPlayer.height : 0.0;
-    final chrome = navH + insets.bottom + barH;
-    return Container(
-      color: P.ground,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Padding(
-              // Below the status bar, above the bars - or above the keyboard,
-              // which covers them while typing.
-              padding: EdgeInsets.only(
-                top: insets.top,
-                bottom: ime > chrome ? ime : chrome,
+    return ListenableBuilder(
+      listenable: app.connect,
+      builder: (context, _) {
+        const navH = MobileNavBar.height;
+        final showBanner = app.connect.isControllingRemote;
+        final bannerH = showBanner ? 32.0 : 0.0;
+        final showMini = app.hasQueue || app.connect.shouldShowRemotePlayer;
+        final barH = showMini ? MobileMiniPlayer.height : 0.0;
+        final chrome = navH + insets.bottom + bannerH + barH;
+        return Container(
+          color: P.ground,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Padding(
+                  // Below the status bar, above the bars - or above the keyboard,
+                  // which covers them while typing.
+                  padding: EdgeInsets.only(
+                    top: insets.top,
+                    bottom: ime > chrome ? ime : chrome,
+                  ),
+                  child: NotificationListener<ScrollStartNotification>(
+                    // Dragging the page while typing puts the keyboard away, like a phone app
+                    onNotification: (n) {
+                      if (n.dragDetails != null) {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                      }
+                      return false;
+                    },
+                    child: const RepaintBoundary(child: PageHost()),
+                  ),
+                ),
               ),
-              child: NotificationListener<ScrollStartNotification>(
-                // Dragging the page while typing puts the keyboard away, like a phone app
-                onNotification: (n) {
-                  if (n.dragDetails != null) {
-                    FocusManager.instance.primaryFocus?.unfocus();
-                  }
-                  return false;
-                },
-                child: const RepaintBoundary(child: PageHost()),
+              if (showMini)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: navH + insets.bottom + bannerH,
+                  child: const TipScope(
+                    child: RepaintBoundary(child: MobileMiniPlayer()),
+                  ),
+                ),
+              if (showBanner)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: navH + insets.bottom,
+                  child: ConnectActiveBanner(app: app),
+                ),
+              // Bars stay at the bottom, so the keyboard covers them while typing
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: MobileNavBar(bottomInset: insets.bottom),
               ),
-            ),
-          ),
-          if (app.hasQueue)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: navH + insets.bottom,
-              child: const TipScope(
-                child: RepaintBoundary(child: MobileMiniPlayer()),
+              Positioned.fill(child: NowPlayingHost(controller: _npController)),
+              const Positioned.fill(child: PluginDialogLayer()),
+              const Positioned.fill(child: SignInPromptLayer()),
+              Positioned.fill(child: ConnectPinPromptOverlay(connect: app.connect)),
+              Positioned(
+                left: 0,
+                right: 0,
+                // Above the player bar, or above Now Playing's controls when it is open
+                bottom: app.npOpen ? 176 : chrome + 12,
+                child: const ToastView(),
               ),
-            ),
-          // Bars stay at the bottom, so the keyboard covers them while typing
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: MobileNavBar(bottomInset: insets.bottom),
+            ],
           ),
-          Positioned.fill(child: NowPlayingHost(controller: _npController)),
-          const Positioned.fill(child: PluginDialogLayer()),
-          const Positioned.fill(child: SignInPromptLayer()),
-          Positioned.fill(child: ConnectPinPromptOverlay(connect: app.connect)),
-          Positioned(
-            left: 0,
-            right: 0,
-            // Above the player bar, or above Now Playing's controls when it is open
-            bottom: app.npOpen ? 176 : chrome + 12,
-            child: const ToastView(),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -1963,11 +1978,19 @@ class _MobileNavBarState extends State<MobileNavBar>
     }
     // The icon only turns light once the pill has arrived under it
     final landed = !_c.isAnimating;
-    return Container(
+    final useBlur =
+        !activeTheme.isDefault &&
+        !activeTheme.reducedBlurMode &&
+        !appRenderPaused &&
+        activeTheme.glassBlur > 0.1;
+    final barBg = useBlur
+        ? P.ground.withValues(alpha: activeTheme.glassOpacity.clamp(0.72, 1.0))
+        : P.ground;
+    final navBody = Container(
       height: MobileNavBar.height + widget.bottomInset,
       padding: EdgeInsets.only(bottom: widget.bottomInset),
       decoration: BoxDecoration(
-        color: P.ground,
+        color: barBg,
         border: Border(top: BorderSide(color: P.line)),
       ),
       child: LayoutBuilder(
@@ -2011,6 +2034,16 @@ class _MobileNavBarState extends State<MobileNavBar>
             ],
           );
         },
+      ),
+    );
+    if (!useBlur) return navBody;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(
+          sigmaX: activeTheme.glassBlur,
+          sigmaY: activeTheme.glassBlur,
+        ),
+        child: navBody,
       ),
     );
   }
@@ -2102,109 +2135,185 @@ class MobileMiniPlayer extends StatelessWidget {
         ),
       ),
     );
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: P.floating,
-        border: Border(top: BorderSide(color: P.line)),
-      ),
-      child: Stack(
-        children: [
-          // Played part of the current song, as a thin line along the top edge
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            child: SizedBox(
-              height: 2,
-              child: ValueListenableBuilder<double>(
-                valueListenable: app.pos,
-                builder: (context, _, _) => LayoutBuilder(
-                  builder: (context, box) => Stack(
+    return ListenableBuilder(
+      listenable: app.connect,
+      builder: (context, _) {
+        final c = app.connect;
+        final isRemote = c.shouldShowRemotePlayer;
+        final rt = c.remoteTrack;
+        final title = isRemote && rt != null ? rt.title : t.title;
+        final subtitle = isRemote && rt != null
+            ? '${c.remoteDeviceLabel} · ${rt.artist}'
+            : t.artist;
+        final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
+        final isPlaying = isRemote ? c.remotePlaying : app.playing;
+        final useBlur =
+            !activeTheme.isDefault &&
+            !activeTheme.reducedBlurMode &&
+            !appRenderPaused &&
+            activeTheme.glassBlur > 0.1;
+        final barBg = useBlur
+            ? P.floating.withValues(
+                alpha: activeTheme.glassOpacity.clamp(0.72, 1.0),
+              )
+            : P.floating;
+        final coverR = activeTheme.isDefault
+            ? 12.0
+            : (activeTheme.radiusMd * 0.85).clamp(4.0, 16.0);
+        final bar = Container(
+          height: height,
+          decoration: BoxDecoration(
+            color: barBg,
+            border: Border(top: BorderSide(color: P.line)),
+          ),
+          child: Stack(
+            children: [
+              // Played part of the current song, as a thin line along the top edge
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: SizedBox(
+                  height: 2,
+                  child: isRemote
+                      ? LayoutBuilder(
+                          builder: (context, box) => Stack(
+                            children: [
+                              Positioned.fill(child: ColoredBox(color: P.hover)),
+                              Positioned(
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: box.maxWidth * c.remoteProgress,
+                                child: ColoredBox(color: accent),
+                              ),
+                            ],
+                          ),
+                        )
+                      : ValueListenableBuilder<double>(
+                          valueListenable: app.pos,
+                          builder: (context, _, _) => LayoutBuilder(
+                            builder: (context, box) => Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: ColoredBox(color: P.hover),
+                                ),
+                                Positioned(
+                                  left: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  width:
+                                      box.maxWidth *
+                                      app.progress.clamp(0.0, 1.0),
+                                  child: ColoredBox(color: accent),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+              Positioned.fill(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 4, right: 4, top: 2),
+                  child: Row(
                     children: [
-                      Positioned.fill(child: ColoredBox(color: P.hover)),
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: box.maxWidth * app.progress.clamp(0.0, 1.0),
-                        child: ColoredBox(color: accent),
+                      Expanded(
+                        child: Tap(
+                          key: const ValueKey('mmini-now'),
+                          tip: l.miniOpenNowPlaying,
+                          onTap: () => app.openNowPlaying(),
+                          onMenu: isRemote
+                              ? null
+                              : (p) =>
+                                    showMenu(context, p, trackMenu(context, t)),
+                          builder: (_, h, p) => Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Row(
+                              children: [
+                                Cover(coverId, w: 44, h: 44, r: coverR),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      tx(title, 14, w: w700, c: P.ink),
+                                      const SizedBox(height: 3),
+                                      tx(
+                                        subtitle,
+                                        12,
+                                        w: w500,
+                                        c: isRemote ? accent : P.muted,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      ctl(
+                        'previous',
+                        22,
+                        l.actionPrev,
+                        isRemote ? c.remotePrev : app.prev,
+                      ),
+                      ctl(
+                        isPlaying ? 'pause' : 'play',
+                        28,
+                        isPlaying ? l.actionPause : l.actionPlay,
+                        isRemote ? c.remoteTogglePlay : app.togglePlay,
+                      ),
+                      ctl(
+                        'next',
+                        22,
+                        l.actionNext,
+                        isRemote ? c.remoteNext : app.next,
+                      ),
+                      Tap(
+                        key: const ValueKey('mmini-connect'),
+                        tip: 'Connect 设备接力与遥控',
+                        onTap: () => showConnectModal(context, app),
+                        builder: (_, h, p) => SizedBox(
+                          width: 40,
+                          height: 44,
+                          child: Center(
+                            child: PressScale(
+                              pressed: p,
+                              down: 0.86,
+                              child: ConnectGlyph(
+                                size: 18,
+                                color: c.isControllingRemote
+                                    ? accent
+                                    : (c.isAnyPeerConnected
+                                          ? accent.withValues(alpha: 0.65)
+                                          : P.muted),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.only(left: 4, right: 4, top: 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Tap(
-                      key: const ValueKey('mmini-now'),
-                      tip: l.miniOpenNowPlaying,
-                      onTap: () => app.openNowPlaying(),
-                      onMenu: (p) =>
-                          showMenu(context, p, trackMenu(context, t)),
-                      builder: (_, h, p) => Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Row(
-                          children: [
-                            Cover(t.cover, w: 44, h: 44, r: 12),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  tx(t.title, 14, w: w700, c: P.ink),
-                                  const SizedBox(height: 3),
-                                  tx(t.artist, 12, w: w500, c: P.muted),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  ctl('previous', 22, l.actionPrev, app.prev),
-                  ctl(
-                    app.playing ? 'pause' : 'play',
-                    28,
-                    app.playing ? l.actionPause : l.actionPlay,
-                    app.togglePlay,
-                  ),
-                  ctl('next', 22, l.actionNext, app.next),
-                  Tap(
-                    key: const ValueKey('mmini-connect'),
-                    tip: 'Connect 设备接力与遥控',
-                    onTap: () => showConnectModal(context, app),
-                    builder: (_, h, p) => SizedBox(
-                      width: 40,
-                      height: 44,
-                      child: Center(
-                        child: PressScale(
-                          pressed: p,
-                          down: 0.86,
-                          child: ConnectGlyph(
-                            size: 18,
-                            color: app.connect.isAnyPeerConnected
-                                ? accent
-                                : P.muted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+        );
+        if (!useBlur) return bar;
+        return ClipRect(
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(
+              sigmaX: activeTheme.glassBlur,
+              sigmaY: activeTheme.glassBlur,
             ),
+            child: bar,
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

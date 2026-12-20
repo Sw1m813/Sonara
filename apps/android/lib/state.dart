@@ -3873,6 +3873,10 @@ class AppState extends ChangeNotifier {
 
   /// Plays a song: jumps to it if it's in the queue, otherwise inserts it after the current one.
   void playTrack(Track t) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      unawaited(connect.playTrackOnRemote(t));
+      return;
+    }
     checkLiked([t]);
     _skipUnavailableOnLoad = false;
     _unavailableLoadFailures = 0;
@@ -3920,6 +3924,10 @@ class AppState extends ChangeNotifier {
     bool? shuffled,
   }) {
     if (ts.isEmpty) return;
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      unawaited(connect.playListOnRemote(ts, start: start, shuffled: shuffled));
+      return;
+    }
     _skipUnavailableOnLoad = true;
     _unavailableLoadFailures = 0;
     queueFrom = from;
@@ -3947,6 +3955,10 @@ class AppState extends ChangeNotifier {
   }
 
   void playQueueAt(int i) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remotePlayQueueAt(i);
+      return;
+    }
     if (queue.isEmpty) return;
     _skipUnavailableOnLoad = false;
     _unavailableLoadFailures = 0;
@@ -5240,7 +5252,7 @@ class AppState extends ChangeNotifier {
       setCacheDir(defaultCacheRoot(), caseInsensitive: caseInsensitive);
 
   /// 'system' (default), 'light' or 'dark'; picked in Settings → Appearance.
-  String _themeMode = (_prefs()['theme'] as String?) ?? 'system';
+  String _themeMode = (_prefs()['theme'] as String?) ?? 'dark';
   String get themeMode => _themeMode;
 
   /// The OS light or dark setting, so "system" can follow it.

@@ -9,6 +9,7 @@ import 'package:yesplaymusic/music/source.dart';
 import 'package:yesplaymusic/plugin/plugin_source.dart';
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/updater.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 class _LyricsProvider extends Source {
   @override
@@ -149,5 +150,107 @@ void main() {
     expect(compareReleaseTags('v1.1.0-rc.1', 'v1.0.0-rc.3'), greaterThan(0));
     expect(compareReleaseTags('v1.1.0-rc.1', 'v1.1.0-rc.1'), 0);
     expect(compareReleaseTags('v1.0.0-rc.3', 'v1.1.0-rc.1'), lessThan(0));
+  });
+
+  test('RC2: Android volume key only intercepts remote when peer is active output and local is paused', () async {
+    final app = AppState();
+    try {
+      await app.connect.init();
+      const peer = PairedDeviceRecord(
+        deviceId: 'pc-1',
+        deviceName: 'My PC',
+        hosts: ['192.168.1.10'],
+        port: 37421,
+        fingerprintSha256: 'abc',
+        token: 'tok',
+        pairedAtMs: 1,
+      );
+
+      // Connected in background with NO active remote playback -> MUST keep local volume keys.
+      app.connect.debugSetClientConnection(true, peer);
+      expect(app.connect.isControllingRemote, isFalse);
+      expect(app.connect.shouldInterceptAndroidVolume, isFalse);
+
+      // Remote starts playing while phone is paused -> phone becomes remote controller & intercepts volume.
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final remotePlaySnap = PlaybackSnapshot(
+        originDeviceId: peer.deviceId,
+        revision: 1,
+        timestampMs: now,
+        playing: true,
+        positionMs: 10000,
+        positionCapturedAtMs: now,
+        durationMs: 200000,
+        volume: 0.4,
+        muted: false,
+        shuffle: false,
+        repeatMode: ConnectRepeatMode.off,
+        currentTrack: const ConnectTrackRef(
+          title: 'Remote Song',
+          artist: 'Artist',
+          durationMs: 200000,
+        ),
+      );
+      await app.connect.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.stateUpdate,
+          id: 'st-1',
+          payload: {'snapshot': remotePlaySnap.toJson()},
+        ),
+        fromPeer: peer,
+      );
+      expect(app.connect.isControllingRemote, isTrue);
+      expect(app.connect.shouldShowRemotePlayer, isTrue);
+      expect(app.connect.shouldInterceptAndroidVolume, isTrue);
+
+      // Selecting a track while controlling remote MUST NOT start local playback.
+      app.playTrack(
+        const Track(
+          title: 'Picked On Phone',
+          artist: 'Artist',
+          album: 'Album',
+          cover: '',
+          seconds: 180,
+        ),
+      );
+      expect(app.playing, isFalse);
+      expect(app.connect.remoteTrack?.title, 'Picked On Phone');
+
+      // Switching back to this device immediately releases Android hardware volume keys.
+      app.connect.switchOutputToThisDevice();
+      expect(app.connect.isControllingRemote, isFalse);
+      expect(app.connect.shouldInterceptAndroidVolume, isFalse);
+
+      // Even if remote is connected again and sends a stale playing snapshot while local is playing,
+      // local playback stays active and hardware volume stays local.
+      app.update(() => app.playing = true);
+      final staleSnap = remotePlaySnap.copyWith(
+        revision: 2,
+        timestampMs: now - 5000,
+      );
+      await app.connect.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.stateUpdate,
+          id: 'st-2',
+          payload: {'snapshot': staleSnap.toJson()},
+        ),
+        fromPeer: peer,
+      );
+      expect(app.connect.isControllingRemote, isFalse);
+      expect(app.connect.shouldInterceptAndroidVolume, isFalse);
+    } finally {
+      app.dispose();
+    }
+  });
+
+  test('RC2: Android defaults to dark theme parity and tracks v1.1.0-rc.2', () {
+    final app = AppState();
+    try {
+      expect(app.themeMode, 'dark');
+      expect(app.isDark, isTrue);
+      expect(forkReleaseTag, 'v1.1.0-rc.2');
+    } finally {
+      app.dispose();
+    }
   });
 }

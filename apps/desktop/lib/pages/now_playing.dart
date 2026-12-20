@@ -25,138 +25,154 @@ class NowPlayingPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    final t = app.track;
-    final mv = t.mv;
-    final noLyrics = !app.hasLyrics && !app.lyricsLoading && !mv;
+    return ListenableBuilder(
+      listenable: app.connect,
+      builder: (context, _) {
+        final c = app.connect;
+        final isRemote = c.shouldShowRemotePlayer;
+        final rt = c.remoteTrack;
+        final t = isRemote && rt != null
+            ? Track(
+                title: rt.title,
+                artist: rt.artist,
+                album: rt.album,
+                cover: rt.coverUrl,
+                seconds: (rt.durationMs / 1000).round(),
+              )
+            : app.track;
+        final mv = !isRemote && t.mv;
+        final noLyrics = !isRemote && !app.hasLyrics && !app.lyricsLoading && !mv;
 
-    // When the source can't give similar songs (e.g. local music) this tab doesn't exist; stay on the queue
-    var tab = app.npTab;
-    if (tab == NpTab.similar && !app.canSimilar) tab = NpTab.queue;
-    if (tab == NpTab.comments && !app.canComments) tab = NpTab.queue;
-    if (mv && tab == NpTab.lyrics) tab = NpTab.queue;
-    final big = tab == NpTab.lyrics && noLyrics;
+        // When the source can't give similar songs (e.g. local music) this tab doesn't exist; stay on the queue
+        var tab = isRemote ? NpTab.lyrics : app.npTab;
+        if (tab == NpTab.similar && !app.canSimilar) tab = NpTab.queue;
+        if (tab == NpTab.comments && !app.canComments) tab = NpTab.queue;
+        if (mv && tab == NpTab.lyrics) tab = NpTab.queue;
+        final big = isRemote || (tab == NpTab.lyrics && noLyrics);
 
-    // Only switch the content below; the song info above isn't part of the switch, so two copies don't overlap and flicker
-    final Widget body;
-    if (big) {
-      body = _BigInfo(key: ValueKey('big-${t.key}'), track: t);
-    } else if (tab == NpTab.lyrics) {
-      body = const Padding(
-        key: ValueKey('lyrics'),
-        padding: EdgeInsets.only(top: 232),
-        // Keep lyric line motion repaint inside the lyrics viewport.
-        child: RepaintBoundary(child: _Lyrics()),
-      );
-    } else if (tab == NpTab.comments) {
-      body = Padding(
-        key: ValueKey('comments-${t.key}'),
-        padding: const EdgeInsets.only(top: 228),
-        child: CommentsPanel(track: t),
-      );
-    } else if (tab == NpTab.similar) {
-      final list = app.similarTo(t);
-      body = Padding(
-        key: const ValueKey('similar'),
-        padding: const EdgeInsets.only(top: 228),
-        child: _NpList(
-          label: context.l10n.npSimilarTo(t.title),
-          items: list ?? const [],
-          empty: list == null
-              ? context.l10n.stateLoading
-              : context.l10n.npNoSimilar,
-          showDur: true,
-          onTap: (i) => app.playTrack(list![i]),
-        ),
-      );
-    } else {
-      body = Padding(
-        key: const ValueKey('queue'),
-        padding: const EdgeInsets.only(top: 228),
-        child: _NpList(
-          label: context.l10n.npUpNext,
-          items: app.upNext,
-          empty: context.l10n.npQueueEmpty,
-          showDur: !mv,
-          onTap: (i) => app.playQueueAt(app.index + 1 + i),
-        ),
-      );
-    }
-    final left = Stack(
-      fit: StackFit.expand,
-      children: [
-        AnimatedOpacity(
-          opacity: big ? 0 : 1,
-          duration: const Duration(milliseconds: 200),
-          child: IgnorePointer(
-            ignoring: big,
-            child: Stack(children: [_TrackInfo(track: t)]),
-          ),
-        ),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
-          // Fade the old out before fading the new in, so the two never overlap semi-transparently
-          switchInCurve: const Interval(0.4, 1, curve: Curves.easeOutCubic),
-          switchOutCurve: const Interval(0.4, 1, curve: Curves.easeInCubic),
-          transitionBuilder: (c, a) => FadeTransition(opacity: a, child: c),
-          layoutBuilder: (cur, prev) =>
-              Stack(fit: StackFit.expand, children: [...prev, ?cur]),
-          child: body,
-        ),
-      ],
-    );
+        // Only switch the content below; the song info above isn't part of the switch, so two copies don't overlap and flicker
+        final Widget body;
+        if (big) {
+          body = _BigInfo(key: ValueKey('big-${t.key}'), track: t);
+        } else if (tab == NpTab.lyrics) {
+          body = const Padding(
+            key: ValueKey('lyrics'),
+            padding: EdgeInsets.only(top: 232),
+            // Keep lyric line motion repaint inside the lyrics viewport.
+            child: RepaintBoundary(child: _Lyrics()),
+          );
+        } else if (tab == NpTab.comments) {
+          body = Padding(
+            key: ValueKey('comments-${t.key}'),
+            padding: const EdgeInsets.only(top: 228),
+            child: CommentsPanel(track: t),
+          );
+        } else if (tab == NpTab.similar) {
+          final list = app.similarTo(t);
+          body = Padding(
+            key: const ValueKey('similar'),
+            padding: const EdgeInsets.only(top: 228),
+            child: _NpList(
+              label: context.l10n.npSimilarTo(t.title),
+              items: list ?? const [],
+              empty: list == null
+                  ? context.l10n.stateLoading
+                  : context.l10n.npNoSimilar,
+              showDur: true,
+              onTap: (i) => app.playTrack(list![i]),
+            ),
+          );
+        } else {
+          body = Padding(
+            key: const ValueKey('queue'),
+            padding: const EdgeInsets.only(top: 228),
+            child: _NpList(
+              label: context.l10n.npUpNext,
+              items: app.upNext,
+              empty: context.l10n.npQueueEmpty,
+              showDur: !mv,
+              onTap: (i) => app.playQueueAt(app.index + 1 + i),
+            ),
+          );
+        }
+        final left = Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedOpacity(
+              opacity: big ? 0 : 1,
+              duration: const Duration(milliseconds: 200),
+              child: IgnorePointer(
+                ignoring: big,
+                child: Stack(children: [_TrackInfo(track: t)]),
+              ),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 260),
+              // Fade the old out before fading the new in, so the two never overlap semi-transparently
+              switchInCurve: const Interval(0.4, 1, curve: Curves.easeOutCubic),
+              switchOutCurve: const Interval(0.4, 1, curve: Curves.easeInCubic),
+              transitionBuilder: (c, a) => FadeTransition(opacity: a, child: c),
+              layoutBuilder: (cur, prev) =>
+                  Stack(fit: StackFit.expand, children: [...prev, ?cur]),
+              child: body,
+            ),
+          ],
+        );
 
-    // The background always uses the current song cover's dominant color (CoverTone transitions smoothly on song change)
-    return CoverTone(
-      coverId: t.cover,
-      // Same as Rewind's Library Stack background: straight RGB from the
-      // color on screen, 1.2s, ease-in-ease-out (Curves.easeInOut is the
-      // same cubic as CAMediaTimingFunction.easeInEaseOut)
-      duration: const Duration(milliseconds: 1200),
-      curve: Curves.easeInOut,
-      builder: (context, pal) => ColoredBox(
-        color: activeTheme.isDefault
-            ? pal.deep
-            : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
-                  pal.deep),
-        child: ClipRect(
-          child: LayoutBuilder(
-            builder: (context, box) => Stack(
-              children: [
-                // Tilted cover / MV on the right (scales with the window, stays out of the lyrics area on the left, vertically centered)
-                _Art(
-                  track: t,
-                  playing: app.playing,
-                  back: app.skippedBack,
-                  stageSize: box.biggest,
+        // The background always uses the current song cover's dominant color (CoverTone transitions smoothly on song change)
+        return CoverTone(
+          coverId: t.cover,
+          // Same as Rewind's Library Stack background: straight RGB from the
+          // color on screen, 1.2s, ease-in-ease-out (Curves.easeInOut is the
+          // same cubic as CAMediaTimingFunction.easeInEaseOut)
+          duration: const Duration(milliseconds: 1200),
+          curve: Curves.easeInOut,
+          builder: (context, pal) => ColoredBox(
+            color: activeTheme.isDefault
+                ? pal.deep
+                : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
+                      pal.deep),
+            child: ClipRect(
+              child: LayoutBuilder(
+                builder: (context, box) => Stack(
+                  children: [
+                    // Tilted cover / MV on the right (scales with the window, stays out of the lyrics area on the left, vertically centered)
+                    _Art(
+                      track: t,
+                      playing: isRemote ? c.remotePlaying : app.playing,
+                      back: isRemote ? false : app.skippedBack,
+                      stageSize: box.biggest,
+                    ),
+                    // The title bar area at the top can drag the window (beneath _TopBar so buttons stay clickable)
+                    const Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: 80,
+                      child: DragWindow(),
+                    ),
+                    Positioned(
+                      left: 40,
+                      top: 0,
+                      bottom: 110,
+                      width: 780,
+                      child: left,
+                    ),
+                    const _TopBar(),
+                    const Positioned(
+                      left: 40,
+                      right: 40,
+                      bottom: 32,
+                      height: 240,
+                      child: TipScope(child: _BottomBar()),
+                    ),
+                  ],
                 ),
-                // The title bar area at the top can drag the window (beneath _TopBar so buttons stay clickable)
-                const Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: 80,
-                  child: DragWindow(),
-                ),
-                Positioned(
-                  left: 40,
-                  top: 0,
-                  bottom: 110,
-                  width: 780,
-                  child: left,
-                ),
-                const _TopBar(),
-                const Positioned(
-                  left: 40,
-                  right: 40,
-                  bottom: 32,
-                  height: 240,
-                  child: TipScope(child: _BottomBar()),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -1309,6 +1325,9 @@ class _WhiteControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final c = app.connect;
+    final isRemote = c.shouldShowRemotePlayer;
+    final isPlaying = isRemote ? c.remotePlaying : app.playing;
     Widget b(
       String icon,
       String tip,
@@ -1347,15 +1366,27 @@ class _WhiteControls extends StatelessWidget {
       decoration: squircle(24, color: white),
       child: Row(
         children: [
-          b('previous', context.l10n.actionPrev, 28, 58, app.prev),
           b(
-            app.playing ? 'pause' : 'play',
-            app.playing ? context.l10n.actionPause : context.l10n.actionPlay,
+            'previous',
+            context.l10n.actionPrev,
+            28,
+            58,
+            isRemote ? c.remotePrev : app.prev,
+          ),
+          b(
+            isPlaying ? 'pause' : 'play',
+            isPlaying ? context.l10n.actionPause : context.l10n.actionPlay,
             36,
             58,
-            app.togglePlay,
+            isRemote ? c.remoteTogglePlay : app.togglePlay,
           ),
-          b('next', context.l10n.actionNext, 28, 58, app.next),
+          b(
+            'next',
+            context.l10n.actionNext,
+            28,
+            58,
+            isRemote ? c.remoteNext : app.next,
+          ),
         ],
       ),
     );
@@ -1368,6 +1399,80 @@ class _Progress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final c = app.connect;
+    if (c.shouldShowRemotePlayer) {
+      return SizedBox(
+        height: 72,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final w = box.maxWidth;
+            final prog = c.remoteProgress;
+            final duration = c.remoteDurationSec;
+            Widget labels(Color col) => Stack(
+              children: [
+                Positioned(
+                  left: 25,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: tx(fmtTime(c.remotePositionSec), 14, w: w700, c: col, tnum: true),
+                  ),
+                ),
+                Positioned(
+                  right: 24,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: tx(fmtTime(duration), 14, w: w700, c: col, tnum: true),
+                  ),
+                ),
+              ],
+            );
+            return Scrubber(
+              onChanged: (_) {},
+              onCommit: (at) {
+                if (duration > 0) c.remoteSeek(at * duration);
+              },
+              builder: (_, at, dragging) {
+                final shownProg = dragging && at != null ? at : prog;
+                return ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(24),
+                  child: Container(
+                    color: ba(0.22),
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: w * shownProg,
+                          child: Container(color: white),
+                        ),
+                        Positioned.fill(child: labels(white)),
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: w * shownProg,
+                          child: ClipRect(
+                            child: OverflowBox(
+                              alignment: Alignment.centerLeft,
+                              minWidth: w,
+                              maxWidth: w,
+                              child: labels(darkInk),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      );
+    }
     return SizedBox(
       height: 72,
       child: LayoutBuilder(

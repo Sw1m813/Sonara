@@ -14,7 +14,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" />
   <img alt="Flutter 3.50.1" src="https://img.shields.io/badge/Flutter-3.50.1-02569B.svg?logo=flutter&logoColor=white" />
   <img alt="Dart 3.14.0" src="https://img.shields.io/badge/Dart-3.14.0-0175C2.svg?logo=dart&logoColor=white" />
-  <img alt="Latest Pre-release" src="https://img.shields.io/badge/pre--release-v1.1.0--rc.1-orange.svg" />
+  <img alt="Latest Pre-release" src="https://img.shields.io/badge/pre--release-v1.1.0--rc.2-orange.svg" />
 </p>
 
 ---
@@ -22,7 +22,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 ## 简体中文
 
 > **说明**：`music-player-next` / `MusicPlayerNext` 为当前开发阶段临时名称，正式品牌名与 Logo 确定后再统一替换。  
-> **最新测试版**：[`v1.1.0-rc.1`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.1)（含低功耗优化、macOS CI、上游 `v3.2` 插件增量兼容、按文件夹听歌、Windows 单实例唤醒与 Android 应用内更新器）。
+> **最新测试版**：[`v1.1.0-rc.2`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.2)（完整 Spotify Connect 单一活跃输出交互、修复安卓物理音量键误控电脑、双端主题与毛玻璃视觉拉齐、清理残留主页/仓库链接）。
 
 ### 核心特性
 
@@ -49,9 +49,9 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 
 ### 下载与安装
 
-前往 [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.1) 下载对应安装包：
+前往 [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.2) 下载对应安装包：
 
-- **Windows (x64)**：`MusicPlayerNext-1.1.0-rc.1-windows-x64-setup.exe`
+- **Windows (x64)**：`MusicPlayerNext-1.1.0-rc.2-windows-x64-setup.exe`
   - 首次运行完整安装；后续升级运行会自动跳过许可/目录/任务页直接原地覆盖升级，保留全部设置、已配对设备与主题。
   - 自动添加 Windows 防火墙入站放行规则（`profile=any`：TCP `37421`、UDP `37422`、UDP `5353`），卸载时自动清理。
 - **Android (arm64-v8a)**：`MusicPlayerNext-android-arm64.apk`
@@ -118,7 +118,7 @@ flutter build apk --release
 ## English
 
 > **Note**: `music-player-next` / `MusicPlayerNext` is a temporary repository/project name until final branding and logo are settled.  
-> **Latest Pre-release**: [`v1.1.0-rc.1`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.1) — adds power optimizations, macOS CI, additive `v3.2` plugin compatibility, local folder playback, Windows single-instance wake, and an Android in-app updater.
+> **Latest Pre-release**: [`v1.1.0-rc.2`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.2) — full Spotify Connect single-active-output UX, Android volume key fix, desktop/mobile theme parity, and cleaned app branding/links.
 
 ### Features
 
@@ -145,9 +145,9 @@ flutter build apk --release
 
 ### Download & Install
 
-Grab builds from [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.1):
+Grab builds from [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.2):
 
-- **Windows (x64)**: `MusicPlayerNext-1.1.0-rc.1-windows-x64-setup.exe`
+- **Windows (x64)**: `MusicPlayerNext-1.1.0-rc.2-windows-x64-setup.exe`
   - Auto-detects existing installations and performs an in-place upgrade (preserving settings, paired devices, and themes).
   - Automatically configures Windows Firewall inbound rules (`profile=any`: TCP `37421`, UDP `37422`, UDP `5353`) and removes them on uninstall.
 - **Android (arm64-v8a)**: `MusicPlayerNext-android-arm64.apk`

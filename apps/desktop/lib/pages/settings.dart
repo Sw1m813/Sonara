@@ -1027,7 +1027,7 @@ class _AboutTab extends StatelessWidget {
           children: [
             Image.asset('assets/app_icon.png', width: 96, height: 96),
             const SizedBox(height: 12),
-            tx('YesPlayMusic', 24, w: w800, f: F.wide),
+            tx('MusicPlayerNext', 24, w: w800, f: F.wide),
             const SizedBox(height: 40),
             const SizedBox(width: 512, child: _About()),
           ],
@@ -1075,7 +1075,7 @@ class _About extends StatelessWidget {
         builder: (context, _) => Column(
           children: [
             _line(
-              l.aboutVersion(appVersion),
+              '${l.aboutVersion(appVersion)} · $forkReleaseTag',
               u.latest != null
                   ? Btn(
                       label: l.aboutDownloadVersion(u.latest!),
@@ -1545,7 +1545,7 @@ class _ClearCacheDialogBodyState extends State<_ClearCacheDialogBody> {
 // ───────────── Plugin settings page (Sketch final "v31 / 设置 · 插件（卡片）") ─────────────
 
 const _docsUrl =
-    'https://github.com/qier222/YesPlayMusic/blob/main/docs/plugins.md';
+    'https://github.com/Sw1m813/music-player-next/blob/main/apps/desktop/docs/plugins.md';
 const _findPluginsUrl =
     'https://github.com/search?q=topic%3Ayesplaymusic-plugin&type=repositories';
 

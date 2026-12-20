@@ -68,6 +68,154 @@ class _ConnectGlyphPainter extends CustomPainter {
   bool shouldRepaint(_ConnectGlyphPainter old) => old.color != color;
 }
 
+/// Spotify Connect-style active remote output strip shown while controlling another device.
+class ConnectActiveBanner extends StatelessWidget {
+  const ConnectActiveBanner({
+    super.key,
+    required this.app,
+    this.floating = false,
+  });
+
+  final AppState app;
+  final bool floating;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = app.connect;
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) {
+        if (!c.isControllingRemote) return const SizedBox.shrink();
+        final label = c.remotePlaying
+            ? '正在「${c.remoteDeviceLabel}」上播放'
+            : '已连接至「${c.remoteDeviceLabel}」';
+        final onAccent = accent.computeLuminance() > 0.45
+            ? const Color(0xFF0B0B0D)
+            : const Color(0xFFFFFFFF);
+        final bar = Container(
+          height: floating ? 30 : 32,
+          padding: EdgeInsets.symmetric(horizontal: floating ? 12 : 14),
+          decoration: floating
+              ? squircle(
+                  15,
+                  color: accent,
+                  shadows: [
+                    BoxShadow(
+                      color: const Color(0x40000000),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                )
+              : BoxDecoration(color: accent),
+          child: Row(
+            mainAxisSize: floating ? MainAxisSize.min : MainAxisSize.max,
+            children: [
+              ConnectGlyph(size: 14, color: onAccent),
+              const SizedBox(width: 8),
+              if (floating)
+                Flexible(
+                  child: tx(label, 12, w: w700, c: onAccent, lines: 1),
+                )
+              else
+                Expanded(
+                  child: tx(label, 12, w: w700, c: onAccent, lines: 1),
+                ),
+              const SizedBox(width: 10),
+              Tap(
+                tip: '切回本机播放',
+                onTap: () => c.switchOutputToThisDevice(),
+                builder: (_, h, p) => Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: squircle(
+                    8,
+                    color: onAccent.withValues(alpha: h || p ? 0.24 : 0.14),
+                  ),
+                  child: tx('切回本机', 11, w: w700, c: onAccent),
+                ),
+              ),
+            ],
+          ),
+        );
+        return Tap(
+          tip: '切换输出设备',
+          onTap: () => showConnectModal(context, app),
+          builder: (_, _, _) => bar,
+        );
+      },
+    );
+  }
+}
+
+/// Pure-widgets draggable horizontal volume slider for remote Connect volume control.
+class ConnectVolumeSlider extends StatelessWidget {
+  const ConnectVolumeSlider({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.activeColor,
+    this.trackColor,
+    this.height = 24,
+  });
+
+  final double value;
+  final ValueChanged<double> onChanged;
+  final Color? activeColor;
+  final Color? trackColor;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = value.clamp(0.0, 1.0);
+    final fill = activeColor ?? accent;
+    final track = trackColor ?? P.raised;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final w = box.maxWidth;
+        void update(Offset local) {
+          if (w <= 0) return;
+          onChanged((local.dx / w).clamp(0.0, 1.0));
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => update(d.localPosition),
+          onHorizontalDragStart: (d) => update(d.localPosition),
+          onHorizontalDragUpdate: (d) => update(d.localPosition),
+          child: SizedBox(
+            height: height,
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                Container(
+                  height: 4,
+                  decoration: squircle(2, color: track),
+                ),
+                Container(
+                  height: 4,
+                  width: w * v,
+                  decoration: squircle(2, color: fill),
+                ),
+                Positioned(
+                  left: (w * v - 6).clamp(0.0, (w - 12).clamp(0.0, double.infinity)),
+                  child: Container(
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: fill,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Global AirPlay-style overlay displaying a large 6-digit PIN when a peer requests pairing.
 class ConnectPinPromptOverlay extends StatelessWidget {
   const ConnectPinPromptOverlay({super.key, required this.connect});
@@ -316,6 +464,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
           return _buildPinView(c, _pinTarget!);
         }
         final remote = c.remoteSnapshot;
+        final controllingRemote = c.isControllingRemote;
         final remotePlaying = c.isAnyPeerConnected && remote?.currentTrack != null;
         final posSec = c.interpolatedRemotePositionMs / 1000.0;
         final durSec = (remote?.durationMs ?? 0) / 1000.0;
@@ -330,12 +479,14 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
             children: [
               _DeviceRowCard(
                 name: '本机 · ${c.config.deviceName}',
-                subtitle: remotePlaying
+                subtitle: controllingRemote
                     ? '点击将播放切回本机'
-                    : (c.app.playing ? '正在本机播放' : '就绪'),
-                active: !remotePlaying && c.app.playing,
+                    : (c.app.playing ? '当前输出 · 正在本机播放' : '当前输出 · 就绪'),
+                active: !controllingRemote,
                 online: true,
-                onTap: remotePlaying ? () => c.switchOutputToThisDevice() : null,
+                onTap: (controllingRemote || remotePlaying)
+                    ? () => c.switchOutputToThisDevice()
+                    : null,
                 trailing: !c.config.enabled
                     ? _SmallBtn(
                         label: '开启',
@@ -405,36 +556,47 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                         ],
                       ),
                       const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          tx('音量', 11, w: w600, c: P.muted),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ConnectVolumeSlider(
+                              value: c.remoteVolume,
+                              onChanged: c.remoteSetVolume,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 34,
+                            child: tx(
+                              '${(c.remoteVolume * 100).round()}%',
+                              11,
+                              w: w600,
+                              c: P.faint,
+                              tnum: true,
+                              align: TextAlign.right,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: [
                           _SmallBtn(
                             label: '上一首',
-                            onTap: () => c.sendRemoteCommand(ConnectCommandAction.prev),
+                            onTap: c.remotePrev,
                           ),
                           _SmallBtn(
                             label: remote.playing ? '暂停' : '播放',
                             accented: true,
-                            onTap: () => c.sendRemoteCommand(ConnectCommandAction.toggle),
+                            onTap: c.remoteTogglePlay,
                           ),
                           _SmallBtn(
                             label: '下一首',
-                            onTap: () => c.sendRemoteCommand(ConnectCommandAction.next),
-                          ),
-                          _SmallBtn(
-                            label: '音量-',
-                            onTap: () => c.sendRemoteCommand(
-                              ConnectCommandAction.volumeDelta,
-                              extra: {'value': -0.05},
-                            ),
-                          ),
-                          _SmallBtn(
-                            label: '音量+',
-                            onTap: () => c.sendRemoteCommand(
-                              ConnectCommandAction.volumeDelta,
-                              extra: {'value': 0.05},
-                            ),
+                            onTap: c.remoteNext,
                           ),
                           _SmallBtn(
                             label: '切回本机',
@@ -455,12 +617,14 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     padding: const EdgeInsets.only(bottom: 6),
                     child: _DeviceRowCard(
                       name: d.deviceName,
-                      subtitle: c.connectedPeerId == d.deviceId
-                          ? '已连接 · 点击切换播放'
-                          : (onlineIds.contains(d.deviceId)
-                                ? '局域网在线 · 点击一键切换'
-                                : '离线'),
-                      active: c.connectedPeerId == d.deviceId,
+                      subtitle: (controllingRemote && c.connectedPeerId == d.deviceId)
+                          ? '当前输出设备'
+                          : (c.connectedPeerId == d.deviceId
+                                ? '已连接 · 点击切换到此设备播放'
+                                : (onlineIds.contains(d.deviceId)
+                                      ? '局域网在线 · 点击一键切换'
+                                      : '离线')),
+                      active: controllingRemote && c.connectedPeerId == d.deviceId,
                       online: onlineIds.contains(d.deviceId),
                       onTap: () => c.switchOutputToPeer(d),
                       trailing: Row(

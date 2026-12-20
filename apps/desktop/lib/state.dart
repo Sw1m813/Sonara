@@ -3778,6 +3778,10 @@ class AppState extends ChangeNotifier {
 
   /// Plays a song: jumps to it if it's in the queue, otherwise inserts it after the current one.
   void playTrack(Track t) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      unawaited(connect.playTrackOnRemote(t));
+      return;
+    }
     checkLiked([t]);
     final i = queue.indexWhere((q) => q.key == t.key);
     if (i >= 0) {
@@ -3823,6 +3827,10 @@ class AppState extends ChangeNotifier {
     bool? shuffled,
   }) {
     if (ts.isEmpty) return;
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      unawaited(connect.playListOnRemote(ts, start: start, shuffled: shuffled));
+      return;
+    }
     queueFrom = from;
     _queueName = name;
     queue = List.of(ts);
@@ -3848,6 +3856,10 @@ class AppState extends ChangeNotifier {
   }
 
   void playQueueAt(int i) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remotePlayQueueAt(i);
+      return;
+    }
     if (queue.isEmpty) return;
     final previous = index;
     index = i.clamp(0, queue.length - 1);

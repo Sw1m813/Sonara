@@ -2,6 +2,33 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.1.0-rc.2] — 2026-12-20（Spotify Connect 完整交互、修复安卓音量键、双端主题统一与品牌清理）
+
+### 修复（Fixed）
+- **修复 Android 本机播放时物理音量键误控电脑的问题**：
+  - `ConnectController` 此前在后台连上电脑时无条件启用 `setRemoteVolumeMode(true)`；现改为仅当 `isControllingRemote && !app.playing`（当前活跃输出设备为远端且本机未在播放）时才接管物理音量键。
+  - `PlaybackService.kt` 的 `onSetVolumeTo` / `onAdjustVolume` 增加 `if (!remoteVolumeEnabled) return` 守卫，切换回本机时立即释放回手机本地媒体音量。
+- **双端主题与视觉体验拉齐**：
+  - Android 默认主题模式与初始调色板由 `system` / `lightPalette` 统一为 `dark` / `darkPalette`（仍保留「跟随系统 / 浅色 / 深色」手动切换）。
+  - 手机播放页封面接入 `activeTheme.coverRadius`，封面页三行歌词预览改用 `tsLyrics(...)`，窄屏歌词字号按 `0.72×` 等比缩放对齐桌面端观感；队列行接入 `compactTrackList` 与 `radiusMd`。
+  - 手机底部导航栏、迷你播放栏与桌面悬浮播放栏（`_Seg`）统一消费 `glassBlur` / `glassOpacity` / `radiusMd`（受 `reducedBlurMode` 与 `appRenderPaused` 保护）。
+- **清理残留 `JMusic` / `YesPlayMusic` 主页与仓库链接**：
+  - Android 关于页标题改为 `MusicPlayerNext`，文档与主页链接指向 `Sw1m813/music-player-next`，`analytics.dart` 事件标题改为 `MusicPlayerNext`。
+  - 桌面端关于页标题改为 `MusicPlayerNext`（附 `forkReleaseTag` 显示），插件文档链接指向 `Sw1m813/music-player-next`（保留 GPL-3.0 协议、`THIRD_PARTY_NOTICES.md` 与内置社区插件源地址）。
+
+### 新增（Added）
+- **完整 Spotify Connect 单一活跃输出模型（双端对等）**：
+  - 新增活跃输出状态机：仅一台设备处于活跃输出状态，远端开始播放且时间戳较新时自动接管并暂停本机。
+  - 新增纯 `widgets.dart` 的 `ConnectActiveBanner`（底部常驻「正在『XX』上播放」+ 一键「切回本机」条）与 `ConnectVolumeSlider` 可拖拽音量滑块。
+  - 远端控制期间，迷你播放栏、全屏播放页、进度条/Seek、音量条、播放模式按钮全部无缝接管控制远端；在手机或电脑歌单里点击新歌直接发往远端播放（支持本地歌曲 L3 串流，不打断本机静音状态）。
+  - 优化 `playListOnRemote` 先行乐观更新 `remoteSnapshot`，切歌交互更跟手。
+
+### 版本与测试（Versions & Tests）
+- 版本号递增：桌面端 `3.1.1+5`，Android 端 `3.1.2+5`（发行 Tag：`v1.1.0-rc.2`）。
+- 自动化测试：`packages/ypm_extensions_core` **24/24 通过**，`apps/desktop` **16/16 通过**，`apps/android` **17/17 通过**，零 `material.dart` 引入。
+
+---
+
 ## [v1.1.0-rc.1] — 2026-12-20（低功耗优化、macOS CI、v3.2 插件兼容与实用增强）
 
 ### 新增（Added）

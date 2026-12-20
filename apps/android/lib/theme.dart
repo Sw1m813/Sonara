@@ -123,7 +123,7 @@ class ActiveThemeStyle {
 ActiveThemeStyle activeTheme = const ActiveThemeStyle();
 
 /// The global current palette. The whole tree rebuilds when the theme changes.
-Palette P = Palette.lightPalette;
+Palette P = Palette.darkPalette;
 
 /// Theme colors (changeable in Settings), dark and light sets.
 Color accent = const Color(0xFFD6B0FA);

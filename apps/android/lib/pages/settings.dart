@@ -989,7 +989,7 @@ class _AboutTab extends StatelessWidget {
           children: [
             Image.asset('assets/app_icon.png', width: 96, height: 96),
             const SizedBox(height: 12),
-            tx('JMusic', 24, w: w800, f: F.wide),
+            tx('MusicPlayerNext', 24, w: w800, f: F.wide),
             const SizedBox(height: 40),
             const SizedBox(width: 512, child: _About()),
           ],
@@ -1528,10 +1528,10 @@ class _ClearCacheDialogBodyState extends State<_ClearCacheDialogBody> {
 // ───────────── Plugin settings page (Sketch final "v31 / 设置 · 插件（卡片）") ─────────────
 
 const _docsUrl =
-    'https://github.com/zhuzhengjundev/JMusic/blob/main/docs/plugins.zh-CN.md';
+    'https://github.com/Sw1m813/music-player-next/blob/main/apps/android/docs/plugins.md';
 const _findPluginsUrl =
     'https://github.com/search?q=topic%3Ayesplaymusic-plugin&type=repositories';
-const _websiteUrl = 'https://zhuzhengjundev.github.io/JMusic/zh/';
+const _websiteUrl = 'https://github.com/Sw1m813/music-player-next#readme';
 
 void _openPluginsDir() {
   final dir = AppState.pluginsDir();

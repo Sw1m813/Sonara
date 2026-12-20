@@ -45,9 +45,11 @@ class PlaybackService : Service() {
         private var remoteVolumeMax = 100
 
         fun setRemoteVolumeMode(enabled: Boolean, current: Int, max: Int) {
+            val clampedMax = if (max > 0) max else 100
+            val clampedCurrent = current.coerceIn(0, clampedMax)
             remoteVolumeEnabled = enabled
-            remoteVolumeMax = if (max > 0) max else 100
-            remoteVolumeCurrent = current.coerceIn(0, remoteVolumeMax)
+            remoteVolumeMax = clampedMax
+            remoteVolumeCurrent = clampedCurrent
             instance?.applyVolumeMode()
         }
 
@@ -142,6 +144,7 @@ class PlaybackService : Service() {
                 remoteVolumeCurrent
             ) {
                 override fun onSetVolumeTo(volume: Int) {
+                    if (!remoteVolumeEnabled) return
                     val clamped = volume.coerceIn(0, remoteVolumeMax)
                     remoteVolumeCurrent = clamped
                     currentVolume = clamped
@@ -149,7 +152,7 @@ class PlaybackService : Service() {
                 }
 
                 override fun onAdjustVolume(direction: Int) {
-                    if (direction == 0) return
+                    if (!remoteVolumeEnabled || direction == 0) return
                     val step = (remoteVolumeMax / 20).coerceAtLeast(1)
                     val next = (remoteVolumeCurrent + direction * step).coerceIn(0, remoteVolumeMax)
                     remoteVolumeCurrent = next

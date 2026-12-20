@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../cover_color.dart';
 import '../data.dart';
+import '../extensions/connect_ui.dart';
 import '../music/phone_spectrum.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
@@ -820,17 +821,20 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
     return LayoutBuilder(
       builder: (context, box) {
         final maxW = math.min(760.0, box.maxWidth);
+        final fontScale = mobileLayout ? 0.72 : 1.0;
+        final effBig = activeTheme.isDefault
+            ? widget.big
+            : (activeTheme.lyricsFontSize * fontScale).clamp(18.0, 56.0);
         final spec = LyricsGeometrySpec(
           lines: ls,
           mode: mode,
           maxWidth: maxW,
           textScaler: MediaQuery.textScalerOf(context),
           locale: Localizations.maybeLocaleOf(context),
-          big: activeTheme.isDefault ? widget.big : activeTheme.lyricsFontSize,
+          big: effBig,
           subBig: activeTheme.isDefault
               ? widget.subBig
-              : (activeTheme.lyricsFontSize * activeTheme.translationScale)
-                    .clamp(12.0, 32.0),
+              : (effBig * activeTheme.translationScale).clamp(12.0, 32.0),
           lineHeight: activeTheme.isDefault ? 1.1 : activeTheme.lyricsLineHeight,
           fontFamily: activeTheme.isDefault ? null : activeTheme.lyricsFontFamily,
           gap: widget.gap,
@@ -1734,60 +1738,70 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
     final app = context.app;
     final l = context.l10n;
     final t = app.track;
-    final mv = t.mv;
-    final similar = app.similarTo(t);
-    final pages = <Widget>[
-      const _PhoneCoverPage(),
-      // Songs without lyrics (and MVs) keep the single cover page
-      if (!mv && (app.hasLyrics || app.lyricsLoading)) const _PhoneLyrics(),
-      if (app.canComments)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: CommentsPanel(track: t),
-        ),
-      if (app.canSimilar)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: _NpList(
-            label: l.npSimilarTo(t.title),
-            items: similar ?? const [],
-            empty: similar == null ? l.stateLoading : l.npNoSimilar,
-            showDur: true,
-            onTap: (i) => app.playTrack(similar![i]),
-          ),
-        ),
-    ];
-    final page = _page.clamp(0, pages.length - 1);
-
-    // The background uses the current song cover's dominant color, like desktop
-    return CoverTone(
-      coverId: t.cover,
-      duration: const Duration(milliseconds: 1200),
-      curve: Curves.easeInOut,
-      builder: (context, pal) => ColoredBox(
-        color: activeTheme.isDefault
-            ? pal.deep
-            : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
-                  pal.deep),
-        child: SafeArea(
-          child: Column(
-            children: [
-              _PhoneHeader(page: page, count: pages.length),
-              Expanded(
-                child: PageView(
-                  // The page count changes when lyrics arrive (or the next song
-                  // has none), so rebuild the view instead of keeping a
-                  // controller that may point past the end.
-                  key: ValueKey('np-pages-${pages.length}'),
-                  onPageChanged: (i) => setState(() => _page = i),
-                  children: pages,
-                ),
+    return ListenableBuilder(
+      listenable: app.connect,
+      builder: (context, _) {
+        final c = app.connect;
+        final isRemote = c.shouldShowRemotePlayer;
+        final rt = c.remoteTrack;
+        final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
+        final mv = !isRemote && t.mv;
+        final similar = isRemote ? null : app.similarTo(t);
+        final pages = <Widget>[
+          const _PhoneCoverPage(),
+          // Songs without lyrics (and MVs) keep the single cover page
+          if (!isRemote && !mv && (app.hasLyrics || app.lyricsLoading))
+            const _PhoneLyrics(),
+          if (!isRemote && app.canComments)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: CommentsPanel(track: t),
+            ),
+          if (!isRemote && app.canSimilar)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: _NpList(
+                label: l.npSimilarTo(t.title),
+                items: similar ?? const [],
+                empty: similar == null ? l.stateLoading : l.npNoSimilar,
+                showDur: true,
+                onTap: (i) => app.playTrack(similar![i]),
               ),
-              const _PhoneControls(),
-            ],
+            ),
+        ];
+        final page = _page.clamp(0, pages.length - 1);
+
+        // The background uses the current song cover's dominant color, like desktop
+        return CoverTone(
+          coverId: coverId,
+          duration: const Duration(milliseconds: 1200),
+          curve: Curves.easeInOut,
+          builder: (context, pal) => ColoredBox(
+            color: activeTheme.isDefault
+                ? pal.deep
+                : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
+                      pal.deep),
+            child: SafeArea(
+              child: Column(
+                children: [
+                  _PhoneHeader(page: page, count: pages.length),
+                  Expanded(
+                    child: PageView(
+                      // The page count changes when lyrics arrive (or the next song
+                      // has none), so rebuild the view instead of keeping a
+                      // controller that may point past the end.
+                      key: ValueKey('np-pages-${pages.length}'),
+                      onPageChanged: (i) => setState(() => _page = i),
+                      children: pages,
+                    ),
+                  ),
+                  const _PhoneControls(),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -1801,8 +1815,17 @@ class _PhoneHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final c = app.connect;
+    final isRemote = c.shouldShowRemotePlayer;
+    final rt = c.remoteTrack;
     final l = context.l10n;
     final t = app.track;
+    final headerTitle = isRemote
+        ? '正在「${c.remoteDeviceLabel}」上播放'
+        : (app.queueName.isEmpty ? l.npTitle : app.queueName);
+    final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
+    final dispTitle = isRemote && rt != null ? rt.title : t.title;
+    final dispArtist = isRemote && rt != null ? rt.artist : t.artist;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
       child: Column(
@@ -1817,10 +1840,10 @@ class _PhoneHeader extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 96),
                   child: tx(
-                    app.queueName.isEmpty ? l.npTitle : app.queueName,
+                    headerTitle,
                     12,
                     w: w600,
-                    c: wa(0.6),
+                    c: isRemote ? accent : wa(0.6),
                     lines: 1,
                     align: TextAlign.center,
                   ),
@@ -1876,16 +1899,16 @@ class _PhoneHeader extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(left: 6),
-                  child: Cover(t.cover, w: 44, h: 44, r: 12),
+                  child: Cover(coverId, w: 44, h: 44, r: 12),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      tx(t.title, 16, w: w800, f: F.wide, c: white),
+                      tx(dispTitle, 16, w: w800, f: F.wide, c: white),
                       const SizedBox(height: 3),
-                      tx(t.artist, 12, w: w600, c: wa(0.7)),
+                      tx(dispArtist, 12, w: w600, c: wa(0.7)),
                     ],
                   ),
                 ),
@@ -1930,7 +1953,10 @@ class _PhoneCoverPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final playing = context.app.playing;
+    final app = context.app;
+    final c = app.connect;
+    final isRemote = c.shouldShowRemotePlayer;
+    final playing = isRemote ? c.remotePlaying : app.playing;
     return LayoutBuilder(
       builder: (context, box) {
         // Width sets the artwork, and the height left over after the lyrics
@@ -1943,7 +1969,7 @@ class _PhoneCoverPage extends StatelessWidget {
             const SizedBox(height: 28),
             _PhoneBigInfo(size: art),
             const SizedBox(height: 26),
-            const _PhoneLyricPeek(),
+            if (!isRemote) const _PhoneLyricPeek(),
             const SizedBox(height: 40),
             _PhoneBeatBars(playing: playing),
           ],
@@ -1962,7 +1988,14 @@ class _PhoneBigInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.app.track;
+    final app = context.app;
+    final c = app.connect;
+    final isRemote = c.shouldShowRemotePlayer;
+    final rt = c.remoteTrack;
+    final t = app.track;
+    final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
+    final title = isRemote && rt != null ? rt.title : t.title;
+    final artist = isRemote && rt != null ? rt.artist : t.artist;
     return LayoutBuilder(
       builder: (context, box) {
         final art =
@@ -1970,7 +2003,9 @@ class _PhoneBigInfo extends StatelessWidget {
             math
                 .min(box.maxWidth - 80, math.max(120.0, box.maxHeight - 170))
                 .clamp(120.0, 300.0);
-        final radius = art * 0.055;
+        final radius = activeTheme.isDefault
+            ? art * 0.055
+            : activeTheme.coverRadius.clamp(0.0, 48.0);
         return Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -1986,13 +2021,13 @@ class _PhoneBigInfo extends StatelessWidget {
                   ),
                 ],
               ),
-              child: Cover(t.cover, w: art, h: art, r: radius),
+              child: Cover(coverId, w: art, h: art, r: radius),
             ),
             const SizedBox(height: 26),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
               child: tx(
-                t.title,
+                title,
                 22,
                 w: w900,
                 f: F.wide,
@@ -2002,7 +2037,7 @@ class _PhoneBigInfo extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            tx(t.artist, 13, w: w600, c: wa(0.7)),
+            tx(artist, 13, w: w600, c: wa(0.7)),
           ],
         );
       },
@@ -2092,13 +2127,12 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
       opacity: 0.55 + 0.45 * e,
       child: Transform.scale(
         scale: 0.94 + 0.29 * e,
-        child: tx(
+        child: Text(
           text,
-          13,
-          w: w600,
-          c: white,
-          lines: 1,
-          align: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: tsLyrics(13, w: w600, c: white),
         ),
       ),
     );
@@ -2338,17 +2372,22 @@ class _PhoneControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final c = app.connect;
+    final isRemote = c.shouldShowRemotePlayer;
     final l = context.l10n;
+    final effShuffle = isRemote ? c.remoteShuffle : app.shuffle;
+    final effRepeat = isRemote ? c.remoteRepeatMode : app.repeatMode;
+    final effPlaying = isRemote ? c.remotePlaying : app.playing;
     // One button for the play mode: it cycles through the modes on tap
-    final mode = app.shuffle
+    final mode = effShuffle
         ? (icon: 'shuffle', tip: l.miniShuffleOn)
-        : switch (app.repeatMode) {
+        : switch (effRepeat) {
             LoopMode.off => (icon: 'repeat', tip: l.miniRepeatOff),
             LoopMode.all => (icon: 'repeat', tip: l.miniRepeatOn),
             LoopMode.one => (icon: 'repeat-one', tip: l.miniRepeatOne),
           };
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 22),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: Column(
         children: [
           const _PhoneProgress(),
@@ -2359,16 +2398,21 @@ class _PhoneControls extends StatelessWidget {
               _PhoneIcon(
                 mode.icon,
                 mode.tip,
-                () => _cycleMode(app),
+                isRemote ? c.remoteCyclePlayMode : () => _cycleMode(app),
                 size: 20,
-                color: white,
+                color: effShuffle || effRepeat != LoopMode.off ? accent : white,
               ),
-              _PhoneIcon('previous', l.actionPrev, app.prev, size: 30),
+              _PhoneIcon(
+                'previous',
+                l.actionPrev,
+                isRemote ? c.remotePrev : app.prev,
+                size: 30,
+              ),
               Tap(
                 key: const ValueKey('np-phone-play'),
-                tip: app.playing ? l.actionPause : l.actionPlay,
+                tip: effPlaying ? l.actionPause : l.actionPlay,
                 tipOnCover: true,
-                onTap: app.togglePlay,
+                onTap: isRemote ? c.remoteTogglePlay : app.togglePlay,
                 builder: (_, h, p) => PressScale(
                   pressed: p,
                   down: 0.9,
@@ -2381,14 +2425,19 @@ class _PhoneControls extends StatelessWidget {
                       shape: BoxShape.circle,
                     ),
                     child: Ico(
-                      app.playing ? 'pause' : 'play',
+                      effPlaying ? 'pause' : 'play',
                       size: 30,
                       color: darkInk,
                     ),
                   ),
                 ),
               ),
-              _PhoneIcon('next', l.actionNext, app.next, size: 30),
+              _PhoneIcon(
+                'next',
+                l.actionNext,
+                isRemote ? c.remoteNext : app.next,
+                size: 30,
+              ),
               _PhoneIcon(
                 'queue',
                 l.miniQueue,
@@ -2396,6 +2445,74 @@ class _PhoneControls extends StatelessWidget {
                 size: 20,
                 color: wa(0.85),
               ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Tap(
+                tip: '切换输出设备',
+                tipOnCover: true,
+                onTap: () => showConnectModal(context, app),
+                builder: (_, h, p) => Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: squircle(
+                    14,
+                    color: c.isControllingRemote
+                        ? accent.withValues(alpha: 0.24)
+                        : wa(0.12),
+                    side: BorderSide(
+                      color: c.isControllingRemote
+                          ? accent.withValues(alpha: 0.65)
+                          : wa(0.18),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConnectGlyph(
+                        size: 14,
+                        color: c.isControllingRemote ? accent : white,
+                      ),
+                      const SizedBox(width: 6),
+                      tx(
+                        c.isControllingRemote
+                            ? c.remoteDeviceLabel
+                            : '本机',
+                        12,
+                        w: w700,
+                        c: c.isControllingRemote ? accent : white,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (c.isControllingRemote) ...[
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ConnectVolumeSlider(
+                    value: c.remoteVolume,
+                    onChanged: c.remoteSetVolume,
+                    activeColor: white,
+                    trackColor: wa(0.25),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 34,
+                  child: tx(
+                    '${(c.remoteVolume * 100).round()}%',
+                    11,
+                    w: w600,
+                    c: wa(0.78),
+                    tnum: true,
+                    align: TextAlign.right,
+                  ),
+                ),
+              ],
             ],
           ),
         ],
@@ -2560,10 +2677,13 @@ class _QueueRow extends StatelessWidget {
     return Tap(
       onTap: onTap,
       builder: (_, hover, _) => Container(
-        height: 56,
+        height: activeTheme.compactTrackList ? 48 : 56,
         margin: const EdgeInsets.symmetric(horizontal: 8),
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: squircle(12, color: hover ? P.raised : null),
+        decoration: squircle(
+          activeTheme.isDefault ? 12 : activeTheme.radiusMd.clamp(6.0, 18.0),
+          color: hover ? P.raised : null,
+        ),
         child: Row(
           children: [
             Cover(track.cover, w: 40, h: 40, r: 8),
@@ -2598,6 +2718,85 @@ class _PhoneProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final c = app.connect;
+    if (c.shouldShowRemotePlayer) {
+      final duration = c.remoteDurationSec;
+      return Scrubber(
+        onChanged: (_) {},
+        onCommit: (at) {
+          if (duration > 0) c.remoteSeek(at * duration);
+        },
+        builder: (_, at, dragging) {
+          final prog = (dragging && at != null ? at : c.remoteProgress).clamp(
+            0.0,
+            1.0,
+          );
+          final elapsed = dragging && at != null
+              ? at * duration
+              : c.remotePositionSec;
+          return Column(
+            children: [
+              SizedBox(
+                height: 24,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final w = box.maxWidth;
+                    return Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        Container(
+                          height: 4,
+                          decoration: squircle(2, color: wa(0.25)),
+                        ),
+                        Container(
+                          height: 4,
+                          width: w * prog,
+                          decoration: squircle(2, color: white),
+                        ),
+                        Positioned(
+                          left: (w * prog - 6).clamp(
+                            0.0,
+                            math.max(0.0, w - 12),
+                          ),
+                          child: Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              color: white,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: ba(0.3),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              Row(
+                children: [
+                  tx(
+                    fmtTime(elapsed),
+                    11,
+                    w: w600,
+                    c: wa(0.7),
+                    tnum: true,
+                  ),
+                  const Spacer(),
+                  tx(fmtTime(duration), 11, w: w600, c: wa(0.5), tnum: true),
+                ],
+              ),
+            ],
+          );
+        },
+      );
+    }
     return ValueListenableBuilder<double>(
       valueListenable: app.pos,
       builder: (context, _, _) {

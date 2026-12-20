@@ -920,17 +920,40 @@ class _Seg extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = onDark ? Palette.darkPalette : P;
-    return AnimatedContainer(
+    final radius = activeTheme.isDefault
+        ? 22.0
+        : (activeTheme.radiusMd * 1.5).clamp(8.0, 26.0);
+    final useBlur =
+        !onDark &&
+        !activeTheme.isDefault &&
+        !activeTheme.reducedBlurMode &&
+        !appRenderPaused &&
+        activeTheme.glassBlur > 0.1;
+    final baseColor = hover ? pal.hover : pal.floating;
+    final seg = AnimatedContainer(
       duration: fast,
       width: width,
       height: 64,
       decoration: squircle(
-        22,
-        color: hover ? pal.hover : pal.floating,
+        radius,
+        color: useBlur
+            ? baseColor.withValues(alpha: activeTheme.glassOpacity.clamp(0.72, 1.0))
+            : baseColor,
         shadows: [_segShadow(pal.dark)],
         side: pal.dark ? null : BorderSide(color: ba(0.06)),
       ),
       child: child,
+    );
+    if (!useBlur) return seg;
+    return ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(
+          sigmaX: activeTheme.glassBlur,
+          sigmaY: activeTheme.glassBlur,
+        ),
+        child: seg,
+      ),
     );
   }
 }
@@ -964,135 +987,160 @@ class _MiniPlayerState extends State<MiniPlayer> {
       onDark: onDark,
       onTap: app.back,
     );
-    // Hidden when the queue is empty (final · empty state); Coverflow keeps the collapse button
-    if (!app.hasQueue && !widget.collapse) return const SizedBox();
-    return SizedBox(
-      height: 260,
-      child: Stack(
-        children: [
-          // Bottom gradient so content fades as it slides under the player bar
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: MiniPlayer.bottomInset,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      fade.withValues(alpha: 0),
-                      fade.withValues(alpha: 0.9),
-                      fade,
-                    ],
-                    stops: const [0, 0.45, 1],
+    return ListenableBuilder(
+      listenable: app.connect,
+      builder: (context, _) {
+        final c = app.connect;
+        final isRemote = c.shouldShowRemotePlayer;
+        final showBar = app.hasQueue || isRemote;
+        final effShuffle = isRemote ? c.remoteShuffle : app.shuffle;
+        final effRepeat = isRemote ? c.remoteRepeatMode : app.repeatMode;
+        // Hidden when the queue is empty (final · empty state); Coverflow keeps the collapse button
+        if (!showBar && !widget.collapse) return const SizedBox();
+        return SizedBox(
+          height: 260,
+          child: Stack(
+            children: [
+              // Bottom gradient so content fades as it slides under the player bar
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: MiniPlayer.bottomInset,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          fade.withValues(alpha: 0),
+                          fade.withValues(alpha: 0.9),
+                          fade,
+                        ],
+                        stops: const [0, 0.45, 1],
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 16,
-            height: 240,
-            // Align to the bottom: the expanded volume bar (160) is shorter than this area, so centering would lift the whole player bar.
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  if (!app.hasQueue)
-                    collapseSeg
-                  else ...[
-                    if (widget.collapse) ...[
-                      collapseSeg,
-                      const SizedBox(width: 6),
-                    ],
-                    _NowSeg(onDark: onDark),
-                    const SizedBox(width: 6),
-                    // Progress repaints stay inside this section
-                    RepaintBoundary(child: _LyricSeg(onDark: onDark)),
-                    const SizedBox(width: 6),
-                    _IconSeg(
-                      icon: 'shuffle',
-                      tip: app.shuffle
-                          ? context.l10n.miniShuffleOn
-                          : context.l10n.actionShuffle,
-                      color: app.shuffle ? accent : pal.muted,
-                      dot: app.shuffle,
-                      onDark: onDark,
-                      onTap: app.toggleShuffle,
-                    ),
-                    const SizedBox(width: 6),
-                    _ControlsSeg(onDark: onDark),
-                    const SizedBox(width: 6),
-                    _IconSeg(
-                      icon: app.repeatMode == LoopMode.one
-                          ? 'repeat-one'
-                          : 'repeat',
-                      tip: switch (app.repeatMode) {
-                        LoopMode.all => context.l10n.miniRepeatOn,
-                        LoopMode.one => context.l10n.miniRepeatOne,
-                        LoopMode.off => context.l10n.miniRepeatOff,
-                      },
-                      color: app.repeatMode != LoopMode.off
-                          ? accent
-                          : pal.muted,
-                      dot: app.repeatMode != LoopMode.off,
-                      onDark: onDark,
-                      onTap: app.toggleRepeat,
-                    ),
-                    const SizedBox(width: 6),
-                    VolumeSeg(
-                      width: 52,
-                      base: 64,
-                      radius: 22,
-                      bg: pal.floating,
-                      fill: pal.dark ? wa(0.18) : ba(0.1),
-                      shadow: true,
-                      forceDark: onDark,
-                    ),
-                    const SizedBox(width: 6),
-                    _IconSeg(
-                      icon: 'queue',
-                      tip: context.l10n.miniQueue,
-                      color: pal.ink,
-                      onDark: onDark,
-                      onTap: () => app.openNowPlaying(NpTab.queue),
-                    ),
-                    const SizedBox(width: 6),
-                    Tap(
-                      tip: 'Connect 设备接力与遥控',
-                      onTap: () => showConnectModal(context, app),
-                      builder: (_, h, p) => _Seg(
-                        width: 52,
-                        hover: h,
-                        onDark: onDark,
-                        child: Center(
-                          child: PressScale(
-                            pressed: p,
-                            down: 0.86,
-                            child: ConnectGlyph(
-                              size: 20,
-                              color: app.connect.isAnyPeerConnected
-                                  ? accent
-                                  : pal.muted,
+              if (c.isControllingRemote)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 88,
+                  child: Center(
+                    child: ConnectActiveBanner(app: app, floating: true),
+                  ),
+                ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 16,
+                height: 240,
+                // Align to the bottom: the expanded volume bar (160) is shorter than this area, so centering would lift the whole player bar.
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (!showBar)
+                        collapseSeg
+                      else ...[
+                        if (widget.collapse) ...[
+                          collapseSeg,
+                          const SizedBox(width: 6),
+                        ],
+                        _NowSeg(onDark: onDark),
+                        const SizedBox(width: 6),
+                        // Progress repaints stay inside this section
+                        RepaintBoundary(child: _LyricSeg(onDark: onDark)),
+                        const SizedBox(width: 6),
+                        _IconSeg(
+                          icon: 'shuffle',
+                          tip: effShuffle
+                              ? context.l10n.miniShuffleOn
+                              : context.l10n.actionShuffle,
+                          color: effShuffle ? accent : pal.muted,
+                          dot: effShuffle,
+                          onDark: onDark,
+                          onTap: isRemote
+                              ? c.remoteToggleShuffle
+                              : app.toggleShuffle,
+                        ),
+                        const SizedBox(width: 6),
+                        _ControlsSeg(onDark: onDark),
+                        const SizedBox(width: 6),
+                        _IconSeg(
+                          icon: effRepeat == LoopMode.one
+                              ? 'repeat-one'
+                              : 'repeat',
+                          tip: switch (effRepeat) {
+                            LoopMode.all => context.l10n.miniRepeatOn,
+                            LoopMode.one => context.l10n.miniRepeatOne,
+                            LoopMode.off => context.l10n.miniRepeatOff,
+                          },
+                          color: effRepeat != LoopMode.off
+                              ? accent
+                              : pal.muted,
+                          dot: effRepeat != LoopMode.off,
+                          onDark: onDark,
+                          onTap: isRemote
+                              ? c.remoteToggleRepeat
+                              : app.toggleRepeat,
+                        ),
+                        const SizedBox(width: 6),
+                        VolumeSeg(
+                          width: 52,
+                          base: 64,
+                          radius: 22,
+                          bg: pal.floating,
+                          fill: pal.dark ? wa(0.18) : ba(0.1),
+                          shadow: true,
+                          forceDark: onDark,
+                        ),
+                        const SizedBox(width: 6),
+                        _IconSeg(
+                          icon: 'queue',
+                          tip: context.l10n.miniQueue,
+                          color: pal.ink,
+                          onDark: onDark,
+                          onTap: () => app.openNowPlaying(NpTab.queue),
+                        ),
+                        const SizedBox(width: 6),
+                        Tap(
+                          tip: 'Connect 设备接力与遥控',
+                          onTap: () => showConnectModal(context, app),
+                          builder: (_, h, p) => _Seg(
+                            width: 52,
+                            hover: h,
+                            onDark: onDark,
+                            child: Center(
+                              child: PressScale(
+                                pressed: p,
+                                down: 0.86,
+                                child: ConnectGlyph(
+                                  size: 20,
+                                  color: c.isControllingRemote
+                                      ? accent
+                                      : (c.isAnyPeerConnected
+                                            ? accent.withValues(alpha: 0.65)
+                                            : pal.muted),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                  ],
-                ],
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -1158,12 +1206,20 @@ class _NowSeg extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final c = app.connect;
+    final isRemote = c.shouldShowRemotePlayer;
+    final rt = c.remoteTrack;
     final t = app.track;
+    final title = isRemote && rt != null ? rt.title : t.title;
+    final subtitle = isRemote && rt != null
+        ? '${c.remoteDeviceLabel} · ${rt.artist}'
+        : t.artist;
+    final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
     final pal = onDark ? Palette.darkPalette : P;
     return Tap(
       tip: context.l10n.miniOpenNowPlaying,
       onTap: () => app.openNowPlaying(NpTab.lyrics),
-      onMenu: (pos) => showMenu(context, pos, trackMenu(context, t)),
+      onMenu: isRemote ? null : (pos) => showMenu(context, pos, trackMenu(context, t)),
       builder: (_, h, p) => _Seg(
         width: 264,
         hover: h,
@@ -1176,15 +1232,17 @@ class _NowSeg extends StatelessWidget {
                 width: 48,
                 height: 48,
                 child: _SmoothRRectMask(
-                  radius: 14,
+                  radius: activeTheme.isDefault
+                      ? 14
+                      : (activeTheme.radiusMd * 0.9).clamp(4.0, 18.0),
                   child: Stack(
                     children: [
                       AnimatedSwitcher(
                         transitionBuilder: fadeOnly,
                         duration: const Duration(milliseconds: 300),
                         child: Cover(
-                          t.cover,
-                          key: ValueKey(t.cover),
+                          coverId,
+                          key: ValueKey(coverId),
                           w: 48,
                           h: 48,
                           r: 0,
@@ -1218,20 +1276,22 @@ class _NowSeg extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Title and artist use the same font: the wide face is too cramped in such a narrow space
-                    tx(t.title, 15, w: w700, c: pal.ink),
+                    tx(title, 15, w: w700, c: pal.ink),
                     const SizedBox(height: 4),
                     // The artist is display-only, not clickable: a click here opens Now Playing, so a link would be easy to hit by mistake
-                    tx(t.artist, 13, w: w500, c: pal.muted),
+                    tx(subtitle, 13, w: w500, c: isRemote ? accent : pal.muted),
                   ],
                 ),
               ),
-              HeartButton(
-                liked: app.isLiked,
-                onTap: () => app.toggleLike(),
-                size: 20,
-                offColor: pal.muted,
-              ),
-              const SizedBox(width: 8),
+              if (!isRemote) ...[
+                HeartButton(
+                  liked: app.isLiked,
+                  onTap: () => app.toggleLike(),
+                  size: 20,
+                  offColor: pal.muted,
+                ),
+                const SizedBox(width: 8),
+              ],
             ],
           ),
         ),
@@ -1421,11 +1481,65 @@ class _LyricSegState extends State<_LyricSeg> {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final c = app.connect;
+    final isRemote = c.shouldShowRemotePlayer;
     final pal = widget.onDark ? Palette.darkPalette : P;
+    final radius = activeTheme.isDefault
+        ? 22.0
+        : (activeTheme.radiusMd * 1.5).clamp(8.0, 26.0);
+    if (isRemote) {
+      final duration = c.remoteDurationSec;
+      final prog = c.remoteProgress;
+      return Container(
+        width: w,
+        height: 64,
+        decoration: squircle(radius, shadows: [_segShadow(pal.dark)]),
+        child: Scrubber(
+          onChanged: (_) {},
+          onCommit: (at) {
+            if (duration > 0) c.remoteSeek(at * duration);
+          },
+          builder: (_, at, dragging) {
+            final shownProg = dragging && at != null ? at : prog;
+            final elapsed = dragging && at != null ? at * duration : c.remotePositionSec;
+            return ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(radius),
+              child: Container(
+                color: pal.floating,
+                child: Stack(
+                  children: [
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: w * shownProg,
+                      child: Container(color: accent.withValues(alpha: 0.25)),
+                    ),
+                    Positioned(
+                      left: 18,
+                      right: 18,
+                      top: 0,
+                      bottom: 0,
+                      child: Row(
+                        children: [
+                          tx(fmtTime(elapsed), 12, w: w600, c: pal.ink, tnum: true),
+                          const Spacer(),
+                          tx(fmtTime(duration), 12, w: w600, c: pal.muted, tnum: true),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
     return Container(
       width: w,
       height: 64,
-      decoration: squircle(22, shadows: [_segShadow(pal.dark)]),
+      decoration: squircle(radius, shadows: [_segShadow(pal.dark)]),
       // The position ticks 10× a second; rebuild only when the shown second,
       // played pixel or lyric line changes
       child: ValueListenableBuilder<(int, int, int)>(
@@ -1621,17 +1735,34 @@ class _ControlsSeg extends StatelessWidget {
     return _Seg(
       width: 156,
       onDark: onDark,
-      child: Row(
-        children: [
-          btn('previous', context.l10n.actionPrev, 24, app.prev),
-          btn(
-            app.playing ? 'pause' : 'play',
-            app.playing ? context.l10n.actionPause : context.l10n.actionPlay,
-            28,
-            app.togglePlay,
-          ),
-          btn('next', context.l10n.actionNext, 24, app.next),
-        ],
+      child: Builder(
+        builder: (context) {
+          final c = app.connect;
+          final isRemote = c.shouldShowRemotePlayer;
+          final isPlaying = isRemote ? c.remotePlaying : app.playing;
+          return Row(
+            children: [
+              btn(
+                'previous',
+                context.l10n.actionPrev,
+                24,
+                isRemote ? c.remotePrev : app.prev,
+              ),
+              btn(
+                isPlaying ? 'pause' : 'play',
+                isPlaying ? context.l10n.actionPause : context.l10n.actionPlay,
+                28,
+                isRemote ? c.remoteTogglePlay : app.togglePlay,
+              ),
+              btn(
+                'next',
+                context.l10n.actionNext,
+                24,
+                isRemote ? c.remoteNext : app.next,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1667,14 +1798,23 @@ class _VolumeSegState extends State<VolumeSeg> {
   static const _open = 160.0;
 
   void _setFrom(double dy, double h) {
-    context.appRead.setVolume(1 - dy / h);
+    final app = context.appRead;
+    final next = (1 - dy / h).clamp(0.0, 1.0);
+    if (app.connect.isControllingRemote) {
+      app.connect.remoteSetVolume(next);
+    } else {
+      app.setVolume(next);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final c = app.connect;
+    final isRemote = c.isControllingRemote;
     final open = _hover || _drag;
-    final vol = app.effectiveVolume;
+    final vol = isRemote ? (c.remoteMuted ? 0.0 : c.remoteVolume) : app.effectiveVolume;
+    final isMuted = isRemote ? c.remoteMuted : app.muted;
     final w = widget.width;
     final base = widget.base;
     return SizedBox(
@@ -1699,20 +1839,28 @@ class _VolumeSegState extends State<VolumeSeg> {
               );
               final fillH = (h * vol).clamp(0.0, h);
               final numOnFill = fillH > h - 36;
-              Widget icon(Color c) => app.muted || vol == 0
+              Widget icon(Color c) => isMuted || vol == 0
                   ? Ico('mute', size: 24, color: c)
                   : Ico('volume', size: 24, color: c);
               return Listener(
                 onPointerSignal: (e) {
                   if (e is PointerScrollEvent) {
-                    app.setVolume(app.volume - e.scrollDelta.dy / 600);
+                    if (isRemote) {
+                      c.remoteSetVolume(c.remoteVolume - e.scrollDelta.dy / 600);
+                    } else {
+                      app.setVolume(app.volume - e.scrollDelta.dy / 600);
+                    }
                   }
                 },
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTapUp: (d) {
                     if (d.localPosition.dy > h - base) {
-                      app.toggleMute();
+                      if (isRemote) {
+                        c.remoteToggleMute();
+                      } else {
+                        app.toggleMute();
+                      }
                     } else {
                       _setFrom(d.localPosition.dy, h);
                     }
@@ -1766,7 +1914,7 @@ class _VolumeSegState extends State<VolumeSeg> {
                             child: Opacity(
                               opacity: reveal,
                               child: tx(
-                                app.muted || vol == 0
+                                isMuted || vol == 0
                                     ? context.l10n.miniMute
                                     : '${(vol * 100).round()}',
                                 13,

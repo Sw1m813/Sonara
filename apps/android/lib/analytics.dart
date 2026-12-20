@@ -383,7 +383,7 @@ class Analytics extends ChangeNotifier {
       if (screenResolution != null && screenResolution.isNotEmpty)
         'sr': screenResolution,
       'dl': 'https://app.yesplaymusic/',
-      'dt': 'YesPlayMusic',
+      'dt': 'MusicPlayerNext',
     });
   }
 

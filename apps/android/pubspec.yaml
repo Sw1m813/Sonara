@@ -1,7 +1,7 @@
 name: yesplaymusic
-description: "JMusic — a music player with a plugin system."
+description: "MusicPlayerNext — a cross-device music player with Connect & themes."
 publish_to: 'none'
-version: 3.1.2+4
+version: 3.1.2+5
 
 environment:
   sdk: ^3.14.0
