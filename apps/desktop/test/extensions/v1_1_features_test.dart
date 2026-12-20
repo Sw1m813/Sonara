@@ -220,7 +220,209 @@ void main() {
 
       app.connect.switchOutputToThisDevice();
       expect(app.connect.isControllingRemote, isFalse);
-      expect(forkReleaseTag, 'v1.1.0-rc.2');
+      expect(forkReleaseTag, 'v1.1.0-rc.3');
+    } finally {
+      app.dispose();
+    }
+  });
+
+  test('RC3: shuffle handoff preserves exact queue order, track index, and zero-duration seek', () async {
+    final app = AppState();
+    try {
+      app.sources.add(_LyricsProvider());
+      await app.connect.init();
+      const peer = PairedDeviceRecord(
+        deviceId: 'phone-shuf',
+        deviceName: 'Shuffle Phone',
+        hosts: ['192.168.1.51'],
+        port: 37421,
+        fingerprintSha256: 'fp1',
+        token: 'tok',
+        pairedAtMs: 1,
+      );
+      final queue = [
+        for (var i = 0; i < 5; i++)
+          ConnectTrackRef(
+            sourceId: 'plugin.lrc',
+            trackId: 't-$i',
+            title: 'Song $i',
+            artist: 'Artist $i',
+            durationMs: i == 2 ? 0 : 180000,
+          ),
+      ];
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final req = HandoffRequestPayload(
+        handoffId: 'ho-shuf-1',
+        snapshot: PlaybackSnapshot(
+          originDeviceId: peer.deviceId,
+          revision: 12,
+          timestampMs: now,
+          playing: true,
+          positionMs: 42000,
+          positionCapturedAtMs: now,
+          durationMs: 180000,
+          volume: 0.7,
+          muted: false,
+          shuffle: true,
+          repeatMode: ConnectRepeatMode.all,
+          currentTrack: queue[2],
+          queueIndex: 2,
+          queueVersion: 3,
+          queueTotal: queue.length,
+          queue: queue,
+        ),
+      );
+      await app.connect.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.handoffRequest,
+          id: req.handoffId,
+          payload: req.toJson(),
+        ),
+        fromPeer: peer,
+      );
+      expect(app.shuffle, isTrue);
+      expect(app.repeatMode, LoopMode.all);
+      expect(app.index, 2);
+      expect(app.track.title, 'Song 2');
+      expect(app.queue.map((t) => t.title).toList(), [
+        'Song 0',
+        'Song 1',
+        'Song 2',
+        'Song 3',
+        'Song 4',
+      ]);
+      expect(app.position, closeTo(42.0, 1.5));
+    } finally {
+      app.dispose();
+    }
+  });
+
+  test('RC3: helloAck resets restarted peer revision, stateUpdate preserves cached queue, and keys stay remote', () async {
+    final app = AppState();
+    try {
+      await app.connect.init();
+      const peer = PairedDeviceRecord(
+        deviceId: 'phone-2',
+        deviceName: 'Phone 2',
+        hosts: ['192.168.1.61'],
+        port: 37421,
+        fingerprintSha256: 'fp2',
+        token: 'tok',
+        pairedAtMs: 1,
+      );
+      app.connect.debugSetClientConnection(true, peer);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final cachedQueue = const [
+        ConnectTrackRef(title: 'Q0', artist: 'A', durationMs: 180000),
+        ConnectTrackRef(title: 'Q1', artist: 'B', durationMs: 180000),
+      ];
+      await app.connect.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.stateUpdate,
+          id: 'su-50',
+          payload: {
+            'snapshot': PlaybackSnapshot(
+              originDeviceId: peer.deviceId,
+              revision: 50,
+              timestampMs: now,
+              playing: true,
+              positionMs: 1000,
+              positionCapturedAtMs: now,
+              durationMs: 180000,
+              volume: 0.5,
+              muted: false,
+              shuffle: true,
+              repeatMode: ConnectRepeatMode.off,
+              currentTrack: cachedQueue[0],
+              queueIndex: 0,
+              queueVersion: 7,
+              queueTotal: 2,
+              queue: cachedQueue,
+            ).toJson(),
+          },
+        ),
+        fromPeer: peer,
+      );
+      expect(app.connect.remoteQueue.length, 2);
+
+      await app.connect.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.stateUpdate,
+          id: 'su-51',
+          payload: {
+            'snapshot': PlaybackSnapshot(
+              originDeviceId: peer.deviceId,
+              revision: 51,
+              timestampMs: now + 1000,
+              playing: true,
+              positionMs: 2000,
+              positionCapturedAtMs: now + 1000,
+              durationMs: 180000,
+              volume: 0.5,
+              muted: false,
+              shuffle: true,
+              repeatMode: ConnectRepeatMode.off,
+              currentTrack: cachedQueue[0],
+              queueIndex: 0,
+              queueVersion: 7,
+              queueTotal: 2,
+            ).toJson(),
+          },
+        ),
+        fromPeer: peer,
+      );
+      expect(app.connect.remoteQueue.length, 2);
+
+      app.togglePlay();
+      app.next();
+      app.prev();
+      expect(app.playing, isFalse);
+      expect(app.connect.isControllingRemote, isTrue);
+
+      await app.connect.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.helloAck,
+          id: 'ack-1',
+          payload: {
+            'snapshot': PlaybackSnapshot(
+              originDeviceId: peer.deviceId,
+              revision: 1,
+              timestampMs: now + 2000,
+              playing: true,
+              positionMs: 3000,
+              positionCapturedAtMs: now + 2000,
+              durationMs: 180000,
+              volume: 0.8,
+              muted: false,
+              shuffle: false,
+              repeatMode: ConnectRepeatMode.off,
+              currentTrack: cachedQueue[1],
+              queueIndex: 1,
+              queueVersion: 1,
+              queueTotal: 2,
+            ).toJson(),
+          },
+        ),
+        fromPeer: peer,
+      );
+      expect(app.connect.remoteTrack?.title, 'Q1');
+      expect(app.connect.remoteSnapshot?.revision, 1);
+
+      final tracks = [
+        for (var i = 0; i < 4; i++)
+          Track(
+            title: 'R$i',
+            artist: 'Art',
+            album: 'Alb',
+            cover: '',
+            seconds: 180,
+          ),
+      ];
+      await app.connect.playListOnRemote(tracks, start: 2, shuffled: true);
+      expect(app.playing, isFalse);
+      expect(app.connect.remoteShuffle, isTrue);
+      expect(app.connect.remoteQueueIndex, 0);
+      expect(app.connect.remoteTrack?.title, app.connect.remoteQueue.first.title);
     } finally {
       app.dispose();
     }

@@ -1389,80 +1389,111 @@ class _BottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        // Collapse at the far left (final v33)
-        _CoverSeg(
-          icon: 'chevron-down',
-          tip: context.l10n.actionCollapse,
-          color: white,
-          onTap: app.closeNowPlaying,
-        ),
-        const SizedBox(width: 8),
-        // Keep 10 Hz progress repaints inside the small control.
-        const Expanded(child: RepaintBoundary(child: _Progress())),
-        const SizedBox(width: 8),
-        _CoverSeg(
-          icon: 'shuffle',
-          tip: context.l10n.actionShuffle,
-          color: app.shuffle ? accent : white,
-          dot: app.shuffle,
-          onTap: app.toggleShuffle,
-        ),
-        const SizedBox(width: 8),
-        const _WhiteControls(),
-        const SizedBox(width: 8),
-        _CoverSeg(
-          icon: app.repeatMode == LoopMode.one ? 'repeat-one' : 'repeat',
-          tip: switch (app.repeatMode) {
-            LoopMode.all => context.l10n.miniRepeatOn,
-            LoopMode.one => context.l10n.miniRepeatOne,
-            LoopMode.off => context.l10n.miniRepeatOff,
-          },
-          color: app.repeatMode != LoopMode.off ? white : wa(0.5),
-          dot: app.repeatMode != LoopMode.off,
-          onTap: app.toggleRepeat,
-        ),
-        const SizedBox(width: 8),
-        _CoverSeg(
-          icon: app.isLiked ? 'heart-filled' : 'heart',
-          tip: app.isLiked
-              ? context.l10n.actionUnlike
-              : context.l10n.actionLike,
-          color: app.isLiked ? heart : white,
-          onTap: app.toggleLike,
-          pop: app.isLiked,
-        ),
-        const SizedBox(width: 8),
-        VolumeSeg(
-          width: 58,
-          base: 72,
-          radius: 24,
-          bg: ba(0.22),
-          fill: white,
-          onCover: true,
-        ),
-        const SizedBox(width: 8),
-        // More: sleep timer and so on; the menu opens upwards
-        Builder(
-          builder: (ctx) => _CoverSeg(
-            icon: 'more',
-            tip: context.l10n.actionMore,
-            color: white,
-            onTap: () {
-              final box = ctx.findRenderObject() as RenderBox;
-              showMenu(
-                ctx,
-                // No room on the right: align the menu's right edge with the button's
-                box.localToGlobal(Offset(box.size.width + 2, -6)),
-                npMoreMenu(ctx),
-                above: true,
-              );
-            },
-          ),
-        ),
-      ],
+    return ListenableBuilder(
+      listenable: app.connect,
+      builder: (context, _) {
+        final c = app.connect;
+        final isRemote = c.shouldShowRemotePlayer;
+        final effShuffle = isRemote ? c.remoteShuffle : app.shuffle;
+        final effRepeat = isRemote ? c.remoteRepeatMode : app.repeatMode;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            // Collapse at the far left (final v33)
+            _CoverSeg(
+              icon: 'chevron-down',
+              tip: context.l10n.actionCollapse,
+              color: white,
+              onTap: app.closeNowPlaying,
+            ),
+            const SizedBox(width: 8),
+            // Keep 10 Hz progress repaints inside the small control.
+            const Expanded(child: RepaintBoundary(child: _Progress())),
+            const SizedBox(width: 8),
+            _CoverSeg(
+              icon: 'shuffle',
+              tip: context.l10n.actionShuffle,
+              color: effShuffle ? accent : white,
+              dot: effShuffle,
+              onTap: isRemote ? c.remoteToggleShuffle : app.toggleShuffle,
+            ),
+            const SizedBox(width: 8),
+            const _WhiteControls(),
+            const SizedBox(width: 8),
+            _CoverSeg(
+              icon: effRepeat == LoopMode.one ? 'repeat-one' : 'repeat',
+              tip: switch (effRepeat) {
+                LoopMode.all => context.l10n.miniRepeatOn,
+                LoopMode.one => context.l10n.miniRepeatOne,
+                LoopMode.off => context.l10n.miniRepeatOff,
+              },
+              color: effRepeat != LoopMode.off ? white : wa(0.5),
+              dot: effRepeat != LoopMode.off,
+              onTap: isRemote ? c.remoteToggleRepeat : app.toggleRepeat,
+            ),
+            const SizedBox(width: 8),
+            _CoverSeg(
+              icon: app.isLiked ? 'heart-filled' : 'heart',
+              tip: app.isLiked
+                  ? context.l10n.actionUnlike
+                  : context.l10n.actionLike,
+              color: app.isLiked ? heart : white,
+              onTap: app.toggleLike,
+              pop: app.isLiked,
+            ),
+            const SizedBox(width: 8),
+            VolumeSeg(
+              width: 58,
+              base: 72,
+              radius: 24,
+              bg: ba(0.22),
+              fill: white,
+              onCover: true,
+            ),
+            const SizedBox(width: 8),
+            Tap(
+              tip: 'Connect 设备接力与遥控',
+              tipOnCover: true,
+              onTap: () => showConnectModal(context, app),
+              builder: (_, h, p) => AnimatedContainer(
+                duration: fast,
+                width: 58,
+                height: 72,
+                decoration: squircle(24, color: h ? ba(0.42) : ba(0.22)),
+                child: Center(
+                  child: PressScale(
+                    pressed: p,
+                    down: 0.86,
+                    child: ConnectGlyph(
+                      size: 22,
+                      color: c.isControllingRemote ? accent : white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            // More: sleep timer and so on; the menu opens upwards
+            Builder(
+              builder: (ctx) => _CoverSeg(
+                icon: 'more',
+                tip: context.l10n.actionMore,
+                color: white,
+                onTap: () {
+                  final box = ctx.findRenderObject() as RenderBox;
+                  showMenu(
+                    ctx,
+                    // No room on the right: align the menu's right edge with the button's
+                    box.localToGlobal(Offset(box.size.width + 2, -6)),
+                    npMoreMenu(ctx),
+                    above: true,
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -2557,6 +2588,10 @@ bool closeQueueSheet() {
 
 /// Phone: the queue as a sheet over the player; tapping a song plays it and closes the sheet.
 void showQueueSheet(BuildContext context) {
+  final c = context.appRead.connect;
+  if (c.isControllingRemote && c.remoteQueue.isEmpty) {
+    c.requestRemoteQueue();
+  }
   closeQueueSheet();
   _queueLease = AppModalLease()..acquire();
   _queueEntry = OverlayEntry(
@@ -2605,54 +2640,86 @@ class _QueueSheet extends StatelessWidget {
                   top: Radius.circular(24),
                 ),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 36,
-                    height: 4,
-                    decoration: squircle(2, color: P.line),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 8, 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: tx(l.miniQueue, 16, w: w800, c: P.ink),
-                        ),
-                        _PhoneIcon(
-                          'close',
-                          l.actionClose,
-                          onClose,
-                          size: 20,
-                          color: P.muted,
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (app.queue.isEmpty)
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(20, 12, 20, 24 + bottom),
-                      child: tx(l.npQueueEmpty, 14, w: w600, c: P.faint),
-                    )
-                  else
-                    Flexible(
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        padding: EdgeInsets.only(top: 4, bottom: 8 + bottom),
-                        itemCount: app.queue.length,
-                        itemBuilder: (context, i) => _QueueRow(
-                          track: app.queue[i],
-                          current: i == app.index,
-                          onTap: () {
-                            onClose();
-                            app.playQueueAt(i);
-                          },
+              child: ListenableBuilder(
+                listenable: app.connect,
+                builder: (context, _) {
+                  final c = app.connect;
+                  final isRemote = c.isControllingRemote;
+                  final remoteItems = c.remoteQueue;
+                  final items = isRemote
+                      ? remoteItems
+                            .map(
+                              (r) => Track(
+                                title: r.title,
+                                artist: r.artist,
+                                album: r.album,
+                                cover: r.coverUrl,
+                                seconds: (r.durationMs / 1000).round(),
+                              ),
+                            )
+                            .toList(growable: false)
+                      : app.queue;
+                  final activeIdx = isRemote ? c.remoteQueueIndex : app.index;
+                  final title = isRemote
+                      ? '${l.miniQueue} · ${c.remoteDeviceLabel}'
+                      : l.miniQueue;
+                  final emptyMsg = isRemote
+                      ? (c.remoteTrack != null ? '正在同步远端队列…' : l.npQueueEmpty)
+                      : l.npQueueEmpty;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(height: 10),
+                      Container(
+                        width: 36,
+                        height: 4,
+                        decoration: squircle(2, color: P.line),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 10, 8, 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: tx(title, 16, w: w800, c: P.ink),
+                            ),
+                            _PhoneIcon(
+                              'close',
+                              l.actionClose,
+                              onClose,
+                              size: 20,
+                              color: P.muted,
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                ],
+                      if (items.isEmpty)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(20, 12, 20, 24 + bottom),
+                          child: tx(emptyMsg, 14, w: w600, c: P.faint),
+                        )
+                      else
+                        Flexible(
+                          child: ListView.builder(
+                            shrinkWrap: true,
+                            padding: EdgeInsets.only(top: 4, bottom: 8 + bottom),
+                            itemCount: items.length,
+                            itemBuilder: (context, i) => _QueueRow(
+                              track: items[i],
+                              current: i == activeIdx,
+                              onTap: () {
+                                onClose();
+                                if (isRemote) {
+                                  c.remotePlayQueueAt(i);
+                                } else {
+                                  app.playQueueAt(i);
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),

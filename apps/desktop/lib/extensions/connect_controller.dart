@@ -209,6 +209,8 @@ class ConnectController extends ChangeNotifier {
   double get remoteVolume => (remoteSnapshot?.volume ?? 0.5).clamp(0.0, 1.0);
   bool get remoteMuted => remoteSnapshot?.muted ?? false;
   bool get remoteShuffle => remoteSnapshot?.shuffle ?? false;
+  List<ConnectTrackRef> get remoteQueue => remoteSnapshot?.queue ?? const [];
+  int get remoteQueueIndex => remoteSnapshot?.queueIndex ?? 0;
   LoopMode get remoteRepeatMode => switch (remoteSnapshot?.repeatMode ?? ConnectRepeatMode.off) {
     ConnectRepeatMode.all => LoopMode.all,
     ConnectRepeatMode.one => LoopMode.one,
@@ -1005,6 +1007,19 @@ class ConnectController extends ChangeNotifier {
     sendRemoteCommand(ConnectCommandAction.playQueueAt, extra: {'index': index});
   }
 
+  void requestRemoteQueue() {
+    if (!isAnyPeerConnected) return;
+    final msg = ConnectMessage(
+      type: ConnectMessageType.queueRequest,
+      id: _client?.nextId('q') ?? _randomId('q'),
+    );
+    if (clientConnected) {
+      _client?.send(msg);
+    } else if (_server?.peers.isNotEmpty == true) {
+      _server?.broadcast(msg);
+    }
+  }
+
   Future<({String token, String streamPath, String artPath, String lyrPath})>
       _prepareLocalL3Payload(Track current) async {
     var streamToken = '';
@@ -1071,8 +1086,17 @@ class ConnectController extends ChangeNotifier {
         activeRemotePeer ??
         (_server?.peers.isNotEmpty == true ? _server!.peers.first.record : null);
     if (peer == null) return;
-    final idx = start.clamp(0, ts.length - 1);
-    final selected = ts[idx];
+    final ordered = List<Track>.of(ts);
+    int idx;
+    if (shuffled == true && ordered.length > 1) {
+      final first = ordered.removeAt(Random().nextInt(ordered.length));
+      ordered.shuffle();
+      ordered.insert(0, first);
+      idx = 0;
+    } else {
+      idx = start.clamp(0, ordered.length - 1);
+    }
+    final selected = ordered[idx];
     final now = DateTime.now().millisecondsSinceEpoch;
     final handoffId = _randomId('sel');
     handoffGuard.registerOutgoing(handoffId);
@@ -1092,8 +1116,8 @@ class ConnectController extends ChangeNotifier {
       currentTrack: _toTrackRef(selected),
       queueIndex: idx,
       queueVersion: ++_queueVersion,
-      queueTotal: ts.length,
-      queue: ts.map(_toTrackRef).toList(),
+      queueTotal: ordered.length,
+      queue: ordered.map(_toTrackRef).toList(),
     );
     remoteSnapshot = snap;
     _activeOutputPeerId = peer.deviceId;
@@ -1352,6 +1376,12 @@ class ConnectController extends ChangeNotifier {
     PlaybackSnapshot snap, {
     PairedDeviceRecord? fromPeer,
   }) {
+    final prev = remoteSnapshot;
+    if (snap.queue == null &&
+        prev?.queue != null &&
+        snap.queueVersion == prev!.queueVersion) {
+      snap = snap.copyWith(queue: prev.queue);
+    }
     remoteSnapshot = snap;
     final peerId = fromPeer?.deviceId ?? connectedPeerId;
     if (snap.playing && peerId != null && snap.originDeviceId != config.deviceId) {
@@ -1401,7 +1431,8 @@ class ConnectController extends ChangeNotifier {
           final snap = PlaybackSnapshot.fromJson(
             snapRaw.cast<String, Object?>(),
           );
-          if (_arbiter.evaluateIncoming(snap) == ArbitrationDecision.accept) {
+          if (snap.originDeviceId != config.deviceId) {
+            _arbiter.acceptAuthoritative(snap);
             _applyIncomingRemoteSnapshot(snap, fromPeer: fromPeer);
           }
         }
@@ -1431,9 +1462,20 @@ class ConnectController extends ChangeNotifier {
       case ConnectMessageType.queueResponse:
         final snapRaw = msg.payload['snapshot'];
         if (snapRaw is Map) {
-          remoteSnapshot = PlaybackSnapshot.fromJson(
+          final snap = PlaybackSnapshot.fromJson(
             snapRaw.cast<String, Object?>(),
           );
+          final prev = remoteSnapshot;
+          if (prev != null && snap.originDeviceId == prev.originDeviceId) {
+            remoteSnapshot = prev.copyWith(
+              queue: snap.queue,
+              queueIndex: snap.queueIndex,
+              queueVersion: snap.queueVersion,
+              queueTotal: snap.queueTotal,
+            );
+          } else {
+            remoteSnapshot = snap;
+          }
           _notify();
         }
       case ConnectMessageType.command:
@@ -1578,13 +1620,22 @@ class ConnectController extends ChangeNotifier {
         req.l3StreamPath.isNotEmpty &&
         req.streamToken.isNotEmpty &&
         fromPeer != null) {
-      final host = _client?.activeHost.isNotEmpty == true
+      final livePeer = discoveredPeers
+          .where((p) => p.deviceId == fromPeer.deviceId)
+          .firstOrNull;
+      final host = (_client?.activeHost.isNotEmpty == true &&
+              activeRemotePeer?.deviceId == fromPeer.deviceId)
           ? _client!.activeHost
-          : (fromPeer.hosts.isNotEmpty ? fromPeer.hosts.first : '');
+          : (livePeer != null && livePeer.hosts.isNotEmpty
+                ? livePeer.hosts.first
+                : (fromPeer.hosts.isNotEmpty ? fromPeer.hosts.first : ''));
+      final port = (livePeer != null && livePeer.port > 0)
+          ? livePeer.port
+          : fromPeer.port;
       if (host.isNotEmpty) {
         final proxyUrl = await loopbackProxy.registerStream(
           remoteHost: host,
-          remotePort: fromPeer.port,
+          remotePort: port,
           remotePath: req.l3StreamPath,
           fingerprintSha256: fromPeer.fingerprintSha256,
           streamToken: req.streamToken,
@@ -1596,7 +1647,7 @@ class ConnectController extends ChangeNotifier {
         if (req.l3ArtworkPath.isNotEmpty && _client != null) {
           final artBytes = await _client!.fetchBytes(
             host: host,
-            port: fromPeer.port,
+            port: port,
             path: req.l3ArtworkPath,
             expectedFingerprintSha256: fromPeer.fingerprintSha256,
             queryToken: req.streamToken,
@@ -1610,7 +1661,7 @@ class ConnectController extends ChangeNotifier {
         if (req.l3LyricsPath.isNotEmpty && _client != null) {
           final lyrBytes = await _client!.fetchBytes(
             host: host,
-            port: fromPeer.port,
+            port: port,
             path: req.l3LyricsPath,
             expectedFingerprintSha256: fromPeer.fingerprintSha256,
             queryToken: req.streamToken,
@@ -1653,6 +1704,20 @@ class ConnectController extends ChangeNotifier {
       return;
     }
 
+    final effectiveDurMs = target.durationMs > 0
+        ? target.durationMs
+        : req.snapshot.durationMs;
+    if (resolvedTrack.seconds <= 0 && effectiveDurMs > 0) {
+      resolvedTrack = Track(
+        title: resolvedTrack.title,
+        artist: resolvedTrack.artist,
+        album: resolvedTrack.album,
+        cover: resolvedTrack.cover,
+        seconds: (effectiveDurMs / 1000).round(),
+        ref: resolvedTrack.ref,
+      );
+    }
+
     _suppressLocalEmit = true;
     _suppressRemoteIntercept = true;
     try {
@@ -1665,6 +1730,7 @@ class ConnectController extends ChangeNotifier {
           queueTracks,
           start: targetIdx,
           shuffled: req.snapshot.shuffle,
+          preserveOrder: true,
         );
       } else {
         app.playTrack(resolvedTrack);
@@ -1678,7 +1744,12 @@ class ConnectController extends ChangeNotifier {
       final now = DateTime.now().millisecondsSinceEpoch;
       final expectedMs = PeerStateArbiter.interpolatePositionMs(req.snapshot, now);
       if (expectedMs > 500) {
-        app.seekTo(expectedMs / 1000.0);
+        final targetSec = expectedMs / 1000.0;
+        if (app.playbackDuration > 0) {
+          app.seekTo(targetSec);
+        } else {
+          app.position = targetSec;
+        }
       }
       if (!req.snapshot.playing) {
         app.pause();
@@ -1690,6 +1761,7 @@ class ConnectController extends ChangeNotifier {
       _suppressRemoteIntercept = false;
       _suppressLocalEmit = false;
     }
+    _arbiter.syncRevision(req.snapshot.revision);
     _syncInterpTimer();
     unawaited(_syncAndroidRemoteVolume());
 
@@ -1703,6 +1775,7 @@ class ConnectController extends ChangeNotifier {
         startedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
     );
+    emitLocalState(force: true);
     diagnostics.add('I', 'handoff', 'Accepted ${usedTier.label} for ${target.title}');
     _notify();
   }

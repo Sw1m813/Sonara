@@ -112,4 +112,21 @@ void main() {
     expect(guard.shouldSuppressLocalPauseBroadcast(nowMs: 1500), isTrue);
     expect(guard.shouldSuppressLocalPauseBroadcast(nowMs: 2500), isFalse);
   });
+
+  test('acceptAuthoritative resets after peer restart and syncRevision advances counter', () {
+    final arbiter = PeerStateArbiter(localDeviceId: 'dev-a');
+    expect(
+      arbiter.evaluateIncoming(_snap(origin: 'dev-b', rev: 50, ts: 10000)),
+      ArbitrationDecision.accept,
+    );
+    // Restarted peer emits rev=1 on helloAck -> accepted authoritatively
+    arbiter.acceptAuthoritative(_snap(origin: 'dev-b', rev: 1, ts: 20000));
+    expect(arbiter.current?.revision, 1);
+    expect(
+      arbiter.evaluateIncoming(_snap(origin: 'dev-b', rev: 2, ts: 21000)),
+      ArbitrationDecision.accept,
+    );
+    arbiter.syncRevision(25);
+    expect(arbiter.nextLocalRevision(), 26);
+  });
 }

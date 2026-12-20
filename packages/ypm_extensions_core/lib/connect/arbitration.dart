@@ -47,6 +47,21 @@ class PeerStateArbiter {
     _current = snapshot;
   }
 
+  /// Accepts an authoritative initial snapshot from a peer (e.g. `helloAck`),
+  /// allowing convergence even if the peer restarted and its revision reset.
+  void acceptAuthoritative(PlaybackSnapshot incoming) {
+    if (incoming.originDeviceId == localDeviceId) return;
+    _current = incoming;
+    _localRevision = incoming.revision;
+  }
+
+  /// Advances the local revision counter to at least [remoteRevision].
+  void syncRevision(int remoteRevision) {
+    if (remoteRevision > _localRevision) {
+      _localRevision = remoteRevision;
+    }
+  }
+
   /// Evaluates an incoming remote snapshot against the current state.
   ArbitrationDecision evaluateIncoming(PlaybackSnapshot incoming) {
     if (incoming.originDeviceId == localDeviceId) {

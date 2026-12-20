@@ -3700,12 +3700,20 @@ class AppState extends ChangeNotifier {
   }
 
   void togglePlay() {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteTogglePlay();
+      return;
+    }
     playing = !playing;
     notifyListeners();
     _sync();
   }
 
   void play() {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.sendRemoteCommand(ConnectCommandAction.play);
+      return;
+    }
     playing = true;
     if (_engineOnTrack && _isCurrentStreamExpired() && _retriedStreamTrackKey != track.key) {
       _retriedStreamTrackKey = track.key;
@@ -3718,6 +3726,10 @@ class AppState extends ChangeNotifier {
   }
 
   void pause() {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.sendRemoteCommand(ConnectCommandAction.pause);
+      return;
+    }
     if (!playing) return;
     playing = false;
     notifyListeners();
@@ -3801,6 +3813,10 @@ class AppState extends ChangeNotifier {
 
   /// Next track. With [play] false it only moves to it without playing (for the sleep timer).
   void next({bool play = true}) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteNext();
+      return;
+    }
     // User-initiated navigation re-arms skipping and forgives the failure chain;
     // [_next] itself must not reset these or a skip chain would never terminate.
     _skipUnavailableOnLoad = true;
@@ -3845,6 +3861,10 @@ class AppState extends ChangeNotifier {
   }
 
   void prev({bool play = true}) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remotePrev();
+      return;
+    }
     if (queue.isEmpty) return;
     _skipUnavailableOnLoad = true;
     _unavailableLoadFailures = 0;
@@ -3922,6 +3942,7 @@ class AppState extends ChangeNotifier {
     String from = '',
     String name = '',
     bool? shuffled,
+    bool preserveOrder = false,
   }) {
     if (ts.isEmpty) return;
     if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
@@ -3937,7 +3958,9 @@ class AppState extends ChangeNotifier {
     index = start.clamp(0, ts.length - 1);
     _unshuffled = null;
     if (shuffled != null) shuffle = shuffled;
-    if (shuffled == true) {
+    if (preserveOrder) {
+      _unshuffled = shuffle ? List.of(queue) : null;
+    } else if (shuffled == true) {
       // Shuffle everything: pick a random song to play first and shuffle the rest after it; turning shuffle off restores the original order
       _unshuffled = List.of(queue);
       final first = queue.removeAt(math.Random().nextInt(queue.length));
@@ -4059,6 +4082,10 @@ class AppState extends ChangeNotifier {
 
   /// Shuffle: shuffles the songs after the current one; turning it off restores the original order, keeping the current song.
   void toggleShuffle() {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteToggleShuffle();
+      return;
+    }
     shuffle = !shuffle;
     if (shuffle) {
       _unshuffled = List.of(queue);
@@ -4648,11 +4675,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void toggleRepeat() => setLoopMode(switch (repeatMode) {
-    LoopMode.off => LoopMode.all,
-    LoopMode.all => LoopMode.one,
-    LoopMode.one => LoopMode.off,
-  });
+  void toggleRepeat() {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteToggleRepeat();
+      return;
+    }
+    setLoopMode(switch (repeatMode) {
+      LoopMode.off => LoopMode.all,
+      LoopMode.all => LoopMode.one,
+      LoopMode.one => LoopMode.off,
+    });
+  }
 
   /// Likes / unlikes a song. Songs from plugins sync to the source (e.g. the platform's "Liked Songs" playlist);
   /// the UI changes first and reverts if the source errors.

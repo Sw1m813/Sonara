@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../cover_color.dart';
 import '../data.dart';
+import '../extensions/connect_ui.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../shell.dart';
@@ -44,11 +45,13 @@ class NowPlayingPage extends StatelessWidget {
         final noLyrics = !isRemote && !app.hasLyrics && !app.lyricsLoading && !mv;
 
         // When the source can't give similar songs (e.g. local music) this tab doesn't exist; stay on the queue
-        var tab = isRemote ? NpTab.lyrics : app.npTab;
+        var tab = isRemote
+            ? (app.npTab == NpTab.queue ? NpTab.queue : NpTab.lyrics)
+            : app.npTab;
         if (tab == NpTab.similar && !app.canSimilar) tab = NpTab.queue;
         if (tab == NpTab.comments && !app.canComments) tab = NpTab.queue;
         if (mv && tab == NpTab.lyrics) tab = NpTab.queue;
-        final big = isRemote || (tab == NpTab.lyrics && noLyrics);
+        final big = (isRemote && tab != NpTab.queue) || (tab == NpTab.lyrics && noLyrics);
 
         // Only switch the content below; the song info above isn't part of the switch, so two copies don't overlap and flicker
         final Widget body;
@@ -80,6 +83,32 @@ class NowPlayingPage extends StatelessWidget {
                   : context.l10n.npNoSimilar,
               showDur: true,
               onTap: (i) => app.playTrack(list![i]),
+            ),
+          );
+        } else if (isRemote) {
+          if (c.remoteQueue.isEmpty) {
+            c.requestRemoteQueue();
+          }
+          final rq = c.remoteQueue
+              .map(
+                (r) => Track(
+                  title: r.title,
+                  artist: r.artist,
+                  album: r.album,
+                  cover: r.coverUrl,
+                  seconds: (r.durationMs / 1000).round(),
+                ),
+              )
+              .toList(growable: false);
+          body = Padding(
+            key: ValueKey('remote-queue-${c.remoteQueue.length}'),
+            padding: const EdgeInsets.only(top: 228),
+            child: _NpList(
+              label: '${context.l10n.miniQueue} · ${c.remoteDeviceLabel}',
+              items: rq,
+              empty: '正在同步远端队列…',
+              showDur: true,
+              onTap: (i) => c.remotePlayQueueAt(i),
             ),
           );
         } else {
@@ -1177,6 +1206,10 @@ class _BottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final c = app.connect;
+    final isRemote = c.shouldShowRemotePlayer;
+    final effShuffle = isRemote ? c.remoteShuffle : app.shuffle;
+    final effRepeat = isRemote ? c.remoteRepeatMode : app.repeatMode;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -1194,23 +1227,23 @@ class _BottomBar extends StatelessWidget {
         _CoverSeg(
           icon: 'shuffle',
           tip: context.l10n.actionShuffle,
-          color: app.shuffle ? accent : white,
-          dot: app.shuffle,
-          onTap: app.toggleShuffle,
+          color: effShuffle ? accent : white,
+          dot: effShuffle,
+          onTap: isRemote ? c.remoteToggleShuffle : app.toggleShuffle,
         ),
         const SizedBox(width: 8),
         const _WhiteControls(),
         const SizedBox(width: 8),
         _CoverSeg(
-          icon: app.repeatMode == LoopMode.one ? 'repeat-one' : 'repeat',
-          tip: switch (app.repeatMode) {
+          icon: effRepeat == LoopMode.one ? 'repeat-one' : 'repeat',
+          tip: switch (effRepeat) {
             LoopMode.all => context.l10n.miniRepeatOn,
             LoopMode.one => context.l10n.miniRepeatOne,
             LoopMode.off => context.l10n.miniRepeatOff,
           },
-          color: app.repeatMode != LoopMode.off ? white : wa(0.5),
-          dot: app.repeatMode != LoopMode.off,
-          onTap: app.toggleRepeat,
+          color: effRepeat != LoopMode.off ? white : wa(0.5),
+          dot: effRepeat != LoopMode.off,
+          onTap: isRemote ? c.remoteToggleRepeat : app.toggleRepeat,
         ),
         const SizedBox(width: 8),
         _CoverSeg(
@@ -1230,6 +1263,28 @@ class _BottomBar extends StatelessWidget {
           bg: ba(0.22),
           fill: white,
           onCover: true,
+        ),
+        const SizedBox(width: 8),
+        Tap(
+          tip: 'Connect 设备接力与遥控',
+          tipOnCover: true,
+          onTap: () => showConnectModal(context, app),
+          builder: (_, h, p) => AnimatedContainer(
+            duration: fast,
+            width: 58,
+            height: 72,
+            decoration: squircle(24, color: h ? ba(0.42) : ba(0.22)),
+            child: Center(
+              child: PressScale(
+                pressed: p,
+                down: 0.86,
+                child: ConnectGlyph(
+                  size: 22,
+                  color: c.isControllingRemote ? accent : white,
+                ),
+              ),
+            ),
+          ),
         ),
         const SizedBox(width: 8),
         // More: sleep timer and so on; the menu opens upwards

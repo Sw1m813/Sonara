@@ -2,6 +2,24 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.1.0-rc.3] — 2026-12-20（修复随机播放 Connect 接力异常及 7 项隐藏 Bug）
+
+### 修复（Fixed）
+1. **修复随机播放 Connect 接力错歌与重排队列**：`AppState.playList` 新增 `preserveOrder: true` 参数；`_executeIncomingHandoff()` 在接力恢复队列时严格保留源端已洗牌顺序、当前曲目索引与 `shuffle` 状态，不再被重新洗牌并丢弃 L3 已解析轨道。
+2. **修复遥控选歌随机播放首曲与队列错位**：`playListOnRemote(ts, shuffled: true)` 改为在发送端预先洗牌并置顶首曲（`queueIndex: 0`），确保双端队列与当前曲目完全一致。
+3. **修复一端重启后 `PeerStateArbiter` 永久丢弃快照**：新增 `acceptAuthoritative()`（`helloAck` 接管权威初始版本，解决重启后 `revision` 归零被判 `dropStale`）与 `syncRevision()`（接力接收方立即 `emitLocalState(force: true)` 且版本严格递增）。
+4. **修复遥控模式下空格/线控/媒体键误触本机播放**：`AppState.togglePlay()` / `play()` / `pause()` / `next()` / `prev()` / `toggleShuffle()` / `toggleRepeat()` 在 `isControllingRemote && !suppressRemoteIntercept` 时统一转发到远端设备。
+5. **修复 `stateUpdate` 抹除已缓存远端队列与队列抽屉显示本机旧队列**：`_applyIncomingRemoteSnapshot` 同 `queueVersion` 下保留缓存 `queue`；新增 `requestRemoteQueue()`；Android 手机队列抽屉在遥控模式下显示远端队列并支持直接切歌。
+6. **修复零时长插件歌曲接力丢失播放进度**：当 `target.durationMs == 0` 时回退使用 `snapshot.durationMs` 并在 `playbackDuration <= 0` 时直接预置 `app.position`，确保播放引擎从正确进度起播。
+7. **修复 L3 本地串流可能连向旧 DHCP IP**：优先选用活跃连接 IP 或局域网在线发现的最新地址与端口。
+8. **修复桌面与平板全屏播放页底部随机/循环按钮误控本机**：双端全屏播放页底部栏接管远端 `shuffle`/`repeat`、支持远端队列视图并新增 `ConnectGlyph` 设备切换按钮。
+
+### 版本与测试（Versions & Tests）
+- 版本号递增：桌面端 `3.1.1+6`，Android 端 `3.1.2+6`（发行 Tag：`v1.1.0-rc.3`）。
+- 自动化测试：`packages/ypm_extensions_core` **25/25 通过**，`apps/desktop` **18/18 通过**，`apps/android` **19/19 通过**，零 `material.dart` 引入。
+
+---
+
 ## [v1.1.0-rc.2] — 2026-12-20（Spotify Connect 完整交互、修复安卓音量键、双端主题统一与品牌清理）
 
 ### 修复（Fixed）
