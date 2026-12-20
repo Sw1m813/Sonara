@@ -2,6 +2,38 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.1.0-rc.1] — 2026-12-20（低功耗优化、macOS CI、v3.2 插件兼容与实用增强）
+
+### 新增（Added）
+- **Phase A — 低功耗与能效优化**：
+  - `ConnectMdnsDiscovery` 新增 `setLowPowerMode(bool)`，在已连接或后台状态自适应退避 UDP 发现信标（`3s` ↔ `25s`），并同步调整节点超时 TTL（`20s` ↔ `75s`）。
+  - 双端 `ConnectController` 新增引用计数 `attachProgressUi()` / `detachProgressUi()` 与 `setAppBackgrounded(bool)`：500ms 进度插值定时器仅在 Connect 弹窗打开且前台可见时运行。
+  - 双端 `main.dart` / `theme.dart` / `now_playing.dart` 接入 `AppLifecycleListener` 与 `appRenderPaused`：后台/最小化时暂停播放页 `ImageFiltered` 高斯模糊，并显式限制 `imageCache` 上限（桌面 `120` 张 / `120MB`，Android `80` 张 / `80MB`）。
+- **Phase B — macOS 原生准备与 CI 自动化**：
+  - 补齐 `apps/desktop/macos/Runner/Info.plist`（`NSLocalNetworkUsageDescription`、`NSBonjourServices: _ypmconnect._tcp`）与 `Release.entitlements`（`com.apple.security.network.server = true`）。
+  - 隔离 `AppInfo.xcconfig`（`PRODUCT_NAME = MusicPlayerNext`、`PRODUCT_BUNDLE_IDENTIFIER = com.sw1m813.musicplayernext`）。
+  - `.github/workflows/ci.yml` 新增 `desktop-macos`（`runs-on: macos-latest`）构建任务，并对齐 Windows/Android `flutter test test/extensions` 与 GPL-3.0/零 `material.dart` 合规检查。
+- **Phase C — 上游 `v3.2.0` 插件增量向后兼容**：
+  - 新增 `Op.followedArtists` 与 `Source.followedArtists({int offset})`，支持 `{artists, more}` 与裸 `List` 双格式，遇旧插件自动回退 `library(SearchKind.artists)`。
+  - `AudioStream` 新增 `expiresAt`（Unix ms，解析毫秒/秒/`expiresIn`）与 `isExpiredAt(...)`；播放/Seek/预加载自动刷新过期直链，遇流截断或加载失败提供单次自动重试恢复。
+  - 新增独立歌词插件来源选择（持久化 `lyricsSourceId`），在「设置 → 外观主题」可自由选择「跟随当前音源」或任意支持歌词的插件（自动使用 L2 匹配并回退原音源）。
+  - **严格保留 `v3.1` 插件兼容性**：`appVersion` 保持 `3.1.1`/`3.1.2` 不变（发行版本通过 `forkReleaseTag = 'v1.1.0-rc.1'` 独立跟踪），零破坏性变更。
+- **3 项实用增强**：
+  - **按本地顶层文件夹听歌**：双端新增 `lib/extensions/folder_library.dart` 并在本地音乐库接入「文件夹」标签页，支持按顶层文件夹浏览、顺序播放与随机播放。
+  - **Windows 单实例唤醒与窗口位置隔离**：`main.cpp` 使用具名互斥量 `Local\Sw1m813.MusicPlayerNext.SingleInstance` 与 `SetPropW`/`EnumWindows` 唤醒已有/托盘隐藏窗口；对齐 `notifications.cpp` 的 `AppUserModelId`，将 `window.json` 隔离至 `%APPDATA%\MusicPlayerNext\window.json`。
+  - **Android 应用内 GitHub Release 更新器**：`updater.dart` 切换至 `Sw1m813/music-player-next` 并支持预发布标签比较；Android 端支持流式下载 APK 至 `cacheDir/updates/update.apk`（实时进度显示）、`FileProvider` 调起安装与按版本跳过。
+
+### 修复（Fixed — 发版前代码审查）
+1. 修复 Android `updater.dart` 下载目录使用 `AppState.resolvedCacheRoot()` 与 `file_paths.xml` `<cache-path>` 不匹配的问题，改为写入 `AppState.androidCacheDir`。
+2. 修复 `theme_ui.dart` 仅监听 `ThemeController` 导致点击「独立歌词插件来源」后高亮不即时刷新的问题（改为 `Listenable.merge([controller, controller.app])`）。
+3. 修复 `library.dart` 在「文件夹」标签页切离本地音源后仍停留 `FolderLibraryBody` 的问题（补充 `case 'folders' when app.sourceId == 'local':` 守卫）。
+
+### 版本与测试（Versions & Tests）
+- 版本号递增：桌面端 `3.1.1+4`，Android 端 `3.1.2+4`（发行 Tag：`v1.1.0-rc.1`）。
+- 自动化测试：`packages/ypm_extensions_core` **24/24 通过**，`apps/desktop` `test/extensions` + `version_test.dart` **15/15 通过**，`apps/android` `test/extensions` + `version_test.dart` **15/15 通过**，零 `package:flutter/material.dart` 引入。
+
+---
+
 ## [v1.0.0-rc.3] — 2026-12-20（Windows 公用网络防火墙规则修复）
 
 ### 修复（Fixed）

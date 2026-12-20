@@ -26,6 +26,10 @@ import 'theme.dart';
 
 Future<void> main() async {
   AppBinding.init();
+  // Cap decoded image memory so browsing large playlists does not grow RAM unbounded.
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 120
+    ..maximumSizeBytes = 120 << 20;
   // Open the log first so errors during later initialization are recorded too
   AppLog.init(p.join(AppState.supportDir(), 'logs'));
   AppLog.captureErrors();
@@ -97,7 +101,23 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
     _notifications.attach();
     // Refetch the library when the window comes back to the front (a song may have just been liked in the official client)
     _lifecycle = AppLifecycleListener(
-      onResume: state.onAppResume,
+      onShow: () {
+        appRenderPaused = false;
+        state.connect.setAppBackgrounded(false);
+      },
+      onResume: () {
+        appRenderPaused = false;
+        state.connect.setAppBackgrounded(false);
+        state.onAppResume();
+      },
+      onHide: () {
+        appRenderPaused = true;
+        state.connect.setAppBackgrounded(true);
+      },
+      onPause: () {
+        appRenderPaused = true;
+        state.connect.setAppBackgrounded(true);
+      },
       onExitRequested: () async {
         await _globalKeys.detach();
         await state.flushPlayerState().timeout(

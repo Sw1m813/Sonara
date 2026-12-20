@@ -943,6 +943,7 @@ class _LyricRow extends StatelessWidget {
             final blurSigma =
                 !current &&
                     !browsing &&
+                    !appRenderPaused &&
                     !activeTheme.reducedBlurMode &&
                     activeTheme.inactiveLyricsBlur > 0.1
                 ? activeTheme.inactiveLyricsBlur

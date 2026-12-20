@@ -28,5 +28,11 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MusicPlayerNext uses the local network to discover and sync playback with your other devices via Connect.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_ypmconnect._tcp</string>
+	</array>
 </dict>
 </plist>

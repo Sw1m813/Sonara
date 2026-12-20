@@ -184,6 +184,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
   @override
   void initState() {
     super.initState();
+    widget.connect.attachProgressUi();
     widget.connect.triggerDiscoveryScan();
     _pinCtrl.addListener(_onPinChanged);
   }
@@ -236,6 +237,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
 
   @override
   void dispose() {
+    widget.connect.detachProgressUi();
     _pinCtrl.removeListener(_onPinChanged);
     _pinCtrl.dispose();
     super.dispose();

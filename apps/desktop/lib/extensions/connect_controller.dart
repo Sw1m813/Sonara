@@ -136,6 +136,8 @@ class ConnectController extends ChangeNotifier {
 
   bool _userDisconnected = false;
   bool _autoConnecting = false;
+  bool _appInBackground = false;
+  int _progressUiWatchers = 0;
   Timer? _pairPromptTimer;
   Timer? _autoReconnectTimer;
 
@@ -173,6 +175,8 @@ class ConnectController extends ChangeNotifier {
       _pairingManager?.devices ?? config.pairedDevices;
 
   bool get isAnyPeerConnected => clientConnected || serverPeers.isNotEmpty;
+  bool get isInterpTimerRunning => _interpTimer != null;
+  bool get isDiscoveryLowPower => _discovery?.isLowPower ?? false;
 
   String? get connectedPeerId =>
       activeRemotePeer?.deviceId ??
@@ -280,6 +284,7 @@ class ConnectController extends ChangeNotifier {
         onPeersChanged: (peers) {
           serverPeers = peers;
           if (peers.isNotEmpty) _ensureTimersRunning();
+          _syncPowerProfile();
           _notify();
         },
         onPairRequested: _onIncomingPairRequested,
@@ -671,18 +676,54 @@ class ConnectController extends ChangeNotifier {
     _notify();
   }
 
+  /// Attaches an active Connect progress UI viewer (enables 500ms interpolation).
+  void attachProgressUi() {
+    _progressUiWatchers++;
+    _syncInterpTimer();
+  }
+
+  /// Detaches a Connect progress UI viewer (stops 500ms timer when 0 watchers remain).
+  void detachProgressUi() {
+    if (_progressUiWatchers > 0) _progressUiWatchers--;
+    _syncInterpTimer();
+  }
+
+  /// Adjusts background discovery backoff and timers when the window/app hides or resumes.
+  void setAppBackgrounded(bool backgrounded) {
+    if (_appInBackground == backgrounded) return;
+    _appInBackground = backgrounded;
+    _syncPowerProfile();
+    _syncInterpTimer();
+  }
+
+  void _syncPowerProfile() {
+    _discovery?.setLowPowerMode(_appInBackground || isAnyPeerConnected);
+  }
+
+  void _syncInterpTimer() {
+    final shouldRun =
+        _progressUiWatchers > 0 &&
+        !_appInBackground &&
+        (isServerRunning || clientConnected);
+    if (shouldRun) {
+      _interpTimer ??= Timer.periodic(const Duration(milliseconds: 500), (_) {
+        if (remoteSnapshot?.playing == true && isAnyPeerConnected) {
+          _notify();
+        }
+      });
+    } else {
+      _interpTimer?.cancel();
+      _interpTimer = null;
+    }
+  }
+
   void _ensureTimersRunning() {
     _driftTimer ??= Timer.periodic(const Duration(seconds: 6), (_) {
       if (app.playing && (_server?.peers.isNotEmpty == true || clientConnected)) {
         emitLocalState(force: true);
       }
     });
-    _interpTimer ??= Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (remoteSnapshot?.playing == true &&
-          (clientConnected || (_server?.peers.isNotEmpty ?? false))) {
-        _notify();
-      }
-    });
+    _syncInterpTimer();
   }
 
   void _stopTimers() {
@@ -1017,10 +1058,12 @@ class ConnectController extends ChangeNotifier {
     activeRemotePeer = connected ? peer : null;
     if (connected) {
       _ensureTimersRunning();
+      _syncPowerProfile();
       _statusMessage = 'Connected to ${peer?.deviceName ?? 'peer'}';
       unawaited(_syncAndroidRemoteVolume(true));
     } else {
       if (!isServerRunning) _stopTimers();
+      _syncPowerProfile();
       _statusMessage = 'Disconnected';
       unawaited(_syncAndroidRemoteVolume(false));
     }

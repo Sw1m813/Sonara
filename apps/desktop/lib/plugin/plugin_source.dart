@@ -232,7 +232,7 @@ class PluginSource extends Source {
     Op.search,
     Op.hotSearches,
     Op.suggest, Op.library, Op.recent, Op.played, Op.liked, Op.isLiked, Op.like,
-    Op.album, Op.artist, Op.saveAlbum, Op.followArtist, Op.savedAlbums,
+    Op.album, Op.artist, Op.saveAlbum, Op.followArtist, Op.followedArtists, Op.savedAlbums,
     Op.playlists, Op.playlist, Op.savePlaylist, Op.createPlaylist,
     Op.renamePlaylist, Op.deletePlaylist, Op.addToPlaylist,
     Op.removeFromPlaylist, Op.movePlaylistTrack, Op.lyrics, Op.stream,
@@ -770,6 +770,23 @@ class PluginSource extends Source {
   @override
   Future<void> followArtist(String id, bool on) =>
       invoke(Op.followArtist, {'id': id, 'on': on});
+  @override
+  Future<SearchResult> followedArtists({int offset = 0}) async {
+    // Accepts either {artists, more} or a bare list of artists (v3.2 plugin API).
+    final v = await invoke(Op.followedArtists, {'offset': offset});
+    if (v is Map) return SearchResult.fromJson(v.cast());
+    if (v == null || v is List) {
+      final list = [
+        for (final a in v as List? ?? const [])
+          if (a is Map) Artist.fromJson(a.cast()),
+      ];
+      return SearchResult(artists: list, more: false);
+    }
+    throw SourceError(
+      SourceErrorKind.failed,
+      L.pluginErrNotArray(info.name, Op.followedArtists),
+    );
+  }
   @override
   Future<List<Album>> savedAlbums({int offset = 0}) async {
     // Also accepts {albums, more}, same as what library returns

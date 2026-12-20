@@ -21,6 +21,7 @@ import '../extensions/theme_ui.dart';
 import 'shortcuts_tab.dart';
 import '../state.dart';
 import '../system.dart';
+import '../updater.dart';
 import '../version.dart';
 import '../theme.dart';
 import '../ui.dart';
@@ -1026,46 +1027,95 @@ class _About extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    final u = Updater.instance;
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: squircle(24, color: P.surface),
-      child: Column(
-        children: [
-          _line(
-            l.aboutVersion(appVersion),
-            Btn(
-              label: l.aboutCheckUpdate,
-              size: BtnSize.m,
-              kind: BtnKind.secondary,
-              onTap: () => showToast(l.updaterUpToDate),
-            ),
-          ),
-          _gap,
-          _rule(),
-          _gap,
-          _line(
-            'GitHub',
-            Btn(
-              label: l.aboutOpen,
-              size: BtnSize.m,
-              kind: BtnKind.secondary,
-              onTap: () => openExternal(_githubUrl),
-            ),
-            hint: l.aboutSourceAndFeedback,
-          ),
-          _gap,
-          _rule(),
-          _gap,
-          _line(
-            l.aboutWebsite,
-            Btn(
-              label: l.aboutOpen,
-              size: BtnSize.m,
-              kind: BtnKind.secondary,
-              onTap: () => openExternal(_websiteUrl),
-            ),
-          ),
-        ],
+      child: ListenableBuilder(
+        listenable: u,
+        builder: (context, _) {
+          final status = u.statusText(l);
+          final progressPct = u.downloadProgress != null
+              ? '${(u.downloadProgress! * 100).round()}%'
+              : '';
+          return Column(
+            children: [
+              _line(
+                '${l.aboutVersion(appVersion)} · $forkReleaseTag',
+                Btn(
+                  label: u.checking ? l.aboutChecking : l.aboutCheckUpdate,
+                  size: BtnSize.m,
+                  kind: BtnKind.secondary,
+                  onTap: () => u.check(manual: true),
+                ),
+                hint: u.downloadError.isNotEmpty ? u.downloadError : status,
+              ),
+              if (u.hasActionableUpdate) ...[
+                _gap,
+                _line(
+                  '发现新版本 ${u.latest}',
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (Platform.isAndroid && u.latestApkUrl != null)
+                        Btn(
+                          label: u.downloading
+                              ? '下载中 $progressPct'
+                              : '下载并安装 APK',
+                          size: BtnSize.m,
+                          kind: BtnKind.primary,
+                          onTap: () {
+                            if (!u.downloading) {
+                              u.downloadAndInstallApk();
+                            }
+                          },
+                        )
+                      else
+                        Btn(
+                          label: '前往下载',
+                          size: BtnSize.m,
+                          kind: BtnKind.primary,
+                          onTap: u.openDownload,
+                        ),
+                      Btn(
+                        label: '跳过此版本',
+                        size: BtnSize.m,
+                        kind: BtnKind.secondary,
+                        onTap: () => u.skipCurrentUpdate(),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              _gap,
+              _rule(),
+              _gap,
+              _line(
+                'GitHub',
+                Btn(
+                  label: l.aboutOpen,
+                  size: BtnSize.m,
+                  kind: BtnKind.secondary,
+                  onTap: () => openExternal(Updater.repoPage),
+                ),
+                hint: l.aboutSourceAndFeedback,
+              ),
+              _gap,
+              _rule(),
+              _gap,
+              _line(
+                l.aboutWebsite,
+                Btn(
+                  label: l.aboutOpen,
+                  size: BtnSize.m,
+                  kind: BtnKind.secondary,
+                  onTap: () => openExternal(_websiteUrl),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1482,7 +1532,6 @@ const _docsUrl =
 const _findPluginsUrl =
     'https://github.com/search?q=topic%3Ayesplaymusic-plugin&type=repositories';
 const _websiteUrl = 'https://zhuzhengjundev.github.io/JMusic/zh/';
-const _githubUrl = 'https://github.com/zhuzhengjundev/JMusic';
 
 void _openPluginsDir() {
   final dir = AppState.pluginsDir();

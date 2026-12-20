@@ -11,8 +11,32 @@
 
 namespace {
 
-constexpr wchar_t kAppUserModelId[] = L"0xTangerine.YesPlayMusic";
-constexpr wchar_t kAppDisplayName[] = L"YesPlayMusic";
+constexpr wchar_t kAppUserModelId[] = L"Sw1m813.MusicPlayerNext";
+constexpr wchar_t kAppDisplayName[] = L"MusicPlayerNext";
+constexpr wchar_t kSingleInstanceMutex[] = L"Local\\Sw1m813.MusicPlayerNext.SingleInstance";
+constexpr wchar_t kSingleInstanceProp[] = L"Sw1m813.MusicPlayerNext.MainWindow";
+
+BOOL CALLBACK FindExistingWindowProc(HWND hwnd, LPARAM lparam) {
+  if (::GetPropW(hwnd, kSingleInstanceProp) == reinterpret_cast<HANDLE>(1)) {
+    *reinterpret_cast<HWND*>(lparam) = hwnd;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+bool FocusExistingInstance() {
+  HWND existing = nullptr;
+  ::EnumWindows(FindExistingWindowProc, reinterpret_cast<LPARAM>(&existing));
+  if (!existing) return false;
+  if (!::IsWindowVisible(existing)) {
+    ::ShowWindow(existing, SW_SHOW);
+  }
+  if (::IsIconic(existing)) {
+    ::ShowWindow(existing, SW_RESTORE);
+  }
+  ::SetForegroundWindow(existing);
+  return true;
+}
 
 std::wstring ExecutableDir() {
   std::wstring path(MAX_PATH, L'\0');
@@ -71,6 +95,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
+  // Single-instance guard: waking an existing window instead of spawning a duplicate.
+  HANDLE single_instance_mutex =
+      ::CreateMutexW(nullptr, TRUE, kSingleInstanceMutex);
+  if (single_instance_mutex && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    FocusExistingInstance();
+    ::CloseHandle(single_instance_mutex);
+    return EXIT_SUCCESS;
+  }
+
   RegisterAppIdentity();
 
   // Initialize COM, so that it is available for use in the library and/or
@@ -88,9 +121,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // 界面按 1440 × 900 设计，最小尺寸见 FlutterWindow::MessageHandler。
   // Opens where it was last time, fitted to the monitors there are now
   // (window_frame.h); the window stays hidden until Flutter's first frame.
-  if (!window.Create(L"YesPlayMusic", InitialWindowFrame())) {
+  if (!window.Create(L"MusicPlayerNext", InitialWindowFrame())) {
+    if (single_instance_mutex) ::CloseHandle(single_instance_mutex);
     return EXIT_FAILURE;
   }
+  ::SetPropW(window.GetHandle(), kSingleInstanceProp,
+             reinterpret_cast<HANDLE>(1));
   window.SetQuitOnClose(true);
 
   ::MSG msg;
@@ -100,7 +136,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
   // The loop can also end with the window still open (an app-wide quit);
   // WM_DESTROY then arrives from ~Win32Window, past FlutterWindow's handler.
+  ::RemovePropW(window.GetHandle(), kSingleInstanceProp);
   SaveWindowFrame(window.GetHandle());
+  if (single_instance_mutex) {
+    ::ReleaseMutex(single_instance_mutex);
+    ::CloseHandle(single_instance_mutex);
+  }
 
   ::CoUninitialize();
   return EXIT_SUCCESS;

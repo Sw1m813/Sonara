@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import '../cover_color.dart';
 import '../data.dart';
+import '../extensions/folder_library.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../music/models.dart' as m;
@@ -81,6 +82,8 @@ class LibraryPage extends StatelessWidget {
           right = _PlaylistTabs();
         case 'artists':
           body = const _ArtistsBody();
+        case 'folders' when app.sourceId == 'local':
+          body = const FolderLibraryBody();
         default:
           body = const _AlbumsBody();
           right = TextTabs(
@@ -135,11 +138,19 @@ class _LibraryHeader extends StatelessWidget {
         ? '…'
         : formatCount(count, locale);
     final l = context.l10n;
+    final folderCount = app.sourceId == 'local'
+        ? groupTracksByTopLevelFolder(
+            lib?.tracks ?? const [],
+            app.musicFolders,
+          ).length
+        : 0;
     final tabs = [
       (l.tabSongs, n('tracks', lib?.tracks.length ?? 0), 'songs'),
       (l.tabAlbums, n('albums', lib?.albums.length ?? 0), 'albums'),
       (l.tabPlaylists, n('playlists', lib?.playlists.length ?? 0), 'playlists'),
       (l.tabArtists, n('artists', lib?.artists.length ?? 0), 'artists'),
+      if (app.sourceId == 'local')
+        ('文件夹', formatCount(folderCount, locale), 'folders'),
     ];
     final selected = math.max(0, tabs.indexWhere((t) => t.$3 == active));
     // The whole library is empty (no music source added, no local songs): show only the empty state, no tabs or Coverflow

@@ -5,6 +5,9 @@ import 'package:flutter/widgets.dart';
 
 import 'l10n/l10n.dart';
 
+/// True while the app is hidden or backgrounded to suppress expensive GPU blur passes.
+bool appRenderPaused = false;
+
 /// The design's "Color Tokens · dark / light".
 class Palette {
   const Palette({

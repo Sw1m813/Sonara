@@ -13,9 +13,11 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.window.OnBackInvokedDispatcher
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /**
  * Bridges two things to Dart: the permissions and media index local music scanning needs,
@@ -167,6 +169,30 @@ class MainActivity : FlutterActivity() {
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                 result.success(true)
                             } catch (e: Exception) {
+                                result.success(false)
+                            }
+                        }
+                    }
+                    "installApk" -> {
+                        val path = call.arguments as? String
+                        if (path.isNullOrEmpty()) {
+                            result.success(false)
+                        } else {
+                            try {
+                                val file = File(path)
+                                val uri = FileProvider.getUriForFile(
+                                    this,
+                                    "${applicationContext.packageName}.fileprovider",
+                                    file,
+                                )
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "application/vnd.android.package-archive")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                startActivity(intent)
+                                result.success(true)
+                            } catch (_: Exception) {
                                 result.success(false)
                             }
                         }

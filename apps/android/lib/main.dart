@@ -29,6 +29,10 @@ import 'theme.dart';
 
 Future<void> main() async {
   AppBinding.init();
+  // Cap decoded image memory on mobile devices to keep background RAM footprint low.
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 80
+    ..maximumSizeBytes = 80 << 20;
   // Android has no HOME/APPDATA, so resolve the app directories before AppLog or AppState touch them.
   if (Platform.isAndroid) {
     AppState.androidSupportDir = (await getApplicationSupportDirectory()).path;
@@ -122,7 +126,23 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     );
     // Refetch the library when the window comes back to the front (a song may have just been liked in the official client)
     _lifecycle = AppLifecycleListener(
-      onResume: state.onAppResume,
+      onShow: () {
+        appRenderPaused = false;
+        state.connect.setAppBackgrounded(false);
+      },
+      onResume: () {
+        appRenderPaused = false;
+        state.connect.setAppBackgrounded(false);
+        state.onAppResume();
+      },
+      onHide: () {
+        appRenderPaused = true;
+        state.connect.setAppBackgrounded(true);
+      },
+      onPause: () {
+        appRenderPaused = true;
+        state.connect.setAppBackgrounded(true);
+      },
       onExitRequested: () async {
         await _globalKeys.detach();
         await state.flushPlayerState().timeout(

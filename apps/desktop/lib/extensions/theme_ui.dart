@@ -55,7 +55,7 @@ class ThemeSettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: controller,
+      listenable: Listenable.merge([controller, controller.app]),
       builder: (context, _) {
         final prefs = controller.prefs;
         final activeId = prefs.activeThemeId;
@@ -315,6 +315,26 @@ class ThemeSettingsSection extends StatelessWidget {
                             (activeTheme.coverRadius + 4).clamp(0.0, 48.0),
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  tx('独立歌词插件来源', 12, w: w600, c: P.muted),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _Btn(
+                        label: '跟随当前音源',
+                        accented: controller.app.lyricsSourceId.isEmpty,
+                        onTap: () => controller.app.setLyricsSourceId(''),
+                      ),
+                      for (final src in controller.app.lyricsCapablePlugins)
+                        _Btn(
+                          label: src.info.name,
+                          accented: controller.app.lyricsSourceId == src.id,
+                          onTap: () => controller.app.setLyricsSourceId(src.id),
+                        ),
+                    ],
                   ),
                 ],
               ),

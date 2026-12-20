@@ -12,16 +12,53 @@ import 'dart:io';
 
 import 'package:auto_updater/auto_updater.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'l10n/l10n.dart';
 import 'net/proxy.dart';
 import 'state.dart';
 import 'system.dart';
-import 'version.dart';
 
-const _repo = 'qier222/YesPlayMusic';
+const _repo = 'Sw1m813/music-player-next';
+const forkReleaseTag = 'v1.1.0-rc.1';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
+const _androidWindowChannel = MethodChannel('yesplaymusic/window');
+
+/// Compares two semantic release tags (supports `v` prefix and `-rc.N` / `-beta.N` prereleases).
+int compareReleaseTags(String a, String b) {
+  ({List<int> core, String pre, int preNum}) parse(String raw) {
+    final s = raw.trim().replaceFirst(RegExp(r'^v'), '');
+    final dash = s.indexOf('-');
+    final corePart = dash >= 0 ? s.substring(0, dash) : s;
+    final prePart = dash >= 0 ? s.substring(dash + 1) : '';
+    final core = [
+      for (final seg in corePart.split('.')) int.tryParse(seg) ?? 0,
+    ];
+    while (core.length < 3) {
+      core.add(0);
+    }
+    final m = RegExp(r'^([a-zA-Z]+)\.?(\d+)?').firstMatch(prePart);
+    return (
+      core: core.take(3).toList(),
+      pre: (m?.group(1) ?? '').toLowerCase(),
+      preNum: int.tryParse(m?.group(2) ?? '') ?? 0,
+    );
+  }
+
+  final pa = parse(a);
+  final pb = parse(b);
+  for (var i = 0; i < 3; i++) {
+    final d = pa.core[i] - pb.core[i];
+    if (d != 0) return d;
+  }
+  if (pa.pre.isEmpty && pb.pre.isEmpty) return 0;
+  if (pa.pre.isEmpty) return 1;
+  if (pb.pre.isEmpty) return -1;
+  final c = pa.pre.compareTo(pb.pre);
+  if (c != 0) return c;
+  return pa.preNum - pb.preNum;
+}
 
 /// Intel and Windows ARM64 use separate feeds; Apple Silicon and Windows x64
 /// keep the existing feed URLs for compatibility with already installed apps.
@@ -45,10 +82,19 @@ class Updater extends ChangeNotifier {
   /// Automatically check for updates (can be turned off in Settings).
   bool autoCheck = true;
 
-  /// The newer version found and its download page; null when there's no update.
+  /// The newer version found, its download page, and optional Android APK URL.
   String? latest;
   String? latestPage;
+  String? latestApkUrl;
+  String? latestApkName;
+  String skippedVersion = '';
   bool checking = false;
+  bool downloading = false;
+  double? downloadProgress;
+  String downloadError = '';
+
+  bool get hasActionableUpdate =>
+      latest != null && latest!.isNotEmpty && latest != skippedVersion;
 
   /// Result of the last manual check, shown on the settings page.
   String _statusKind = '';
@@ -69,8 +115,11 @@ class Updater extends ChangeNotifier {
   Future<void> start() async {
     try {
       final j = jsonDecode(await File(_file).readAsString());
-      if (j is Map && j['autoCheck'] is bool) {
-        autoCheck = j['autoCheck'] as bool;
+      if (j is Map) {
+        if (j['autoCheck'] is bool) autoCheck = j['autoCheck'] as bool;
+        if (j['skippedVersion'] is String) {
+          skippedVersion = j['skippedVersion'] as String;
+        }
       }
     } catch (_) {}
     if (native) {
@@ -94,17 +143,35 @@ class Updater extends ChangeNotifier {
     });
   }
 
+  Future<void> _saveState() async {
+    try {
+      final f = File(_file);
+      await f.parent.create(recursive: true);
+      await f.writeAsString(
+        jsonEncode({
+          'autoCheck': autoCheck,
+          'skippedVersion': skippedVersion,
+        }),
+      );
+    } catch (_) {}
+  }
+
   Future<void> setAutoCheck(bool on) async {
     autoCheck = on;
     notifyListeners();
-    try {
-      await File(_file).writeAsString(jsonEncode({'autoCheck': on}));
-    } catch (_) {}
+    await _saveState();
     if (native) {
       await autoUpdater.setScheduledCheckInterval(on ? 86400 : 0);
     } else {
       _schedule();
     }
+  }
+
+  Future<void> skipCurrentUpdate() async {
+    if (latest == null) return;
+    skippedVersion = latest!;
+    notifyListeners();
+    await _saveState();
   }
 
   /// Checks for updates. [manual] means the user clicked "Check for updates": Sparkle shows a result dialog.
@@ -119,13 +186,15 @@ class Updater extends ChangeNotifier {
     notifyListeners();
     try {
       final r = await _latestRelease();
-      if (r != null && compareVersions(r.$1, appVersion) > 0) {
-        latest = r.$1;
-        latestPage = r.$2;
+      if (r != null && compareReleaseTags(r.tag, forkReleaseTag) > 0) {
+        latest = r.tag;
+        latestPage = r.pageUrl;
+        latestApkUrl = r.apkUrl;
+        latestApkName = r.apkName;
         _statusKind = 'new';
-        _statusVer = r.$1;
+        _statusVer = r.tag;
       } else {
-        latest = latestPage = null;
+        latest = latestPage = latestApkUrl = latestApkName = null;
         _statusKind = 'upToDate';
       }
     } catch (e) {
@@ -137,36 +206,122 @@ class Updater extends ChangeNotifier {
     }
   }
 
+  /// Downloads the release APK into `<cacheDir>/updates/` and launches Android's installer.
+  Future<bool> downloadAndInstallApk() async {
+    final url = latestApkUrl;
+    if (!Platform.isAndroid || url == null || url.isEmpty || downloading) {
+      return false;
+    }
+    downloading = true;
+    downloadProgress = 0.0;
+    downloadError = '';
+    notifyListeners();
+
+    final proxy = systemProxy();
+    final http = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..userAgent = 'MusicPlayerNext/$forkReleaseTag';
+    if (proxy != null) http.findProxy = proxy.findProxy;
+    try {
+      final req = await http.getUrl(Uri.parse(url));
+      final res = await req.close().timeout(const Duration(seconds: 45));
+      if (res.statusCode != HttpStatus.ok) {
+        throw HttpException('HTTP ${res.statusCode}');
+      }
+      final baseCache = AppState.androidCacheDir ?? AppState.resolvedCacheRoot();
+      final updatesDir = Directory(p.join(baseCache, 'updates'));
+      await updatesDir.create(recursive: true);
+      final outFile = File(p.join(updatesDir.path, 'update.apk'));
+      final sink = outFile.openWrite();
+      final total = res.contentLength;
+      var received = 0;
+      try {
+        await for (final chunk in res) {
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0) {
+            downloadProgress = (received / total).clamp(0.0, 1.0);
+            notifyListeners();
+          }
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      downloadProgress = 1.0;
+      notifyListeners();
+      final launched = await _androidWindowChannel.invokeMethod<bool>(
+        'installApk',
+        outFile.path,
+      );
+      if (launched != true) {
+        downloadError = '无法唤起系统安装器，请检查允许安装未知应用权限';
+        return false;
+      }
+      return true;
+    } catch (e) {
+      downloadError = '下载失败：$e';
+      debugPrint('updater apk: $e');
+      return false;
+    } finally {
+      http.close(force: true);
+      downloading = false;
+      notifyListeners();
+    }
+  }
+
   /// Opens the download page for the new version (or all versions).
   void openDownload() => openExternal(latestPage ?? releasesPage);
 
-  /// The latest stable release on GitHub: (version, page).
-  static Future<(String, String)?> _latestRelease() async {
+  /// The latest non-draft release on GitHub.
+  static Future<({String tag, String pageUrl, String? apkUrl, String? apkName})?>
+  _latestRelease() async {
     final proxy = systemProxy();
     final http = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
-      ..userAgent = 'YesPlayMusic/$appVersion';
+      ..userAgent = 'MusicPlayerNext/$forkReleaseTag';
     if (proxy != null) http.findProxy = proxy.findProxy;
     try {
       final req = await http.getUrl(
-        Uri.parse('https://api.github.com/repos/$_repo/releases/latest'),
+        Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=10'),
       );
       req.headers.set('Accept', 'application/vnd.github+json');
       final res = await req.close().timeout(const Duration(seconds: 30));
-      if (res.statusCode == 404) return null; // never released yet
+      if (res.statusCode == 404) return null;
       if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
-      final j = jsonDecode(
+      final list = jsonDecode(
         await res
             .transform(utf8.decoder)
             .join()
             .timeout(const Duration(seconds: 30)),
-      ) as Map;
-      final tag = '${j['tag_name'] ?? ''}';
-      if (tag.isEmpty) return null;
-      return (
-        tag.replaceFirst(RegExp(r'^v'), ''),
-        '${j['html_url'] ?? releasesPage}',
       );
+      if (list is! List) return null;
+      for (final item in list) {
+        if (item is! Map || item['draft'] == true) continue;
+        final tag = '${item['tag_name'] ?? ''}';
+        if (tag.isEmpty) continue;
+        String? apkUrl;
+        String? apkName;
+        final assets = item['assets'];
+        if (assets is List) {
+          for (final a in assets) {
+            if (a is! Map) continue;
+            final name = '${a['name'] ?? ''}';
+            if (name.toLowerCase().endsWith('.apk')) {
+              apkName = name;
+              apkUrl = '${a['browser_download_url'] ?? ''}';
+              break;
+            }
+          }
+        }
+        return (
+          tag: tag,
+          pageUrl: '${item['html_url'] ?? releasesPage}',
+          apkUrl: apkUrl,
+          apkName: apkName,
+        );
+      }
+      return null;
     } finally {
       http.close(force: true);
     }

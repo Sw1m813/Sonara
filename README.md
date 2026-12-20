@@ -14,7 +14,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" />
   <img alt="Flutter 3.50.1" src="https://img.shields.io/badge/Flutter-3.50.1-02569B.svg?logo=flutter&logoColor=white" />
   <img alt="Dart 3.14.0" src="https://img.shields.io/badge/Dart-3.14.0-0175C2.svg?logo=dart&logoColor=white" />
-  <img alt="Latest Pre-release" src="https://img.shields.io/badge/pre--release-v1.0.0--rc.3-orange.svg" />
+  <img alt="Latest Pre-release" src="https://img.shields.io/badge/pre--release-v1.1.0--rc.1-orange.svg" />
 </p>
 
 ---
@@ -22,7 +22,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 ## 简体中文
 
 > **说明**：`music-player-next` / `MusicPlayerNext` 为当前开发阶段临时名称，正式品牌名与 Logo 确定后再统一替换。  
-> **最新测试版**：[`v1.0.0-rc.3`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.0.0-rc.3)（双端局域网自动发现、AirPlay 式 6 位 PIN 配对与跨端 Connect 接力已真机实测跑通）。
+> **最新测试版**：[`v1.1.0-rc.1`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.1)（含低功耗优化、macOS CI、上游 `v3.2` 插件增量兼容、按文件夹听歌、Windows 单实例唤醒与 Android 应用内更新器）。
 
 ### 核心特性
 
@@ -42,15 +42,16 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
   - 完整样式定制：明/暗色令牌、毛玻璃模糊与透明度、全局圆角、封面圆角、歌词对齐/字号/行距/译文缩放/非当前行模糊、紧凑列表密度、可折叠侧边栏与 P2 封面动态取色。
   - 内置 2 套 SIL OFL 示范主题：**Minimal Glass**（暗色毛玻璃）与 **Warm Paper**（暖色浅主题 + 紧凑列表）。
   - 崩溃防砖保护：`applying.lock` 首帧哨兵 + `YPM_SAFE_THEME=1` 安全模式自动回退 + 一键恢复默认外观。
-- **插件生态与共存安装**
-  - **QuickJS 插件 API 100% 零改动**：`apps/desktop/lib/plugin/**` 与 `apps/android/lib/plugin/**` 相对上游基线 **0 字节改动**，社区插件直接即用。
-  - **与原版共存**：Android 包名为 `com.sw1m813.musicplayernext`（标签 `MusicPlayerNext`），桌面端配置/缓存目录及 Inno Setup `AppId` 均已独立隔离。
+- **插件生态、低功耗与实用增强**
+  - **QuickJS 插件向后兼容**：严格保留 `v3.1` 插件 API（`appVersion` 保持 `3.1.1`/`3.1.2`），并增量兼容 `v3.2` 的 `followedArtists` 双模式回退、`AudioStream.expiresAt` 续期/截断重试与独立歌词插件来源选择。
+  - **低功耗与体验增强**：Connect 插值按需启停、UDP 发现后台自适应退避（`3s` ↔ `25s`）、后台暂停高斯模糊与图片缓存上限；支持**按本地顶层文件夹听歌**、**Windows 单实例托盘唤醒**与 **Android 应用内更新下载安装**。
+  - **与原版共存**：Android 包名为 `com.sw1m813.musicplayernext`（标签 `MusicPlayerNext`），桌面端配置/缓存/`window.json`、macOS Bundle ID 及 Inno Setup `AppId` 均已独立隔离。
 
 ### 下载与安装
 
-前往 [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.0.0-rc.3) 下载对应安装包：
+前往 [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.1) 下载对应安装包：
 
-- **Windows (x64)**：`MusicPlayerNext-1.0.0-rc.3-windows-x64-setup.exe`
+- **Windows (x64)**：`MusicPlayerNext-1.1.0-rc.1-windows-x64-setup.exe`
   - 首次运行完整安装；后续升级运行会自动跳过许可/目录/任务页直接原地覆盖升级，保留全部设置、已配对设备与主题。
   - 自动添加 Windows 防火墙入站放行规则（`profile=any`：TCP `37421`、UDP `37422`、UDP `5353`），卸载时自动清理。
 - **Android (arm64-v8a)**：`MusicPlayerNext-android-arm64.apk`
@@ -64,7 +65,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 ├── apps/desktop/                   # 桌面端（基于 YesPlayMusic v3.1.1 Flutter 基线，含 macOS 工程目录）
 ├── apps/android/                   # Android 端（基于 JMusic v3.1.2 基线）
 ├── docs/                           # 架构审计与真机验收清单
-├── .github/workflows/ci.yml        # CI 工作流（core / desktop / android / compliance）
+├── .github/workflows/ci.yml        # CI 工作流（core / desktop / desktop-macos / android / compliance）
 ├── CHANGELOG.md                    # 版本变更记录
 ├── PATCHES.md                      # 相对 upstream-ref 修改的上游原文件清单
 └── yesplaymusic_jmusic_fork.md     # 完整架构规划与 v1.1.0 路线图（v2.2）
@@ -99,11 +100,12 @@ flutter build apk --release
 > **为什么不跟进上游 `v3.2.0` 的 Go/MyGo 重写？**  
 > 上游 `v3.2.0` 已将桌面端重写为 Go + `egoist/mygo`（仅桌面端），而 Android 端 `JMusic` 仍为 Flutter；同时上游明确声明插件 JS API 保持不变。本项目定案**坚守 Flutter 三端同构架构**（Windows / 未来 macOS / Android 共享 `ypm_extensions_core`），避免双语言双套维护，详见 [yesplaymusic_jmusic_fork.md](./yesplaymusic_jmusic_fork.md#10-v110-升级规划与架构定案2026-12-20)。
 
-### 路线图（`v1.1.0`）
+### 已交付（`v1.1.0-rc.1`）
 
-- **Phase A — 低功耗与能效优化**：Connect 500ms 插值按需启停、UDP 发现后台自适应退避（20–30s）、最小化/后台冻结模糊与动效、图片缓存上限。
-- **Phase B — macOS 原生与 CI**：补齐 macOS 15+ 局域网权限（`NSLocalNetworkUsageDescription` / `NSBonjourServices` / `network.server`）、Bundle ID 隔离、`macos-latest` CI 自动构建。
-- **Phase C — 上游 `v3.2.0` 插件增量兼容**：在严禁破坏 3.1 API 的前提下，增量兼容 `followedArtists` 双模式回退、`AudioStream.expiresAt` 自动续期与截断重试、独立歌词插件选择等。
+- [x] **Phase A — 低功耗与能效优化**：Connect 500ms 插值按需启停、UDP 发现后台自适应退避（`3s` ↔ `25s`）、最小化/后台冻结模糊与图片缓存上限。
+- [x] **Phase B — macOS 原生与 CI**：补齐 macOS 15+ 局域网权限（`NSLocalNetworkUsageDescription` / `NSBonjourServices` / `network.server`）、Bundle ID 隔离、`macos-latest` CI 自动构建。
+- [x] **Phase C — 上游 `v3.2.0` 插件增量兼容**：在严禁破坏 3.1 API 的前提下，增量兼容 `followedArtists` 双模式回退、`AudioStream.expiresAt` 自动续期与截断重试、独立歌词插件选择。
+- [x] **实用增强**：按本地顶层文件夹听歌（顺序/随机）、Windows 单实例防多开与托盘唤醒、Android 应用内 GitHub Release APK 更新安装。
 
 ### 分支说明
 
@@ -116,7 +118,7 @@ flutter build apk --release
 ## English
 
 > **Note**: `music-player-next` / `MusicPlayerNext` is a temporary repository/project name until final branding and logo are settled.  
-> **Latest Pre-release**: [`v1.0.0-rc.3`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.0.0-rc.3) — LAN auto-discovery, AirPlay-style 6-digit PIN pairing, and cross-device Connect handoff are verified working on real Windows × Android devices.
+> **Latest Pre-release**: [`v1.1.0-rc.1`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.1) — adds power optimizations, macOS CI, additive `v3.2` plugin compatibility, local folder playback, Windows single-instance wake, and an Android in-app updater.
 
 ### Features
 
@@ -136,15 +138,16 @@ flutter build apk --release
   - Full customization tokens: light/dark palettes, glass blur/opacity, global & cover corner radii, lyrics alignment/size/line-height/translation-scale/inactive-line blur, compact track lists, collapsible sidebar, and P2 dynamic cover-art accents.
   - Ships with 2 SIL OFL demo themes: **Minimal Glass** and **Warm Paper**.
   - Safe-mode crash protection: `applying.lock` first-frame sentinel + `YPM_SAFE_THEME=1` fallback + one-click reset.
-- **Plugin Compatibility & Coexistence**
-  - **Zero changes to QuickJS plugin host**: `apps/desktop/lib/plugin/**` and `apps/android/lib/plugin/**` have a **0-byte diff** against `upstream-ref`.
-  - **Side-by-side install**: Android uses `com.sw1m813.musicplayernext` (`MusicPlayerNext`); Desktop uses isolated `MusicPlayerNext` data/cache directories and Inno Setup `AppId`.
+- **Plugin Compatibility, Efficiency & Utilities**
+  - **Backward-compatible QuickJS plugins**: Keeps `v3.1` plugin compatibility intact (`appVersion` stays at `3.1.1`/`3.1.2`) while adding optional `v3.2` support for `followedArtists` fallback, `AudioStream.expiresAt` refresh/truncation retry, and standalone lyrics plugin selection.
+  - **Low-power & UX upgrades**: On-demand interpolation timer, adaptive UDP discovery backoff (`3s` ↔ `25s`), background blur pause, image cache caps, **local top-level folder playback**, **Windows single-instance window wake**, and **Android in-app APK updates**.
+  - **Side-by-side install**: Android uses `com.sw1m813.musicplayernext` (`MusicPlayerNext`); Desktop data/cache/`window.json`, macOS bundle ID, and Inno Setup `AppId` are all isolated.
 
 ### Download & Install
 
-Grab builds from [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.0.0-rc.3):
+Grab builds from [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.1):
 
-- **Windows (x64)**: `MusicPlayerNext-1.0.0-rc.3-windows-x64-setup.exe`
+- **Windows (x64)**: `MusicPlayerNext-1.1.0-rc.1-windows-x64-setup.exe`
   - Auto-detects existing installations and performs an in-place upgrade (preserving settings, paired devices, and themes).
   - Automatically configures Windows Firewall inbound rules (`profile=any`: TCP `37421`, UDP `37422`, UDP `5353`) and removes them on uninstall.
 - **Android (arm64-v8a)**: `MusicPlayerNext-android-arm64.apk`
@@ -158,7 +161,7 @@ Grab builds from [Releases](https://github.com/Sw1m813/music-player-next/release
 ├── apps/desktop/                   # Desktop app (YesPlayMusic v3.1.1 Flutter baseline, includes macOS project)
 ├── apps/android/                   # Android app (JMusic v3.1.2 baseline)
 ├── docs/                           # Architecture audit & acceptance checklist
-├── .github/workflows/ci.yml        # CI workflow (core / desktop / android / compliance)
+├── .github/workflows/ci.yml        # CI workflow (core / desktop / desktop-macos / android / compliance)
 ├── CHANGELOG.md                    # Release changelog
 ├── PATCHES.md                      # Registry of modified upstream files
 └── yesplaymusic_jmusic_fork.md     # Full design spec & v1.1.0 roadmap (v2.2)
@@ -193,11 +196,12 @@ This project is a derivative work based on frozen snapshots of [qier222/YesPlayM
 > **Why stay on Flutter instead of following upstream `v3.2.0` (Go / MyGo)?**  
 > Upstream `v3.2.0` rewrote the desktop app in Go + `egoist/mygo` (desktop-only), while `JMusic` remains Flutter and the JS plugin API is unchanged. Staying on **Flutter** keeps Windows, future macOS, and Android sharing a single `ypm_extensions_core` package with zero rewrite overhead. See [yesplaymusic_jmusic_fork.md](./yesplaymusic_jmusic_fork.md#10-v110-升级规划与架构定案2026-12-20) for details.
 
-### Roadmap (`v1.1.0`)
+### Delivered in `v1.1.0-rc.1`
 
-- **Phase A — Power & Efficiency**: on-demand 500ms interpolation timer, adaptive UDP discovery backoff (20–30s in background/connected), pause blur/effects when minimized, and explicit image cache caps.
-- **Phase B — macOS Native & CI**: macOS 15+ local network permissions (`NSLocalNetworkUsageDescription`, `NSBonjourServices`, `network.server`), isolated bundle ID, and a `macos-latest` CI job.
-- **Phase C — Additive `v3.2.0` Plugin API Compatibility**: non-breaking extensions with contract tests (`followedArtists` dual-mode fallback, `AudioStream.expiresAt` refresh & truncation retry, standalone lyrics plugin selector).
+- [x] **Phase A — Power & Efficiency**: on-demand 500ms interpolation timer, adaptive UDP discovery backoff (`3s` ↔ `25s` in background/connected), pause blur when minimized, and explicit image cache caps.
+- [x] **Phase B — macOS Native & CI**: macOS 15+ local network permissions (`NSLocalNetworkUsageDescription`, `NSBonjourServices`, `network.server`), isolated bundle ID, and a `macos-latest` CI job.
+- [x] **Phase C — Additive `v3.2.0` Plugin API Compatibility**: non-breaking extensions (`followedArtists` dual-mode fallback, `AudioStream.expiresAt` refresh & truncation retry, standalone lyrics plugin selector).
+- [x] **Bonus Utilities**: local top-level folder playback (in order / shuffle), Windows single-instance wake, and Android in-app GitHub Release APK updater.
 
 ### Branches
 

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, SystemChrome, SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'analytics.dart';
 import 'cover_color.dart';
@@ -2000,9 +2001,13 @@ class AppState extends ChangeNotifier {
           _syncLibraryPlaylists(s.id, lib.playlists);
         }
       }),
-      if (whole)
+      if (s.can(Op.followedArtists) || whole)
         part('artists', () async {
           artists = await pages<m.Artist>((offset) async {
+            if (s.can(Op.followedArtists)) {
+              final r = await s.followedArtists(offset: offset);
+              return (r.artists, r.more);
+            }
             final r = await s.library(m.SearchKind.artists, offset: offset);
             return (r.artists, r.more);
           }, (_) {});
@@ -2073,7 +2078,11 @@ class AppState extends ChangeNotifier {
           });
           if (stale()) return;
           final items =
-              (field == null ? v : (v as Map?)?[field]) as List? ?? const [];
+              (field == null
+                      ? v
+                      : (v is List ? v : (v as Map?)?[field]))
+                  as List? ??
+              const [];
           all.addAll(items);
           publisher.addAll([
             for (final x in items)
@@ -2081,7 +2090,11 @@ class AppState extends ChangeNotifier {
           ]);
           final more =
               paged &&
-              (field == null ? items.isNotEmpty : (v as Map)['more'] == true);
+              (v is List
+                  ? items.isNotEmpty
+                  : (field == null
+                        ? items.isNotEmpty
+                        : (v as Map?)?['more'] == true));
           if (!more || items.isEmpty) break;
         }
         if (!stale()) {
@@ -2139,7 +2152,15 @@ class AppState extends ChangeNotifier {
             _syncLibraryPlaylists(s.id, items);
           },
         ),
-      if (whole)
+      if (s.can(Op.followedArtists))
+        snap(
+          'artists',
+          Op.followedArtists,
+          field: 'artists',
+          parse: m.Artist.fromJson,
+          show: (items) => artists = items,
+        )
+      else if (whole)
         snap(
           'artists',
           Op.library,
@@ -2890,6 +2911,7 @@ class AppState extends ChangeNotifier {
     };
     e.onCompleted = () {
       if (!_engineOnTrack) return;
+      if (_tryRecoverTruncatedOrExpiredStream(reason: 'truncated')) return;
       _scrobbler.reset();
       // Sleep timer "after this track": stop at the start of the next one
       if (sleepAfterTrack) {
@@ -2904,7 +2926,10 @@ class AppState extends ChangeNotifier {
       _next(play: true, completed: true);
     };
     e.onAdvanced = _onAdvanced;
-    e.onError = (msg) => showToast(L.toastPlaybackError(msg));
+    e.onError = (msg) {
+      if (_tryRecoverTruncatedOrExpiredStream(reason: msg)) return;
+      showToast(L.toastPlaybackError(msg));
+    };
     e.setVolume(effectiveVolume);
     e.setEq(eq);
     return e;
@@ -3219,6 +3244,43 @@ class AppState extends ChangeNotifier {
 
   /// The stream playing in the engine, for ReplayGain setting changes.
   m.AudioStream? _engineStream;
+  String? _retriedStreamTrackKey;
+
+  bool _isCurrentStreamExpired() {
+    final s = _engineStream;
+    final ref = track.ref;
+    if (s == null || ref == null) return false;
+    if (ref.source == 'local' || ref.source == ConnectController.l3SourceId) {
+      return false;
+    }
+    return s.isExpiredAt(DateTime.now().millisecondsSinceEpoch);
+  }
+
+  bool _tryRecoverTruncatedOrExpiredStream({required String reason}) {
+    final t = track;
+    final ref = t.ref;
+    if (ref == null ||
+        ref.source == 'local' ||
+        ref.source == ConnectController.l3SourceId) {
+      return false;
+    }
+    if (_retriedStreamTrackKey == t.key) return false;
+    final expired = _isCurrentStreamExpired();
+    final prematureTrunc =
+        reason == 'truncated' &&
+        playbackDuration > 15 &&
+        position > 1 &&
+        position < playbackDuration - 8;
+    final playbackErr = reason != 'truncated' && playing;
+    if (!expired && !prematureTrunc && !playbackErr) return false;
+    _retriedStreamTrackKey = t.key;
+    debugPrint('stream-recovery: retrying ${t.title} at ${position.toStringAsFixed(1)}s ($reason)');
+    _loadedKey = null;
+    _engineKey = null;
+    _engineStream = null;
+    _sync();
+    return true;
+  }
 
   /// The track that should be queued in mpv now; null when none should.
   Track? get _gaplessNext {
@@ -3549,7 +3611,12 @@ class AppState extends ChangeNotifier {
       cached = await audioCache.get(audioKey);
       if (_loadedKey != t.key) return;
     }
-    final preloaded = cached == null ? _takePreloadedStream(t.key) : null;
+    final rawPreloaded = cached == null ? _takePreloadedStream(t.key) : null;
+    final preloaded =
+        rawPreloaded != null &&
+            !rawPreloaded.isExpiredAt(DateTime.now().millisecondsSinceEpoch)
+        ? rawPreloaded
+        : null;
     // When skipping through songs quickly, only ask the plugin for the URL and lyrics of the song that's settled on; preloaded ones start right away.
     if (ref.source != 'local' && cached == null && preloaded == null) {
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -3640,6 +3707,12 @@ class AppState extends ChangeNotifier {
 
   void play() {
     playing = true;
+    if (_engineOnTrack && _isCurrentStreamExpired() && _retriedStreamTrackKey != track.key) {
+      _retriedStreamTrackKey = track.key;
+      _loadedKey = null;
+      _engineKey = null;
+      _engineStream = null;
+    }
     notifyListeners();
     _sync();
   }
@@ -3673,6 +3746,14 @@ class AppState extends ChangeNotifier {
     position = seconds.clamp(0.0, total);
     _playbackSoon(force: true);
     if (_engineOnTrack) {
+      if (_isCurrentStreamExpired() && _retriedStreamTrackKey != track.key) {
+        _retriedStreamTrackKey = track.key;
+        _loadedKey = null;
+        _engineKey = null;
+        _engineStream = null;
+        _sync();
+        return;
+      }
       _seekEngine(Duration(milliseconds: (position * 1000).round()));
     }
   }
@@ -4814,9 +4895,16 @@ class AppState extends ChangeNotifier {
         }
         return;
       }
-      final l = src == null || !src.can(Op.lyrics)
-          ? const m.Lyrics()
-          : await getData(DataReq.lyrics(ref.source, ref.id));
+      m.Lyrics? standaloneLyrics;
+      if (lyricsSourceId.isNotEmpty && lyricsSourceId != ref.source) {
+        standaloneLyrics = await _fetchStandaloneLyrics(t, lyricsSourceId);
+      }
+      if (!currentRequest()) return;
+      final l = (standaloneLyrics != null && !standaloneLyrics.isEmpty)
+          ? standaloneLyrics
+          : (src == null || !src.can(Op.lyrics)
+                ? const m.Lyrics()
+                : await getData(DataReq.lyrics(ref.source, ref.id)));
       if (!currentRequest()) return;
       _settleLyrics(t, l);
     } catch (_) {
@@ -4840,6 +4928,61 @@ class AppState extends ChangeNotifier {
   }
 
   double get effectiveVolume => muted ? 0 : volume;
+
+  String lyricsSourceId = (_prefs()['lyricsSourceId'] as String?) ?? '';
+
+  List<Source> get lyricsCapablePlugins =>
+      sources.all.where((s) => s.id != 'local' && s.can(Op.lyrics)).toList();
+
+  void setLyricsSourceId(String id) {
+    final clean = id.trim();
+    if (lyricsSourceId == clean) return;
+    lyricsSourceId = clean;
+    _savePrefs({'lyricsSourceId': clean});
+    _lyricsKey = null;
+    if (hasQueue) {
+      unawaited(_loadLyrics(track));
+    }
+    notifyListeners();
+  }
+
+  Future<m.Lyrics?> _fetchStandaloneLyrics(Track t, String providerId) async {
+    final provider = sources[providerId];
+    if (provider == null || !provider.can(Op.lyrics)) return null;
+    try {
+      if (provider.can(Op.search)) {
+        final query = '${t.title} ${t.artist}'.trim();
+        if (query.isEmpty) return null;
+        final res = await provider.search(query, m.SearchKind.tracks);
+        if (res.tracks.isEmpty) return null;
+        final target = ConnectTrackRef(
+          sourceId: t.ref?.source ?? '',
+          trackId: t.ref?.id ?? '',
+          title: t.title,
+          artist: t.artist,
+          album: t.album,
+          durationMs: t.seconds * 1000,
+        );
+        final candidates = [
+          for (final c in res.tracks)
+            ConnectTrackRef(
+              sourceId: providerId,
+              trackId: c.id,
+              title: c.name,
+              artist: c.artistNames,
+              album: c.album.name,
+              durationMs: c.duration,
+            ),
+        ];
+        final best = TrackHandoffMatcher.pickBestL2Match(target, candidates);
+        final matchId = best?.candidate.trackId ?? res.tracks.first.id;
+        return await provider.lyrics(matchId);
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
 
   // ───── Settings ─────
   int _swatch = _swatchIndexOf(_prefs()['swatch']);

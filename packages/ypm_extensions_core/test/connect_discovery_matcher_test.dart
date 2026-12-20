@@ -106,4 +106,16 @@ void main() {
     expect(peer.hosts, contains('192.168.1.50'));
     expect(peer.hosts, contains('100.64.0.9'));
   });
+
+  test('ConnectMdnsDiscovery switches beacon interval in low-power mode', () {
+    final disc = ConnectMdnsDiscovery(localDeviceId: 'lp-1');
+    expect(disc.isLowPower, isFalse);
+    expect(disc.currentBeaconInterval, ConnectMdnsDiscovery.activeBeaconInterval);
+    disc.setLowPowerMode(true);
+    expect(disc.isLowPower, isTrue);
+    expect(disc.currentBeaconInterval, ConnectMdnsDiscovery.lowPowerBeaconInterval);
+    disc.setLowPowerMode(false);
+    expect(disc.isLowPower, isFalse);
+    expect(disc.currentBeaconInterval, ConnectMdnsDiscovery.activeBeaconInterval);
+  });
 }

@@ -49,6 +49,8 @@ class ConnectMdnsDiscovery {
   static final InternetAddress mdnsGroup = InternetAddress('224.0.0.251');
   static final InternetAddress broadcastAll = InternetAddress('255.255.255.255');
   static const int mdnsPort = 5353;
+  static const Duration activeBeaconInterval = Duration(seconds: 3);
+  static const Duration lowPowerBeaconInterval = Duration(seconds: 25);
   static const String _magicPrefix = 'YPMC1:';
 
   final String localDeviceId;
@@ -59,6 +61,7 @@ class ConnectMdnsDiscovery {
   Timer? _beaconTimer;
   final Map<String, DiscoveredPeer> _peers = {};
   bool _running = false;
+  bool _lowPower = false;
   String _lastError = '';
   String _deviceName = '';
   String Function()? _hostProvider;
@@ -67,6 +70,9 @@ class ConnectMdnsDiscovery {
   String _fingerprintSha256 = '';
 
   bool get isRunning => _running;
+  bool get isLowPower => _lowPower;
+  Duration get currentBeaconInterval =>
+      _lowPower ? lowPowerBeaconInterval : activeBeaconInterval;
   String get lastError => _lastError;
   List<DiscoveredPeer> get peers => _peers.values.toList(growable: false);
 
@@ -213,8 +219,21 @@ class ConnectMdnsDiscovery {
 
     if (!_running) return;
     sendProbeNow();
+    _rescheduleBeaconTimer();
+  }
+
+  /// Switches periodic discovery beacons between active (3s) and low-power (25s)
+  /// backoff when a peer is already connected or the app is minimized/backgrounded.
+  void setLowPowerMode(bool lowPower) {
+    if (_lowPower == lowPower) return;
+    _lowPower = lowPower;
+    if (_running) _rescheduleBeaconTimer();
+  }
+
+  void _rescheduleBeaconTimer() {
+    _beaconTimer?.cancel();
     _beaconTimer = Timer.periodic(
-      const Duration(seconds: 3),
+      currentBeaconInterval,
       (_) => unawaited(_sendBeacon(probe: false)),
     );
   }
@@ -304,7 +323,8 @@ class ConnectMdnsDiscovery {
   }
 
   void _prune() {
-    final cutoff = DateTime.now().millisecondsSinceEpoch - 20000;
+    final ttlMs = _lowPower ? 75000 : 20000;
+    final cutoff = DateTime.now().millisecondsSinceEpoch - ttlMs;
     final before = _peers.length;
     _peers.removeWhere((_, p) => p.lastSeenMs < cutoff);
     if (_peers.length != before) {

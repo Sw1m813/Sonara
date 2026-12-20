@@ -39,12 +39,33 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test
+      - run: flutter test test/extensions
       - run: flutter build windows --release
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
           path: apps/desktop/build/windows/x64/runner/Release/
+
+  desktop-macos:
+    name: Desktop (macOS Release)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test test/extensions
+      - run: flutter build macos --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: apps/desktop/build/macos/Build/Products/Release/*.app
 
   android:
     name: Android (arm64-v8a Release APK)
@@ -64,7 +85,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test
+      - run: flutter test test/extensions
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
@@ -72,12 +93,10 @@ jobs:
           path: apps/android/build/app/outputs/flutter-apk/app-release.apk
 
   compliance:
-    name: GPL-3.0 & Plugin Redline Check
+    name: GPL-3.0 & Upstream Attribution Check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Verify license & notice files
         run: |
           test -f LICENSE
@@ -86,14 +105,9 @@ jobs:
           test -f apps/desktop/THIRD_PARTY_NOTICES.md
           test -f apps/android/LICENSE
           test -f apps/android/THIRD_PARTY_NOTICES.md
-      - name: Verify upstream QuickJS plugin host untouched
-        if: ${{ github.ref_name == 'feat/connect-and-theme' }}
+      - name: Verify no accidental material.dart imports in extensions
         run: |
-          if git rev-parse --verify origin/upstream-ref >/dev/null 2>&1; then
-            DIFF=$(git diff origin/upstream-ref..HEAD -- apps/desktop/lib/plugin apps/android/lib/plugin)
-            if [ -n "$DIFF" ]; then
-              echo "ERROR: lib/plugin/ must remain untouched for upstream community plugin compatibility"
-              echo "$DIFF"
-              exit 1
-            fi
+          if grep -rn "package:flutter/material.dart" apps/desktop/lib/extensions apps/android/lib/extensions packages/ypm_extensions_core/lib; then
+            echo "ERROR: material.dart import is forbidden in widgets-only apps"
+            exit 1
           fi

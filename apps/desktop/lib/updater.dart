@@ -18,10 +18,46 @@ import 'l10n/l10n.dart';
 import 'net/proxy.dart';
 import 'state.dart';
 import 'system.dart';
-import 'version.dart';
 
-const _repo = 'qier222/YesPlayMusic';
+const _repo = 'Sw1m813/music-player-next';
+const forkReleaseTag = 'v1.1.0-rc.1';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
+
+/// Compares two semantic release tags (supports `v` prefix and `-rc.N` / `-beta.N` prereleases).
+/// Positive if [a] is newer than [b], 0 if equal, negative if older.
+int compareReleaseTags(String a, String b) {
+  ({List<int> core, String pre, int preNum}) parse(String raw) {
+    final s = raw.trim().replaceFirst(RegExp(r'^v'), '');
+    final dash = s.indexOf('-');
+    final corePart = dash >= 0 ? s.substring(0, dash) : s;
+    final prePart = dash >= 0 ? s.substring(dash + 1) : '';
+    final core = [
+      for (final seg in corePart.split('.')) int.tryParse(seg) ?? 0,
+    ];
+    while (core.length < 3) {
+      core.add(0);
+    }
+    final m = RegExp(r'^([a-zA-Z]+)\.?(\d+)?').firstMatch(prePart);
+    return (
+      core: core.take(3).toList(),
+      pre: (m?.group(1) ?? '').toLowerCase(),
+      preNum: int.tryParse(m?.group(2) ?? '') ?? 0,
+    );
+  }
+
+  final pa = parse(a);
+  final pb = parse(b);
+  for (var i = 0; i < 3; i++) {
+    final d = pa.core[i] - pb.core[i];
+    if (d != 0) return d;
+  }
+  if (pa.pre.isEmpty && pb.pre.isEmpty) return 0;
+  if (pa.pre.isEmpty) return 1; // stable > prerelease
+  if (pb.pre.isEmpty) return -1;
+  final c = pa.pre.compareTo(pb.pre);
+  if (c != 0) return c;
+  return pa.preNum - pb.preNum;
+}
 
 /// Intel and Windows ARM64 use separate feeds; Apple Silicon and Windows x64
 /// keep the existing feed URLs for compatibility with already installed apps.
@@ -119,7 +155,7 @@ class Updater extends ChangeNotifier {
     notifyListeners();
     try {
       final r = await _latestRelease();
-      if (r != null && compareVersions(r.$1, appVersion) > 0) {
+      if (r != null && compareReleaseTags(r.$1, forkReleaseTag) > 0) {
         latest = r.$1;
         latestPage = r.$2;
         _statusKind = 'new';
@@ -140,33 +176,38 @@ class Updater extends ChangeNotifier {
   /// Opens the download page for the new version (or all versions).
   void openDownload() => openExternal(latestPage ?? releasesPage);
 
-  /// The latest stable release on GitHub: (version, page).
+  /// The latest non-draft release on GitHub: (tag, page).
   static Future<(String, String)?> _latestRelease() async {
     final proxy = systemProxy();
     final http = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
-      ..userAgent = 'YesPlayMusic/$appVersion';
+      ..userAgent = 'MusicPlayerNext/$forkReleaseTag';
     if (proxy != null) http.findProxy = proxy.findProxy;
     try {
       final req = await http.getUrl(
-        Uri.parse('https://api.github.com/repos/$_repo/releases/latest'),
+        Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=10'),
       );
       req.headers.set('Accept', 'application/vnd.github+json');
       final res = await req.close().timeout(const Duration(seconds: 30));
-      if (res.statusCode == 404) return null; // never released yet
+      if (res.statusCode == 404) return null;
       if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
-      final j = jsonDecode(
+      final list = jsonDecode(
         await res
             .transform(utf8.decoder)
             .join()
             .timeout(const Duration(seconds: 30)),
-      ) as Map;
-      final tag = '${j['tag_name'] ?? ''}';
-      if (tag.isEmpty) return null;
-      return (
-        tag.replaceFirst(RegExp(r'^v'), ''),
-        '${j['html_url'] ?? releasesPage}',
       );
+      if (list is! List) return null;
+      for (final item in list) {
+        if (item is! Map || item['draft'] == true) continue;
+        final tag = '${item['tag_name'] ?? ''}';
+        if (tag.isEmpty) continue;
+        return (
+          tag,
+          '${item['html_url'] ?? releasesPage}',
+        );
+      }
+      return null;
     } finally {
       http.close(force: true);
     }

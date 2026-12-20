@@ -751,6 +751,7 @@ class AudioStream {
     this.albumPeak = 0,
     this.albumGain = 0,
     this.headers = const {},
+    this.expiresAt = 0,
   });
 
   /// http(s):// or file://.
@@ -767,23 +768,42 @@ class AudioStream {
   final double peak, gain, albumPeak, albumGain;
   final Map<String, String> headers;
 
-  factory AudioStream.fromJson(Json j) => AudioStream(
-    url: _s(j['url']),
-    type: _s(j['type']),
-    quality: _s(j['quality']),
-    bitRate: _i(j['bitRate']),
-    size: _i(j['size']),
-    peak: _d(j['peak']),
-    gain: _d(j['gain']),
-    albumPeak: _d(j['albumPeak']),
-    albumGain: _d(j['albumGain']),
-    headers: j['headers'] is Map
-        ? {
-            for (final e in (j['headers'] as Map).entries)
-              '${e.key}': '${e.value}',
-          }
-        : const {},
-  );
+  /// Optional expiry timestamp in Unix epoch milliseconds (0 = no expiry).
+  final int expiresAt;
+
+  /// Returns true when the stream URL has expired or is within [safetyMarginMs] of expiry.
+  bool isExpiredAt(int nowMs, {int safetyMarginMs = 15000}) =>
+      expiresAt > 0 && nowMs + safetyMarginMs >= expiresAt;
+
+  factory AudioStream.fromJson(Json j) {
+    var exp = _i(j['expiresAt']);
+    if (exp > 0 && exp < 100000000000) {
+      exp *= 1000;
+    } else if (exp == 0) {
+      final relSec = _i(j['expiresIn']);
+      if (relSec > 0) {
+        exp = DateTime.now().millisecondsSinceEpoch + relSec * 1000;
+      }
+    }
+    return AudioStream(
+      url: _s(j['url']),
+      type: _s(j['type']),
+      quality: _s(j['quality']),
+      bitRate: _i(j['bitRate']),
+      size: _i(j['size']),
+      peak: _d(j['peak']),
+      gain: _d(j['gain']),
+      albumPeak: _d(j['albumPeak']),
+      albumGain: _d(j['albumGain']),
+      headers: j['headers'] is Map
+          ? {
+              for (final e in (j['headers'] as Map).entries)
+                '${e.key}': '${e.value}',
+            }
+          : const {},
+      expiresAt: exp,
+    );
+  }
 }
 
 /// Lyrics: either LRC text or line-by-line (optionally per-word) [lines]; lines take precedence when present.
