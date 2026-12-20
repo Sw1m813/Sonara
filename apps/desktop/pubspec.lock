@@ -778,6 +778,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.4"
+  ypm_extensions_core:
+    dependency: "direct main"
+    description:
+      path: "../../packages/ypm_extensions_core"
+      relative: true
+    source: path
+    version: "0.1.0"
 sdks:
   dart: ">=3.14.0 <4.0.0"
   flutter: ">=3.47.0"
