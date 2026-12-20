@@ -66,6 +66,59 @@ class Palette {
   );
 }
 
+/// Active Theme Engine overrides resolved from the selected `.ypmtheme` package.
+/// Defaults match upstream behavior identically when [isDefault] is true.
+class ActiveThemeStyle {
+  const ActiveThemeStyle({
+    this.isDefault = true,
+    this.isLight = false,
+    this.themeId = '',
+    this.customPalette,
+    this.customAccent,
+    this.uiFontFamily,
+    this.lyricsFontFamily,
+    this.radiusMd = 12.0,
+    this.glassBlur = 0.0,
+    this.glassOpacity = 1.0,
+    this.lyricsAlign = TextAlign.left,
+    this.lyricsFontSize = 40.0,
+    this.lyricsLineHeight = 1.1,
+    this.translationScale = 0.45,
+    this.inactiveLyricsBlur = 0.0,
+    this.coverRadius = 24.0,
+    this.paletteMixStrength = 0.55,
+    this.compactTrackList = false,
+    this.showSidebar = true,
+    this.reducedBlurMode = false,
+    this.dynamicPaletteEnabled = false,
+  });
+
+  final bool isDefault;
+  final bool isLight;
+  final String themeId;
+  final Palette? customPalette;
+  final Color? customAccent;
+  final String? uiFontFamily;
+  final String? lyricsFontFamily;
+  final double radiusMd;
+  final double glassBlur;
+  final double glassOpacity;
+  final TextAlign lyricsAlign;
+  final double lyricsFontSize;
+  final double lyricsLineHeight;
+  final double translationScale;
+  final double inactiveLyricsBlur;
+  final double coverRadius;
+  final double paletteMixStrength;
+  final bool compactTrackList;
+  final bool showSidebar;
+  final bool reducedBlurMode;
+  final bool dynamicPaletteEnabled;
+}
+
+/// Global resolved theme extension style (rebuilt in place when changed).
+ActiveThemeStyle activeTheme = const ActiveThemeStyle();
+
 /// The global current palette. The whole tree rebuilds when the theme changes.
 Palette P = Palette.lightPalette;
 
@@ -120,8 +173,11 @@ Color glass(Color solid) {
     if (room > 0 && need / room > a) a = need / room;
   }
   if (a == 0) return solid.withValues(alpha: 0);
+  final effectiveAlpha = activeTheme.isDefault
+      ? a
+      : (a * activeTheme.glassOpacity).clamp(0.12, 1.0);
   double ch(int i) => (gs[i] + (ts[i] - gs[i]) / a).clamp(0.0, 1.0);
-  return Color.from(alpha: a, red: ch(0), green: ch(1), blue: ch(2));
+  return Color.from(alpha: effectiveAlpha, red: ch(0), green: ch(1), blue: ch(2));
 }
 
 Color wa(double a) => Color.fromRGBO(255, 255, 255, a);
@@ -177,7 +233,9 @@ TextStyle ts(
   double? ls,
 }) {
   return TextStyle(
-    fontFamily: _families[f],
+    fontFamily: activeTheme.uiFontFamily?.isNotEmpty == true
+        ? activeTheme.uiFontFamily
+        : _families[f],
     fontFamilyFallback: _fallback,
     fontSize: size,
     fontWeight: w,
@@ -185,6 +243,31 @@ TextStyle ts(
     height: h,
     letterSpacing: ls,
     fontFeatures: tnum ? const [FontFeature.tabularFigures()] : null,
+    decoration: TextDecoration.none,
+  );
+}
+
+/// Typography helper dedicated to lyrics (uses separate [activeTheme.lyricsFontFamily] if configured).
+TextStyle tsLyrics(
+  double size, {
+  FontWeight w = FontWeight.w600,
+  Color? c,
+  F f = F.wide,
+  double? h,
+  double? ls,
+}) {
+  return TextStyle(
+    fontFamily: activeTheme.lyricsFontFamily?.isNotEmpty == true
+        ? activeTheme.lyricsFontFamily
+        : (activeTheme.uiFontFamily?.isNotEmpty == true
+            ? activeTheme.uiFontFamily
+            : _families[f]),
+    fontFamilyFallback: _fallback,
+    fontSize: size,
+    fontWeight: w,
+    color: c ?? P.ink,
+    height: h,
+    letterSpacing: ls,
     decoration: TextDecoration.none,
   );
 }

@@ -16,6 +16,7 @@ import 'pages/plugin_dialog_layer.dart';
 import 'pages/plugin_ui.dart';
 import 'pages/profile.dart';
 import 'pages/remote.dart';
+import 'extensions/connect_ui.dart';
 import 'pages/settings.dart';
 import 'pages/sign_in_dialog.dart';
 import 'pages/source_switcher.dart';
@@ -1109,6 +1110,29 @@ class _MiniPlayerState extends State<MiniPlayer> {
                       onDark: onDark,
                       onTap: () => app.openNowPlaying(NpTab.queue),
                     ),
+                    const SizedBox(width: 6),
+                    Tap(
+                      tip: 'Connect 设备接力与遥控',
+                      onTap: () => showConnectModal(context, app),
+                      builder: (_, h, p) => _Seg(
+                        width: 52,
+                        hover: h,
+                        onDark: onDark,
+                        child: Center(
+                          child: PressScale(
+                            pressed: p,
+                            down: 0.86,
+                            child: ConnectGlyph(
+                              size: 20,
+                              color: app.connect.isServerRunning ||
+                                      app.connect.clientConnected
+                                  ? accent
+                                  : pal.muted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ],
               ),
@@ -2153,6 +2177,28 @@ class MobileMiniPlayer extends StatelessWidget {
                     app.togglePlay,
                   ),
                   ctl('next', 22, l.actionNext, app.next),
+                  Tap(
+                    key: const ValueKey('mmini-connect'),
+                    tip: 'Connect 设备接力与遥控',
+                    onTap: () => showConnectModal(context, app),
+                    builder: (_, h, p) => SizedBox(
+                      width: 40,
+                      height: 44,
+                      child: Center(
+                        child: PressScale(
+                          pressed: p,
+                          down: 0.86,
+                          child: ConnectGlyph(
+                            size: 18,
+                            color: app.connect.isServerRunning ||
+                                    app.connect.clientConnected
+                                ? accent
+                                : P.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

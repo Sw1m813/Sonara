@@ -11,6 +11,8 @@ import 'package:path/path.dart' as p;
 import 'analytics.dart';
 import 'cover_color.dart';
 import 'data.dart';
+import 'extensions/connect_controller.dart';
+import 'extensions/theme_controller.dart';
 import 'l10n/l10n.dart';
 import 'library_pagination.dart';
 import 'music/local/local_index.dart';
@@ -379,16 +381,16 @@ class AppState extends ChangeNotifier {
     if (_testRoot case final t?) return p.join(t, 'cache');
     final env = Platform.environment;
     if (Platform.isMacOS && _home.isNotEmpty) {
-      return p.join(_home, 'Library', 'Caches', 'YesPlayMusic');
+      return p.join(_home, 'Library', 'Caches', 'MusicPlayerNext');
     }
     if (Platform.isWindows && (env['LOCALAPPDATA'] ?? '').isNotEmpty) {
-      return p.join(env['LOCALAPPDATA']!, 'YesPlayMusic', 'Cache');
+      return p.join(env['LOCALAPPDATA']!, 'MusicPlayerNext', 'Cache');
     }
     if (Platform.isLinux && _home.isNotEmpty) {
       final xdg = env['XDG_CACHE_HOME'] ?? '';
       return p.join(
         xdg.isNotEmpty ? xdg : p.join(_home, '.cache'),
-        'YesPlayMusic',
+        'MusicPlayerNext',
       );
     }
     return p.join(Directory.systemTemp.path, 'YesPlayMusic');
@@ -718,15 +720,15 @@ class AppState extends ChangeNotifier {
   static String supportDir() {
     if (_testRoot case final t?) return p.join(t, 'support');
     if (Platform.isMacOS) {
-      return p.join(_home, 'Library', 'Application Support', 'YesPlayMusic');
+      return p.join(_home, 'Library', 'Application Support', 'MusicPlayerNext');
     }
     if (Platform.isWindows) {
-      return p.join(Platform.environment['APPDATA'] ?? _home, 'YesPlayMusic');
+      return p.join(Platform.environment['APPDATA'] ?? _home, 'MusicPlayerNext');
     }
     final xdg = Platform.environment['XDG_DATA_HOME'] ?? '';
     return p.join(
       xdg.isNotEmpty ? xdg : p.join(_home, '.local', 'share'),
-      'YesPlayMusic',
+      'MusicPlayerNext',
     );
   }
 
@@ -3508,7 +3510,12 @@ class AppState extends ChangeNotifier {
     _loadLyrics(t);
     final streamGen = _streamGen(ref.source);
     try {
-      final s = cached ?? preloaded ?? await sources.stream(ref);
+      final l3Url = ref.source == ConnectController.l3SourceId
+          ? connect.resolveL3StreamUrl(ref.id)
+          : null;
+      final s = l3Url != null
+          ? m.AudioStream(url: l3Url, type: 'flac')
+          : (cached ?? preloaded ?? await sources.stream(ref));
       // Switched to another song while fetching the URL
       if (_loadedKey != t.key) return;
       final at = position;
@@ -4694,6 +4701,16 @@ class AppState extends ChangeNotifier {
     _lyricsRequests[t.key] = request;
     bool currentRequest() => current() && _lyricsRequests[t.key] == request;
     try {
+      if (ref.source == ConnectController.l3SourceId) {
+        final rawLrc = connect.resolveL3Lyrics(ref.id);
+        if (currentRequest()) {
+          _settleLyrics(
+            t,
+            rawLrc != null && rawLrc.isNotEmpty ? m.Lyrics(lrc: rawLrc) : null,
+          );
+        }
+        return;
+      }
       final l = src == null || !src.can(Op.lyrics)
           ? const m.Lyrics()
           : await getData(DataReq.lyrics(ref.source, ref.id));
@@ -4976,12 +4993,26 @@ class AppState extends ChangeNotifier {
   Future<bool> resetCacheDir({bool? caseInsensitive}) =>
       setCacheDir(defaultCacheRoot(), caseInsensitive: caseInsensitive);
 
-  /// Only the dark theme is offered (Settings no longer has a light/dark switch).
-  bool get isDark => true;
+  /// Reflects active `.ypmtheme` brightness (defaults to dark when unset).
+  bool get isDark => activeTheme.isDefault ? true : !activeTheme.isLight;
 
   void applyTheme() {
-    P = isDark ? Palette.darkPalette : Palette.lightPalette;
-    accent = (isDark ? swatchesDark : swatchesLight)[swatch];
+    final basePalette =
+        activeTheme.customPalette ??
+        (isDark ? Palette.darkPalette : Palette.lightPalette);
+    P = basePalette;
+    final coverSeed = activeTheme.dynamicPaletteEnabled && track.cover.isNotEmpty
+        ? CoverColors.instance.peek(track.cover)?.dominant
+        : null;
+    final dynamicAcc = themeEngine.resolveDynamicAccent(
+      coverSeed,
+      dark: P.dark,
+      bg: P.ground,
+    );
+    accent =
+        dynamicAcc ??
+        activeTheme.customAccent ??
+        (isDark ? swatchesDark : swatchesLight)[swatch];
   }
 
   void update(void Function() f) {
@@ -4990,6 +5021,19 @@ class AppState extends ChangeNotifier {
   }
 
   // ───── A bit of page state kept across pages ─────
+  /// Cross-device Connect controller (Phase 1-3).
+  late final ConnectController connect = ConnectController(this);
+
+  /// Declarative `.ypmtheme` Theme Engine runtime (Phase 4).
+  late final ThemeController themeEngine = ThemeController(this);
+
+  int get themeRevision => themeEngine.revision;
+
+  void initExtensions() {
+    connect.init();
+    themeEngine.init();
+  }
+
   /// Session-only scroll positions and small page selections needed to restore them.
   /// Never written to prefs; bounded by the store's LRU.
   final scrollMemory = ScrollRestorationStore();
@@ -5132,6 +5176,8 @@ class AppState extends ChangeNotifier {
     _scanSrc?.cancelScan();
     _pluginGen++; // plugins being auto-restarted aren't put back
     mcp.stop(notify: false);
+    connect.dispose();
+    themeEngine.dispose();
     _trimTimer?.cancel();
     _refreshTimer?.cancel();
     _pluginUpdateTimer?.cancel();

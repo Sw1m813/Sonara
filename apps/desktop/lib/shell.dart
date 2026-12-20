@@ -16,6 +16,7 @@ import 'pages/plugin_dialog_layer.dart';
 import 'pages/plugin_ui.dart';
 import 'pages/profile.dart';
 import 'pages/remote.dart';
+import 'extensions/connect_ui.dart';
 import 'pages/settings.dart';
 import 'pages/sign_in_dialog.dart';
 import 'pages/source_switcher.dart';
@@ -243,23 +244,46 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           // player bar's progress updates don't re-record the whole page.
           // Don't clip the left side of the page: cover shadows etc. can extend under the sidebar instead of being cut at x72.
           // The sidebar is painted above the page, so icons are unaffected.
-          const Positioned(
-            left: 72,
+          Positioned(
+            left: activeTheme.showSidebar ? 72 : 0,
             top: 0,
             right: 0,
             bottom: 0,
-            child: ClipRect(
+            child: const ClipRect(
               clipper: _BleedLeft(),
               child: RepaintBoundary(child: PageHost()),
             ),
           ),
-          const Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: 72,
-            child: RepaintBoundary(child: Rail()),
-          ),
+          if (activeTheme.showSidebar)
+            const Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 72,
+              child: RepaintBoundary(child: Rail()),
+            )
+          else
+            Positioned(
+              left: 12,
+              top: 12,
+              child: Tap(
+                tip: '显示侧边栏 / 外观设置',
+                onTap: () => app.themeEngine.updatePrefs(
+                  app.themeEngine.prefs.copyWith(showSidebarOverride: true),
+                ),
+                builder: (_, h, p) => Container(
+                  width: 36,
+                  height: 36,
+                  decoration: squircle(
+                    12,
+                    color: h ? P.hover : P.surface.withValues(alpha: 0.9),
+                    side: BorderSide(color: P.line),
+                  ),
+                  alignment: Alignment.center,
+                  child: Ico('settings', size: 16, color: P.ink),
+                ),
+              ),
+            ),
           // The empty area of the top title bar supports dragging and double-click to zoom (avoiding the back button on the left and buttons on the right)
           const Positioned(
             left: 168,
@@ -268,11 +292,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             height: 72,
             child: DragWindow(),
           ),
-          const Positioned(
-            left: 72,
+          Positioned(
+            left: activeTheme.showSidebar ? 72 : 0,
             right: 0,
             bottom: 0,
-            child: TipScope(child: RepaintBoundary(child: MiniPlayer())),
+            child: const TipScope(child: RepaintBoundary(child: MiniPlayer())),
           ),
         ],
       ],
@@ -1038,6 +1062,29 @@ class _MiniPlayerState extends State<MiniPlayer> {
                       color: pal.ink,
                       onDark: onDark,
                       onTap: () => app.openNowPlaying(NpTab.queue),
+                    ),
+                    const SizedBox(width: 6),
+                    Tap(
+                      tip: 'Connect 设备接力与遥控',
+                      onTap: () => showConnectModal(context, app),
+                      builder: (_, h, p) => _Seg(
+                        width: 52,
+                        hover: h,
+                        onDark: onDark,
+                        child: Center(
+                          child: PressScale(
+                            pressed: p,
+                            down: 0.86,
+                            child: ConnectGlyph(
+                              size: 20,
+                              color: app.connect.isServerRunning ||
+                                      app.connect.clientConnected
+                                  ? accent
+                                  : pal.muted,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ],

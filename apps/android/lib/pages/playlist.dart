@@ -479,7 +479,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
           padding: padding,
           sliver: SliverReorderableList(
             itemCount: rows.length,
-            itemExtent: 56,
+            itemExtent: activeTheme.compactTrackList ? 46 : 56,
             itemBuilder: (_, i) => _row(rows, i, reorderable: true),
             findChildIndexCallback: (key) => _rowIndex(key, rows),
             onReorderItem: _reorder,
@@ -1618,7 +1618,7 @@ class _PlRowView extends StatelessWidget {
       ),
       builder: (_, h, _) => AnimatedContainer(
         duration: fast,
-        height: 52,
+        height: activeTheme.compactTrackList ? 44 : 52,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         decoration: squircle(
           12,

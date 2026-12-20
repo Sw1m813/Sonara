@@ -1,10 +1,12 @@
 package com.yesplaymusic.yesplaymusic
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.audiofx.Visualizer
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -28,6 +30,7 @@ class MainActivity : FlutterActivity() {
     private var pendingRecord: MethodChannel.Result? = null
     private var visualizer: Visualizer? = null
     private var spectrumChannel: MethodChannel? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
 
     private val audioPermission: String
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -200,6 +203,51 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val connect = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yesplaymusic/connect")
+        PlaybackService.connectChannel = connect
+        connect.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "acquireMulticastLock" -> {
+                    try {
+                        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                        if (multicastLock == null && wm != null) {
+                            multicastLock = wm.createMulticastLock("MusicPlayerNextConnect").apply {
+                                setReferenceCounted(false)
+                            }
+                        }
+                        if (multicastLock?.isHeld == false) {
+                            multicastLock?.acquire()
+                        }
+                        result.success(multicastLock?.isHeld == true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+                "releaseMulticastLock" -> {
+                    try {
+                        if (multicastLock?.isHeld == true) {
+                            multicastLock?.release()
+                        }
+                    } catch (_: Exception) {}
+                    result.success(null)
+                }
+                "setRemoteVolumeMode" -> {
+                    val args = call.arguments as? Map<*, *>
+                    val enabled = args?.get("enabled") as? Boolean ?: false
+                    val volume = (args?.get("volume") as? Number)?.toInt() ?: 50
+                    val maxVolume = (args?.get("maxVolume") as? Number)?.toInt() ?: 100
+                    ensureService()
+                    PlaybackService.setRemoteVolumeMode(enabled, volume, maxVolume)
+                    result.success(null)
+                }
+                "ensureForeground" -> {
+                    ensureService()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     /** The media notification needs its own permission on Android 13+. */
@@ -362,6 +410,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         stopVisualizer()
+        try {
+            if (multicastLock?.isHeld == true) {
+                multicastLock?.release()
+            }
+        } catch (_: Exception) {}
+        PlaybackService.connectChannel = null
         super.onDestroy()
     }
 

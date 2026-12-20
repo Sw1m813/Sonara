@@ -78,6 +78,7 @@ class YesPlayMusic extends StatefulWidget {
 class _YesPlayMusicState extends State<YesPlayMusic> {
   final state = AppState();
   late int _swatch = state.swatch;
+  late int _themeRev = state.themeRevision;
   late String _lang = state.lang;
   late final _keys = ShortcutHandler(state);
   late final _globalKeys = GlobalShortcutService(state);
@@ -89,6 +90,7 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
   void initState() {
     super.initState();
     state.addListener(_onState);
+    state.themeEngine.addListener(_onThemeChanged);
     _keys.attach();
     _globalKeys.attach();
     _media.attach();
@@ -109,6 +111,7 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
     state.initLocalLibrary();
     state.loadPlugins();
     state.startMcpIfEnabled();
+    state.initExtensions();
     Updater.instance.start();
     Analytics.instance.start(snapshot: state.analyticsSnapshot);
   }
@@ -116,13 +119,28 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
   /// Theme colors are globals; const widgets don't rebuild on their own.
   /// We used to remount the whole tree with a key, which replayed the pages' entrance animations;
   /// now every element is marked for rebuild in place, keeping state and animations.
+  void _onThemeChanged() {
+    if (!mounted) return;
+    if (state.themeRevision == _themeRev) return;
+    _themeRev = state.themeRevision;
+    state.applyTheme();
+    void mark(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(mark);
+    }
+
+    (context as Element).visitChildren(mark);
+  }
+
   void _onState() {
     final swatchChanged = state.swatch != _swatch;
+    final themeChanged = state.themeRevision != _themeRev;
     final langChanged = state.lang != _lang;
-    if (!swatchChanged && !langChanged) return;
+    if (!swatchChanged && !themeChanged && !langChanged) return;
     _swatch = state.swatch;
+    _themeRev = state.themeRevision;
     _lang = state.lang;
-    if (swatchChanged) state.applyTheme();
+    if (swatchChanged || themeChanged) state.applyTheme();
     if (langChanged) setState(() {});
     void mark(Element e) {
       e.markNeedsBuild();
@@ -135,6 +153,7 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
   @override
   void dispose() {
     state.removeListener(_onState);
+    state.themeEngine.removeListener(_onThemeChanged);
     _keys.detach();
     _globalKeys.detach();
     _media.detach();
@@ -147,7 +166,7 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
   @override
   Widget build(BuildContext context) {
     return WidgetsApp(
-      title: 'YesPlayMusic',
+      title: 'MusicPlayerNext',
       color: const Color(0xFF0B0B0D),
       debugShowCheckedModeBanner: false,
       locale: state.locale,

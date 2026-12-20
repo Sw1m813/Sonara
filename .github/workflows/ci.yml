@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main, feat/connect-and-theme]
+  pull_request:
+    branches: [main]
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+
+jobs:
+  core:
+    name: Core Package (Pure Dart)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/ypm_extensions_core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: "3.14.0"
+      - run: dart pub get
+      - run: dart analyze
+      - run: dart test
+
+  desktop:
+    name: Desktop (Windows Release)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: apps/desktop/build/windows/x64/runner/Release/
+
+  android:
+    name: Android (arm64-v8a Release APK)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release-apk
+          path: apps/android/build/app/outputs/flutter-apk/app-release.apk
+
+  compliance:
+    name: GPL-3.0 & Plugin Redline Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify license & notice files
+        run: |
+          test -f LICENSE
+          test -f packages/ypm_extensions_core/LICENSE
+          test -f apps/desktop/LICENSE
+          test -f apps/desktop/THIRD_PARTY_NOTICES.md
+          test -f apps/android/LICENSE
+          test -f apps/android/THIRD_PARTY_NOTICES.md
+      - name: Verify upstream QuickJS plugin host untouched
+        if: ${{ github.ref_name == 'feat/connect-and-theme' }}
+        run: |
+          if git rev-parse --verify origin/upstream-ref >/dev/null 2>&1; then
+            DIFF=$(git diff origin/upstream-ref..HEAD -- apps/desktop/lib/plugin apps/android/lib/plugin)
+            if [ -n "$DIFF" ]; then
+              echo "ERROR: lib/plugin/ must remain untouched for upstream community plugin compatibility"
+              echo "$DIFF"
+              exit 1
+            fi
+          fi

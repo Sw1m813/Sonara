@@ -27,12 +27,14 @@ import '../theme.dart';
 import '../ui.dart';
 import 'common.dart';
 import 'plugin_diagnostics.dart';
+import '../extensions/connect_ui.dart';
+import '../extensions/theme_ui.dart';
 import 'plugin_install.dart';
 import 'plugin_settings.dart';
 import 'plugin_ui.dart';
 
 /// Category tabs on the Settings page.
-enum SettingsTab { general, shortcuts, plugins, mcp, about }
+enum SettingsTab { general, appearance, connect, shortcuts, plugins, mcp, about }
 
 // Changing the theme rebuilds the whole tree, so the selected category lives outside
 final _nav = ValueNotifier(SettingsTab.general);
@@ -99,6 +101,8 @@ class _SettingsPageState extends State<SettingsPage> {
     final l = context.l10n;
     final nav = [
       (SettingsTab.general, 'gear', l.settingsGeneral),
+      (SettingsTab.appearance, 'theme', '外观主题'),
+      (SettingsTab.connect, 'connect', 'Connect'),
       (SettingsTab.shortcuts, 'keyboard', l.settingsShortcuts),
       (SettingsTab.plugins, 'plugin', l.settingsPlugins),
       (SettingsTab.mcp, 'mcp', 'MCP'),
@@ -156,7 +160,13 @@ class _SettingsPageState extends State<SettingsPage> {
                               width: 20,
                               height: 20,
                               child: Center(
-                                child: Ico(icon, size: 20, color: fg),
+                                child: switch (tab) {
+                                  SettingsTab.connect =>
+                                    ConnectGlyph(size: 18, color: fg),
+                                  SettingsTab.appearance =>
+                                    ThemeGlyph(size: 18, color: fg),
+                                  _ => Ico(icon, size: 20, color: fg),
+                                },
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -194,6 +204,14 @@ class _SettingsPageState extends State<SettingsPage> {
                     key: const ValueKey('general'),
                     isWindows: widget.isWindows,
                     pickCacheDirectory: widget.pickCacheDirectory,
+                  ),
+                  SettingsTab.appearance => ThemeSettingsSection(
+                    key: const ValueKey('appearance'),
+                    controller: app.themeEngine,
+                  ),
+                  SettingsTab.connect => ConnectSettingsSection(
+                    key: const ValueKey('connect'),
+                    connect: app.connect,
                   ),
                   SettingsTab.shortcuts => ShortcutsTab(
                     key: const ValueKey('shortcuts'),

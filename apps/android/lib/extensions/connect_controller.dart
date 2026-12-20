@@ -1,0 +1,1118 @@
+// Copyright (c) 2026 Sw1m813
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
+
+import '../data.dart';
+import '../music/models.dart' as m;
+import '../music/source.dart';
+import '../state.dart';
+
+/// Persisted Connect configuration stored under `<supportDir>/connect/config.json`.
+class ConnectConfig {
+  const ConnectConfig({
+    required this.enabled,
+    required this.port,
+    required this.deviceId,
+    required this.deviceName,
+    this.pairedDevices = const [],
+  });
+
+  final bool enabled;
+  final int port;
+  final String deviceId;
+  final String deviceName;
+  final List<PairedDeviceRecord> pairedDevices;
+
+  ConnectConfig copyWith({
+    bool? enabled,
+    int? port,
+    String? deviceId,
+    String? deviceName,
+    List<PairedDeviceRecord>? pairedDevices,
+  }) => ConnectConfig(
+    enabled: enabled ?? this.enabled,
+    port: port ?? this.port,
+    deviceId: deviceId ?? this.deviceId,
+    deviceName: deviceName ?? this.deviceName,
+    pairedDevices: pairedDevices ?? this.pairedDevices,
+  );
+
+  Map<String, Object?> toJson() => {
+    'enabled': enabled,
+    'port': port,
+    'deviceId': deviceId,
+    'deviceName': deviceName,
+    'pairedDevices': pairedDevices.map((d) => d.toJson()).toList(),
+  };
+
+  factory ConnectConfig.fromJson(
+    Map<String, Object?> json, {
+    required String fallbackId,
+    required String fallbackName,
+  }) => ConnectConfig(
+    enabled: (json['enabled'] as bool?) ?? false,
+    port: ((json['port'] as num?)?.toInt() ?? ypmConnectDefaultPort).clamp(
+      1024,
+      65535,
+    ),
+    deviceId: ((json['deviceId'] as String?) ?? '').isNotEmpty
+        ? json['deviceId'] as String
+        : fallbackId,
+    deviceName: ((json['deviceName'] as String?) ?? '').isNotEmpty
+        ? json['deviceName'] as String
+        : fallbackName,
+    pairedDevices: ((json['pairedDevices'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => PairedDeviceRecord.fromJson(e.cast<String, Object?>()))
+        .toList(),
+  );
+}
+
+/// Manages the cross-device Connect server, pinned TLS client, mDNS discovery,
+/// peer dual-write arbitration, L1/L2/L3 handoff, Android native hooks, and diagnostics.
+class ConnectController extends ChangeNotifier {
+  ConnectController(this.app);
+
+  static const String l3SourceId = 'connect_l3';
+  static const MethodChannel _androidChannel = MethodChannel(
+    'yesplaymusic/connect',
+  );
+
+  final AppState app;
+  final DiagnosticLog diagnostics = DiagnosticLog(capacity: 50);
+  final LocalMediaWhitelist mediaWhitelist = LocalMediaWhitelist();
+  final HandoffGuard handoffGuard = HandoffGuard();
+  final LoopbackTlsProxy loopbackProxy = LoopbackTlsProxy();
+
+  late final PeerStateArbiter _arbiter;
+  late ConnectConfig config;
+  SelfSignedTlsIdentity? identity;
+  PairingManager? _pairingManager;
+  ConnectServer? _server;
+  ConnectClient? _client;
+  ConnectMdnsDiscovery? _discovery;
+
+  bool _initialized = false;
+  bool _initializing = false;
+  bool _disposed = false;
+  bool _suppressLocalEmit = false;
+  final bool _firewallAllowed = true;
+  final String _firewallHint = '';
+  String _statusMessage = '';
+  String _lastHandoffTier = '';
+  bool _isRemoteL3Playback = false;
+  List<String> candidateHosts = const [];
+  List<DiscoveredPeer> discoveredPeers = const [];
+  List<ConnectedPeerSession> serverPeers = const [];
+  PlaybackSnapshot? remoteSnapshot;
+  bool clientConnected = false;
+  PairedDeviceRecord? activeRemotePeer;
+  int lastRttMs = 0;
+
+  final Map<String, String> _l3StreamUrls = {};
+  final Map<String, String> _l3Lyrics = {};
+  final Map<String, m.Track> _l1TrackCache = {};
+
+  Timer? _seekThrottle;
+  Timer? _driftTimer;
+  Timer? _interpTimer;
+  int _queueVersion = 0;
+  String _lastQueueSig = '';
+  String _lastBroadcastSig = '';
+  double _lastPositionSent = -1;
+
+  bool get initialized => _initialized;
+  bool get isServerRunning => _server?.isRunning ?? false;
+  int get listeningPort => _server?.port ?? 0;
+  String get pairingCode => _pairingManager?.activeCode ?? '';
+  String get fingerprintShort => identity?.shortFingerprint ?? '';
+  String get fingerprintFull => identity?.fingerprintSha256 ?? '';
+  String get statusMessage => _statusMessage;
+  String get lastHandoffTier => _lastHandoffTier;
+  bool get isRemoteL3Playback => _isRemoteL3Playback;
+  bool get firewallAllowed => _firewallAllowed;
+  String get firewallHint => _firewallHint;
+  String get mdnsStatus => _discovery == null
+      ? 'stopped'
+      : _discovery!.isRunning
+          ? 'running'
+          : (_discovery!.lastError.isNotEmpty ? _discovery!.lastError : 'idle');
+
+  List<PairedDeviceRecord> get pairedDevices =>
+      _pairingManager?.devices ?? config.pairedDevices;
+
+  Set<ConnectCapability> get _localCapabilities => {
+    ConnectCapability.pluginDirect,
+    ConnectCapability.crossSourceSearch,
+    ConnectCapability.l3Stream,
+    ConnectCapability.artworkProxy,
+    ConnectCapability.lyricsProxy,
+    ConnectCapability.remoteVolume,
+  };
+
+  Directory get _connectDir => Directory(p.join(AppState.supportDir(), 'connect'));
+  File get _configFile => File(p.join(_connectDir.path, 'config.json'));
+
+  String? resolveL3StreamUrl(String streamKey) => _l3StreamUrls[streamKey];
+  String? resolveL3Lyrics(String streamKey) => _l3Lyrics[streamKey];
+
+  int get interpolatedRemotePositionMs {
+    final s = remoteSnapshot;
+    if (s == null) return 0;
+    return PeerStateArbiter.interpolatePositionMs(
+      s,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  String? buildPairingUri() {
+    final id = identity;
+    final pm = _pairingManager;
+    final port = listeningPort;
+    if (id == null || pm == null || port <= 0 || candidateHosts.isEmpty) {
+      return null;
+    }
+    if (!pm.hasValidCode) pm.rotateCode();
+    return PairingPayload(
+      hosts: candidateHosts,
+      port: port,
+      fingerprintSha256: id.fingerprintSha256,
+      code: pm.activeCode,
+      deviceId: config.deviceId,
+      deviceName: config.deviceName,
+    ).toUriString();
+  }
+
+  Future<void> init() async {
+    if (_initialized || _initializing || _disposed) return;
+    _initializing = true;
+    try {
+      await _connectDir.create(recursive: true);
+      config = await _loadConfig();
+      _arbiter = PeerStateArbiter(localDeviceId: config.deviceId);
+      identity = await SelfSignedTlsIdentity.loadOrCreate(_connectDir);
+      _pairingManager = PairingManager(initialDevices: config.pairedDevices);
+      _pairingManager!.rotateCode();
+      candidateHosts = await listCandidateAddresses();
+
+      _server = ConnectServer(
+        identity: identity!,
+        pairingManager: _pairingManager!,
+        mediaWhitelist: mediaWhitelist,
+        deviceId: config.deviceId,
+        deviceName: config.deviceName,
+        capabilities: _localCapabilities,
+        diagnostics: diagnostics,
+        onSnapshotRequested: buildLocalSnapshot,
+        onMessage: _handleServerMessage,
+        onPeersChanged: (peers) {
+          serverPeers = peers;
+          _notify();
+        },
+      );
+
+      _client = ConnectClient(
+        deviceId: config.deviceId,
+        deviceName: config.deviceName,
+        capabilities: _localCapabilities,
+        diagnostics: diagnostics,
+        onMessage: _handleClientMessage,
+        onConnectionChanged: _onClientConnectionChanged,
+        onRttUpdated: (rtt) {
+          lastRttMs = rtt;
+          _notify();
+        },
+      );
+
+      _discovery = ConnectMdnsDiscovery(
+        localDeviceId: config.deviceId,
+        onPeersChanged: (peers) {
+          discoveredPeers = peers;
+          _notify();
+        },
+      );
+
+      if (Platform.isAndroid) {
+        _androidChannel.setMethodCallHandler(_handleAndroidCallback);
+      }
+
+      app.addListener(_onAppStateChanged);
+      _initialized = true;
+
+      if (config.enabled) {
+        await startService();
+      }
+      _notify();
+    } catch (e) {
+      diagnostics.add('E', 'init', 'Connect init failed: $e');
+      _statusMessage = 'Init error: $e';
+      _notify();
+    } finally {
+      _initializing = false;
+    }
+  }
+
+  Future<ConnectConfig> _loadConfig() async {
+    final fallbackId = _randomId(Platform.isAndroid ? 'android' : 'desktop');
+    final fallbackName = Platform.isAndroid
+        ? 'Android Phone'
+        : Platform.localHostname.isNotEmpty
+            ? Platform.localHostname
+            : 'Desktop Player';
+    try {
+      if (await _configFile.exists()) {
+        final raw = await _configFile.readAsString();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          return ConnectConfig.fromJson(
+            decoded.cast<String, Object?>(),
+            fallbackId: fallbackId,
+            fallbackName: fallbackName,
+          );
+        }
+      }
+    } catch (e) {
+      diagnostics.add('W', 'config', 'Failed to read config: $e');
+    }
+    return ConnectConfig(
+      enabled: false,
+      port: ypmConnectDefaultPort,
+      deviceId: fallbackId,
+      deviceName: fallbackName,
+    );
+  }
+
+  Future<void> _saveConfig() async {
+    try {
+      config = config.copyWith(pairedDevices: pairedDevices);
+      await _connectDir.create(recursive: true);
+      await _configFile.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(config.toJson()),
+      );
+    } catch (e) {
+      diagnostics.add('W', 'config', 'Failed to save config: $e');
+    }
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    config = config.copyWith(enabled: enabled);
+    await _saveConfig();
+    if (enabled) {
+      await startService();
+    } else {
+      await stopService();
+    }
+    _notify();
+  }
+
+  Future<void> setDeviceName(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    config = config.copyWith(deviceName: clean);
+    await _saveConfig();
+    _notify();
+  }
+
+  Future<void> setPort(int port) async {
+    final clamped = port.clamp(1024, 65535);
+    config = config.copyWith(port: clamped);
+    await _saveConfig();
+    if (isServerRunning) {
+      await stopService();
+      await startService();
+    }
+    _notify();
+  }
+
+  void rotatePairingCode() {
+    _pairingManager?.rotateCode();
+    _notify();
+  }
+
+  Future<void> refreshAddresses() async {
+    candidateHosts = await listCandidateAddresses();
+    _notify();
+  }
+
+  Future<void> startService() async {
+    final server = _server;
+    if (server == null || identity == null) return;
+    try {
+      candidateHosts = await listCandidateAddresses();
+      final boundPort = await server.start(port: config.port);
+      if (Platform.isAndroid) {
+        try {
+          await _androidChannel.invokeMethod('acquireMulticastLock');
+          await _androidChannel.invokeMethod('ensureForeground');
+        } catch (_) {}
+      }
+      await _discovery?.start(
+        deviceName: config.deviceName,
+        hostProvider: () =>
+            candidateHosts.isNotEmpty ? candidateHosts.first : '',
+        portProvider: () => boundPort,
+        fingerprintSha256: identity!.fingerprintSha256,
+      );
+      _startTimers();
+      _statusMessage = 'Running on port $boundPort';
+    } catch (e) {
+      diagnostics.add('E', 'server', 'Start failed: $e');
+      _statusMessage = 'Start failed: $e';
+    }
+    _notify();
+  }
+
+  Future<void> stopService() async {
+    _stopTimers();
+    _discovery?.stop();
+    await _client?.disconnect();
+    await _server?.stop();
+    if (Platform.isAndroid) {
+      try {
+        await _androidChannel.invokeMethod('releaseMulticastLock');
+        await _androidChannel.invokeMethod('setRemoteVolumeMode', {
+          'enabled': false,
+          'volume': (app.volume * 100).round(),
+          'maxVolume': 100,
+        });
+      } catch (_) {}
+    }
+    _statusMessage = 'Stopped';
+    _notify();
+  }
+
+  void _startTimers() {
+    _stopTimers();
+    _driftTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (app.playing && (_server?.peers.isNotEmpty == true || clientConnected)) {
+        emitLocalState(force: true);
+      }
+    });
+    _interpTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (remoteSnapshot?.playing == true && clientConnected) {
+        _notify();
+      }
+    });
+  }
+
+  void _stopTimers() {
+    _driftTimer?.cancel();
+    _driftTimer = null;
+    _interpTimer?.cancel();
+    _interpTimer = null;
+    _seekThrottle?.cancel();
+    _seekThrottle = null;
+  }
+
+  Future<PairedDeviceRecord?> pairWithUri(String rawUri) async {
+    final payload = PairingPayload.tryParse(rawUri);
+    if (payload == null) {
+      _statusMessage = 'Invalid pairing URI';
+      _notify();
+      return null;
+    }
+    return pairManual(
+      hosts: payload.hosts,
+      port: payload.port,
+      fingerprintSha256: payload.fingerprintSha256,
+      code: payload.code,
+    );
+  }
+
+  Future<PairedDeviceRecord?> pairManual({
+    required List<String> hosts,
+    required int port,
+    required String fingerprintSha256,
+    required String code,
+  }) async {
+    try {
+      if (!_initialized) await init();
+      _statusMessage = 'Pairing...';
+      _notify();
+      final record = await ConnectClient.pairWithHost(
+        hosts: hosts,
+        port: port,
+        expectedFingerprintSha256: fingerprintSha256,
+        code: code,
+        localDeviceId: config.deviceId,
+        localDeviceName: config.deviceName,
+        localPort: listeningPort,
+        localFingerprintSha256: identity!.fingerprintSha256,
+        localHosts: candidateHosts,
+      );
+      _pairingManager!.upsertDevice(record);
+      await _saveConfig();
+      await connectToPeer(record);
+      _statusMessage = 'Paired with ${record.deviceName}';
+      _notify();
+      return record;
+    } catch (e) {
+      diagnostics.add('E', 'pair', 'Manual pairing failed: $e');
+      _statusMessage = 'Pairing failed: $e';
+      _notify();
+      return null;
+    }
+  }
+
+  Future<void> connectToPeer(PairedDeviceRecord peer) async {
+    try {
+      _statusMessage = 'Connecting to ${peer.deviceName}...';
+      _notify();
+      await _client?.connect(peer);
+    } catch (e) {
+      diagnostics.add('W', 'client', 'Connect error: $e');
+      _statusMessage = 'Connection failed: $e';
+      _notify();
+    }
+  }
+
+  Future<void> disconnectClient() async {
+    await _client?.disconnect();
+    remoteSnapshot = null;
+    activeRemotePeer = null;
+    clientConnected = false;
+    await _syncAndroidRemoteVolume(false);
+    _statusMessage = 'Disconnected';
+    _notify();
+  }
+
+  Future<void> revokeDevice(String deviceId) async {
+    if (activeRemotePeer?.deviceId == deviceId) {
+      await disconnectClient();
+    }
+    _pairingManager?.revokeDevice(deviceId);
+    await _saveConfig();
+    _notify();
+  }
+
+  Future<bool> runLoopbackHealthCheck() async {
+    final port = listeningPort;
+    if (port <= 0 || identity == null) return false;
+    final ok = await ConnectClient.checkHealth(
+      host: '127.0.0.1',
+      port: port,
+      expectedFingerprintSha256: identity!.fingerprintSha256,
+    );
+    diagnostics.add(
+      ok ? 'I' : 'W',
+      'diag',
+      'Loopback /health check on port $port: ${ok ? 'OK' : 'FAILED'}',
+    );
+    _notify();
+    return ok;
+  }
+
+  void sendRemoteCommand(
+    ConnectCommandAction action, {
+    Map<String, Object?> extra = const {},
+  }) {
+    final msg = ConnectMessage(
+      type: ConnectMessageType.command,
+      id: _client?.nextId('cmd') ?? 'cmd',
+      payload: {'action': action.name, ...extra},
+    );
+    if (clientConnected) {
+      _client?.send(msg);
+    } else if (_server?.peers.isNotEmpty == true) {
+      _server!.broadcast(msg);
+    }
+  }
+
+  Future<void> handoffToActivePeer() async {
+    final peer = activeRemotePeer ??
+        (_server?.peers.isNotEmpty == true ? _server!.peers.first.record : null);
+    if (peer == null) {
+      _statusMessage = 'No connected peer to hand off';
+      _notify();
+      return;
+    }
+    final snapshot = buildLocalSnapshot(includeQueue: true);
+    if (snapshot.currentTrack == null) {
+      _statusMessage = 'Nothing is playing to transfer';
+      _notify();
+      return;
+    }
+
+    final handoffId = _randomId('ho');
+    handoffGuard.registerOutgoing(handoffId);
+
+    var streamToken = '';
+    var streamPath = '';
+    var artPath = '';
+    var lyrPath = '';
+
+    final current = app.track;
+    final ref = current.ref;
+    if (ref != null && ref.source == 'local') {
+      try {
+        final audio = await app.sources.stream(ref);
+        if (audio.url.startsWith('file:')) {
+          final filePath = Uri.parse(audio.url).toFilePath();
+          String? artworkPath;
+          if (current.cover.isNotEmpty && !current.cover.startsWith('http')) {
+            artworkPath = current.cover.startsWith('file://')
+                ? Uri.parse(current.cover).toFilePath()
+                : current.cover;
+          }
+          final lyrText = app.lyricLines.isNotEmpty
+              ? app.lyricLines
+                    .map((l) {
+                      if (l.start >= 0) {
+                        final mm = (l.start ~/ 60000).toString().padLeft(2, '0');
+                        final ss = ((l.start % 60000) ~/ 1000).toString().padLeft(2, '0');
+                        final cs = ((l.start % 1000) ~/ 10).toString().padLeft(2, '0');
+                        return '[$mm:$ss.$cs]${l.text}';
+                      }
+                      return l.text;
+                    })
+                    .join('\n')
+              : null;
+          final streamId = mediaWhitelist.register(
+            filePath: filePath,
+            artworkPath: artworkPath,
+            lyricsText: lyrText,
+          );
+          streamToken = mediaWhitelist.issueStreamToken(streamId);
+          final paths = TrackHandoffMatcher.buildL3Paths(streamId);
+          streamPath = paths.streamPath;
+          artPath = paths.artworkPath;
+          lyrPath = paths.lyricsPath;
+        }
+      } catch (e) {
+        diagnostics.add('W', 'handoff', 'Local L3 registration skipped: $e');
+      }
+    }
+
+    final req = HandoffRequestPayload(
+      handoffId: handoffId,
+      snapshot: snapshot,
+      streamToken: streamToken,
+      l3StreamPath: streamPath,
+      l3ArtworkPath: artPath,
+      l3LyricsPath: lyrPath,
+    );
+    final msg = ConnectMessage(
+      type: ConnectMessageType.handoffRequest,
+      id: handoffId,
+      payload: req.toJson(),
+    );
+    if (clientConnected && activeRemotePeer?.deviceId == peer.deviceId) {
+      _client!.send(msg);
+    } else {
+      _server?.sendTo(peer.deviceId, msg);
+    }
+    _statusMessage = 'Transferring playback to ${peer.deviceName}...';
+    _notify();
+  }
+
+  void requestRemotePullHandoff() {
+    final snap = remoteSnapshot;
+    if (snap == null) return;
+    _executeIncomingHandoff(
+      HandoffRequestPayload(
+        handoffId: _randomId('pull'),
+        snapshot: snap,
+      ),
+      fromPeer: activeRemotePeer,
+    );
+  }
+
+  PlaybackSnapshot buildLocalSnapshot({bool includeQueue = false}) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final queueSig = app.queue.map((t) => t.key).join('|');
+    if (queueSig != _lastQueueSig) {
+      _lastQueueSig = queueSig;
+      _queueVersion++;
+    }
+    final t = app.track;
+    final trackRef = app.hasQueue && t.title.isNotEmpty
+        ? _toTrackRef(t)
+        : null;
+    final rev = _arbiter.nextLocalRevision();
+    final snap = PlaybackSnapshot(
+      originDeviceId: config.deviceId,
+      revision: rev,
+      timestampMs: now,
+      playing: app.playing,
+      positionMs: (app.position * 1000).round(),
+      positionCapturedAtMs: now,
+      durationMs: (app.playbackDuration * 1000).round(),
+      volume: app.volume,
+      muted: app.muted,
+      shuffle: app.shuffle,
+      repeatMode: switch (app.repeatMode) {
+        LoopMode.all => ConnectRepeatMode.all,
+        LoopMode.one => ConnectRepeatMode.one,
+        LoopMode.off => ConnectRepeatMode.off,
+      },
+      currentTrack: trackRef,
+      queueIndex: app.index,
+      queueVersion: _queueVersion,
+      queueTotal: app.queue.length,
+      queue: includeQueue ? app.queue.map(_toTrackRef).toList() : null,
+    );
+    _arbiter.recordLocal(snap);
+    return snap;
+  }
+
+  ConnectTrackRef _toTrackRef(Track t) {
+    final ref = t.ref;
+    final isLocal = ref?.source == 'local';
+    return ConnectTrackRef(
+      sourceId: ref?.source ?? '',
+      trackId: ref?.id ?? '',
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      durationMs: t.seconds * 1000,
+      coverUrl: t.cover.startsWith('http') ? t.cover : '',
+      isLocal: isLocal,
+    );
+  }
+
+  void _onAppStateChanged() {
+    if (_disposed || _suppressLocalEmit) return;
+    if (_server?.peers.isEmpty != false && !clientConnected) return;
+    if (handoffGuard.shouldSuppressLocalPauseBroadcast() && !app.playing) {
+      return;
+    }
+    final sig =
+        '${app.track.key}|${app.playing}|${app.volume.toStringAsFixed(2)}|${app.muted}|${app.shuffle}|${app.repeatMode.name}|${app.index}|${app.queue.length}';
+    final posDelta = (app.position - _lastPositionSent).abs();
+    if (sig != _lastBroadcastSig) {
+      _lastBroadcastSig = sig;
+      _lastPositionSent = app.position;
+      emitLocalState(force: true);
+    } else if (posDelta >= 1.5) {
+      _lastPositionSent = app.position;
+      _seekThrottle?.cancel();
+      _seekThrottle = Timer(const Duration(milliseconds: 100), () {
+        emitLocalState(force: true);
+      });
+    }
+  }
+
+  void emitLocalState({bool force = false}) {
+    if (_disposed || (!force && _suppressLocalEmit)) return;
+    final snap = buildLocalSnapshot();
+    final msg = ConnectMessage(
+      type: ConnectMessageType.stateUpdate,
+      id: 'state-${snap.revision}',
+      payload: {'snapshot': snap.toJson()},
+    );
+    _server?.broadcast(msg);
+    if (clientConnected) {
+      _client?.send(msg);
+    }
+  }
+
+  void _onClientConnectionChanged(bool connected, PairedDeviceRecord? peer) {
+    clientConnected = connected;
+    activeRemotePeer = connected ? peer : null;
+    if (connected) {
+      _statusMessage = 'Connected to ${peer?.deviceName ?? 'peer'}';
+      unawaited(_syncAndroidRemoteVolume(true));
+    } else {
+      _statusMessage = 'Disconnected';
+      unawaited(_syncAndroidRemoteVolume(false));
+    }
+    _notify();
+  }
+
+  Future<void> _syncAndroidRemoteVolume(bool enabled) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _androidChannel.invokeMethod('setRemoteVolumeMode', {
+        'enabled': enabled,
+        'volume': ((remoteSnapshot?.volume ?? app.volume) * 100).round(),
+        'maxVolume': 100,
+      });
+    } catch (_) {}
+  }
+
+  Future<dynamic> _handleAndroidCallback(MethodCall call) async {
+    if (call.method == 'onRemoteVolumeChanged') {
+      final v = (call.arguments as num?)?.toDouble();
+      if (v != null && clientConnected) {
+        sendRemoteCommand(
+          ConnectCommandAction.setVolume,
+          extra: {'value': (v / 100.0).clamp(0.0, 1.0)},
+        );
+      }
+    }
+    return null;
+  }
+
+  Future<void> _handleServerMessage(
+    ConnectedPeerSession peer,
+    ConnectMessage msg,
+  ) async {
+    await _dispatchIncoming(msg, fromPeer: peer.record, replyServer: peer);
+  }
+
+  Future<void> _handleClientMessage(ConnectMessage msg) async {
+    await _dispatchIncoming(msg, fromPeer: activeRemotePeer);
+  }
+
+  Future<void> _dispatchIncoming(
+    ConnectMessage msg, {
+    PairedDeviceRecord? fromPeer,
+    ConnectedPeerSession? replyServer,
+  }) async {
+    switch (msg.type) {
+      case ConnectMessageType.helloAck:
+        final snapRaw = msg.payload['snapshot'];
+        if (snapRaw is Map) {
+          final snap = PlaybackSnapshot.fromJson(
+            snapRaw.cast<String, Object?>(),
+          );
+          if (_arbiter.evaluateIncoming(snap) == ArbitrationDecision.accept) {
+            remoteSnapshot = snap;
+            _notify();
+          }
+        }
+      case ConnectMessageType.stateUpdate:
+        final snapRaw = msg.payload['snapshot'];
+        if (snapRaw is Map) {
+          final snap = PlaybackSnapshot.fromJson(
+            snapRaw.cast<String, Object?>(),
+          );
+          if (_arbiter.evaluateIncoming(snap) == ArbitrationDecision.accept) {
+            remoteSnapshot = snap;
+            _notify();
+          }
+        }
+      case ConnectMessageType.queueRequest:
+        final full = buildLocalSnapshot(includeQueue: true);
+        final reply = ConnectMessage(
+          type: ConnectMessageType.queueResponse,
+          id: msg.id,
+          payload: {'snapshot': full.toJson()},
+        );
+        if (replyServer != null) {
+          _server?.sendTo(replyServer.record.deviceId, reply);
+        } else {
+          _client?.send(reply);
+        }
+      case ConnectMessageType.queueResponse:
+        final snapRaw = msg.payload['snapshot'];
+        if (snapRaw is Map) {
+          remoteSnapshot = PlaybackSnapshot.fromJson(
+            snapRaw.cast<String, Object?>(),
+          );
+          _notify();
+        }
+      case ConnectMessageType.command:
+        _applyRemoteCommand(msg);
+      case ConnectMessageType.handoffRequest:
+        final req = HandoffRequestPayload.fromJson(msg.payload);
+        await _executeIncomingHandoff(req, fromPeer: fromPeer, replyServer: replyServer);
+      case ConnectMessageType.handoffAck:
+        final ack = HandoffAckPayload.fromJson(msg.payload);
+        if (handoffGuard.consumeAccepted(ack.handoffId) && ack.accepted) {
+          _suppressLocalEmit = true;
+          try {
+            app.pause();
+          } finally {
+            _suppressLocalEmit = false;
+          }
+          _lastHandoffTier = ack.tier?.label ?? '';
+          _statusMessage = 'Playing on peer (${ack.tier?.label ?? 'OK'})';
+          _notify();
+        } else if (!ack.accepted) {
+          _statusMessage = 'Handoff rejected: ${ack.error}';
+          _notify();
+        }
+      default:
+        break;
+    }
+  }
+
+  void _applyRemoteCommand(ConnectMessage msg) {
+    final action = ConnectCommandAction.fromWire(msg.payload['action'] as String?);
+    if (action == null) return;
+    _suppressLocalEmit = true;
+    try {
+      switch (action) {
+        case ConnectCommandAction.play:
+          app.play();
+        case ConnectCommandAction.pause:
+          app.pause();
+        case ConnectCommandAction.toggle:
+          app.togglePlay();
+        case ConnectCommandAction.next:
+          app.next();
+        case ConnectCommandAction.prev:
+          app.prev();
+        case ConnectCommandAction.seek:
+          final v = (msg.payload['value'] as num?)?.toDouble();
+          if (v != null) app.seekTo(v);
+        case ConnectCommandAction.setVolume:
+          final v = (msg.payload['value'] as num?)?.toDouble();
+          if (v != null) app.setVolume(v.clamp(0.0, 1.0));
+        case ConnectCommandAction.volumeDelta:
+          final d = (msg.payload['value'] as num?)?.toDouble() ?? 0;
+          app.setVolume((app.volume + d).clamp(0.0, 1.0));
+        case ConnectCommandAction.setMute:
+          final b = msg.payload['value'] as bool?;
+          if (b == null || b != app.muted) app.toggleMute();
+        case ConnectCommandAction.setShuffle:
+          final b = msg.payload['value'] as bool?;
+          if (b == null || b != app.shuffle) app.toggleShuffle();
+        case ConnectCommandAction.setRepeat:
+          final mode = ConnectRepeatMode.fromWire(msg.payload['value'] as String?);
+          app.setLoopMode(switch (mode) {
+            ConnectRepeatMode.all => LoopMode.all,
+            ConnectRepeatMode.one => LoopMode.one,
+            ConnectRepeatMode.off => LoopMode.off,
+          });
+        case ConnectCommandAction.playQueueAt:
+          final i = (msg.payload['index'] as num?)?.toInt();
+          if (i != null) app.playQueueAt(i);
+        case ConnectCommandAction.replaceQueue:
+          break;
+      }
+    } finally {
+      _suppressLocalEmit = false;
+    }
+    emitLocalState(force: true);
+  }
+
+  Future<void> _executeIncomingHandoff(
+    HandoffRequestPayload req, {
+    PairedDeviceRecord? fromPeer,
+    ConnectedPeerSession? replyServer,
+  }) async {
+    final target = req.snapshot.currentTrack;
+    void sendAck(HandoffAckPayload ack) {
+      final msg = ConnectMessage(
+        type: ConnectMessageType.handoffAck,
+        id: req.handoffId,
+        payload: ack.toJson(),
+      );
+      if (replyServer != null) {
+        _server?.sendTo(replyServer.record.deviceId, msg);
+      } else {
+        _client?.send(msg);
+      }
+    }
+
+    if (target == null) {
+      sendAck(
+        HandoffAckPayload(
+          handoffId: req.handoffId,
+          accepted: false,
+          error: 'empty_track',
+        ),
+      );
+      return;
+    }
+
+    final availableSources = {for (final s in app.sources.all) s.id};
+    Track? resolvedTrack;
+    HandoffTier? usedTier;
+    _isRemoteL3Playback = false;
+
+    if (TrackHandoffMatcher.canAttemptL1(target, availableSources)) {
+      resolvedTrack = _buildTrackFromRef(target);
+      usedTier = HandoffTier.l1;
+    }
+
+    if (resolvedTrack == null && !target.isLocal) {
+      resolvedTrack = await _attemptL2Match(target);
+      if (resolvedTrack != null) usedTier = HandoffTier.l2;
+    }
+
+    if (resolvedTrack == null &&
+        req.l3StreamPath.isNotEmpty &&
+        req.streamToken.isNotEmpty &&
+        fromPeer != null) {
+      final host = _client?.activeHost.isNotEmpty == true
+          ? _client!.activeHost
+          : (fromPeer.hosts.isNotEmpty ? fromPeer.hosts.first : '');
+      if (host.isNotEmpty) {
+        final proxyUrl = await loopbackProxy.registerStream(
+          remoteHost: host,
+          remotePort: fromPeer.port,
+          remotePath: req.l3StreamPath,
+          fingerprintSha256: fromPeer.fingerprintSha256,
+          streamToken: req.streamToken,
+        );
+        final key = 'l3_${req.handoffId}';
+        _l3StreamUrls[key] = proxyUrl;
+
+        var coverPath = '';
+        if (req.l3ArtworkPath.isNotEmpty && _client != null) {
+          final artBytes = await _client!.fetchBytes(
+            host: host,
+            port: fromPeer.port,
+            path: req.l3ArtworkPath,
+            expectedFingerprintSha256: fromPeer.fingerprintSha256,
+            queryToken: req.streamToken,
+          );
+          if (artBytes != null && artBytes.isNotEmpty) {
+            final artFile = File(p.join(_connectDir.path, 'l3_cover_$key.jpg'));
+            await artFile.writeAsBytes(artBytes);
+            coverPath = artFile.path;
+          }
+        }
+        if (req.l3LyricsPath.isNotEmpty && _client != null) {
+          final lyrBytes = await _client!.fetchBytes(
+            host: host,
+            port: fromPeer.port,
+            path: req.l3LyricsPath,
+            expectedFingerprintSha256: fromPeer.fingerprintSha256,
+            queryToken: req.streamToken,
+          );
+          if (lyrBytes != null && lyrBytes.isNotEmpty) {
+            _l3Lyrics[key] = utf8.decode(lyrBytes, allowMalformed: true);
+          }
+        }
+
+        resolvedTrack = Track(
+          title: target.title,
+          artist: target.artist,
+          album: target.album,
+          cover: coverPath,
+          seconds: (target.durationMs / 1000).round(),
+          ref: m.Track(
+            id: key,
+            name: target.title,
+            source: l3SourceId,
+            artists: [m.Artist(id: '', name: target.artist)],
+            album: m.Album(id: '', name: target.album, imageUrl: coverPath),
+            duration: target.durationMs,
+          ),
+        );
+        _isRemoteL3Playback = true;
+        usedTier = HandoffTier.l3;
+      }
+    }
+
+    if (resolvedTrack == null || usedTier == null) {
+      sendAck(
+        HandoffAckPayload(
+          handoffId: req.handoffId,
+          accepted: false,
+          error: 'no_matching_source',
+        ),
+      );
+      _statusMessage = 'Handoff failed: no matching source for ${target.title}';
+      _notify();
+      return;
+    }
+
+    _suppressLocalEmit = true;
+    try {
+      app.playTrack(resolvedTrack);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final expectedMs = PeerStateArbiter.interpolatePositionMs(req.snapshot, now);
+      if (expectedMs > 500) {
+        app.seekTo(expectedMs / 1000.0);
+      }
+      if (!req.snapshot.playing) {
+        app.pause();
+      }
+    } finally {
+      _suppressLocalEmit = false;
+    }
+
+    _lastHandoffTier = usedTier.label;
+    _statusMessage = 'Handoff active (${usedTier.label}): ${target.title}';
+    sendAck(
+      HandoffAckPayload(
+        handoffId: req.handoffId,
+        accepted: true,
+        tier: usedTier,
+        startedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    diagnostics.add('I', 'handoff', 'Accepted ${usedTier.label} for ${target.title}');
+    _notify();
+  }
+
+  Track _buildTrackFromRef(ConnectTrackRef ref) => Track(
+    title: ref.title,
+    artist: ref.artist,
+    album: ref.album,
+    cover: ref.coverUrl,
+    seconds: (ref.durationMs / 1000).round(),
+    ref: m.Track(
+      id: ref.trackId,
+      name: ref.title,
+      source: ref.sourceId,
+      artists: [m.Artist(id: '', name: ref.artist)],
+      album: m.Album(id: '', name: ref.album, imageUrl: ref.coverUrl),
+      duration: ref.durationMs,
+    ),
+  );
+
+  Future<Track?> _attemptL2Match(ConnectTrackRef target) async {
+    final query = '${target.title} ${target.artist}'.trim();
+    if (query.isEmpty) return null;
+    for (final src in app.sources.all) {
+      if (!src.can(Op.search) || src.id == 'local') continue;
+      try {
+        final res = await src.search(query, m.SearchKind.tracks);
+        final candidates = <ConnectTrackRef>[];
+        _l1TrackCache.clear();
+        for (final t in res.tracks) {
+          final resolvedSource = t.source.isNotEmpty ? t.source : src.id;
+          _l1TrackCache['$resolvedSource:${t.id}'] = t.withSource(resolvedSource);
+          candidates.add(
+            ConnectTrackRef(
+              sourceId: resolvedSource,
+              trackId: t.id,
+              title: t.name,
+              artist: t.artistNames,
+              album: t.album.name,
+              durationMs: t.duration,
+              coverUrl: t.album.imageUrl,
+            ),
+          );
+        }
+        final best = TrackHandoffMatcher.pickBestL2Match(target, candidates);
+        if (best != null) {
+          final hit = _l1TrackCache['${best.candidate.sourceId}:${best.candidate.trackId}'];
+          if (hit != null) return Track.of(hit);
+        }
+      } catch (e) {
+        diagnostics.add('W', 'matcher', 'L2 search failed on ${src.id}: $e');
+      }
+    }
+    return null;
+  }
+
+  static String _randomId(String prefix) {
+    final rng = Random.secure();
+    final suffix = List<int>.generate(6, (_) => rng.nextInt(16))
+        .map((n) => n.toRadixString(16))
+        .join();
+    return '$prefix-$suffix';
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    app.removeListener(_onAppStateChanged);
+    _stopTimers();
+    _discovery?.stop();
+    unawaited(_client?.disconnect(suppressCallback: true));
+    unawaited(_server?.stop());
+    unawaited(loopbackProxy.stop());
+    super.dispose();
+  }
+}

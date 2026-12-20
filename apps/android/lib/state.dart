@@ -13,6 +13,8 @@ import 'package:path/path.dart' as p;
 import 'analytics.dart';
 import 'cover_color.dart';
 import 'data.dart';
+import 'extensions/connect_controller.dart';
+import 'extensions/theme_controller.dart';
 import 'l10n/l10n.dart';
 import 'library_pagination.dart';
 import 'music/local/local_index.dart';
@@ -395,7 +397,7 @@ class AppState extends ChangeNotifier {
   /// build mode (SWIFT_ACTIVE_COMPILATION_CONDITIONS in the Xcode project on
   /// macOS, `$<CONFIG:Debug|Profile>` in the Linux and Windows CMake).
   static String get _appDirName =>
-      kDebugMode || kProfileMode ? 'YesPlayMusic-dev' : 'YesPlayMusic';
+      kDebugMode || kProfileMode ? 'MusicPlayerNext-dev' : 'MusicPlayerNext';
 
   static String _cacheDir() {
     if (_testRoot case final t?) return p.join(t, 'cache');
@@ -3556,7 +3558,12 @@ class AppState extends ChangeNotifier {
     _loadLyrics(t);
     final streamGen = _streamGen(ref.source);
     try {
-      final s = cached ?? preloaded ?? await sources.stream(ref);
+      final l3Url = ref.source == ConnectController.l3SourceId
+          ? connect.resolveL3StreamUrl(ref.id)
+          : null;
+      final s = l3Url != null
+          ? m.AudioStream(url: l3Url, type: 'flac')
+          : (cached ?? preloaded ?? await sources.stream(ref));
       // Switched to another song while fetching the URL
       if (_loadedKey != t.key) return;
       final at = position;
@@ -4797,6 +4804,16 @@ class AppState extends ChangeNotifier {
     _lyricsRequests[t.key] = request;
     bool currentRequest() => current() && _lyricsRequests[t.key] == request;
     try {
+      if (ref.source == ConnectController.l3SourceId) {
+        final rawLrc = connect.resolveL3Lyrics(ref.id);
+        if (currentRequest()) {
+          _settleLyrics(
+            t,
+            rawLrc != null && rawLrc.isNotEmpty ? m.Lyrics(lrc: rawLrc) : null,
+          );
+        }
+        return;
+      }
       final l = src == null || !src.can(Op.lyrics)
           ? const m.Lyrics()
           : await getData(DataReq.lyrics(ref.source, ref.id));
@@ -5088,8 +5105,9 @@ class AppState extends ChangeNotifier {
       WidgetsBinding.instance.platformDispatcher.platformBrightness ==
       Brightness.dark;
 
-  bool get isDark =>
-      _themeMode == 'dark' || (_themeMode == 'system' && _systemDark);
+  bool get isDark => activeTheme.isDefault
+      ? (_themeMode == 'dark' || (_themeMode == 'system' && _systemDark))
+      : !activeTheme.isLight;
 
   /// Last system bar style pushed, so it is only set when the look changes.
   String? _styledKey;
@@ -5109,8 +5127,21 @@ class AppState extends ChangeNotifier {
   }
 
   void applyTheme() {
-    P = isDark ? Palette.darkPalette : Palette.lightPalette;
-    accent = (isDark ? swatchesDark : swatchesLight)[swatch];
+    P =
+        activeTheme.customPalette ??
+        (isDark ? Palette.darkPalette : Palette.lightPalette);
+    final coverSeed = activeTheme.dynamicPaletteEnabled && track.cover.isNotEmpty
+        ? CoverColors.instance.peek(track.cover)?.dominant
+        : null;
+    final dynamicAcc = themeEngine.resolveDynamicAccent(
+      coverSeed,
+      dark: P.dark,
+      bg: P.ground,
+    );
+    accent =
+        dynamicAcc ??
+        activeTheme.customAccent ??
+        (isDark ? swatchesDark : swatchesLight)[swatch];
     // Now Playing paints a dark cover tone even on the light theme, so it needs
     // light icons of its own; the key covers leaving the page as well.
     final key = '${isDark}_$npOpen';
@@ -5138,6 +5169,19 @@ class AppState extends ChangeNotifier {
   }
 
   // ───── A bit of page state kept across pages ─────
+  /// Cross-device Connect controller (Phase 1-3).
+  late final ConnectController connect = ConnectController(this);
+
+  /// Declarative `.ypmtheme` Theme Engine runtime (Phase 4).
+  late final ThemeController themeEngine = ThemeController(this);
+
+  int get themeRevision => themeEngine.revision;
+
+  void initExtensions() {
+    connect.init();
+    themeEngine.init();
+  }
+
   /// Session-only scroll positions and small page selections needed to restore them.
   /// Never written to prefs; bounded by the store's LRU.
   final scrollMemory = ScrollRestorationStore();
@@ -5280,6 +5324,8 @@ class AppState extends ChangeNotifier {
     _scanSrc?.cancelScan();
     _pluginGen++; // plugins being auto-restarted aren't put back
     mcp.stop(notify: false);
+    connect.dispose();
+    themeEngine.dispose();
     _trimTimer?.cancel();
     _refreshTimer?.cancel();
     _pluginUpdateTimer?.cancel();

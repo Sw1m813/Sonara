@@ -9,7 +9,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
 import android.media.MediaMetadata
+import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -34,6 +36,20 @@ class PlaybackService : Service() {
 
         /// Set by MainActivity; commands from the notification go back through it.
         var channel: MethodChannel? = null
+
+        /// Set by MainActivity; remote Connect volume key events go back through it.
+        var connectChannel: MethodChannel? = null
+
+        private var remoteVolumeEnabled = false
+        private var remoteVolumeCurrent = 50
+        private var remoteVolumeMax = 100
+
+        fun setRemoteVolumeMode(enabled: Boolean, current: Int, max: Int) {
+            remoteVolumeEnabled = enabled
+            remoteVolumeMax = if (max > 0) max else 100
+            remoteVolumeCurrent = current.coerceIn(0, remoteVolumeMax)
+            instance?.applyVolumeMode()
+        }
 
         private var instance: PlaybackService? = null
 
@@ -88,6 +104,7 @@ class PlaybackService : Service() {
         )
         session.setSessionActivity(openAppIntent())
         session.isActive = true
+        applyVolumeMode()
 
         pendingArt?.let { applyArtwork(it) }
         pending?.let { applyState(it) }
@@ -115,6 +132,39 @@ class PlaybackService : Service() {
 
     private fun send(method: String, arg: Any? = null) {
         channel?.invokeMethod(method, arg)
+    }
+
+    private fun applyVolumeMode() {
+        if (remoteVolumeEnabled) {
+            val provider = object : VolumeProvider(
+                VOLUME_CONTROL_ABSOLUTE,
+                remoteVolumeMax,
+                remoteVolumeCurrent
+            ) {
+                override fun onSetVolumeTo(volume: Int) {
+                    val clamped = volume.coerceIn(0, remoteVolumeMax)
+                    remoteVolumeCurrent = clamped
+                    currentVolume = clamped
+                    connectChannel?.invokeMethod("onRemoteVolumeChanged", clamped)
+                }
+
+                override fun onAdjustVolume(direction: Int) {
+                    if (direction == 0) return
+                    val step = (remoteVolumeMax / 20).coerceAtLeast(1)
+                    val next = (remoteVolumeCurrent + direction * step).coerceIn(0, remoteVolumeMax)
+                    remoteVolumeCurrent = next
+                    currentVolume = next
+                    connectChannel?.invokeMethod("onRemoteVolumeChanged", next)
+                }
+            }
+            session.setPlaybackToRemote(provider)
+        } else {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            session.setPlaybackToLocal(attrs)
+        }
     }
 
     private fun applyArtwork(bytes: ByteArray) {

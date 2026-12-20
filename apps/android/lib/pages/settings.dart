@@ -16,6 +16,8 @@ import '../plugin/installer.dart';
 import '../plugin/manifest.dart';
 import '../plugin/plugin_source.dart';
 import '../storage_permission.dart';
+import '../extensions/connect_ui.dart';
+import '../extensions/theme_ui.dart';
 import 'shortcuts_tab.dart';
 import '../state.dart';
 import '../system.dart';
@@ -29,7 +31,7 @@ import 'plugin_settings.dart';
 import 'plugin_ui.dart';
 
 /// Category tabs on the Settings page.
-enum SettingsTab { general, shortcuts, plugins, mcp, about }
+enum SettingsTab { general, appearance, connect, shortcuts, plugins, mcp, about }
 
 // Changing the theme rebuilds the whole tree, so the selected category lives outside
 final _nav = ValueNotifier(SettingsTab.general);
@@ -97,6 +99,8 @@ class _SettingsPageState extends State<SettingsPage> {
     // Phones have no keyboard shortcuts and no MCP client apps to configure
     final nav = [
       (SettingsTab.general, 'gear', l.settingsGeneral),
+      (SettingsTab.appearance, 'theme', '外观主题'),
+      (SettingsTab.connect, 'connect', 'Connect'),
       if (!mobileLayout)
         (SettingsTab.shortcuts, 'keyboard', l.settingsShortcuts),
       (SettingsTab.plugins, 'plugin', l.settingsPlugins),
@@ -111,6 +115,14 @@ class _SettingsPageState extends State<SettingsPage> {
           key: const ValueKey('general'),
           isWindows: widget.isWindows,
           pickCacheDirectory: widget.pickCacheDirectory,
+        ),
+        SettingsTab.appearance => ThemeSettingsSection(
+          key: const ValueKey('appearance'),
+          controller: app.themeEngine,
+        ),
+        SettingsTab.connect => ConnectSettingsSection(
+          key: const ValueKey('connect'),
+          connect: app.connect,
         ),
         SettingsTab.shortcuts => ShortcutsTab(
           key: const ValueKey('shortcuts'),
@@ -157,7 +169,13 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           child: Row(
                             children: [
-                              Ico(icon, size: 16, color: fg),
+                              switch (tab) {
+                                SettingsTab.connect =>
+                                  ConnectGlyph(size: 16, color: fg),
+                                SettingsTab.appearance =>
+                                  ThemeGlyph(size: 16, color: fg),
+                                _ => Ico(icon, size: 16, color: fg),
+                              },
                               const SizedBox(width: 8),
                               tx(label, 14, w: w600, f: F.semi, c: fg),
                             ],
@@ -230,7 +248,13 @@ class _SettingsPageState extends State<SettingsPage> {
                               width: 20,
                               height: 20,
                               child: Center(
-                                child: Ico(icon, size: 20, color: fg),
+                                child: switch (tab) {
+                                  SettingsTab.connect =>
+                                    ConnectGlyph(size: 18, color: fg),
+                                  SettingsTab.appearance =>
+                                    ThemeGlyph(size: 18, color: fg),
+                                  _ => Ico(icon, size: 20, color: fg),
+                                },
                               ),
                             ),
                             const SizedBox(width: 10),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
@@ -207,7 +208,9 @@ class _Art extends StatelessWidget {
       right = -(artW * bleedRatio);
     }
     final top = centerY - artH / 2;
-    final radius = (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
+    final radius = activeTheme.isDefault
+        ? (artH * (28.0 / 580.0)).clamp(20.0, 44.0)
+        : activeTheme.coverRadius.clamp(0.0, 48.0);
 
     final Widget art = mv
         ? Tap(
@@ -820,7 +823,7 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           maxWidth: maxW,
           textScaler: MediaQuery.textScalerOf(context),
           locale: Localizations.maybeLocaleOf(context),
-          big: widget.big,
+          big: activeTheme.isDefault ? widget.big : activeTheme.lyricsFontSize,
           subBig: widget.subBig,
           gap: widget.gap,
         );
@@ -1072,15 +1075,40 @@ class _LyricRow extends StatelessWidget {
           // Scale only the painting, not the layout: line breaks always match the current line
           final km = small + (1 - small) * k;
           final ks = subSmall + (1 - subSmall) * k;
-          final lyric = Transform.scale(
+          final effAlign = activeTheme.isDefault ? align : activeTheme.lyricsAlign;
+          final effOrigin = switch (effAlign) {
+            TextAlign.center => Alignment.topCenter,
+            TextAlign.right => Alignment.topRight,
+            _ => origin,
+          };
+          final lineHeight = activeTheme.isDefault
+              ? 1.1
+              : activeTheme.lyricsLineHeight;
+          Widget lyric = Transform.scale(
             scale: km,
-            alignment: origin,
+            alignment: effOrigin,
             child: CjkText(
               main,
-              textAlign: align,
-              style: ts(size, w: w900, f: F.wide, c: white, h: 1.1),
+              textAlign: effAlign,
+              style: tsLyrics(size, w: w900, f: F.wide, c: white, h: lineHeight),
             ),
           );
+          final blurSigma =
+              !current &&
+                  !browsing &&
+                  !activeTheme.reducedBlurMode &&
+                  activeTheme.inactiveLyricsBlur > 0.1
+              ? activeTheme.inactiveLyricsBlur
+              : 0.0;
+          if (blurSigma > 0.1) {
+            lyric = ImageFiltered(
+              imageFilter: ImageFilter.blur(
+                sigmaX: blurSigma,
+                sigmaY: blurSigma,
+              ),
+              child: lyric,
+            );
+          }
           final s = sub;
           if (s == null) return lyric;
           return Stack(
