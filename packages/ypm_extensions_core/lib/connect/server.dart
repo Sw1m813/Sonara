@@ -70,11 +70,114 @@ class ConnectedPeerSession {
   NegotiatedSession negotiated;
 }
 
-/// Enumerates local candidate addresses (LAN IPv4, Tailscale, IPv6) for pairing QR.
-Future<List<String>> listCandidateAddresses() async {
-  final ipv4 = <String>[];
+const List<String> _virtualIfaceTokens = [
+  'wintun',
+  'utun',
+  'clash',
+  'mihomo',
+  'sing-box',
+  'singbox',
+  'meta',
+  'vethernet',
+  'wsl',
+  'hyper-v',
+  'docker',
+  'vmware',
+  'virtualbox',
+  'vbox',
+  'zerotier',
+  'radmin',
+  'hamachi',
+  'npcap',
+  'loopback',
+  'tailscale',
+];
+
+/// Returns `true` when [name] matches a common VPN, proxy TUN, or hypervisor virtual adapter.
+bool isIgnoredVirtualInterfaceName(String name) {
+  final lower = name.trim().toLowerCase();
+  if (lower.isEmpty) return false;
+  for (final token in _virtualIfaceTokens) {
+    if (lower.contains(token)) return true;
+  }
+  return false;
+}
+
+/// Returns `true` when [ip] should not be advertised for LAN pairing/discovery
+/// (fake-IP ranges, link-local, and IPv6 ULA such as proxy TUN `fdfd::...`).
+bool isExcludedAddress(String ip, {required bool isIpv6}) {
+  final clean = ip.trim().toLowerCase().split('%').first;
+  if (clean.isEmpty) return true;
+  if (isIpv6) {
+    return clean.startsWith('fe80:') ||
+        clean.startsWith('fc') ||
+        clean.startsWith('fd') ||
+        clean == '::1';
+  }
+  if (clean.startsWith('127.') || clean.startsWith('169.254.')) return true;
+  final parts = clean.split('.');
+  if (parts.length != 4) return true;
+  final a = int.tryParse(parts[0]) ?? -1;
+  final b = int.tryParse(parts[1]) ?? -1;
+  // RFC 2544 benchmarking block widely used by Clash/Mihomo Fake-IP.
+  if (a == 198 && (b == 18 || b == 19)) return true;
+  return false;
+}
+
+bool _isRfc1918Ipv4(String ip) {
+  final parts = ip.split('.');
+  if (parts.length != 4) return false;
+  final a = int.tryParse(parts[0]) ?? -1;
+  final b = int.tryParse(parts[1]) ?? -1;
+  return a == 10 ||
+      (a == 172 && b >= 16 && b <= 31) ||
+      (a == 192 && b == 168);
+}
+
+/// Pure address ranker useful for unit tests and [listCandidateAddresses].
+List<String> filterCandidateAddresses(
+  List<({String interfaceName, String address, bool isIpv6})> raw,
+) {
+  final lanIpv4 = <String>[];
+  final otherIpv4 = <String>[];
   final tailscale = <String>[];
-  final ipv6 = <String>[];
+  final virtualIpv4 = <String>[];
+  final globalIpv6 = <String>[];
+  final seen = <String>{};
+
+  for (final entry in raw) {
+    final ip = entry.address.trim().split('%').first;
+    if (isExcludedAddress(ip, isIpv6: entry.isIpv6)) continue;
+    if (!seen.add(ip)) continue;
+    final isVirtual = isIgnoredVirtualInterfaceName(entry.interfaceName);
+    if (entry.isIpv6) {
+      if (!isVirtual) globalIpv6.add(ip);
+      continue;
+    }
+    if (_isTailscaleIpv4(ip)) {
+      tailscale.add(ip);
+    } else if (isVirtual) {
+      virtualIpv4.add(ip);
+    } else if (_isRfc1918Ipv4(ip)) {
+      lanIpv4.add(ip);
+    } else {
+      otherIpv4.add(ip);
+    }
+  }
+
+  return [
+    ...lanIpv4,
+    ...otherIpv4,
+    ...tailscale,
+    if (lanIpv4.isEmpty && otherIpv4.isEmpty) ...virtualIpv4,
+    ...globalIpv6,
+  ];
+}
+
+/// Enumerates local candidate addresses prioritized for reliable LAN pairing
+/// (real LAN IPv4 -> other real IPv4 -> Tailscale -> global IPv6).
+Future<List<String>> listCandidateAddresses() async {
+  final raw = <({String interfaceName, String address, bool isIpv6})>[];
   try {
     final ifaces = await NetworkInterface.list(
       includeLoopback: false,
@@ -84,24 +187,51 @@ Future<List<String>> listCandidateAddresses() async {
       for (final addr in iface.addresses) {
         if (addr.isLoopback) continue;
         if (addr.type == InternetAddressType.IPv4) {
-          final ip = addr.address;
-          if (_isTailscaleIpv4(ip)) {
-            tailscale.add(ip);
-          } else {
-            ipv4.add(ip);
-          }
+          raw.add((
+            interfaceName: iface.name,
+            address: addr.address,
+            isIpv6: false,
+          ));
         } else if (addr.type == InternetAddressType.IPv6) {
-          final ip = addr.address.split('%').first;
-          if (!ip.startsWith('fe80:')) {
-            ipv6.add(ip);
-          }
+          raw.add((
+            interfaceName: iface.name,
+            address: addr.address,
+            isIpv6: true,
+          ));
         }
       }
     }
   } catch (_) {
     // Best-effort enumeration.
   }
-  return [...ipv4, ...tailscale, ...ipv6];
+  return filterCandidateAddresses(raw);
+}
+
+/// Returns real (non-virtual) IPv4 addresses alongside their interface names
+/// for multi-NIC LAN broadcast discovery.
+Future<List<String>> listLanBroadcastIpv4Addresses() async {
+  final out = <String>[];
+  final seen = <String>{};
+  try {
+    final ifaces = await NetworkInterface.list(
+      includeLoopback: false,
+      includeLinkLocal: false,
+      type: InternetAddressType.IPv4,
+    );
+    for (final iface in ifaces) {
+      if (isIgnoredVirtualInterfaceName(iface.name)) continue;
+      for (final addr in iface.addresses) {
+        if (addr.isLoopback) continue;
+        final ip = addr.address.trim();
+        if (isExcludedAddress(ip, isIpv6: false)) continue;
+        if (_isTailscaleIpv4(ip)) continue;
+        if (seen.add(ip)) out.add(ip);
+      }
+    }
+  } catch (_) {
+    // Best-effort enumeration.
+  }
+  return out;
 }
 
 bool _isTailscaleIpv4(String ip) {
@@ -126,6 +256,8 @@ class ConnectServer {
     this.onSnapshotRequested,
     this.onMessage,
     this.onPeersChanged,
+    this.onPairRequested,
+    this.onDevicePaired,
   });
 
   final SelfSignedTlsIdentity identity;
@@ -142,9 +274,13 @@ class ConnectServer {
     ConnectMessage message,
   )? onMessage;
   final void Function(List<ConnectedPeerSession> peers)? onPeersChanged;
+  final void Function(IncomingPairRequest request)? onPairRequested;
+  final void Function(PairedDeviceRecord record)? onDevicePaired;
 
   HttpServer? _server;
   final Map<String, ConnectedPeerSession> _peers = {};
+  final Map<String, int> _pairRequestByIpMs = {};
+  final Queue<int> _globalPairRequestMs = Queue<int>();
 
   bool get isRunning => _server != null;
   int get port => _server?.port ?? 0;
@@ -158,12 +294,33 @@ class ConnectServer {
   }) async {
     if (_server != null) return _server!.port;
     final ctx = identity.toSecurityContext();
-    final addr = bindAddress ?? InternetAddress.anyIPv4;
+    Future<HttpServer> bindWith(int targetPort) async {
+      if (bindAddress != null) {
+        return HttpServer.bindSecure(bindAddress, targetPort, ctx, shared: false);
+      }
+      try {
+        return await HttpServer.bindSecure(
+          InternetAddress.anyIPv6,
+          targetPort,
+          ctx,
+          v6Only: false,
+          shared: false,
+        );
+      } on SocketException {
+        return HttpServer.bindSecure(
+          InternetAddress.anyIPv4,
+          targetPort,
+          ctx,
+          shared: false,
+        );
+      }
+    }
+
     try {
-      _server = await HttpServer.bindSecure(addr, port, ctx, shared: false);
+      _server = await bindWith(port);
     } on SocketException {
       if (!fallbackToEphemeral || port == 0) rethrow;
-      _server = await HttpServer.bindSecure(addr, 0, ctx, shared: false);
+      _server = await bindWith(0);
     }
     if (!pairingManager.hasValidCode) {
       pairingManager.rotateCode();
@@ -234,6 +391,10 @@ class ConnectServer {
         });
         return;
       }
+      if (req.method == 'POST' && path == '/pair/request') {
+        await _handlePairRequest(req);
+        return;
+      }
       if (req.method == 'POST' && path == '/pair') {
         await _handlePair(req);
         return;
@@ -265,6 +426,66 @@ class ConnectServer {
         );
       } catch (_) {}
     }
+  }
+
+  Future<void> _handlePairRequest(HttpRequest req) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final remoteIp = (req.connectionInfo?.remoteAddress.address ?? '')
+        .split('%')
+        .first;
+    final prevIp = _pairRequestByIpMs[remoteIp] ?? 0;
+    while (_globalPairRequestMs.isNotEmpty &&
+        now - _globalPairRequestMs.first > 60000) {
+      _globalPairRequestMs.removeFirst();
+    }
+    if ((remoteIp.isNotEmpty && now - prevIp < 2000) ||
+        _globalPairRequestMs.length >= 12) {
+      await _writeJson(req.response, HttpStatus.tooManyRequests, {
+        'error': 'rate_limited',
+      });
+      return;
+    }
+    if (remoteIp.isNotEmpty) _pairRequestByIpMs[remoteIp] = now;
+    _globalPairRequestMs.addLast(now);
+
+    final bodyStr = await utf8.decoder.bind(req).join();
+    Map<String, Object?> body;
+    try {
+      final parsed = jsonDecode(bodyStr);
+      if (parsed is! Map) throw const FormatException('Expected object');
+      body = parsed.cast<String, Object?>();
+    } on FormatException {
+      await _writeJson(req.response, HttpStatus.badRequest, {'error': 'invalid_json'});
+      return;
+    }
+
+    final peerId = (body['deviceId'] as String?) ?? '';
+    final peerName = ((body['deviceName'] as String?) ?? '').trim();
+    if (peerId.isEmpty) {
+      await _writeJson(req.response, HttpStatus.badRequest, {'error': 'missing_device_id'});
+      return;
+    }
+    if (!pairingManager.hasValidCode) {
+      pairingManager.rotateCode(nowMs: now);
+    }
+    final expiresAtMs = pairingManager.activeCodeExpiresAtMs;
+    final expiresInSec = ((expiresAtMs - now) / 1000).ceil().clamp(1, 600);
+    final prompt = IncomingPairRequest(
+      deviceId: peerId,
+      deviceName: peerName.isEmpty ? 'Music Player' : peerName,
+      remoteIp: remoteIp,
+      code: pairingManager.activeCode,
+      expiresAtMs: expiresAtMs,
+    );
+    diagnostics.add('I', 'pair', 'PIN prompt shown for ${prompt.deviceName} ($remoteIp)');
+    onPairRequested?.call(prompt);
+    // Intentionally never leak `code` in HTTP response; user reads it from target screen.
+    await _writeJson(req.response, HttpStatus.ok, {
+      'ok': true,
+      'deviceId': deviceId,
+      'deviceName': deviceName,
+      'expiresInSec': expiresInSec,
+    });
   }
 
   Future<void> _handlePair(HttpRequest req) async {
@@ -308,6 +529,7 @@ class ConnectServer {
       return;
     }
     diagnostics.add('I', 'pair', 'Paired device $peerName ($peerId)');
+    onDevicePaired?.call(record);
     await _writeJson(req.response, HttpStatus.ok, {
       'token': record.token,
       'deviceId': deviceId,

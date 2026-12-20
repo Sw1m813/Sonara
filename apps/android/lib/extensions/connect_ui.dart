@@ -68,13 +68,102 @@ class _ConnectGlyphPainter extends CustomPainter {
   bool shouldRepaint(_ConnectGlyphPainter old) => old.color != color;
 }
 
-/// Opens the Android Device Handoff & Remote Control modal dialog.
+/// Global AirPlay-style overlay displaying a large 6-digit PIN when a peer requests pairing.
+class ConnectPinPromptOverlay extends StatelessWidget {
+  const ConnectPinPromptOverlay({super.key, required this.connect});
+  final ConnectController connect;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: connect,
+      builder: (context, _) {
+        final prompt = connect.activePairPrompt;
+        if (prompt == null) return const SizedBox.shrink();
+        final code = prompt.code;
+        final formatted = code.length == 6
+            ? '${code.substring(0, 3)} ${code.substring(3)}'
+            : code;
+        final cardW = (MediaQuery.sizeOf(context).width - 40).clamp(280.0, 360.0);
+        return Positioned.fill(
+          child: ColoredBox(
+            color: const Color(0x99000000),
+            child: Center(
+              child: Container(
+                width: cardW,
+                padding: const EdgeInsets.all(22),
+                decoration: squircle(
+                  20,
+                  color: P.surface,
+                  side: BorderSide(color: P.line),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ConnectGlyph(size: 28, color: accent),
+                    const SizedBox(height: 12),
+                    tx('配对请求', 17, w: w700, c: P.ink),
+                    const SizedBox(height: 6),
+                    tx(
+                      '「${prompt.deviceName}」想要连接到本机，请在对方屏幕输入以下 6 位 PIN 码：',
+                      13,
+                      w: w500,
+                      c: P.muted,
+                      lines: 3,
+                      align: TextAlign.center,
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      decoration: squircle(
+                        14,
+                        color: P.ground,
+                        side: BorderSide(color: accent.withValues(alpha: 0.45)),
+                      ),
+                      child: tx(
+                        formatted,
+                        32,
+                        w: w700,
+                        c: accent,
+                        tnum: true,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _SmallBtn(
+                          label: '刷新 PIN',
+                          onTap: connect.rotatePairingCode,
+                        ),
+                        const SizedBox(width: 10),
+                        _SmallBtn(
+                          label: '拒绝',
+                          onTap: () => connect.dismissPairPrompt(reject: true),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Opens the minimal Spotify Connect-style Device Picker modal dialog.
 void showConnectModal(BuildContext context, AppState app) {
   final connect = app.connect;
-  final w = (MediaQuery.sizeOf(context).width - 28).clamp(300.0, 480.0);
+  final w = (MediaQuery.sizeOf(context).width - 28).clamp(300.0, 440.0);
   showDialogCard(
     context,
-    title: 'Connect 设备接力与遥控',
+    title: 'Connect 设备',
     width: w,
     body: (close) => _ConnectModalBody(connect: connect),
   );
@@ -89,12 +178,130 @@ class _ConnectModalBody extends StatefulWidget {
 }
 
 class _ConnectModalBodyState extends State<_ConnectModalBody> {
-  final _uriCtrl = TextEditingController();
+  final _pinCtrl = TextEditingController();
+  DiscoveredPeer? _pinTarget;
+  bool _pinBusy = false;
+  String _pinError = '';
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.connect.triggerDiscoveryScan();
+    _pinCtrl.addListener(_onPinChanged);
+  }
+
+  void _onPinChanged() {
+    final digits = _pinCtrl.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 6 && _pinTarget != null && !_submitting) {
+      _submitPin(digits);
+    }
+  }
+
+  Future<void> _startPinFlow(DiscoveredPeer peer) async {
+    setState(() {
+      _pinTarget = peer;
+      _pinCtrl.clear();
+      _pinBusy = true;
+      _pinError = '';
+    });
+    final err = await widget.connect.requestPairWithDiscovered(peer);
+    if (!mounted) return;
+    setState(() {
+      _pinBusy = false;
+      if (err != null) {
+        _pinError = '无法触发对方弹窗：$err';
+      }
+    });
+  }
+
+  Future<void> _submitPin(String rawPin) async {
+    final peer = _pinTarget;
+    final pin = rawPin.replaceAll(RegExp(r'\D'), '');
+    if (peer == null || pin.length != 6) return;
+    setState(() {
+      _submitting = true;
+      _pinError = '';
+    });
+    final record = await widget.connect.pairWithDiscoveredPin(peer, pin);
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      if (record != null) {
+        _pinTarget = null;
+        _pinCtrl.clear();
+      } else {
+        _pinError = 'PIN 码无效或已过期，请核对后重试';
+        _pinCtrl.clear();
+      }
+    });
+  }
 
   @override
   void dispose() {
-    _uriCtrl.dispose();
+    _pinCtrl.removeListener(_onPinChanged);
+    _pinCtrl.dispose();
     super.dispose();
+  }
+
+  Widget _buildPinView(ConnectController c, DiscoveredPeer target) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        tx('连接到「${target.deviceName}」', 15, w: w700, c: P.ink),
+        const SizedBox(height: 6),
+        tx(
+          _pinBusy
+              ? '正在向对方屏幕发送配对请求…'
+              : '请在对方屏幕上查看弹出的 6 位 PIN 码并输入（只需配对一次，以后自动记住）：',
+          12,
+          w: w500,
+          c: P.muted,
+          lines: 3,
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: _TextInputField(
+                controller: _pinCtrl,
+                hint: '输入 6 位数字 PIN',
+                autofocus: true,
+              ),
+            ),
+            const SizedBox(width: 8),
+            _SmallBtn(
+              label: _submitting ? '配对中…' : '配对',
+              accented: true,
+              onTap: () => _submitPin(_pinCtrl.text),
+            ),
+          ],
+        ),
+        if (_pinError.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          tx(_pinError, 12, w: w500, c: const Color(0xFFFF6B6B), lines: 3),
+        ],
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _SmallBtn(
+              label: '重新发送弹窗',
+              onTap: () => _startPinFlow(target),
+            ),
+            _SmallBtn(
+              label: '返回设备列表',
+              onTap: () => setState(() {
+                _pinTarget = null;
+                _pinError = '';
+                _pinCtrl.clear();
+              }),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   @override
@@ -103,43 +310,40 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
+        if (_pinTarget != null) {
+          return _buildPinView(c, _pinTarget!);
+        }
         final remote = c.remoteSnapshot;
+        final remotePlaying = c.isAnyPeerConnected && remote?.currentTrack != null;
         final posSec = c.interpolatedRemotePositionMs / 1000.0;
         final durSec = (remote?.durationMs ?? 0) / 1000.0;
         final frac = durSec > 0 ? (posSec / durSec).clamp(0.0, 1.0) : 0.0;
+        final onlineIds = c.onlineDeviceIds;
+        final paired = c.sortedPairedDevices;
+        final nearby = c.unpairedDiscoveredPeers;
+
         return SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        tx(
-                          c.isServerRunning
-                              ? '服务运行中 · 端口 ${c.listeningPort}'
-                              : 'Connect 服务未开启',
-                          14,
-                          w: w700,
-                          c: c.isServerRunning ? accent : P.muted,
-                        ),
-                        if (c.statusMessage.isNotEmpty) ...[
-                          const SizedBox(height: 3),
-                          tx(c.statusMessage, 12, w: w500, c: P.muted, lines: 2),
-                        ],
-                      ],
-                    ),
-                  ),
-                  Toggle(
-                    value: c.config.enabled,
-                    onChanged: (v) => c.setEnabled(v),
-                  ),
-                ],
+              _DeviceRowCard(
+                name: '本机 · ${c.config.deviceName}',
+                subtitle: remotePlaying
+                    ? '点击将播放切回本机'
+                    : (c.app.playing ? '正在本机播放' : '就绪'),
+                active: !remotePlaying && c.app.playing,
+                online: true,
+                onTap: remotePlaying ? () => c.switchOutputToThisDevice() : null,
+                trailing: !c.config.enabled
+                    ? _SmallBtn(
+                        label: '开启',
+                        accented: true,
+                        onTap: () => c.setEnabled(true),
+                      )
+                    : null,
               ),
               if (c.isRemoteL3Playback) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: squircle(
@@ -156,22 +360,26 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                   ),
                 ),
               ],
-              if (remote != null && remote.currentTrack != null) ...[
-                const SizedBox(height: 14),
+              if (remotePlaying) ...[
+                const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(14),
-                  decoration: squircle(14, color: P.surface, side: BorderSide(color: P.line)),
+                  decoration: squircle(
+                    14,
+                    color: P.surface,
+                    side: BorderSide(color: accent.withValues(alpha: 0.35)),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       tx(
-                        '远端正在播放 (${c.activeRemotePeer?.deviceName ?? '电脑'})',
+                        '正在 ${c.connectedPeerName ?? '远端设备'} 播放',
                         11,
                         w: w600,
                         c: accent,
                       ),
                       const SizedBox(height: 6),
-                      tx(remote.currentTrack!.title, 15, w: w700, c: P.ink),
+                      tx(remote!.currentTrack!.title, 15, w: w700, c: P.ink),
                       tx(remote.currentTrack!.artist, 12, w: w500, c: P.muted),
                       const SizedBox(height: 10),
                       ClipRRect(
@@ -227,8 +435,8 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                             ),
                           ),
                           _SmallBtn(
-                            label: '切到本机',
-                            onTap: () => c.requestRemotePullHandoff(),
+                            label: '切回本机',
+                            onTap: () => c.switchOutputToThisDevice(),
                           ),
                         ],
                       ),
@@ -236,65 +444,35 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                   ),
                 ),
               ],
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _SmallBtn(
-                    label: '扫码配对',
-                    accented: true,
-                    onTap: () {
-                      showConnectQrScanner(
-                        context,
-                        onScanned: (payload) => c.pairManual(
-                          hosts: payload.hosts,
-                          port: payload.port,
-                          fingerprintSha256: payload.fingerprintSha256,
-                          code: payload.code,
-                        ),
-                      );
-                    },
-                  ),
-                  _SmallBtn(
-                    label: '接力到对端',
-                    onTap: () => c.handoffToActivePeer(),
-                  ),
-                  if (c.clientConnected)
-                    _SmallBtn(label: '断开', onTap: () => c.disconnectClient()),
-                ],
-              ),
-              if (c.pairedDevices.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                tx('已配对设备', 12, w: w600, c: P.muted),
+              if (paired.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                tx('已记住的设备', 12, w: w600, c: P.muted),
                 const SizedBox(height: 6),
-                for (final d in c.pairedDevices)
+                for (final d in paired)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: squircle(10, color: P.surface),
-                      child: Row(
+                    child: _DeviceRowCard(
+                      name: d.deviceName,
+                      subtitle: c.connectedPeerId == d.deviceId
+                          ? '已连接 · 点击切换播放'
+                          : (onlineIds.contains(d.deviceId)
+                                ? '局域网在线 · 点击一键切换'
+                                : '离线'),
+                      active: c.connectedPeerId == d.deviceId,
+                      online: onlineIds.contains(d.deviceId),
+                      onTap: () => c.switchOutputToPeer(d),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                tx(d.deviceName, 13, w: w600, c: P.ink),
-                                tx('${d.hosts.join(", ")}:${d.port}', 11, w: w500, c: P.faint),
-                              ],
+                          if (c.connectedPeerId == d.deviceId) ...[
+                            _SmallBtn(
+                              label: '断开',
+                              onTap: () => c.disconnectClient(),
                             ),
-                          ),
+                            const SizedBox(width: 6),
+                          ],
                           _SmallBtn(
-                            label: c.activeRemotePeer?.deviceId == d.deviceId
-                                ? '已连接'
-                                : '连接',
-                            accented: c.activeRemotePeer?.deviceId == d.deviceId,
-                            onTap: () => c.connectToPeer(d),
-                          ),
-                          const SizedBox(width: 6),
-                          _SmallBtn(
-                            label: '移除',
+                            label: '忘记',
                             onTap: () => c.revokeDevice(d.deviceId),
                           ),
                         ],
@@ -302,29 +480,143 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     ),
                   ),
               ],
-              const SizedBox(height: 12),
-              tx('或粘贴配对串', 12, w: w600, c: P.muted),
-              const SizedBox(height: 6),
+              const SizedBox(height: 16),
               Row(
                 children: [
-                  Expanded(
-                    child: _TextInputField(
-                      controller: _uriCtrl,
-                      hint: 'ypmconnect://v1?...',
+                  Expanded(child: tx('附近的设备', 12, w: w600, c: P.muted)),
+                  if (c.isServerRunning)
+                    _SmallBtn(
+                      label: '刷新',
+                      onTap: () => c.triggerDiscoveryScan(),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (!c.isServerRunning)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: squircle(10, color: P.surface),
+                  child: tx(
+                    '局域网发现未开启，点击上方「开启」后会自动搜索同一 Wi-Fi 下的设备。',
+                    12,
+                    w: w500,
+                    c: P.muted,
+                    lines: 2,
+                  ),
+                )
+              else if (nearby.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: squircle(10, color: P.surface),
+                  child: tx(
+                    '正在局域网搜索设备… 请确保手机和电脑在同一 Wi-Fi 并已打开本应用。',
+                    12,
+                    w: w500,
+                    c: P.faint,
+                    lines: 2,
+                  ),
+                )
+              else
+                for (final p in nearby)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: _DeviceRowCard(
+                      name: p.deviceName,
+                      subtitle: '首次连接需在对方查看 6 位 PIN 码',
+                      active: false,
+                      online: true,
+                      onTap: () => _startPinFlow(p),
+                      trailing: _SmallBtn(
+                        label: '配对',
+                        accented: true,
+                        onTap: () => _startPinFlow(p),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  _SmallBtn(
-                    label: '配对',
-                    accented: true,
-                    onTap: () => c.pairWithUri(_uriCtrl.text),
-                  ),
-                ],
+              const SizedBox(height: 14),
+              tx(
+                '跨网 / Tailscale / 扫码与网络诊断请前往「设置 → Connect」',
+                11,
+                w: w500,
+                c: P.faint,
               ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _DeviceRowCard extends StatelessWidget {
+  const _DeviceRowCard({
+    required this.name,
+    required this.subtitle,
+    required this.active,
+    required this.online,
+    this.onTap,
+    this.trailing,
+  });
+
+  final String name;
+  final String subtitle;
+  final bool active;
+  final bool online;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: squircle(
+        12,
+        color: active ? accent.withValues(alpha: 0.12) : P.surface,
+        side: BorderSide(
+          color: active ? accent.withValues(alpha: 0.5) : P.line,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: active
+                  ? accent
+                  : (online ? const Color(0xFF4CD964) : P.faint),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                tx(
+                  name,
+                  13,
+                  w: w700,
+                  c: active ? accent : P.ink,
+                ),
+                const SizedBox(height: 2),
+                tx(subtitle, 11, w: w500, c: P.muted, lines: 1),
+              ],
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            trailing!,
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return content;
+    return Tap(
+      onTap: onTap!,
+      builder: (_, h, p) => Opacity(opacity: p ? 0.8 : 1.0, child: content),
     );
   }
 }
@@ -625,10 +917,15 @@ class _SmallBtn extends StatelessWidget {
 }
 
 class _TextInputField extends StatefulWidget {
-  const _TextInputField({required this.controller, required this.hint});
+  const _TextInputField({
+    required this.controller,
+    required this.hint,
+    this.autofocus = false,
+  });
 
   final TextEditingController controller;
   final String hint;
+  final bool autofocus;
 
   @override
   State<_TextInputField> createState() => _TextInputFieldState();
@@ -673,6 +970,7 @@ class _TextInputFieldState extends State<_TextInputField> {
           EditableText(
             controller: widget.controller,
             focusNode: _focus,
+            autofocus: widget.autofocus,
             style: ts(12, w: w500, c: P.ink),
             cursorColor: accent,
             backgroundCursorColor: P.raised,

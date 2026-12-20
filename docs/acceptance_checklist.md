@@ -1,6 +1,6 @@
-# 验收清单与发版记录（v1.0.0-rc.1）
+# 验收清单与发版记录（v1.0.0-rc.2）
 
-> 已完成发版前 7 项 Bug 修复与回归测试，并通过 SSH 签名提交、合并至 `main`、打签名 Tag `v1.0.0-rc.1` 并发布为 Private 仓库 Pre-release。
+> 已完成 Spotify Connect 无感局域网发现、AirPlay 式首次 6 位 PIN 配对、虚拟网卡/`fdfd::` 根治修复、Windows 智能原地覆盖升级与自动防火墙放行，并通过 SSH 签名提交、合并至 `main`、打签名 Tag `v1.0.0-rc.2` 并发布为 Private 仓库 Pre-release。
 
 ---
 
@@ -8,8 +8,8 @@
 
 | 平台 | 安装包 | 大小 | SHA-256 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows 安装包（x64 Inno Setup）** | `MusicPlayerNext-1.0.0-rc.1-windows-x64-setup.exe`（本地位于 `apps/desktop/dist/`，含 `flutter_windows.dll`、`libmpv-2.dll`、`ypm_qjs.dll`、`WinSparkle.dll`、`minimal_glass`/`warm_paper`） | **20.71 MB**（21,716,580 bytes） | `0489ee95c07913ef61e388678ce8968ca8b3271a253b572202ece5a078fe296b` | ✅ 编译成功（ISCC 6.7.3，exit 0） |
-| **Android Release APK（arm64-v8a）** | `MusicPlayerNext-android-arm64.apk`（本地位于 `apps/android/build/app/outputs/flutter-apk/app-release.apk`，含 `mobile_scanner 7.5.1`、`MulticastLock`、`VolumeProvider`、`libmpv`） | **40.34 MB**（42,300,172 bytes） | `bf6bb62df2819b323d753ddc8b59d8b8345d47870ade1e9fdf404cc0d551050c` | ✅ 编译成功（77.1s，exit 0） |
+| **Windows 安装包（x64 Inno Setup）** | `MusicPlayerNext-1.0.0-rc.2-windows-x64-setup.exe`（本地位于 `apps/desktop/dist/`，自动检测原地升级 + 自动配置专用网络防火墙 TCP `37421` / UDP `37422` / UDP `5353`） | **20.73 MB**（21,733,181 bytes） | `03d0bda42f1b47a48bdc311b3f489edd336481b5ea0e05227cab05432777d45e` | ✅ 编译成功（ISCC 6.7.3，exit 0） |
+| **Android Release APK（arm64-v8a）** | `MusicPlayerNext-android-arm64.apk`（`version: 3.1.2+3`，可直接覆盖升级 RC1；含 `mobile_scanner 7.5.1`、`MulticastLock`、`VolumeProvider`、`libmpv`） | **40.47 MB**（42,431,244 bytes） | `82f5e45ffc76e28a8b98d2154ba4fcb7cb7408df1b56980909321fe9b8aac72c` | ✅ 编译成功（139.5s，exit 0） |
 
 ---
 
@@ -17,9 +17,9 @@
 
 | 模块 | `analyze` | 测试结果 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **`packages/ypm_extensions_core`** | ✅ 0 issues | ✅ **20/20 通过** | 新增 `ConnectCommandAction.requestHandoff` 协议往返测试 |
-| **`apps/desktop`** | ✅ 0 issues | ✅ **扩展与回归测试 7/7 通过** | 新增 `regression_bugs_test.dart`（歌词几何缓存/行高、Pull 接力指令、完整队列恢复、正常播放非 Seek 抑制） |
-| **`apps/android`** | ✅ 0 issues | ✅ **扩展与回归测试 7/7 通过** | 同桌面端完整回归测试覆盖 |
+| **`packages/ypm_extensions_core`** | ✅ 0 issues | ✅ **23/23 通过** | 覆盖虚拟网卡/`fdfd::` 过滤、多网卡 `hosts`/`probe` 信标、`POST /pair/request` 不泄密与限流、`onDevicePaired` 回调 |
+| **`apps/desktop`** | ✅ 0 issues | ✅ **扩展与回归测试 8/8 通过** | 覆盖 `requestPairWithDiscovered` + `pairWithDiscoveredPin` 端到端链路、`ConnectConfig` 默认开启与 RC1 迁移 |
+| **`apps/android`** | ✅ 0 issues | ✅ **扩展与回归测试 8/8 通过** | 同桌面端完整回归测试覆盖 |
 
 ### 上游既有测试失败备注（均非本次新增改动引入）
 - **桌面端（5 项）**：

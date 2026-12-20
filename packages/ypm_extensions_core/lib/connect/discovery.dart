@@ -7,32 +7,39 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'protocol.dart';
+import 'server.dart';
 
-/// Peer discovered on the LAN via mDNS (`_ypmconnect._tcp.local`).
+/// Peer discovered on the LAN via UDP broadcast beacon / mDNS (`_ypmconnect._tcp`).
 class DiscoveredPeer {
-  const DiscoveredPeer({
+  DiscoveredPeer({
     required this.deviceId,
     required this.deviceName,
     required this.host,
+    List<String>? hosts,
     required this.port,
     required this.fingerprintSha256,
     required this.protocolVersion,
     required this.lastSeenMs,
-  });
+    this.isProbe = false,
+  }) : hosts = (hosts == null || hosts.isEmpty) ? [host] : hosts;
 
   final String deviceId;
   final String deviceName;
   final String host;
+  final List<String> hosts;
   final int port;
   final String fingerprintSha256;
   final int protocolVersion;
   final int lastSeenMs;
+  final bool isProbe;
 }
 
-/// Pure-Dart lightweight mDNS beacon & listener for `_ypmconnect._tcp.local`.
+/// Pure-Dart multi-NIC LAN auto-discovery (UDP 37422 directed subnet broadcast +
+/// global broadcast + optional mDNS 5353 multicast).
 ///
-/// Falls back silently if the host OS or network blocks UDP multicast (e.g., AP
-/// isolation or restricted container), so manual IP / QR pairing always works.
+/// Using dedicated UDP port [ypmConnectDiscoveryPort] avoids conflicts with OS
+/// mDNS responders on port 5353 (e.g. Windows `dnscache`) and traverses Wi-Fi/LAN
+/// adapters even when a proxy TUN interface owns the default route.
 class ConnectMdnsDiscovery {
   ConnectMdnsDiscovery({
     required this.localDeviceId,
@@ -40,39 +47,54 @@ class ConnectMdnsDiscovery {
   });
 
   static final InternetAddress mdnsGroup = InternetAddress('224.0.0.251');
+  static final InternetAddress broadcastAll = InternetAddress('255.255.255.255');
   static const int mdnsPort = 5353;
   static const String _magicPrefix = 'YPMC1:';
 
   final String localDeviceId;
   final void Function(List<DiscoveredPeer> peers)? onPeersChanged;
 
-  RawDatagramSocket? _socket;
+  RawDatagramSocket? _lanSocket;
+  RawDatagramSocket? _mdnsSocket;
   Timer? _beaconTimer;
   final Map<String, DiscoveredPeer> _peers = {};
   bool _running = false;
   String _lastError = '';
+  String _deviceName = '';
+  String Function()? _hostProvider;
+  List<String> Function()? _hostsProvider;
+  int Function()? _portProvider;
+  String _fingerprintSha256 = '';
 
   bool get isRunning => _running;
   String get lastError => _lastError;
   List<DiscoveredPeer> get peers => _peers.values.toList(growable: false);
 
-  /// Encodes a compact JSON discovery payload suitable for DNS TXT / mDNS payload tests.
+  /// Encodes a compact JSON discovery payload suitable for LAN UDP / mDNS TXT tests.
   static Uint8List encodeBeaconPacket({
     required String deviceId,
     required String deviceName,
     required String host,
+    List<String> hosts = const [],
     required int port,
     required String fingerprintSha256,
     int protocolVersion = ypmConnectProtocolVersion,
+    bool probe = false,
   }) {
+    final cleanHosts = <String>[
+      if (host.isNotEmpty) host,
+      ...hosts.where((h) => h.isNotEmpty && h != host),
+    ];
     final json = jsonEncode({
       'svc': ypmConnectMdnsServiceType,
       'id': deviceId,
       'name': deviceName,
-      'host': host,
+      'host': cleanHosts.isNotEmpty ? cleanHosts.first : host,
+      'hosts': cleanHosts,
       'port': port,
       'fp': fingerprintSha256.toLowerCase(),
       'pv': protocolVersion,
+      if (probe) 'probe': true,
     });
     return Uint8List.fromList(utf8.encode('$_magicPrefix$json'));
   }
@@ -91,21 +113,36 @@ class ConnectMdnsDiscovery {
       if (parsed['svc'] != ypmConnectMdnsServiceType) return null;
       final id = (parsed['id'] as String?) ?? '';
       final name = (parsed['name'] as String?) ?? 'Music Player';
-      final host = ((parsed['host'] as String?) ?? '').isNotEmpty
-          ? parsed['host'] as String
-          : fallbackHost;
+      final rawHost = (parsed['host'] as String?) ?? '';
+      final rawHosts = ((parsed['hosts'] as List?) ?? const [])
+          .whereType<String>()
+          .map((h) => h.trim())
+          .where((h) => h.isNotEmpty)
+          .toList();
+      final fb = fallbackHost.trim();
+      final mergedHosts = <String>[
+        if (fb.isNotEmpty && !isExcludedAddress(fb, isIpv6: fb.contains(':')))
+          fb,
+        if (rawHost.isNotEmpty) rawHost,
+        ...rawHosts,
+      ].toSet().toList();
       final port = (parsed['port'] as num?)?.toInt() ?? 0;
       final fp = ((parsed['fp'] as String?) ?? '').toLowerCase();
       final pv = (parsed['pv'] as num?)?.toInt() ?? 1;
-      if (id.isEmpty || host.isEmpty || port <= 0 || port > 65535) return null;
+      final isProbe = (parsed['probe'] as bool?) ?? false;
+      if (id.isEmpty || mergedHosts.isEmpty || port <= 0 || port > 65535) {
+        return null;
+      }
       return DiscoveredPeer(
         deviceId: id,
         deviceName: name,
-        host: host,
+        host: mergedHosts.first,
+        hosts: mergedHosts,
         port: port,
         fingerprintSha256: fp,
         protocolVersion: pv,
         lastSeenMs: nowMs ?? DateTime.now().millisecondsSinceEpoch,
+        isProbe: isProbe,
       );
     } catch (_) {
       return null;
@@ -115,11 +152,43 @@ class ConnectMdnsDiscovery {
   Future<void> start({
     required String deviceName,
     required String Function() hostProvider,
+    List<String> Function()? hostsProvider,
     required int Function() portProvider,
     required String fingerprintSha256,
   }) async {
     if (_running) return;
     _lastError = '';
+    _deviceName = deviceName;
+    _hostProvider = hostProvider;
+    _hostsProvider = hostsProvider;
+    _portProvider = portProvider;
+    _fingerprintSha256 = fingerprintSha256;
+
+    // 1. Primary LAN discovery socket on dedicated UDP port 37422.
+    try {
+      final socket = await RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        ypmConnectDiscoveryPort,
+        reuseAddress: true,
+        reusePort: !Platform.isWindows,
+      );
+      socket.broadcastEnabled = true;
+      try {
+        socket.joinMulticast(mdnsGroup);
+      } catch (_) {}
+      _lanSocket = socket;
+      socket.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final dg = socket.receive();
+        if (dg == null) return;
+        _handleIncomingDatagram(dg, replySocket: socket, replyPort: ypmConnectDiscoveryPort);
+      });
+      _running = true;
+    } catch (e) {
+      _lastError = 'LAN discovery unavailable: $e';
+    }
+
+    // 2. Best-effort secondary mDNS socket on UDP 5353 (silently skipped if busy on Windows).
     try {
       final socket = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
@@ -129,51 +198,109 @@ class ConnectMdnsDiscovery {
       );
       try {
         socket.joinMulticast(mdnsGroup);
-      } catch (e) {
-        _lastError = 'Multicast join unavailable: $e';
-      }
-      _socket = socket;
-      _running = true;
-
+      } catch (_) {}
+      _mdnsSocket = socket;
       socket.listen((event) {
         if (event != RawSocketEvent.read) return;
         final dg = socket.receive();
         if (dg == null) return;
-        final peer = decodeBeaconPacket(
-          dg.data,
-          fallbackHost: dg.address.address,
-        );
-        if (peer == null || peer.deviceId == localDeviceId) return;
-        _peers[peer.deviceId] = peer;
-        _prune();
-        onPeersChanged?.call(peers);
+        _handleIncomingDatagram(dg, replySocket: socket, replyPort: mdnsPort);
       });
-
-      void sendBeacon() {
-        final port = portProvider();
-        final host = hostProvider();
-        if (port <= 0 || host.isEmpty) return;
-        try {
-          final packet = encodeBeaconPacket(
-            deviceId: localDeviceId,
-            deviceName: deviceName,
-            host: host,
-            port: port,
-            fingerprintSha256: fingerprintSha256,
-          );
-          socket.send(packet, mdnsGroup, mdnsPort);
-        } catch (e) {
-          _lastError = 'Beacon send skipped: $e';
-        }
-        _prune();
-      }
-
-      sendBeacon();
-      _beaconTimer = Timer.periodic(const Duration(seconds: 4), (_) => sendBeacon());
-    } catch (e) {
-      _running = false;
-      _lastError = 'Discovery unavailable: $e';
+      _running = true;
+    } catch (_) {
+      // Expected on Windows where dnscache owns UDP 5353.
     }
+
+    if (!_running) return;
+    sendProbeNow();
+    _beaconTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => unawaited(_sendBeacon(probe: false)),
+    );
+  }
+
+  /// Sends an immediate discovery probe burst so nearby peers reply in <300ms.
+  void sendProbeNow() {
+    if (!_running) return;
+    unawaited(_sendBeacon(probe: true));
+  }
+
+  void _handleIncomingDatagram(
+    Datagram dg, {
+    required RawDatagramSocket replySocket,
+    required int replyPort,
+  }) {
+    final peer = decodeBeaconPacket(
+      dg.data,
+      fallbackHost: dg.address.address,
+    );
+    if (peer == null || peer.deviceId == localDeviceId) return;
+    _peers[peer.deviceId] = peer;
+    _prune();
+    onPeersChanged?.call(peers);
+
+    if (peer.isProbe) {
+      final packet = _buildCurrentPacket(probe: false);
+      if (packet != null) {
+        try {
+          replySocket.send(packet, dg.address, replyPort);
+        } catch (_) {}
+      }
+    }
+  }
+
+  Uint8List? _buildCurrentPacket({required bool probe}) {
+    final port = _portProvider?.call() ?? 0;
+    final hosts = _hostsProvider?.call() ??
+        [if ((_hostProvider?.call() ?? '').isNotEmpty) _hostProvider!()];
+    if (port <= 0 || hosts.isEmpty) return null;
+    return encodeBeaconPacket(
+      deviceId: localDeviceId,
+      deviceName: _deviceName,
+      host: hosts.first,
+      hosts: hosts,
+      port: port,
+      fingerprintSha256: _fingerprintSha256,
+      probe: probe,
+    );
+  }
+
+  Future<void> _sendBeacon({required bool probe}) async {
+    final packet = _buildCurrentPacket(probe: probe);
+    if (packet == null) {
+      _prune();
+      return;
+    }
+    final lanSocket = _lanSocket;
+    if (lanSocket != null) {
+      final lanIps = await listLanBroadcastIpv4Addresses();
+      for (final ip in lanIps) {
+        final parts = ip.split('.');
+        if (parts.length == 4) {
+          final subnetBcast = '${parts[0]}.${parts[1]}.${parts[2]}.255';
+          try {
+            lanSocket.send(
+              packet,
+              InternetAddress(subnetBcast),
+              ypmConnectDiscoveryPort,
+            );
+          } catch (_) {}
+        }
+      }
+      try {
+        lanSocket.send(packet, broadcastAll, ypmConnectDiscoveryPort);
+      } catch (_) {}
+      try {
+        lanSocket.send(packet, mdnsGroup, ypmConnectDiscoveryPort);
+      } catch (_) {}
+    }
+    final mdnsSocket = _mdnsSocket;
+    if (mdnsSocket != null) {
+      try {
+        mdnsSocket.send(packet, mdnsGroup, mdnsPort);
+      } catch (_) {}
+    }
+    _prune();
   }
 
   void _prune() {
@@ -189,7 +316,9 @@ class ConnectMdnsDiscovery {
     _running = false;
     _beaconTimer?.cancel();
     _beaconTimer = null;
-    _socket?.close();
-    _socket = null;
+    _lanSocket?.close();
+    _lanSocket = null;
+    _mdnsSocket?.close();
+    _mdnsSocket = null;
   }
 }

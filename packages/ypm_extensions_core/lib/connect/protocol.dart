@@ -12,6 +12,27 @@ const String ypmConnectMdnsServiceType = '_ypmconnect._tcp';
 /// Default listening port for the Connect TLS server.
 const int ypmConnectDefaultPort = 37421;
 
+/// Dedicated UDP port for LAN Connect auto-discovery & instant probes.
+/// Avoids collisions with OS mDNS responders bound to UDP 5353 (e.g. Windows dnscache).
+const int ypmConnectDiscoveryPort = 37422;
+
+/// Incoming AirPlay-style pairing prompt request raised on the target device.
+class IncomingPairRequest {
+  const IncomingPairRequest({
+    required this.deviceId,
+    required this.deviceName,
+    required this.remoteIp,
+    required this.code,
+    required this.expiresAtMs,
+  });
+
+  final String deviceId;
+  final String deviceName;
+  final String remoteIp;
+  final String code;
+  final int expiresAtMs;
+}
+
 /// Optional capabilities advertised by each peer during session handshake.
 enum ConnectCapability {
   /// Supports L1 direct plugin-source playback handoff.

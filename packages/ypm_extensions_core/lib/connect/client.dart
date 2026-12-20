@@ -80,6 +80,60 @@ class ConnectClient {
   PairedDeviceRecord? get activePeer => _target;
   String get activeHost => _activeHost;
 
+  /// Triggers an AirPlay-style PIN prompt on a discovered peer without leaking the PIN.
+  static Future<void> requestPairingPrompt({
+    required List<String> hosts,
+    required int port,
+    required String expectedFingerprintSha256,
+    required String localDeviceId,
+    required String localDeviceName,
+  }) async {
+    Object? preferredIpv4Error;
+    Object? fallbackError;
+    final filteredHosts = hosts
+        .map((h) => h.trim())
+        .where((h) => h.isNotEmpty)
+        .toSet()
+        .toList();
+    for (final host in filteredHosts) {
+      final isIpv6 = host.contains(':');
+      final client = createPinnedHttpClient(
+        expectedFingerprintSha256,
+        connectionTimeout: const Duration(seconds: 3),
+      );
+      try {
+        final uri = Uri.parse('https://${formatUrlHost(host)}:$port/pair/request');
+        final req = await client.postUrl(uri);
+        req.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'application/json; charset=utf-8',
+        );
+        req.add(
+          utf8.encode(
+            jsonEncode({
+              'deviceId': localDeviceId,
+              'deviceName': localDeviceName,
+            }),
+          ),
+        );
+        final res = await req.close().timeout(const Duration(seconds: 4));
+        final bodyStr = await utf8.decoder.bind(res).join();
+        if (res.statusCode == HttpStatus.ok) return;
+        throw HttpException('PIN request rejected (${res.statusCode}): $bodyStr');
+      } catch (e) {
+        if (!isIpv6 && preferredIpv4Error == null) {
+          preferredIpv4Error = e;
+        }
+        fallbackError ??= e;
+      } finally {
+        client.close(force: true);
+      }
+    }
+    throw preferredIpv4Error ??
+        fallbackError ??
+        const SocketException('No reachable pairing host');
+  }
+
   /// Pairs with a remote server using its multi-host addresses, pinned cert
   /// fingerprint, and 6-digit pairing code.
   static Future<PairedDeviceRecord> pairWithHost({
@@ -93,9 +147,19 @@ class ConnectClient {
     required String localFingerprintSha256,
     List<String> localHosts = const [],
   }) async {
-    Object? lastError;
-    for (final host in hosts) {
-      final client = createPinnedHttpClient(expectedFingerprintSha256);
+    Object? preferredIpv4Error;
+    Object? fallbackError;
+    final filteredHosts = hosts
+        .map((h) => h.trim())
+        .where((h) => h.isNotEmpty)
+        .toSet()
+        .toList();
+    for (final host in filteredHosts) {
+      final isIpv6 = host.contains(':');
+      final client = createPinnedHttpClient(
+        expectedFingerprintSha256,
+        connectionTimeout: const Duration(milliseconds: 3500),
+      );
       try {
         final uri = Uri.parse('https://${formatUrlHost(host)}:$port/pair');
         final req = await client.postUrl(uri);
@@ -115,7 +179,7 @@ class ConnectClient {
             }),
           ),
         );
-        final res = await req.close().timeout(const Duration(seconds: 6));
+        final res = await req.close().timeout(const Duration(seconds: 5));
         final bodyStr = await utf8.decoder.bind(res).join();
         if (res.statusCode != HttpStatus.ok) {
           throw HttpException('Pairing rejected (${res.statusCode}): $bodyStr');
@@ -124,7 +188,7 @@ class ConnectClient {
         return PairedDeviceRecord(
           deviceId: (json['deviceId'] as String?) ?? '',
           deviceName: (json['deviceName'] as String?) ?? 'Music Player',
-          hosts: [host, ...hosts.where((h) => h != host)],
+          hosts: [host, ...filteredHosts.where((h) => h != host)],
           port: port,
           fingerprintSha256:
               ((json['fingerprintSha256'] as String?) ?? expectedFingerprintSha256)
@@ -133,12 +197,18 @@ class ConnectClient {
           pairedAtMs: DateTime.now().millisecondsSinceEpoch,
         );
       } catch (e) {
-        lastError = e;
+        if (!isIpv6 && preferredIpv4Error == null) {
+          preferredIpv4Error = e;
+        }
+        fallbackError ??= e;
+        if (e is HttpException && e.message.contains('(401)')) rethrow;
       } finally {
         client.close(force: true);
       }
     }
-    throw lastError ?? const SocketException('No reachable pairing host');
+    throw preferredIpv4Error ??
+        fallbackError ??
+        const SocketException('No reachable pairing host');
   }
 
   /// Connects to a paired remote peer over pinned `wss://` WebSocket.

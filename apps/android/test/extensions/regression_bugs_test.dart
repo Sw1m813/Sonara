@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import 'package:yesplaymusic/data.dart';
+import 'package:yesplaymusic/extensions/connect_controller.dart';
 import 'package:yesplaymusic/music/eq.dart';
 import 'package:yesplaymusic/music/models.dart' as m;
 import 'package:yesplaymusic/music/player.dart';
@@ -167,12 +168,22 @@ void main() {
       await peerServer.start(port: 0);
       await app.connect.init();
       await app.connect.setPort(0);
-      await app.connect.pairManual(
-        hosts: const ['127.0.0.1'],
+      final discovered = DiscoveredPeer(
+        deviceId: 'peer-srv',
+        deviceName: 'Peer Server',
+        host: '127.0.0.1',
         port: peerServer.port,
         fingerprintSha256: peerIdentity.fingerprintSha256,
-        code: peerPm.activeCode,
+        protocolVersion: 1,
+        lastSeenMs: DateTime.now().millisecondsSinceEpoch,
       );
+      final pinReqErr = await app.connect.requestPairWithDiscovered(discovered);
+      expect(pinReqErr, isNull);
+      final paired = await app.connect.pairWithDiscoveredPin(
+        discovered,
+        peerPm.activeCode,
+      );
+      expect(paired, isNotNull);
 
       for (var i = 0; i < 40 && !app.connect.clientConnected; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -270,6 +281,29 @@ void main() {
       }
       HttpOverrides.global = prevOverrides;
     }
+  });
+
+  test('ConnectConfig defaults enabled=true and migrates untouched RC1 config', () {
+    final fresh = ConnectConfig.fromJson(
+      const {},
+      fallbackId: 'a1',
+      fallbackName: 'Phone',
+    );
+    expect(fresh.enabled, isTrue);
+
+    final rc1Untouched = ConnectConfig.fromJson(
+      const {'enabled': false, 'pairedDevices': []},
+      fallbackId: 'a1',
+      fallbackName: 'Phone',
+    );
+    expect(rc1Untouched.enabled, isTrue);
+
+    final userTurnedOff = ConnectConfig.fromJson(
+      const {'enabled': false, 'pairedDevices': [], 'v2AutoEnabled': true},
+      fallbackId: 'a1',
+      fallbackName: 'Phone',
+    );
+    expect(userTurnedOff.enabled, isFalse);
   });
 }
 

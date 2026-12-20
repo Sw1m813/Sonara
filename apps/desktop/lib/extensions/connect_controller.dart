@@ -19,11 +19,12 @@ import '../state.dart';
 /// Persisted Connect configuration stored under `<supportDir>/connect/config.json`.
 class ConnectConfig {
   const ConnectConfig({
-    required this.enabled,
+    this.enabled = true,
     required this.port,
     required this.deviceId,
     required this.deviceName,
     this.pairedDevices = const [],
+    this.v2AutoEnabled = true,
   });
 
   final bool enabled;
@@ -31,6 +32,7 @@ class ConnectConfig {
   final String deviceId;
   final String deviceName;
   final List<PairedDeviceRecord> pairedDevices;
+  final bool v2AutoEnabled;
 
   ConnectConfig copyWith({
     bool? enabled,
@@ -38,12 +40,14 @@ class ConnectConfig {
     String? deviceId,
     String? deviceName,
     List<PairedDeviceRecord>? pairedDevices,
+    bool? v2AutoEnabled,
   }) => ConnectConfig(
     enabled: enabled ?? this.enabled,
     port: port ?? this.port,
     deviceId: deviceId ?? this.deviceId,
     deviceName: deviceName ?? this.deviceName,
     pairedDevices: pairedDevices ?? this.pairedDevices,
+    v2AutoEnabled: v2AutoEnabled ?? this.v2AutoEnabled,
   );
 
   Map<String, Object?> toJson() => {
@@ -52,29 +56,40 @@ class ConnectConfig {
     'deviceId': deviceId,
     'deviceName': deviceName,
     'pairedDevices': pairedDevices.map((d) => d.toJson()).toList(),
+    'v2AutoEnabled': v2AutoEnabled,
   };
 
   factory ConnectConfig.fromJson(
     Map<String, Object?> json, {
     required String fallbackId,
     required String fallbackName,
-  }) => ConnectConfig(
-    enabled: (json['enabled'] as bool?) ?? false,
-    port: ((json['port'] as num?)?.toInt() ?? ypmConnectDefaultPort).clamp(
-      1024,
-      65535,
-    ),
-    deviceId: ((json['deviceId'] as String?) ?? '').isNotEmpty
-        ? json['deviceId'] as String
-        : fallbackId,
-    deviceName: ((json['deviceName'] as String?) ?? '').isNotEmpty
-        ? json['deviceName'] as String
-        : fallbackName,
-    pairedDevices: ((json['pairedDevices'] as List?) ?? const [])
+  }) {
+    final parsedPaired = ((json['pairedDevices'] as List?) ?? const [])
         .whereType<Map>()
         .map((e) => PairedDeviceRecord.fromJson(e.cast<String, Object?>()))
-        .toList(),
-  );
+        .toList();
+    final hasV2Flag = json['v2AutoEnabled'] is bool;
+    final rawEnabled = (json['enabled'] as bool?) ?? true;
+    // One-time upgrade for untouched RC1 installs where Connect defaulted to OFF.
+    final migratedEnabled = (!hasV2Flag && !rawEnabled && parsedPaired.isEmpty)
+        ? true
+        : rawEnabled;
+    return ConnectConfig(
+      enabled: migratedEnabled,
+      port: ((json['port'] as num?)?.toInt() ?? ypmConnectDefaultPort).clamp(
+        1024,
+        65535,
+      ),
+      deviceId: ((json['deviceId'] as String?) ?? '').isNotEmpty
+          ? json['deviceId'] as String
+          : fallbackId,
+      deviceName: ((json['deviceName'] as String?) ?? '').isNotEmpty
+          ? json['deviceName'] as String
+          : fallbackName,
+      pairedDevices: parsedPaired,
+      v2AutoEnabled: true,
+    );
+  }
 }
 
 /// Manages the cross-device Connect server, pinned TLS client, mDNS discovery,
@@ -116,7 +131,13 @@ class ConnectController extends ChangeNotifier {
   PlaybackSnapshot? remoteSnapshot;
   bool clientConnected = false;
   PairedDeviceRecord? activeRemotePeer;
+  IncomingPairRequest? activePairPrompt;
   int lastRttMs = 0;
+
+  bool _userDisconnected = false;
+  bool _autoConnecting = false;
+  Timer? _pairPromptTimer;
+  Timer? _autoReconnectTimer;
 
   final Map<String, String> _l3StreamUrls = {};
   final Map<String, String> _l3Lyrics = {};
@@ -150,6 +171,47 @@ class ConnectController extends ChangeNotifier {
 
   List<PairedDeviceRecord> get pairedDevices =>
       _pairingManager?.devices ?? config.pairedDevices;
+
+  bool get isAnyPeerConnected => clientConnected || serverPeers.isNotEmpty;
+
+  String? get connectedPeerId =>
+      activeRemotePeer?.deviceId ??
+      (serverPeers.isNotEmpty ? serverPeers.first.record.deviceId : null);
+
+  String? get connectedPeerName =>
+      activeRemotePeer?.deviceName ??
+      (serverPeers.isNotEmpty ? serverPeers.first.record.deviceName : null);
+
+  Set<String> get onlineDeviceIds => {
+    for (final p in discoveredPeers) p.deviceId,
+    if (activeRemotePeer != null) activeRemotePeer!.deviceId,
+    for (final s in serverPeers) s.record.deviceId,
+  };
+
+  List<DiscoveredPeer> get unpairedDiscoveredPeers {
+    final pairedIds = {for (final d in pairedDevices) d.deviceId};
+    return discoveredPeers
+        .where((p) => !pairedIds.contains(p.deviceId))
+        .toList(growable: false);
+  }
+
+  List<PairedDeviceRecord> get sortedPairedDevices {
+    final online = onlineDeviceIds;
+    final activeId = connectedPeerId;
+    int rank(PairedDeviceRecord d) {
+      if (d.deviceId == activeId) return 0;
+      if (online.contains(d.deviceId)) return 1;
+      return 2;
+    }
+    final list = List<PairedDeviceRecord>.of(pairedDevices);
+    list.sort((a, b) {
+      final ra = rank(a);
+      final rb = rank(b);
+      if (ra != rb) return ra.compareTo(rb);
+      return a.deviceName.compareTo(b.deviceName);
+    });
+    return list;
+  }
 
   Set<ConnectCapability> get _localCapabilities => {
     ConnectCapability.pluginDirect,
@@ -217,8 +279,11 @@ class ConnectController extends ChangeNotifier {
         onMessage: _handleServerMessage,
         onPeersChanged: (peers) {
           serverPeers = peers;
+          if (peers.isNotEmpty) _ensureTimersRunning();
           _notify();
         },
+        onPairRequested: _onIncomingPairRequested,
+        onDevicePaired: _onRemoteDevicePaired,
       );
 
       _client = ConnectClient(
@@ -236,10 +301,7 @@ class ConnectController extends ChangeNotifier {
 
       _discovery = ConnectMdnsDiscovery(
         localDeviceId: config.deviceId,
-        onPeersChanged: (peers) {
-          discoveredPeers = peers;
-          _notify();
-        },
+        onPeersChanged: _onDiscoveredPeersChanged,
       );
 
       if (Platform.isAndroid) {
@@ -287,10 +349,11 @@ class ConnectController extends ChangeNotifier {
       diagnostics.add('W', 'config', 'Failed to read config: $e');
     }
     return ConnectConfig(
-      enabled: false,
+      enabled: true,
       port: ypmConnectDefaultPort,
       deviceId: fallbackId,
       deviceName: fallbackName,
+      v2AutoEnabled: true,
     );
   }
 
@@ -338,7 +401,213 @@ class ConnectController extends ChangeNotifier {
 
   void rotatePairingCode() {
     _pairingManager?.rotateCode();
+    if (activePairPrompt != null && _pairingManager != null) {
+      final prev = activePairPrompt!;
+      activePairPrompt = IncomingPairRequest(
+        deviceId: prev.deviceId,
+        deviceName: prev.deviceName,
+        remoteIp: prev.remoteIp,
+        code: _pairingManager!.activeCode,
+        expiresAtMs: _pairingManager!.activeCodeExpiresAtMs,
+      );
+      _schedulePairPromptExpiry(activePairPrompt!.expiresAtMs);
+    }
     _notify();
+  }
+
+  void dismissPairPrompt({bool reject = false}) {
+    _pairPromptTimer?.cancel();
+    _pairPromptTimer = null;
+    activePairPrompt = null;
+    if (reject) {
+      _pairingManager?.rotateCode();
+    }
+    _notify();
+  }
+
+  void _onIncomingPairRequested(IncomingPairRequest prompt) {
+    if (_disposed) return;
+    activePairPrompt = prompt;
+    _schedulePairPromptExpiry(prompt.expiresAtMs);
+    _notify();
+  }
+
+  void _schedulePairPromptExpiry(int expiresAtMs) {
+    _pairPromptTimer?.cancel();
+    final delayMs = (expiresAtMs - DateTime.now().millisecondsSinceEpoch).clamp(
+      1000,
+      600000,
+    );
+    _pairPromptTimer = Timer(Duration(milliseconds: delayMs), () {
+      activePairPrompt = null;
+      _notify();
+    });
+  }
+
+  void _onRemoteDevicePaired(PairedDeviceRecord record) {
+    if (_disposed) return;
+    _pairPromptTimer?.cancel();
+    _pairPromptTimer = null;
+    activePairPrompt = null;
+    _userDisconnected = false;
+    unawaited(_saveConfig());
+    _statusMessage = '已记住设备 ${record.deviceName}';
+    _notify();
+  }
+
+  void triggerDiscoveryScan() {
+    unawaited(refreshAddresses());
+    _discovery?.sendProbeNow();
+  }
+
+  void _onDiscoveredPeersChanged(List<DiscoveredPeer> peers) {
+    if (_disposed) return;
+    discoveredPeers = peers;
+    var updatedAny = false;
+    PairedDeviceRecord? autoReconnectTarget;
+
+    for (final p in peers) {
+      PairedDeviceRecord? match;
+      for (final d in pairedDevices) {
+        if (d.deviceId == p.deviceId &&
+            d.fingerprintSha256.toLowerCase() ==
+                p.fingerprintSha256.toLowerCase()) {
+          match = d;
+          break;
+        }
+      }
+      if (match == null) continue;
+      final mergedHosts = <String>[
+        ...p.hosts,
+        ...match.hosts,
+      ]
+          .where((h) => h.isNotEmpty && !isExcludedAddress(h, isIpv6: h.contains(':')))
+          .toSet()
+          .take(6)
+          .toList();
+      final changed =
+          match.deviceName != p.deviceName ||
+          match.port != p.port ||
+          !listEquals(match.hosts, mergedHosts);
+      final updated = changed
+          ? PairedDeviceRecord(
+              deviceId: match.deviceId,
+              deviceName: p.deviceName.isNotEmpty ? p.deviceName : match.deviceName,
+              hosts: mergedHosts.isNotEmpty ? mergedHosts : match.hosts,
+              port: p.port > 0 ? p.port : match.port,
+              fingerprintSha256: match.fingerprintSha256,
+              token: match.token,
+              pairedAtMs: match.pairedAtMs,
+            )
+          : match;
+      if (changed) {
+        _pairingManager?.upsertDevice(updated);
+        updatedAny = true;
+      }
+      autoReconnectTarget ??= updated;
+    }
+
+    if (updatedAny) {
+      unawaited(_saveConfig());
+    }
+    if (autoReconnectTarget != null &&
+        !isAnyPeerConnected &&
+        !_userDisconnected &&
+        !_autoConnecting) {
+      final target = autoReconnectTarget;
+      final initiateImmediately =
+          config.deviceId.compareTo(target.deviceId) < 0;
+      _autoReconnectTimer?.cancel();
+      _autoReconnectTimer = Timer(
+        Duration(milliseconds: initiateImmediately ? 150 : 2500),
+        () {
+          if (_disposed ||
+              isAnyPeerConnected ||
+              _userDisconnected ||
+              _autoConnecting) {
+            return;
+          }
+          _autoConnecting = true;
+          unawaited(
+            connectToPeer(target).whenComplete(() {
+              _autoConnecting = false;
+            }),
+          );
+        },
+      );
+    }
+    _notify();
+  }
+
+  /// Triggers an AirPlay-style PIN prompt on a discovered peer.
+  /// Returns `null` on success, or an error description on failure.
+  Future<String?> requestPairWithDiscovered(DiscoveredPeer peer) async {
+    try {
+      if (!_initialized) await init();
+      await ConnectClient.requestPairingPrompt(
+        hosts: peer.hosts,
+        port: peer.port,
+        expectedFingerprintSha256: peer.fingerprintSha256,
+        localDeviceId: config.deviceId,
+        localDeviceName: config.deviceName,
+      );
+      return null;
+    } catch (e) {
+      diagnostics.add('W', 'pair', 'PIN request failed for ${peer.deviceName}: $e');
+      return '$e';
+    }
+  }
+
+  /// Completes pairing with a discovered peer using the 6-digit PIN shown on its screen.
+  Future<PairedDeviceRecord?> pairWithDiscoveredPin(
+    DiscoveredPeer peer,
+    String pin,
+  ) => pairManual(
+    hosts: peer.hosts,
+    port: peer.port,
+    fingerprintSha256: peer.fingerprintSha256,
+    code: pin,
+  );
+
+  /// Spotify Connect-style one-tap switch to a paired peer.
+  Future<void> switchOutputToPeer(PairedDeviceRecord peer) async {
+    _userDisconnected = false;
+    final onlineMatch = discoveredPeers
+        .where((p) => p.deviceId == peer.deviceId)
+        .firstOrNull;
+    final target = onlineMatch == null
+        ? peer
+        : PairedDeviceRecord(
+            deviceId: peer.deviceId,
+            deviceName: peer.deviceName,
+            hosts: {
+              ...onlineMatch.hosts,
+              ...peer.hosts,
+            }.toList(),
+            port: onlineMatch.port > 0 ? onlineMatch.port : peer.port,
+            fingerprintSha256: peer.fingerprintSha256,
+            token: peer.token,
+            pairedAtMs: peer.pairedAtMs,
+          );
+    if (connectedPeerId != target.deviceId) {
+      await connectToPeer(target);
+      for (var i = 0; i < 40 && connectedPeerId != target.deviceId; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+    if (connectedPeerId == target.deviceId &&
+        (app.playing || (app.hasQueue && !(remoteSnapshot?.playing ?? false)))) {
+      await handoffToActivePeer(targetPeer: target);
+    } else {
+      _notify();
+    }
+  }
+
+  /// Switches playback back to this device when a remote peer is playing.
+  void switchOutputToThisDevice() {
+    if (remoteSnapshot?.currentTrack != null && isAnyPeerConnected) {
+      requestRemotePullHandoff();
+    }
   }
 
   Future<void> refreshAddresses() async {
@@ -365,6 +634,7 @@ class ConnectController extends ChangeNotifier {
         deviceName: config.deviceName,
         hostProvider: () =>
             candidateHosts.isNotEmpty ? candidateHosts.first : '',
+        hostsProvider: () => candidateHosts,
         portProvider: () => boundPort,
         fingerprintSha256: identity!.fingerprintSha256,
       );
@@ -382,6 +652,8 @@ class ConnectController extends ChangeNotifier {
 
   Future<void> stopService() async {
     _stopTimers();
+    _pairPromptTimer?.cancel();
+    _autoReconnectTimer?.cancel();
     _discovery?.stop();
     await _client?.disconnect();
     await _server?.stop();
@@ -485,6 +757,9 @@ class ConnectController extends ChangeNotifier {
   }
 
   Future<void> disconnectClient() async {
+    _userDisconnected = true;
+    _autoReconnectTimer?.cancel();
+    _autoReconnectTimer = null;
     await _client?.disconnect();
     remoteSnapshot = null;
     activeRemotePeer = null;
@@ -1180,6 +1455,8 @@ class ConnectController extends ChangeNotifier {
     _disposed = true;
     app.removeListener(_onAppStateChanged);
     _stopTimers();
+    _pairPromptTimer?.cancel();
+    _autoReconnectTimer?.cancel();
     _discovery?.stop();
     unawaited(_client?.disconnect(suppressCallback: true));
     unawaited(_server?.stop());

@@ -212,4 +212,69 @@ void main() {
       await proxy.stop();
     }
   });
+
+  test('POST /pair/request triggers AirPlay PIN prompt without leaking code and /pair invokes callback', () async {
+    IncomingPairRequest? shownPrompt;
+    PairedDeviceRecord? pairedOnHost;
+    final id2 = SelfSignedTlsIdentity.generate();
+    final pm2 = PairingManager();
+    final srv2 = ConnectServer(
+      identity: id2,
+      pairingManager: pm2,
+      mediaWhitelist: LocalMediaWhitelist(),
+      deviceId: 'host-pin',
+      deviceName: 'Host PIN',
+      capabilities: ConnectCapability.values.toSet(),
+      diagnostics: DiagnosticLog(),
+      onPairRequested: (req) => shownPrompt = req,
+      onDevicePaired: (rec) => pairedOnHost = rec,
+    );
+    final p2 = await srv2.start(port: 0, bindAddress: InternetAddress.loopbackIPv4);
+    try {
+      // Verify raw HTTP response never leaks the PIN code (first call on fresh server).
+      final rawClient = createPinnedHttpClient(id2.fingerprintSha256);
+      final req = await rawClient.postUrl(
+        Uri.parse('https://127.0.0.1:$p2/pair/request'),
+      );
+      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      req.add(utf8.encode(jsonEncode({'deviceId': 'phone-pin', 'deviceName': 'My Phone'})));
+      final res = await req.close();
+      final body = await utf8.decoder.bind(res).join();
+      rawClient.close(force: true);
+      expect(res.statusCode, HttpStatus.ok);
+      expect(shownPrompt, isNotNull);
+      expect(shownPrompt!.deviceName, 'My Phone');
+      expect(shownPrompt!.code.length, 6);
+      expect(body.contains(shownPrompt!.code), isFalse);
+
+      // Immediate repeat from the same IP is rate-limited (429).
+      final rlClient = createPinnedHttpClient(id2.fingerprintSha256);
+      final rlReq = await rlClient.postUrl(
+        Uri.parse('https://127.0.0.1:$p2/pair/request'),
+      );
+      rlReq.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      rlReq.add(utf8.encode(jsonEncode({'deviceId': 'phone-pin-2', 'deviceName': 'Other'})));
+      final rlRes = await rlReq.close();
+      await rlRes.drain<void>();
+      rlClient.close(force: true);
+      expect(rlRes.statusCode, HttpStatus.tooManyRequests);
+
+      // Complete pairing with shown PIN and ensure host callback persists it.
+      final rec = await ConnectClient.pairWithHost(
+        hosts: const ['127.0.0.1'],
+        port: p2,
+        expectedFingerprintSha256: id2.fingerprintSha256,
+        code: shownPrompt!.code,
+        localDeviceId: 'phone-pin',
+        localDeviceName: 'My Phone',
+        localPort: 37421,
+        localFingerprintSha256: 'e' * 64,
+      );
+      expect(rec.deviceId, 'host-pin');
+      expect(pairedOnHost, isNotNull);
+      expect(pairedOnHost!.deviceId, 'phone-pin');
+    } finally {
+      await srv2.stop();
+    }
+  });
 }

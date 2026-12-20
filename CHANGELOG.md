@@ -2,6 +2,24 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.0.0-rc.2] — 2026-12-20（Spotify Connect 无感发现与 AirPlay PIN 配对）
+
+### 新增与改进（Added / Changed）
+- **根治虚拟网卡与 `fdfd::` 配对失败**：
+  - `packages/ypm_extensions_core` 新增 `isIgnoredVirtualInterfaceName()`、`isExcludedAddress()`、`filterCandidateAddresses()`，自动过滤 Clash/Mihomo/wintun/WSL/VPN 虚拟网卡、Fake-IP（`198.18.0.0/15`）及 IPv6 ULA（`fc/fd`，如 `fdfd::1a51:589c`），真实局域网 IPv4 永远排在首位；服务端优先双栈监听（`anyIPv6`, `v6Only: false`），客户端报错优先保留真实 IPv4 错误。
+- **独立 UDP 局域网无感发现**：
+  - 启用专用 UDP 端口 `37422`（避开 Windows `dnscache` 对 `5353` 的占用），遍历所有真实物理网卡发送子网定向广播（`a.b.c.255`）+ 全局广播 + 组播，保留 `5353` mDNS 兜底；支持 `probe` 即时回包（弹窗打开 `<300ms` 发现设备）并以 UDP 实际来源 IP 置顶。
+- **Spotify Connect 无感体验与 AirPlay 6 位 PIN 首次配对**：
+  - 服务默认开启（带 `v2AutoEnabled` 标记，自动迁移未动过配置的 RC1 安装，手动关闭后永久保持关闭）。
+  - 新增 `POST /pair/request`（带防刷限流且永不回传 PIN 明文）与全局 `ConnectPinPromptOverlay`：点击附近未配对设备名后，对端弹出大字号 6 位 PIN 卡片，本机输满 6 位自动提交并双向永久记住设备。
+  - 已记住设备在局域网在线时后台自动静默重连（DHCP 换 IP 自动刷新持久化）；底部 Connect 弹窗精简为 Spotify Connect 设备列表，一键切换/拉回播放，二维码/Tailscale/手动 IP 与诊断日志保留在「设置 → Connect」。
+- **Windows 智能覆盖升级与自动防火墙放行**：
+  - 更新 `apps/desktop/windows/packaging/installer.iss`：自动检测已有安装并跳过协议/目录/任务页直接原地升级（保留设置、已配对设备与主题）；安装时自动配置专用网络入站防火墙放行规则（TCP `37421` / UDP `37422` / UDP `5353`），卸载时自动清理。
+- **版本号递增**：桌面端 `3.1.1+2`，Android 端 `3.1.2+3`。
+- **测试扩展**：`packages/ypm_extensions_core` **23/23 通过**，双端 `test/extensions/` 各 **8/8 通过**。
+
+---
+
 ## [v1.0.0-rc.1] — 2026-12-20（Pre-release）
 
 ### 修复（Fixed — 发版前代码审计 7 项真实 Bug）
