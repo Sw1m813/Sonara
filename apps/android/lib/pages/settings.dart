@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
 import '../mcp/config.dart';
@@ -1579,6 +1580,60 @@ Future<void> _uninstall(
   showToast(L.pluginUninstalled(name));
 }
 
+class _PluginSafeModeCard extends StatelessWidget {
+  const _PluginSafeModeCard({required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ExtStrings.of(context.l10n.localeName);
+    final active = app.pluginSafeMode;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      decoration: squircle(
+        24,
+        color: active ? const Color(0x28F6C453) : P.surface,
+        side: active ? const BorderSide(color: Color(0x66F6C453)) : BorderSide.none,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    tx(s.pluginSafeModeTitle, 15, w: w700, c: P.ink),
+                    if (active)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: squircle(8, color: const Color(0x38F6C453)),
+                        child: tx(s.pluginSafeModeActiveBadge, 11, w: w700, c: P.ink),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                tx(s.pluginSafeModeHint, 12, w: w500, c: P.muted, lines: 2),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          Toggle(
+            value: active,
+            onChanged: (v) => app.setPluginSafeMode(v),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PluginsTab extends StatefulWidget {
   const _PluginsTab({super.key});
 
@@ -1652,6 +1707,8 @@ class _PluginsTabState extends State<_PluginsTab> {
               ],
             ),
             const SizedBox(height: 24),
+            _PluginSafeModeCard(app: app),
+            const SizedBox(height: 20),
             const _SourcePicker(),
             const SizedBox(height: 40),
             Row(
@@ -1763,6 +1820,8 @@ class _PluginsTabState extends State<_PluginsTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _PluginSafeModeCard(app: app),
+        const SizedBox(height: 16),
         tx(l.settingsPlugins, 20, w: w700, f: F.semi),
         const SizedBox(height: 16),
         const _SourcePicker(),

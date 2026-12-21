@@ -58,6 +58,7 @@ class PluginRuntime {
     HttpClient? http,
     HttpProxy? proxy,
     this.allowPrograms = false,
+    this.allowNetwork = true,
     this.onAsk,
   }) : // named parameters can't be private, so this._language can't be used
        // ignore: prefer_initializing_formals
@@ -95,6 +96,9 @@ class PluginRuntime {
 
   /// The user allowed this plugin to run local programs (host.spawn) in settings.
   final bool allowPrograms;
+
+  /// Runtime network policy toggle controlled by the user in plugin settings.
+  final bool allowNetwork;
 
   /// Things for the app to do (e.g. webSignIn showing a sign-in window), forwarded to the main isolate.
   final Future<Object?> Function(String op, Map<String, Object?> args)? onAsk;
@@ -271,8 +275,50 @@ class PluginRuntime {
       ),
       'player.current' => _playerAsk(args, 'state'),
       'player.lyrics' => _playerAsk(args, 'lyrics'),
+      'player.control' => _extAsk(
+        args,
+        allowed: manifest.player.contains('control'),
+        op: 'player.control',
+        permissionHint: 'player:control',
+      ),
+      'player.queue' => _extAsk(
+        args,
+        allowed: manifest.player.contains('queue'),
+        op: 'player.queue',
+        permissionHint: 'player:queue',
+      ),
       'ui.toast' => _uiToast(args),
       'ui.dialog' => _uiDialog(args),
+      'ui.homeCards' => _extAsk(
+        args,
+        allowed: manifest.ui.contains('homeWidget'),
+        op: 'ui.homeCards',
+        permissionHint: 'ui:homeWidget',
+      ),
+      'ui.menuActions' => _extAsk(
+        args,
+        allowed: manifest.ui.contains('contextMenu'),
+        op: 'ui.menuActions',
+        permissionHint: 'ui:contextMenu',
+      ),
+      'ui.nowPlayingBanner' => _extAsk(
+        args,
+        allowed: manifest.ui.contains('nowPlayingBanner'),
+        op: 'ui.nowPlayingBanner',
+        permissionHint: 'ui:nowPlayingBanner',
+      ),
+      'theme.read' => _extAsk(
+        args,
+        allowed: manifest.theme.contains('read'),
+        op: 'theme.read',
+        permissionHint: 'theme:read',
+      ),
+      'theme.override' => _extAsk(
+        args,
+        allowed: manifest.theme.contains('override'),
+        op: 'theme.override',
+        permissionHint: 'theme:override',
+      ),
       'signInPrompt' => _signInPrompt(args),
       'webSignIn' => _webSignIn(args),
       'spawn' => _spawn(args),
@@ -639,6 +685,21 @@ class PluginRuntime {
     );
   }
 
+  Object? _extAsk(
+    Map<String, Object?> a, {
+    required bool allowed,
+    required String op,
+    required String permissionHint,
+  }) {
+    if (!allowed) {
+      throw HostError('$op: missing permission "$permissionHint"');
+    }
+    final ask = onAsk;
+    if (ask == null) throw HostError('$op is not available here');
+    final payload = <String, Object?>{...a}..remove('id');
+    return _later(a, () => ask(op, payload));
+  }
+
   // ── Plugin UI (host.ui) ──
 
   static String _uiString(
@@ -783,6 +844,9 @@ class PluginRuntime {
   }
 
   Object? _fetchStart(Map<String, Object?> a) {
+    if (!allowNetwork) {
+      throw HostError('fetch: network access disabled by user policy');
+    }
     final u = Uri.tryParse(a['url'] as String? ?? '');
     if (u == null || (u.scheme != 'http' && u.scheme != 'https')) {
       throw HostError('fetch: only http(s) URLs: ${a['url']}');

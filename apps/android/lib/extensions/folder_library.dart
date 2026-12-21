@@ -3,8 +3,10 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../data.dart';
+import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
@@ -111,8 +113,9 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
     final padX = mobileLayout ? 16.0 : 40.0;
 
     if (groups.isEmpty) {
+      final s = ExtStrings.of(context.l10n.localeName);
       return Center(
-        child: tx('本地音乐库暂无按文件夹分组的曲目', 14, w: w500, c: P.muted),
+        child: tx(s.folderLibraryEmpty, 14, w: w500, c: P.muted),
       );
     }
 
@@ -130,17 +133,17 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _FolderActionBtn(
-                label: '← 返回文件夹',
+                label: '← ${ExtStrings.of(context.l10n.localeName).folderLibraryTitle}',
                 onTap: () => setState(() => _selectedPath = null),
               ),
               tx(
-                '${selected.name}（${selected.tracks.length} 首）',
+                '${selected.name} · ${ExtStrings.of(context.l10n.localeName).folderLibraryTrackCount(selected.tracks.length)}',
                 15,
                 w: w700,
                 c: P.ink,
               ),
               _FolderActionBtn(
-                label: '顺序播放',
+                label: ExtStrings.of(context.l10n.localeName).folderLibraryPlayAll,
                 accented: true,
                 onTap: () => app.playList(
                   selected.tracks,
@@ -150,7 +153,7 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
                 ),
               ),
               _FolderActionBtn(
-                label: '随机播放',
+                label: context.l10n.actionShuffle,
                 onTap: () => app.playList(
                   selected.tracks,
                   start: 0,
@@ -211,7 +214,14 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
                     children: [
                       tx(g.name, 14, w: w700, c: P.ink),
                       const SizedBox(height: 2),
-                      tx('${g.tracks.length} 首歌曲', 12, w: w500, c: P.muted),
+                      tx(
+                        ExtStrings.of(
+                          context.l10n.localeName,
+                        ).folderLibraryTrackCount(g.tracks.length),
+                        12,
+                        w: w500,
+                        c: P.muted,
+                      ),
                     ],
                   ),
                 ),

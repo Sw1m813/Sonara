@@ -1,12 +1,17 @@
 // Copyright (c) 2026 Sw1m813
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
+import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
+import '../l10n/l10n.dart';
 import '../theme.dart';
 import '../ui/tap.dart';
 import '../ui/toggle.dart';
+import 'ext_settings_widgets.dart';
 import 'theme_controller.dart';
 
 /// Crisp vector Theme/Palette icon drawn without external PNG asset dependencies.
@@ -47,260 +52,636 @@ class _ThemeGlyphPainter extends CustomPainter {
   bool shouldRepaint(_ThemeGlyphPainter old) => old.color != color;
 }
 
-/// Theme Engine P0-P2 settings panel rendered inside Android Settings.
-class ThemeSettingsSection extends StatelessWidget {
+/// Layered Appearance & Theme Engine panel matching upstream `squircle(24)` cards:
+/// - Tier 1 (Quick Appearance): background image, accent colors, fonts, lyrics/layout
+/// - Tier 2 (Advanced Theme Packages): built-in presets, import/export `.ypmtheme`, reset
+class ThemeSettingsSection extends StatefulWidget {
   const ThemeSettingsSection({super.key, required this.controller});
   final ThemeController controller;
 
   @override
+  State<ThemeSettingsSection> createState() => _ThemeSettingsSectionState();
+}
+
+class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
+  String _toast = '';
+
+  bool get _isDesktop =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+  void _flash(String msg) {
+    if (!mounted) return;
+    setState(() => _toast = msg);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final lang = context.l10n.localeName;
+    final s = ExtStrings.of(lang);
+
     return ListenableBuilder(
       listenable: Listenable.merge([controller, controller.app]),
       builder: (context, _) {
+        final app = controller.app;
         final prefs = controller.prefs;
         final activeId = prefs.activeThemeId;
+        final isDark = app.isDark;
+        final bgPath = prefs.backgroundImagePath;
+        final hasBg = bgPath != null && bgPath.isNotEmpty;
+        final uiFontChoices = ExtConfig.systemFonts
+            .where((f) => _isDesktop || !f.desktopOnly)
+            .toList();
+        final currentAlign =
+            prefs.lyricsAlignOverride ??
+            controller.activeManifest?.nowPlaying.lyricsAlign ??
+            ThemeLyricsAlign.left;
+        final swatches = isDark ? swatchesDark : swatchesLight;
+        final hasThemeAccent =
+            activeTheme.customAccent != null && !activeTheme.isDefault;
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            tx('外观与主题引擎（.ypmtheme）', 22, w: w700, c: P.ink),
+            tx(s.appearanceTitle, 22, w: w700, c: P.ink),
             const SizedBox(height: 6),
-            tx(
-              '支持声明式配色 Token、UI/歌词多字重字体分离、播放页深度微调、封面动态取色及安全模式回退。',
-              13,
-              w: w500,
-              c: P.muted,
-              lines: 3,
-            ),
+            tx(s.appearanceSubtitle, 13, w: w500, c: P.muted, lines: 3),
             if (controller.safeModeTriggered) ...[
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: squircle(
-                  12,
-                  color: const Color(0x28F6C453),
-                  side: const BorderSide(color: Color(0x66F6C453)),
-                ),
-                child: tx(
-                  '安全模式已激活：已回退至默认主题。',
-                  12,
-                  w: w600,
-                  c: P.ink,
-                  lines: 2,
-                ),
+              _NoticeBanner(
+                text: s.safeModeBanner,
+                tint: const Color(0xFFF6C453),
               ),
             ],
             if (controller.activeWarnings.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: squircle(
-                  12,
-                  color: const Color(0x28FF9A5C),
-                  side: const BorderSide(color: Color(0x66FF9A5C)),
+              _NoticeBanner(
+                text: s.contrastWarningPrefix(
+                  controller.activeWarnings.join(' · '),
                 ),
-                child: tx(
-                  '对比度警告：${controller.activeWarnings.join("；")}',
-                  12,
-                  w: w500,
-                  c: P.ink,
-                  lines: 3,
-                ),
+                tint: const Color(0xFFFF9A5C),
               ),
             ],
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: squircle(14, color: P.surface, side: BorderSide(color: P.line)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  tx('内置主题预设', 14, w: w700, c: P.ink),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+            if (_toast.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _NoticeBanner(text: _toast, tint: accent),
+            ],
+            const SizedBox(height: 22),
+
+            // ─── Tier 1: Quick Appearance (2-column on desktop) ───
+            ExtTwoColumnLayout(
+              left: [
+                ExtSectionCard(
+                  title: s.cardBackgroundTitle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Btn(
-                        label: '默认外观',
-                        accented: activeId.isEmpty,
-                        onTap: () => controller.resetToDefault(),
+                      ExtSettingRow(
+                        label: s.backgroundImageLabel,
+                        hint: hasBg
+                            ? p.basename(bgPath)
+                            : s.backgroundImageHint,
+                        trailing: Wrap(
+                          spacing: 8,
+                          children: [
+                            ExtActionChip(
+                              label: s.pickBackgroundImage,
+                              active: !hasBg,
+                              onTap: () => controller.pickBackgroundImage(),
+                            ),
+                            if (hasBg)
+                              ExtActionChip(
+                                label: s.clearBackgroundImage,
+                                danger: true,
+                                onTap: () =>
+                                    controller.setBackgroundImage(null),
+                              ),
+                          ],
+                        ),
                       ),
-                      _Btn(
-                        label: 'Minimal Glass',
-                        accented: activeId == BuiltinThemes.minimalGlassId,
-                        onTap: () => controller.applyThemeById(BuiltinThemes.minimalGlassId),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.backgroundBlurLabel,
+                        value: prefs.backgroundBlur,
+                        spec: ExtConfig.backgroundBlur,
+                        valueText: '${prefs.backgroundBlur.round()} px',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(backgroundBlur: v),
+                        ),
                       ),
-                      _Btn(
-                        label: 'Warm Paper',
-                        accented: activeId == BuiltinThemes.warmPaperId,
-                        onTap: () => controller.applyThemeById(BuiltinThemes.warmPaperId),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.backgroundDimLabel,
+                        value: prefs.backgroundDim,
+                        spec: ExtConfig.backgroundDim,
+                        valueText: '${(prefs.backgroundDim * 100).round()}%',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(backgroundDim: v),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.glassOpacityLabel,
+                        value:
+                            prefs.glassOpacityOverride ??
+                            activeTheme.glassOpacity,
+                        spec: ExtConfig.glassOpacity,
+                        valueText:
+                            '${((prefs.glassOpacityOverride ?? activeTheme.glassOpacity) * 100).round()}%',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(glassOpacityOverride: v),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.coverRadiusLabel,
+                        value:
+                            prefs.coverRadiusOverride ??
+                            activeTheme.coverRadius,
+                        spec: ExtConfig.coverRadius,
+                        valueText:
+                            '${(prefs.coverRadiusOverride ?? activeTheme.coverRadius).round()} px',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(coverRadiusOverride: v),
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                ),
+                ExtSectionCard(
+                  title: s.cardFontsTitle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Btn(
-                        label: '导入 .ypmtheme',
-                        accented: true,
-                        onTap: () => controller.importFromPicker(),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: tx(s.uiFontLabel, 15, w: w700, c: P.ink),
+                          ),
+                          ExtActionChip(
+                            label: s.pickFontFile,
+                            onTap: () async {
+                              final name = await controller.pickCustomFont(
+                                forLyrics: false,
+                              );
+                              if (name != null) {
+                                _flash(s.fontLoadedToast(name));
+                              }
+                            },
+                          ),
+                          if (prefs.customUiFontFamily != null ||
+                              prefs.customUiFontPath != null) ...[
+                            const SizedBox(width: 6),
+                            ExtActionChip(
+                              label: s.resetFont,
+                              danger: true,
+                              onTap: () =>
+                                  controller.setCustomFont(forLyrics: false),
+                            ),
+                          ],
+                        ],
                       ),
-                      _Btn(
-                        label: '恢复默认',
-                        onTap: () => controller.resetToDefault(),
+                      if (prefs.customUiFontPath != null) ...[
+                        const SizedBox(height: 4),
+                        tx(
+                          '${s.fontPresetCustom}: ${p.basename(prefs.customUiFontPath!)}',
+                          12,
+                          w: w500,
+                          c: accent,
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final preset in uiFontChoices)
+                            ExtActionChip(
+                              label: preset.label(lang),
+                              active:
+                                  prefs.customUiFontPath == null &&
+                                  (prefs.customUiFontFamily ?? '') ==
+                                      (preset.family ?? ''),
+                              onTap: () => controller.setCustomFont(
+                                forLyrics: false,
+                                family: preset.family,
+                              ),
+                            ),
+                        ],
                       ),
+                      const SizedBox(height: 14),
+                      const ExtDivider(),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: tx(s.lyricsFontLabel, 15, w: w700, c: P.ink),
+                          ),
+                          ExtActionChip(
+                            label: s.pickFontFile,
+                            onTap: () async {
+                              final name = await controller.pickCustomFont(
+                                forLyrics: true,
+                              );
+                              if (name != null) {
+                                _flash(s.fontLoadedToast(name));
+                              }
+                            },
+                          ),
+                          if (prefs.customLyricsFontFamily != null ||
+                              prefs.customLyricsFontPath != null) ...[
+                            const SizedBox(width: 6),
+                            ExtActionChip(
+                              label: s.resetFont,
+                              danger: true,
+                              onTap: () =>
+                                  controller.setCustomFont(forLyrics: true),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (prefs.customLyricsFontPath != null) ...[
+                        const SizedBox(height: 4),
+                        tx(
+                          '${s.fontPresetCustom}: ${p.basename(prefs.customLyricsFontPath!)}',
+                          12,
+                          w: w500,
+                          c: accent,
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final preset in uiFontChoices)
+                            ExtActionChip(
+                              label: preset.label(lang),
+                              active:
+                                  prefs.customLyricsFontPath == null &&
+                                  (prefs.customLyricsFontFamily ?? '') ==
+                                      (preset.family ?? ''),
+                              onTap: () => controller.setCustomFont(
+                                forLyrics: true,
+                                family: preset.family,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
                     ],
                   ),
-                  if (controller.statusMessage.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    tx(controller.statusMessage, 12, w: w500, c: accent, lines: 2),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: squircle(14, color: P.surface, side: BorderSide(color: P.line)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  tx('P1 / P2 实时微调与性能', 14, w: w700, c: P.ink),
-                  const SizedBox(height: 12),
-                  _SwitchRow(
-                    title: '低配 / 省电简化模糊',
-                    value: prefs.reducedBlurMode,
-                    onChanged: (v) => controller.updatePrefs(
-                      prefs.copyWith(reducedBlurMode: v),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _SwitchRow(
-                    title: '封面动态取色（P2）',
-                    value: activeTheme.dynamicPaletteEnabled,
-                    onChanged: (v) => controller.updatePrefs(
-                      prefs.copyWith(dynamicPaletteOverride: v),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _SwitchRow(
-                    title: '紧凑列表密度',
-                    value: activeTheme.compactTrackList,
-                    onChanged: (v) => controller.updatePrefs(
-                      prefs.copyWith(compactTrackListOverride: v),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  tx('歌词对齐', 12, w: w600, c: P.muted),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
+                ),
+              ],
+              right: [
+                ExtSectionCard(
+                  title: s.cardAccentTitle,
+                  trailing: hasThemeAccent &&
+                          (prefs.preferUserSwatch ||
+                              prefs.userAccentColorValue != null)
+                      ? ExtActionChip(
+                          label: s.followThemeAccent,
+                          onTap: () => controller.followThemeAccent(),
+                        )
+                      : null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final opt in [
-                        (ThemeLyricsAlign.left, TextAlign.left, '左对齐'),
-                        (ThemeLyricsAlign.center, TextAlign.center, '居中'),
-                        (ThemeLyricsAlign.right, TextAlign.right, '右对齐'),
-                      ])
-                        _Btn(
-                          label: opt.$3,
-                          accented: activeTheme.lyricsAlign == opt.$2,
-                          onTap: () => controller.updatePrefs(
-                            prefs.copyWith(lyricsAlignOverride: opt.$1),
+                      const SizedBox(height: 12),
+                      tx(s.accentSwatchesLabel, 14, w: w700, c: P.ink),
+                      const SizedBox(height: 4),
+                      tx(s.accentOverrideHint, 12, w: w500, c: P.muted),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final (i, col) in swatches.indexed)
+                            Tap(
+                              onTap: () => app.setSwatch(i),
+                              builder: (_, h, _) {
+                                final selected =
+                                    prefs.userAccentColorValue == null &&
+                                    app.swatch == i &&
+                                    (!hasThemeAccent || prefs.preferUserSwatch);
+                                return Container(
+                                  width: 34,
+                                  height: 34,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      width: 2,
+                                      color: selected
+                                          ? P.ink
+                                          : const Color(0x00000000),
+                                    ),
+                                  ),
+                                  child: Container(
+                                    width: h ? 26 : 24,
+                                    height: h ? 26 : 24,
+                                    decoration: BoxDecoration(
+                                      color: col,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      tx(s.accentCustomLabel, 13, w: w600, c: P.muted),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final preset in ExtConfig.accentPresets)
+                            Tap(
+                              onTap: () => controller.setCustomAccent(
+                                preset.argbFor(isDark),
+                              ),
+                              builder: (_, h, _) {
+                                final argb = preset.argbFor(isDark);
+                                final selected =
+                                    prefs.userAccentColorValue == argb;
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: squircle(
+                                    10,
+                                    color: selected
+                                        ? accent.withValues(alpha: 0.22)
+                                        : (h ? P.hover : P.raised),
+                                    side: BorderSide(
+                                      color: selected ? accent : P.line,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 12,
+                                        height: 12,
+                                        decoration: BoxDecoration(
+                                          color: Color(argb),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      tx(preset.label(lang), 12, w: w600, c: P.ink),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      const ExtDivider(),
+                      ExtSettingRow(
+                        label: s.dynamicPaletteLabel,
+                        hint: s.dynamicPaletteHint,
+                        trailing: Toggle(
+                          value: activeTheme.dynamicPaletteEnabled,
+                          onChanged: (v) => controller.updatePrefs(
+                            prefs.copyWith(dynamicPaletteOverride: v),
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _StepRow(
-                    label: '歌词字号',
-                    valueText: '${activeTheme.lyricsFontSize.round()} px',
-                    onMinus: () => controller.updatePrefs(
-                      prefs.copyWith(
-                        lyricsFontSizeOverride:
-                            (activeTheme.lyricsFontSize - 2).clamp(18.0, 56.0),
                       ),
-                    ),
-                    onPlus: () => controller.updatePrefs(
-                      prefs.copyWith(
-                        lyricsFontSizeOverride:
-                            (activeTheme.lyricsFontSize + 2).clamp(18.0, 56.0),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _StepRow(
-                    label: '歌词行距',
-                    valueText: activeTheme.lyricsLineHeight.toStringAsFixed(2),
-                    onMinus: () => controller.updatePrefs(
-                      prefs.copyWith(
-                        lyricsLineHeightOverride:
-                            (activeTheme.lyricsLineHeight - 0.08).clamp(1.1, 2.4),
-                      ),
-                    ),
-                    onPlus: () => controller.updatePrefs(
-                      prefs.copyWith(
-                        lyricsLineHeightOverride:
-                            (activeTheme.lyricsLineHeight + 0.08).clamp(1.1, 2.4),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _StepRow(
-                    label: '非当前行模糊',
-                    valueText: activeTheme.inactiveLyricsBlur.toStringAsFixed(1),
-                    onMinus: () => controller.updatePrefs(
-                      prefs.copyWith(
-                        inactiveLyricsBlurOverride:
-                            (activeTheme.inactiveLyricsBlur - 0.5).clamp(0.0, 4.0),
-                      ),
-                    ),
-                    onPlus: () => controller.updatePrefs(
-                      prefs.copyWith(
-                        inactiveLyricsBlurOverride:
-                            (activeTheme.inactiveLyricsBlur + 0.5).clamp(0.0, 4.0),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _StepRow(
-                    label: '封面圆角',
-                    valueText: '${activeTheme.coverRadius.round()} px',
-                    onMinus: () => controller.updatePrefs(
-                      prefs.copyWith(
-                        coverRadiusOverride:
-                            (activeTheme.coverRadius - 4).clamp(0.0, 48.0),
-                      ),
-                    ),
-                    onPlus: () => controller.updatePrefs(
-                      prefs.copyWith(
-                        coverRadiusOverride:
-                            (activeTheme.coverRadius + 4).clamp(0.0, 48.0),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  tx('独立歌词插件来源', 12, w: w600, c: P.muted),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _Btn(
-                        label: '跟随当前音源',
-                        accented: controller.app.lyricsSourceId.isEmpty,
-                        onTap: () => controller.app.setLyricsSourceId(''),
-                      ),
-                      for (final src in controller.app.lyricsCapablePlugins)
-                        _Btn(
-                          label: src.info.name,
-                          accented: controller.app.lyricsSourceId == src.id,
-                          onTap: () => controller.app.setLyricsSourceId(src.id),
+                      const ExtDivider(),
+                      ExtSettingRow(
+                        label: s.reducedBlurLabel,
+                        hint: s.reducedBlurHint,
+                        trailing: Toggle(
+                          value: prefs.reducedBlurMode,
+                          onChanged: (v) => controller.updatePrefs(
+                            prefs.copyWith(reducedBlurMode: v),
+                          ),
                         ),
+                      ),
                     ],
                   ),
-                ],
+                ),
+                ExtSectionCard(
+                  title: s.cardLyricsTitle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExtSettingRow(
+                        label: s.lyricsAlignLabel,
+                        trailing: Wrap(
+                          spacing: 6,
+                          children: [
+                            ExtActionChip(
+                              label: s.lyricsAlignLeft,
+                              active: currentAlign == ThemeLyricsAlign.left,
+                              onTap: () => controller.updatePrefs(
+                                prefs.copyWith(
+                                  lyricsAlignOverride: ThemeLyricsAlign.left,
+                                ),
+                              ),
+                            ),
+                            ExtActionChip(
+                              label: s.lyricsAlignCenter,
+                              active: currentAlign == ThemeLyricsAlign.center,
+                              onTap: () => controller.updatePrefs(
+                                prefs.copyWith(
+                                  lyricsAlignOverride: ThemeLyricsAlign.center,
+                                ),
+                              ),
+                            ),
+                            ExtActionChip(
+                              label: s.lyricsAlignRight,
+                              active: currentAlign == ThemeLyricsAlign.right,
+                              onTap: () => controller.updatePrefs(
+                                prefs.copyWith(
+                                  lyricsAlignOverride: ThemeLyricsAlign.right,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.lyricsFontSizeLabel,
+                        value:
+                            prefs.lyricsFontSizeOverride ??
+                            activeTheme.lyricsFontSize,
+                        spec: ExtConfig.lyricsFontSize,
+                        valueText:
+                            '${(prefs.lyricsFontSizeOverride ?? activeTheme.lyricsFontSize).round()} pt',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(lyricsFontSizeOverride: v),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.lyricsLineHeightLabel,
+                        value:
+                            prefs.lyricsLineHeightOverride ??
+                            activeTheme.lyricsLineHeight,
+                        spec: ExtConfig.lyricsLineHeight,
+                        valueText:
+                            (prefs.lyricsLineHeightOverride ??
+                                    activeTheme.lyricsLineHeight)
+                                .toStringAsFixed(2),
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(lyricsLineHeightOverride: v),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.inactiveLyricsBlurLabel,
+                        value:
+                            prefs.inactiveLyricsBlurOverride ??
+                            activeTheme.inactiveLyricsBlur,
+                        spec: ExtConfig.inactiveLyricsBlur,
+                        valueText:
+                            '${(prefs.inactiveLyricsBlurOverride ?? activeTheme.inactiveLyricsBlur).toStringAsFixed(1)} px',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(inactiveLyricsBlurOverride: v),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtSettingRow(
+                        label: s.compactTrackListLabel,
+                        trailing: Toggle(
+                          value: activeTheme.compactTrackList,
+                          onChanged: (v) => controller.updatePrefs(
+                            prefs.copyWith(compactTrackListOverride: v),
+                          ),
+                        ),
+                      ),
+                      if (_isDesktop) ...[
+                        const ExtDivider(),
+                        ExtSettingRow(
+                          label: s.showSidebarLabel,
+                          trailing: Toggle(
+                            value: activeTheme.showSidebar,
+                            onChanged: (v) => controller.updatePrefs(
+                              prefs.copyWith(showSidebarOverride: v),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 28),
+
+            // ─── Tier 2: Advanced Theme Packages (.ypmtheme) ───
+            ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: ExtConfig.settingsMaxWidth,
+              ),
+              child: ExtSectionCard(
+                title: s.appearanceAdvancedHeader,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 12),
+                    tx(s.builtinPresetsLabel, 13, w: w600, c: P.muted),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ExtActionChip(
+                          label: s.fontPresetCustom == 'Custom Font'
+                              ? 'Default'
+                              : '默认主题',
+                          active: activeId.isEmpty,
+                          onTap: () => controller.applyThemeById(''),
+                        ),
+                        ExtActionChip(
+                          label: 'Minimal Glass',
+                          active: activeId == BuiltinThemes.minimalGlassId,
+                          onTap: () => controller.applyThemeById(
+                            BuiltinThemes.minimalGlassId,
+                          ),
+                        ),
+                        ExtActionChip(
+                          label: 'Warm Paper',
+                          active: activeId == BuiltinThemes.warmPaperId,
+                          onTap: () => controller.applyThemeById(
+                            BuiltinThemes.warmPaperId,
+                          ),
+                        ),
+                        for (final id in controller.installedIds)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ExtActionChip(
+                                label: id,
+                                active: activeId == id,
+                                onTap: () => controller.applyThemeById(id),
+                              ),
+                              const SizedBox(width: 4),
+                              ExtActionChip(
+                                label: '×',
+                                danger: true,
+                                onTap: () =>
+                                    controller.removeInstalledTheme(id),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const ExtDivider(),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        ExtActionChip(
+                          label: s.importThemePackage,
+                          active: true,
+                          onTap: () async {
+                            final ok = await controller.importFromPicker();
+                            if (ok) {
+                              _flash(
+                                s.themeImportSuccess(
+                                  controller.activeManifest?.name ?? '',
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                        ExtActionChip(
+                          label: s.exportCurrentTheme,
+                          onTap: () async {
+                            try {
+                              final out = await controller.exportCurrentTheme(
+                                name: s.exportThemeDefaultName,
+                              );
+                              if (out != null) {
+                                _flash(s.themeExportSuccess(out));
+                              }
+                            } catch (e) {
+                              _flash(s.themeExportFailed('$e'));
+                            }
+                          },
+                        ),
+                        ExtActionChip(
+                          label: s.resetAllAppearance,
+                          danger: true,
+                          onTap: () => controller.resetToDefault(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
               ),
             ),
           ],
@@ -310,90 +691,22 @@ class ThemeSettingsSection extends StatelessWidget {
   }
 }
 
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
-    required this.title,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String title;
-  final bool value;
-  final ValueChanged<bool> onChanged;
+class _NoticeBanner extends StatelessWidget {
+  const _NoticeBanner({required this.text, required this.tint});
+  final String text;
+  final Color tint;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(child: tx(title, 13, w: w600, c: P.ink)),
-        Toggle(value: value, onChanged: onChanged),
-      ],
-    );
-  }
-}
-
-class _StepRow extends StatelessWidget {
-  const _StepRow({
-    required this.label,
-    required this.valueText,
-    required this.onMinus,
-    required this.onPlus,
-  });
-
-  final String label;
-  final String valueText;
-  final VoidCallback onMinus;
-  final VoidCallback onPlus;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(child: tx(label, 13, w: w600, c: P.ink)),
-        _Btn(label: '-', onTap: onMinus),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 60,
-          child: tx(valueText, 12, w: w600, c: P.muted, align: TextAlign.center, tnum: true),
-        ),
-        const SizedBox(width: 8),
-        _Btn(label: '+', onTap: onPlus),
-      ],
-    );
-  }
-}
-
-class _Btn extends StatelessWidget {
-  const _Btn({
-    required this.label,
-    required this.onTap,
-    this.accented = false,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final bool accented;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tap(
-      onTap: onTap,
-      builder: (_, h, p) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: squircle(
-          10,
-          color: accented
-              ? accent.withValues(alpha: p ? 0.78 : (h ? 0.9 : 1.0))
-              : (p ? P.hover : P.raised),
-        ),
-        child: tx(
-          label,
-          12,
-          w: w600,
-          c: accented ? (P.dark ? darkInk : white) : P.ink,
-          align: TextAlign.center,
-        ),
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: squircle(
+        12,
+        color: tint.withValues(alpha: 0.14),
+        side: BorderSide(color: tint.withValues(alpha: 0.4)),
       ),
+      child: tx(text, 12, w: w600, c: P.ink, lines: 3),
     );
   }
 }

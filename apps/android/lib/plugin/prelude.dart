@@ -432,6 +432,8 @@ g.host = Object.freeze({
   player: Object.freeze({
     current: () => later("player.current", {}).promise,
     lyrics: () => later("player.lyrics", {}).promise,
+    control: (action, arg) => later("player.control", { action: String(action || ""), arg }).promise,
+    queue: () => later("player.queue", {}).promise,
   }),
   ui: Object.freeze({
     toast: (text) => {
@@ -440,6 +442,13 @@ g.host = Object.freeze({
       sync("ui.toast", { text });
     },
     dialog: (options) => later("ui.dialog", { options: normalizeUiDialogOptions(options) }).promise,
+    registerHomeCards: (cards) => later("ui.homeCards", { cards: Array.isArray(cards) ? cards : [] }).promise,
+    registerMenuActions: (actions) => later("ui.menuActions", { actions: Array.isArray(actions) ? actions : [] }).promise,
+    setNowPlayingBanner: (banner) => later("ui.nowPlayingBanner", banner && typeof banner === "object" ? banner : {}).promise,
+  }),
+  theme: Object.freeze({
+    getTokens: () => later("theme.read", {}).promise,
+    setOverrides: (tokens) => later("theme.override", tokens && typeof tokens === "object" ? tokens : {}).promise,
   }),
   crypto: Object.freeze({
     md5: (text) => sync("md5", { text: String(text) }),

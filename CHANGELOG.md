@@ -2,6 +2,33 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.2.0-rc.1] — 2026-12-21（开机自启、设置重构与去硬编码、歌词抗锯齿、主题色修复、快捷外观定制与插件安全扩展平台）
+
+### 新增（Added）
+1. **Windows 桌面端开机自启动与静默托盘启动**：通过 `yesplaymusic/window` 写入/清理 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MusicPlayerNext`（无需管理员权限）；开启「启动时静默到托盘」后附加 `--minimized`，首帧保持隐藏并常驻托盘。
+2. **快捷外观定制（桌面 + Android 双端）**：
+   - 支持直接选择本地主页/界面背景图（PNG / JPG / WebP）并实时调节背景模糊度与压暗遮罩（受低功耗模式与后台暂停保护）。
+   - 支持直接切换界面字体与歌词字体（内置跨平台字体预设 + 导入本地 `.ttf`/`.otf` 动态注册）。
+   - 新增「精选主题色」色块与「跟随主题默认色」切换，以及一键导出当前外观为 `.ypmtheme` 主题包。
+   - 封面动态取色现已支持在未加载 `.ypmtheme` 时直接生效。
+3. **集中式配置与双语字典（零硬编码）**：在 `packages/ypm_extensions_core` 新增 `ExtConfig` 与 `ExtStrings`（`zh`/`en`），集中管理所有范围限制、默认端口、字体/配色预设与全部扩展界面文案。
+4. **可扩展且安全的插件平台**：
+   - 向后兼容扩展 `PluginManifest` / QuickJS 宿主 API：`player:control`、`player:queue`、`ui`（首页卡片 / 右键菜单项 / 播放页状态条）、`theme`（读取与受边界限制的样式微调）。
+   - 新增静态风险评估 `PluginPermissionAudit`（低 / 中 / 高风险评级，针对通配符 `*` 网络与本地进程权限给出红色告警）以及安装前风险审阅弹窗。
+   - 新增单插件运行时权限开关（含真正的 `allowNetwork` / `allowProcess` 运行时拦截）与一键「插件安全模式」（停用所有第三方插件而不删除数据）。
+
+### 修复与优化（Fixed & Changed）
+1. **修复歌词渲染锯齿**：`_LyricRow` 与手机端 `_PhoneLyricPeek` 在静止行（`scale ≈ 1.0`）跳过 `Transform.scale`，动画缩放期间启用 `filterQuality: FilterQuality.high`。
+2. **修复应用 `.ypmtheme` 后更改主题色无效**：新增 `userAccentColor` 与 `preferUserSwatch` 优先级逻辑，点击任意基础色块或精选色均可立即覆盖当前主题色。
+3. **重构设置页排版**：`ThemeSettingsSection` 与 `ConnectSettingsSection` 统一升级为上游同款双列 `squircle(24)` 卡片布局（窄屏与手机端自动回退单列），并将外观界面分层为「基础外观」与「进阶主题包（`.ypmtheme`）」。
+4. **修复桌面端托盘默认名称残留**：`flutter_window.h` / `flutter_window.cpp` 默认提示由 `YesPlayMusic` 更新为 `MusicPlayerNext`。
+
+### 版本与测试（Versions & Tests）
+- 版本号递增：桌面端 `3.1.1+7`，Android 端 `3.1.2+7`（发行 Tag：`v1.2.0-rc.1`，保持 `appVersion` `3.1.1`/`3.1.2` 不变以兼容 `v3.1` 社区插件）。
+- 自动化测试：`packages/ypm_extensions_core` **34/34 通过**，`apps/desktop` **22/22 通过**，`apps/android` **23/23 通过**，三端 `analyze` 均为 0 issues，零 `material.dart` 引入。
+
+---
+
 ## [v1.1.0-rc.3] — 2026-12-20（修复随机播放 Connect 接力异常及 7 项隐藏 Bug）
 
 ### 修复（Fixed）

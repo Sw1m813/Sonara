@@ -16,7 +16,10 @@ import 'pages/plugin_dialog_layer.dart';
 import 'pages/plugin_ui.dart';
 import 'pages/profile.dart';
 import 'pages/remote.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
+
 import 'extensions/connect_ui.dart';
+import 'extensions/ext_settings_widgets.dart';
 import 'pages/settings.dart';
 import 'pages/sign_in_dialog.dart';
 import 'pages/source_switcher.dart';
@@ -267,7 +270,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               left: 12,
               top: 12,
               child: Tap(
-                tip: '显示侧边栏 / 外观设置',
+                tip: ExtStrings.of(context.l10n.localeName).showSidebarTooltip,
                 onTap: () => app.themeEngine.updatePrefs(
                   app.themeEngine.prefs.copyWith(showSidebarOverride: true),
                 ),
@@ -305,6 +308,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       color: P.ground,
       child: Stack(
         children: [
+          const Positioned.fill(child: ThemeBackdropLayer()),
           Positioned.fill(
             child: AnimatedBuilder(
               animation: _npController,

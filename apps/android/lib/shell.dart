@@ -17,6 +17,7 @@ import 'pages/plugin_ui.dart';
 import 'pages/profile.dart';
 import 'pages/remote.dart';
 import 'extensions/connect_ui.dart';
+import 'extensions/ext_settings_widgets.dart';
 import 'pages/settings.dart';
 import 'pages/sign_in_dialog.dart';
 import 'pages/source_switcher.dart';
@@ -286,6 +287,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       color: P.ground,
       child: Stack(
         children: [
+          const Positioned.fill(child: ThemeBackdropLayer()),
           Positioned.fill(
             child: AnimatedBuilder(
               animation: _npController,
@@ -346,6 +348,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           color: P.ground,
           child: Stack(
             children: [
+              const Positioned.fill(child: ThemeBackdropLayer()),
               Positioned.fill(
                 child: Padding(
                   // Below the status bar, above the bars - or above the keyboard,

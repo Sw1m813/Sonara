@@ -115,9 +115,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
+  bool start_minimized = false;
+  for (const auto& arg : command_line_arguments) {
+    if (arg == "--minimized") {
+      start_minimized = true;
+      break;
+    }
+  }
+
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, start_minimized);
   // 界面按 1440 × 900 设计，最小尺寸见 FlutterWindow::MessageHandler。
   // Opens where it was last time, fitted to the monitors there are now
   // (window_frame.h); the window stays hidden until Flutter's first frame.

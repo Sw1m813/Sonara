@@ -20,7 +20,8 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  explicit FlutterWindow(const flutter::DartProject& project,
+                         bool start_minimized = false);
   virtual ~FlutterWindow();
 
  protected:
@@ -64,9 +65,10 @@ class FlutterWindow : public Win32Window {
   // Settings → "keep running after closing the window" (sent by Dart as
   // "prefs"). While on, a tray icon is shown and closing only hides the window.
   bool keep_running_ = true;
+  bool start_minimized_ = false;
   bool tray_added_ = false;
   MediaPlaybackState playback_state_;
-  std::wstring tray_tip_ = L"YesPlayMusic";
+  std::wstring tray_tip_ = L"MusicPlayerNext";
   std::wstring tray_show_label_ = L"Show window";
   std::wstring tray_quit_label_ = L"Quit";
   std::wstring tray_play_label_ = L"Play";

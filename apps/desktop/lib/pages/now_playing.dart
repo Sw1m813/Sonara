@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../cover_color.dart';
 import '../data.dart';
 import '../extensions/connect_ui.dart';
+import '../extensions/ext_settings_widgets.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../shell.dart';
@@ -135,6 +136,16 @@ class NowPlayingPage extends StatelessWidget {
                 child: Stack(children: [_TrackInfo(track: t)]),
               ),
             ),
+            if (app.pluginNowPlayingBanner != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 184,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: PluginNowPlayingBannerStrip(app: app),
+                ),
+              ),
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 260),
               // Fade the old out before fading the new in, so the two never overlap semi-transparently
@@ -976,7 +987,7 @@ class _LyricRow extends StatelessWidget {
               TextAlign.right => Alignment.topRight,
               _ => Alignment.topLeft,
             };
-            Widget lyric = Transform.scale(
+            Widget lyric = _crispScale(
               scale: km,
               alignment: scaleOrigin,
               child: CjkText(
@@ -1012,7 +1023,7 @@ class _LyricRow extends StatelessWidget {
                   left: 0,
                   right: 0,
                   top: mainHeight * km + 8,
-                  child: Transform.scale(
+                  child: _crispScale(
                     scale: ks,
                     alignment: Alignment.topLeft,
                     child: CjkText(
@@ -1031,6 +1042,22 @@ class _LyricRow extends StatelessWidget {
 }
 
 // ───────────── Queue / Similar songs ─────────────
+
+/// Avoids offscreen scaling artifacts on resting lyric lines (`scale ≈ 1.0`) and
+/// applies high-quality filtering while animating between sizes.
+Widget _crispScale({
+  required double scale,
+  required Alignment alignment,
+  required Widget child,
+}) {
+  if ((scale - 1.0).abs() <= 0.001) return child;
+  return Transform.scale(
+    scale: scale,
+    alignment: alignment,
+    filterQuality: FilterQuality.high,
+    child: child,
+  );
+}
 
 class _NpList extends StatelessWidget {
   const _NpList({

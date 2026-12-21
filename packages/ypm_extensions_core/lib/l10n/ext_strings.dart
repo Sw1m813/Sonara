@@ -1,0 +1,241 @@
+// Copyright (c) 2026 Sw1m813
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/// Centralized bilingual (`zh` / `en`) localized copy for all extension modules.
+/// Eliminates hardcoded Chinese strings across Connect, Theme Engine, Folder Library,
+/// Desktop Auto-Start, and Plugin Safety UI.
+class ExtStrings {
+  const ExtStrings._({required this.isZh});
+
+  final bool isZh;
+
+  static const ExtStrings zh = ExtStrings._(isZh: true);
+  static const ExtStrings en = ExtStrings._(isZh: false);
+
+  static ExtStrings of(String languageCode) =>
+      languageCode.toLowerCase().startsWith('zh') ? zh : en;
+
+  String _t(String z, String e) => isZh ? z : e;
+
+  // ───── Common Actions & Shell ─────
+  String get showSidebarTooltip => _t('显示侧边栏 / 外观设置', 'Show sidebar / Appearance');
+  String get actionPickFile => _t('选择文件', 'Choose file');
+  String get actionClear => _t('清除', 'Clear');
+  String get actionReset => _t('重置', 'Reset');
+  String get actionEnabled => _t('已开启', 'Enabled');
+  String get actionDisabled => _t('已关闭', 'Disabled');
+  String get actionRefresh => _t('刷新', 'Refresh');
+  String get actionCopy => _t('复制', 'Copy');
+  String get actionDelete => _t('删除', 'Delete');
+  String get actionPair => _t('配对', 'Pair');
+  String get actionCancel => _t('取消', 'Cancel');
+  String get actionClose => _t('关闭', 'Close');
+  String get actionConfirm => _t('确认', 'Confirm');
+  String get actionSave => _t('保存', 'Save');
+  String get actionNotSet => _t('未设置', 'Not set');
+
+  // ───── Windows Launch at Login ─────
+  String get autoStartTitle => _t('开机自启动', 'Launch at Login');
+  String get autoStartHint => _t(
+    '登录 Windows 后自动启动 MusicPlayerNext（无需管理员权限）',
+    'Automatically start MusicPlayerNext when signing into Windows',
+  );
+  String get autoStartMinimizedTitle => _t('启动时静默到托盘', 'Start Minimized to Tray');
+  String get autoStartMinimizedHint => _t(
+    '开机自启动时不弹出主窗口，仅常驻系统托盘',
+    'Keep the window hidden in the system tray when launched at login',
+  );
+  String get autoStartFailed => _t('无法更新开机自启动设置', 'Failed to update launch at login');
+
+  // ───── Appearance — Tier 1 (Quick & Easy) ─────
+  String get appearanceTitle => _t('外观与个性化', 'Appearance & Personalization');
+  String get appearanceSubtitle => _t(
+    '可直接自定义背景图、字体与主题色；需要深度定制播放器时，再使用下方的进阶主题包导入或导出。',
+    'Customize background image, fonts, and accent color directly. Use advanced theme packages below for full styling.',
+  );
+  String get appearanceQuickHeader => _t('基础外观', 'Quick Appearance');
+  String get appearanceAdvancedHeader => _t('进阶主题包（.ypmtheme）', 'Advanced Theme Packages (.ypmtheme)');
+
+  String get cardBackgroundTitle => _t('背景与质感', 'Background & Surface');
+  String get backgroundImageLabel => _t('主页与界面背景图', 'App Background Image');
+  String get backgroundImageHint => _t(
+    '支持本地 PNG / JPG / WebP 图片，自动适配窗口与手机屏幕',
+    'Supports local PNG / JPG / WebP images across desktop and mobile',
+  );
+  String get pickBackgroundImage => _t('选择图片', 'Choose Image');
+  String get clearBackgroundImage => _t('移除背景图', 'Clear');
+  String get backgroundBlurLabel => _t('背景模糊度', 'Background Blur');
+  String get backgroundDimLabel => _t('背景压暗遮罩', 'Background Dim');
+  String get glassBlurLabel => _t('毛玻璃模糊强度', 'Glass Blur');
+  String get glassOpacityLabel => _t('卡片不透明度', 'Surface Opacity');
+  String get radiusMdLabel => _t('控件圆角', 'Corner Radius');
+  String get coverRadiusLabel => _t('专辑封面圆角', 'Cover Radius');
+
+  String get cardAccentTitle => _t('主题色与明暗', 'Accent Color & Mode');
+  String get accentSwatchesLabel => _t('基础主题色', 'Base Swatches');
+  String get accentCustomLabel => _t('更多精选色', 'Curated Accents');
+  String get accentOverrideHint => _t(
+    '点击任意色块即可立即覆盖当前主题色',
+    'Select any color to immediately override the active theme accent',
+  );
+  String get followThemeAccent => _t('跟随主题默认色', 'Follow Theme Default');
+  String get dynamicPaletteLabel => _t('封面动态取色', 'Dynamic Cover Palette');
+  String get dynamicPaletteHint => _t(
+    '播放时自动提取专辑封面主色调作为界面点缀色',
+    'Extract dominant accent color from the playing track cover',
+  );
+  String get reducedBlurLabel => _t('低功耗模糊模式', 'Reduced Blur Mode');
+  String get reducedBlurHint => _t(
+    '关闭实时高斯模糊以降低 GPU 占用并延长续航',
+    'Disable real-time Gaussian blur to lower GPU usage',
+  );
+
+  String get cardFontsTitle => _t('字体设置', 'Fonts');
+  String get uiFontLabel => _t('界面字体', 'UI Font');
+  String get lyricsFontLabel => _t('歌词字体', 'Lyrics Font');
+  String get pickFontFile => _t('导入本地字体', 'Load .ttf/.otf');
+  String get resetFont => _t('恢复默认', 'Reset');
+  String get fontLoadFailed => _t('字体加载失败，请确认文件为有效的 .ttf 或 .otf', 'Failed to load font (.ttf/.otf)');
+  String fontLoadedToast(String name) => _t('已加载字体：$name', 'Loaded font: $name');
+  String get fontPresetCustom => _t('自定义字体', 'Custom Font');
+
+  String get cardLyricsTitle => _t('歌词与排版', 'Lyrics & Layout');
+  String get lyricsAlignLabel => _t('歌词对齐', 'Lyrics Alignment');
+  String get lyricsAlignLeft => _t('左对齐', 'Left');
+  String get lyricsAlignCenter => _t('居中', 'Center');
+  String get lyricsAlignRight => _t('右对齐', 'Right');
+  String get lyricsFontSizeLabel => _t('歌词字号', 'Lyrics Font Size');
+  String get lyricsLineHeightLabel => _t('歌词行高', 'Lyrics Line Height');
+  String get inactiveLyricsBlurLabel => _t('非当前行模糊', 'Inactive Lyrics Blur');
+  String get compactTrackListLabel => _t('紧凑歌单行距', 'Compact Track List');
+  String get showSidebarLabel => _t('显示左侧导航栏', 'Show Sidebar');
+
+  // ───── Appearance — Tier 2 (Advanced Theme Packages) ─────
+  String get safeModeBanner => _t(
+    '安全模式已激活：已回退至默认主题，确认安全后可重新选择主题。',
+    'Safe mode active: reverted to the default theme until you choose another.',
+  );
+  String contrastWarningPrefix(String detail) =>
+      _t('对比度警告：$detail', 'Contrast warning: $detail');
+  String get builtinPresetsLabel => _t('内置主题预设', 'Built-in Presets');
+  String get importThemePackage => _t('导入 .ypmtheme 主题包', 'Import .ypmtheme');
+  String get exportCurrentTheme => _t('导出当前外观为 .ypmtheme', 'Export as .ypmtheme');
+  String get resetAllAppearance => _t('恢复全部默认外观', 'Reset All Defaults');
+  String get themePackageActive => _t('当前使用', 'Active');
+  String themeImportSuccess(String name) => _t('已导入主题：$name', 'Imported theme: $name');
+  String themeImportFailed(String err) => _t('主题导入失败：$err', 'Theme import failed: $err');
+  String themeExportSuccess(String path) => _t('已导出主题包：$path', 'Exported theme to: $path');
+  String themeExportFailed(String err) => _t('主题导出失败：$err', 'Theme export failed: $err');
+  String get exportThemeDialogTitle => _t('导出主题包', 'Export Theme Package');
+  String get exportThemeDefaultName => _t('我的自定义外观', 'My Custom Look');
+
+  // ───── Connect Settings ─────
+  String get connectTitle => _t('跨设备 Connect', 'Cross-Device Connect');
+  String get connectSubtitle => _t(
+    '局域网自动发现与 Spotify Connect 式接力播放。首次配对输入一次 6 位 PIN 码后自动记住设备。',
+    'LAN auto-discovery and Spotify Connect-style handoff. Pair once with a 6-digit PIN to remember devices.',
+  );
+  String get connectStatusCardTitle => _t('服务与本机信息', 'Service & This Device');
+  String get connectEnableLabel => _t('启用 Connect 接力服务', 'Enable Connect Service');
+  String get connectEnableHint => _t(
+    '允许同局域网已配对设备控制与接力播放',
+    'Allow paired devices on the same LAN to control and hand off playback',
+  );
+  String get connectDeviceNameLabel => _t('本机设备名', 'Device Name');
+  String get connectPortLabel => _t('监听端口', 'Listen Port');
+  String get connectAutoDiscoverLabel => _t('局域网自动发现', 'LAN Auto-Discovery');
+  String get connectStatusRunning => _t('运行中', 'Running');
+  String get connectStatusStopped => _t('已停止', 'Stopped');
+  String get connectThisAddress => _t('本机地址', 'Local Address');
+  String get connectFingerprint => _t('证书指纹', 'Cert Fingerprint');
+  String get connectPairedCardTitle => _t('已记住的设备', 'Remembered Devices');
+  String get connectNearbyCardTitle => _t('局域网发现的设备', 'Nearby Devices');
+  String get connectEmptyPaired => _t('尚未配对任何设备', 'No paired devices yet');
+  String get connectEmptyNearby => _t(
+    '暂未发现其他在线设备，请确认两端处于同一局域网并已开启 Connect。',
+    'No nearby devices found yet. Ensure both devices are on the same LAN with Connect enabled.',
+  );
+  String get connectManualCardTitle => _t('手动添加设备', 'Manual Pair');
+  String get connectManualHint => _t(
+    '当路由器隔离 mDNS/UDP 广播时，可输入对方的 IP 地址与端口直接配对。',
+    'If your router blocks LAN broadcast, enter the peer IP and port directly.',
+  );
+  String get connectManualHostPlaceholder => _t('IP 或主机名，例如 192.168.1.20', 'IP or host, e.g. 192.168.1.20');
+  String get connectManualPortPlaceholder => _t('端口', 'Port');
+  String get connectManualConnectBtn => _t('发起配对', 'Pair Device');
+  String get connectPinTitle => _t('Connect 配对确认', 'Connect Pairing Request');
+  String connectPinBody(String peerName) => _t(
+    '设备「$peerName」请求配对，请在对方设备上输入此 6 位 PIN 码：',
+    'Device "$peerName" wants to pair. Enter this 6-digit PIN on the other device:',
+  );
+  String get connectInputPinPlaceholder => _t('输入 6 位数字 PIN', 'Enter 6-digit PIN');
+  String connectConnectingTo(String name) => _t('连接到「$name」', 'Connect to "$name"');
+  String get connectSwitchOutput => _t('切换至此设备播放', 'Transfer playback here');
+  String get connectStopRemote => _t('切回本机播放', 'Play on this device');
+  String connectActiveOn(String name) => _t('正在 $name 播放', 'Playing on $name');
+  String get connectForgetDevice => _t('移除设备', 'Forget');
+  String get connectCopyLogs => _t('复制诊断日志', 'Copy Diagnostics');
+  String get connectLogsCardTitle => _t('诊断与日志', 'Diagnostics & Logs');
+  String get connectCopiedToast => _t('已复制到剪贴板', 'Copied to clipboard');
+  String get connectSelfLoopbackBtn => _t('本机健康检查', 'Loopback Health Check');
+
+  // ───── Folder Library ─────
+  String get folderLibraryTitle => _t('本地文件夹音乐', 'Local Folder Music');
+  String get folderLibraryAdd => _t('添加文件夹', 'Add Folder');
+  String get folderLibraryRescan => _t('重新扫描', 'Rescan');
+  String get folderLibraryEmpty => _t(
+    '尚未添加任何本地音乐文件夹。点击「添加文件夹」开始扫描 FLAC / MP3 / M4A / OGG / WAV。',
+    'No local folders added yet. Click "Add Folder" to scan FLAC / MP3 / M4A / OGG / WAV.',
+  );
+  String folderLibraryTrackCount(int n) => _t('共 $n 首曲目', '$n tracks');
+  String get folderLibraryPlayAll => _t('播放全部', 'Play All');
+  String get folderLibrarySearchHint => _t('筛选本地曲目...', 'Filter local tracks...');
+  String get folderLibraryNoMatch => _t('没有匹配的曲目', 'No matching tracks');
+
+  // ───── Plugin Safety & Extended Permissions ─────
+  String get pluginSafeModeTitle => _t('插件安全模式', 'Plugin Safe Mode');
+  String get pluginSafeModeHint => _t(
+    '一键停用所有第三方插件与自定义插槽（不会删除插件或配置），用于排查异常或保障安全。',
+    'Temporarily disable all third-party plugins and custom slots without deleting data.',
+  );
+  String get pluginSafeModeActiveBadge => _t('安全模式已开启', 'Safe Mode ON');
+  String get pluginRiskLow => _t('低风险', 'Low Risk');
+  String get pluginRiskMedium => _t('中风险', 'Medium Risk');
+  String get pluginRiskHigh => _t('高风险', 'High Risk');
+  String get pluginRiskBannerWildcard => _t(
+    '高风险警告：该插件申请了通配符 (*) 网络权限，可访问任意外部域名，请仅在信任来源时安装。',
+    'High risk: this plugin requests wildcard (*) network access to any domain. Only install from trusted authors.',
+  );
+  String get pluginRiskBannerProcess => _t(
+    '高风险警告：该插件申请了本地进程执行权限，请务必保持谨慎并可在安装后随时关闭。',
+    'High risk: this plugin requests local process execution. Keep it disabled unless required and trusted.',
+  );
+  String get pluginPermRuntimeTitle => _t('运行时权限开关', 'Runtime Permissions');
+  String get pluginPermNetworkToggle => _t('允许网络请求', 'Allow Network');
+  String get pluginPermPlayerControl => _t('播放控制', 'Playback Control');
+  String get pluginPermPlayerControlDetail => _t(
+    '允许插件触发播放、暂停、切歌、跳转进度与音量调整',
+    'Allow plugin to trigger play, pause, skip, seek, and volume changes',
+  );
+  String get pluginPermPlayerQueue => _t('读取播放队列', 'Read Playback Queue');
+  String get pluginPermPlayerQueueDetail => _t(
+    '允许插件读取当前播放列表中的歌曲摘要信息',
+    'Allow plugin to inspect summary metadata of the current queue',
+  );
+  String get pluginPermUiSlots => _t('声明式界面插槽', 'Declarative UI Slots');
+  String get pluginPermUiSlotsDetail => _t(
+    '允许插件在首页卡片、播放页信息条或右键菜单中注入安全 JSON 项',
+    'Allow plugin to register safe JSON cards, banner text, or menu actions',
+  );
+  String get pluginPermThemeRead => _t('读取主题令牌', 'Read Theme Tokens');
+  String get pluginPermThemeReadDetail => _t(
+    '允许插件读取当前深浅模式、主色调与基础字号设置',
+    'Allow plugin to read current theme mode, accent color, and base sizing',
+  );
+  String get pluginPermThemeOverride => _t('主题样式微调', 'Theme Token Overrides');
+  String get pluginPermThemeOverrideDetail => _t(
+    '允许插件提交受边界限制的主题色/圆角/毛玻璃微调参数',
+    'Allow plugin to submit clamped accent, radius, or blur overrides',
+  );
+  String get pluginHomeCardsTitle => _t('插件扩展卡片', 'Plugin Widgets');
+}

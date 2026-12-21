@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import '../cover_color.dart';
 import '../data.dart';
 import '../extensions/folder_library.dart';
+import '../extensions/ext_settings_widgets.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../music/models.dart' as m;
@@ -103,22 +104,30 @@ class LibraryPage extends StatelessWidget {
       children: [
         Positioned.fill(
           top: _headerHeight,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 280),
-            switchInCurve: Curves.easeOutCubic,
-            transitionBuilder: (c, a) => FadeTransition(
-              opacity: a,
-              child: SlideTransition(
-                position: Tween(
-                  begin: const Offset(0, 0.015),
-                  end: Offset.zero,
-                ).animate(a),
-                child: c,
+          child: Column(
+            children: [
+              if (app.pluginHomeCards.isNotEmpty)
+                PluginHomeCardsStrip(app: app),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 280),
+                  switchInCurve: Curves.easeOutCubic,
+                  transitionBuilder: (c, a) => FadeTransition(
+                    opacity: a,
+                    child: SlideTransition(
+                      position: Tween(
+                        begin: const Offset(0, 0.015),
+                        end: Offset.zero,
+                      ).animate(a),
+                      child: c,
+                    ),
+                  ),
+                  layoutBuilder: (cur, prev) =>
+                      Stack(fit: StackFit.expand, children: [...prev, ?cur]),
+                  child: KeyedSubtree(key: ValueKey(tab), child: body),
+                ),
               ),
-            ),
-            layoutBuilder: (cur, prev) =>
-                Stack(fit: StackFit.expand, children: [...prev, ?cur]),
-            child: KeyedSubtree(key: ValueKey(tab), child: body),
+            ],
           ),
         ),
         _LibraryHeader(active: tab, right: right),

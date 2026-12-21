@@ -6,29 +6,35 @@
 
 | App | File Path | Module | Reason | Added In Phase |
 | :--- | :--- | :--- | :--- | :--- |
-| desktop | `apps/desktop/pubspec.yaml` | core / theme | 添加 `ypm_extensions_core` 本地路径依赖、注册 `assets/themes/` 并递增至 `3.1.1+6` | Phase 0 / 4 / RC2–RC3 / v1.1 |
+| desktop | `apps/desktop/pubspec.yaml` | core / theme | 添加 `ypm_extensions_core` 本地路径依赖、注册 `assets/themes/` 并递增至 `3.1.1+7` | Phase 0 / 4 / RC2–RC3 / v1.1 / v1.2 |
 | desktop | `apps/desktop/pubspec.lock` | core | 锁定 Flutter 3.50.1 与 `ypm_extensions_core` 依赖 | Phase 0 |
 | desktop | `apps/desktop/lib/main.dart` | core / theme / perf | 启动时调用 `state.initExtensions()`，监听 `themeRevision` 原地重建树，限制 `imageCache`（120 / 120MB），接入 `AppLifecycleListener` 后台冻结模糊与低功耗发现 | Phase 2–4 / v1.1 |
-| desktop | `apps/desktop/lib/state.dart` | isolation / connect / theme / plugin | 隔离目录；`playList(preserveOrder)`；遥控模式下转发播放/切歌/随机/循环快捷键至远端；`followedArtists` / `expiresAt` / 独立歌词源 | Phase 2–4 / v1.1 / RC2–RC3 |
-| desktop | `apps/desktop/lib/theme.dart` | theme / perf | 新增 `ActiveThemeStyle activeTheme`、`tsLyrics(...)`、`uiFontFamily`、`glassOpacity` 及 `appRenderPaused` 后台暂停标志 | Phase 4 / v1.1 |
-| desktop | `apps/desktop/lib/music/models.dart` | plugin | 为 `AudioStream` 增量添加 `expiresAt` 解析与 `isExpiredAt()` | v1.1 |
-| desktop | `apps/desktop/lib/music/source.dart` | plugin | 新增 `Op.followedArtists` 与 `Source.followedArtists()` 默认签名 | v1.1 |
-| desktop | `apps/desktop/lib/plugin/plugin_source.dart` | plugin | 向后兼容注册 `Op.followedArtists` 并支持 `{artists, more}` 与裸 `List` 响应 | v1.1 |
-| desktop | `apps/desktop/lib/pages/library.dart` | library | 本地音源下新增「文件夹」标签页并接入 `FolderLibraryBody` | v1.1 |
-| desktop | `apps/desktop/lib/updater.dart` | updater | 指向 `Sw1m813/music-player-next`，新增 `forkReleaseTag = 'v1.1.0-rc.3'` 与预发布标签比较 | v1.1 / RC2–RC3 |
-| desktop | `apps/desktop/windows/runner/main.cpp` | isolation / ux | 更新 `AppUserModelId` / 标题为 `MusicPlayerNext`，新增具名互斥量与 `SetPropW`/`EnumWindows` 单实例窗口唤醒 | v1.1 |
+| desktop | `apps/desktop/lib/state.dart` | isolation / connect / theme / plugin | 隔离目录；`playList(preserveOrder)`；遥控转发；`followedArtists` / `expiresAt`；Windows 自启状态；主题色覆盖优先级；插件安全模式、运行时权限策略与声明式插槽 | Phase 2–4 / v1.1 / v1.2 |
+| desktop | `apps/desktop/lib/theme.dart` | theme / perf | 新增 `ActiveThemeStyle activeTheme`、`tsLyrics(...)`、`uiFontFamily`、`glassOpacity`、`userAccentColor`、`preferUserSwatch`、背景图模糊/压暗与 `appRenderPaused` | Phase 4 / v1.1 / v1.2 |
+| desktop | `apps/desktop/lib/plugin/manifest.dart` | plugin | 向后兼容扩展 `player:control`/`queue`、`ui`、`theme` 权限与 `securityAudit` 风险评级 | v1.2 |
+| desktop | `apps/desktop/lib/plugin/prelude.dart` | plugin | 增量暴露 `host.player.control/queue`、`host.ui` 声明式插槽与 `host.theme` 桥接 API | v1.2 |
+| desktop | `apps/desktop/lib/plugin/runtime.dart` | plugin | 新增扩展权限校验与运行时 `allowNetwork` 拦截开关 | v1.2 |
+| desktop | `apps/desktop/lib/plugin/plugin_source.dart` | plugin | 向后兼容注册 `Op.followedArtists` 并支持 `denyNetwork` 运行时网络拦截 | v1.1 / v1.2 |
+| desktop | `apps/desktop/lib/menus.dart` | plugin | 在 `trackMenu` 追加授权插件的声明式 `pluginMenuActions` | v1.2 |
+| desktop | `apps/desktop/lib/pages/plugin_install.dart` | plugin | 安装前风险评级徽章、通配符网络/进程红色告警与新权限说明 | v1.2 |
+| desktop | `apps/desktop/lib/pages/plugin_settings.dart` | plugin | 风险徽章与单插件运行时权限开关（网络/进程/播放/UI/主题） | v1.2 |
+| desktop | `apps/desktop/lib/pages/library.dart` | library / plugin | 本地音源「文件夹」标签页与 `PluginHomeCardsStrip` | v1.1 / v1.2 |
+| desktop | `apps/desktop/lib/updater.dart` | updater | 指向 `Sw1m813/music-player-next`，新增 `forkReleaseTag = 'v1.2.0-rc.1'` 与预发布标签比较 | v1.1 / v1.2 |
+| desktop | `apps/desktop/windows/runner/main.cpp` | isolation / ux | `MusicPlayerNext` 单实例唤醒与 `--minimized` 启动参数解析 | v1.1 / v1.2 |
+| desktop | `apps/desktop/windows/runner/flutter_window.h` | startup / brand | 新增 `start_minimized_` 构造参数并将默认托盘提示改为 `MusicPlayerNext` | v1.2 |
+| desktop | `apps/desktop/windows/runner/flutter_window.cpp` | startup / brand | 新增 `getAutoStart`/`setAutoStart` 注册表接口与 `--minimized` 首帧静默托盘启动 | v1.2 |
 | desktop | `apps/desktop/windows/runner/notifications.cpp` | isolation | 对齐 `kAppUserModelId = L"Sw1m813.MusicPlayerNext"` | v1.1 |
 | desktop | `apps/desktop/windows/runner/window_frame.cpp` | isolation | 将 `window.json` 隔离至 `%APPDATA%\MusicPlayerNext\window.json` | v1.1 |
 | desktop | `apps/desktop/macos/Runner/Info.plist` | macos | 新增 `NSLocalNetworkUsageDescription` 与 `NSBonjourServices` (`_ypmconnect._tcp`) | v1.1 |
 | desktop | `apps/desktop/macos/Runner/Release.entitlements` | macos | 启用 `com.apple.security.network.server` | v1.1 |
 | desktop | `apps/desktop/macos/Runner/Configs/AppInfo.xcconfig` | macos | 更新 `PRODUCT_NAME` 与 `PRODUCT_BUNDLE_IDENTIFIER` (`com.sw1m813.musicplayernext`) | v1.1 |
-| desktop | `apps/desktop/lib/shell.dart` | connect / theme | `MiniPlayer` 增加 `ConnectGlyph`、`ConnectActiveBanner` 浮动条、远端接管控制及 `_Seg` 毛玻璃/圆角令牌 | Phase 2 / 4 / RC2 / v1.1-rc.2 |
-| desktop | `apps/desktop/lib/pages/settings.dart` | connect / theme / brand | 新增 `SettingsTab.appearance`/`connect`；标题与文档链接切换至 `MusicPlayerNext` / `Sw1m813/music-player-next` | Phase 2 / 4 / v1.1-rc.2 |
-| desktop | `apps/desktop/lib/pages/now_playing.dart` | theme / perf / connect | 接入主题样式令牌与 `appRenderPaused` 模糊保护；远端队列/进度/随机/循环接管及 Connect 按钮 | Phase 4 / RC1 / v1.1 / RC2–RC3 |
+| desktop | `apps/desktop/lib/shell.dart` | connect / theme | 集成 `ThemeBackdropLayer`、双语侧边栏提示、`ConnectGlyph`、`ConnectActiveBanner` 与 `_Seg` 毛玻璃/圆角令牌 | Phase 2 / 4 / v1.1 / v1.2 |
+| desktop | `apps/desktop/lib/pages/settings.dart` | connect / theme / startup / plugin | 新增 Windows 开机自启/静默托盘开关、`SettingsTab.appearance`/`connect`、插件安全模式卡片与品牌链接更新 | Phase 2 / 4 / v1.1 / v1.2 |
+| desktop | `apps/desktop/lib/pages/now_playing.dart` | theme / perf / connect / plugin | `_crispScale` 高质量抗锯齿歌词渲染、`PluginNowPlayingBannerStrip`、远端队列/控制与 Connect 按钮 | Phase 4 / RC1 / v1.1 / v1.2 |
 | desktop | `apps/desktop/lib/pages/lyrics_geometry.dart` | theme | `LyricsGeometrySpec` 纳入 `lineHeight`/`fontFamily` 缓存键并使用 `tsLyrics` 测量主歌词行，修复行距/字体切换重叠 | RC1 |
 | desktop | `apps/desktop/windows/packaging/installer.iss` | packaging | 独立 `AppId`/`AppUserModelId` 共存安装器、自动检测原地覆盖升级、自动添加/卸载防火墙规则（`profile=any`，TCP 37421 / UDP 37422 / UDP 5353） | RC1 / RC2 / RC3 |
 | desktop | `apps/desktop/lib/pages/playlist.dart` | theme | 接入 `activeTheme.compactTrackList` 紧凑歌曲列表行高 | Phase 4 |
-| android | `apps/android/pubspec.yaml` | core / connect / theme | 添加 `ypm_extensions_core` 本地依赖、`mobile_scanner ^7.5.1`、注册 `assets/themes/` 并递增至 `3.1.2+6` | Phase 0 / 2 / 4 / RC2 / v1.1 |
+| android | `apps/android/pubspec.yaml` | core / connect / theme | 添加 `ypm_extensions_core` 本地依赖、`mobile_scanner ^7.5.1`、注册 `assets/themes/` 并递增至 `3.1.2+7` | Phase 0 / 2 / 4 / v1.1 / v1.2 |
 | android | `apps/android/pubspec.lock` | core / connect | 锁定 Flutter 3.50.1、`ypm_extensions_core` 与 `mobile_scanner` | Phase 0 / 2 |
 | android | `apps/android/lib/l10n/app_localizations.dart` | l10n | 由 Flutter 3.50.1 `flutter pub get` 自动重新生成 | Phase 0 |
 | android | `apps/android/android/app/build.gradle.kts` | isolation | 将 `applicationId` 改为 `com.sw1m813.musicplayernext` 实现与原版 JMusic 共存安装 | Phase 2 |
@@ -39,15 +45,19 @@
 | android | `apps/android/android/app/src/main/kotlin/com/yesplaymusic/yesplaymusic/PlaybackService.kt` | connect | 新增 `VolumeProvider` 远端音量模式，并增加 `remoteVolumeEnabled` 回调守卫防止切回本机后误调远端音量 | Phase 3 / v1.1-rc.2 |
 | android | `apps/android/lib/analytics.dart` | brand | 将事件标题 `dt` 由 `YesPlayMusic` 更新为 `MusicPlayerNext` | v1.1-rc.2 |
 | android | `apps/android/lib/main.dart` | core / theme / perf | 启动时调用 `state.initExtensions()`，监听 `themeRevision` 原地重建树，限制 `imageCache`（80 / 80MB），接入 `AppLifecycleListener` 后台冻结模糊与低功耗发现 | Phase 2–4 / v1.1 |
-| android | `apps/android/lib/state.dart` | isolation / connect / theme / plugin | 隔离目录；默认暗色；`playList(preserveOrder)`；遥控模式下转发播放/切歌/随机/循环快捷键；`followedArtists` / `expiresAt` / 独立歌词源 | Phase 2–4 / v1.1 / RC2–RC3 |
-| android | `apps/android/lib/theme.dart` | theme / perf | 同桌面端：默认 `Palette.darkPalette`；新增 `ActiveThemeStyle`、`tsLyrics(...)`、`uiFontFamily`、`glassOpacity` 及 `appRenderPaused` | Phase 4 / v1.1 / RC2 |
-| android | `apps/android/lib/music/models.dart` | plugin | 同桌面端：为 `AudioStream` 增量添加 `expiresAt` 解析与 `isExpiredAt()` | v1.1 |
-| android | `apps/android/lib/music/source.dart` | plugin | 同桌面端：新增 `Op.followedArtists` 与 `Source.followedArtists()` | v1.1 |
-| android | `apps/android/lib/plugin/plugin_source.dart` | plugin | 同桌面端：向后兼容注册 `Op.followedArtists` 并支持 `{artists, more}` 与裸 `List` 响应 | v1.1 |
-| android | `apps/android/lib/pages/library.dart` | library | 同桌面端：本地音源下新增「文件夹」标签页并接入 `FolderLibraryBody` | v1.1 |
-| android | `apps/android/lib/updater.dart` | updater | 指向 `Sw1m813/music-player-next`，支持预发布比较、流式下载 APK 至 `cacheDir/updates/update.apk`、调起安装与按版本跳过 | v1.1 |
-| android | `apps/android/lib/shell.dart` | connect / theme | 在底部集成 `ConnectActiveBanner`、迷你栏远端播放接管、毛玻璃模糊与 `radiusMd` 圆角令牌 | Phase 2 / RC2 / v1.1-rc.2 |
-| android | `apps/android/lib/pages/settings.dart` | connect / theme / updater / brand | 新增外观/Connect/应用内更新 UI；清理 `JMusic` 标题与官网/仓库链接并指向 `Sw1m813/music-player-next` | Phase 2 / 4 / v1.1 / RC2 |
-| android | `apps/android/lib/pages/now_playing.dart` | theme / perf / connect | 手机/平板主题对齐、远端队列抽屉同步、远端随机/循环/进度/控制/音量与 Connect 按钮 | Phase 4 / RC1 / v1.1 / RC2–RC3 |
+| android | `apps/android/lib/state.dart` | isolation / connect / theme / plugin | 隔离目录；默认暗色；主题色覆盖优先级；插件安全模式、运行时权限策略与声明式插槽 | Phase 2–4 / v1.1 / v1.2 |
+| android | `apps/android/lib/theme.dart` | theme / perf | 同桌面端：默认 `Palette.darkPalette`；新增 `userAccentColor`、`preferUserSwatch`、背景图模糊/压暗与 `appRenderPaused` | Phase 4 / v1.1 / v1.2 |
+| android | `apps/android/lib/plugin/manifest.dart` | plugin | 同桌面端：向后兼容扩展 `player`/`ui`/`theme` 权限与 `securityAudit` | v1.2 |
+| android | `apps/android/lib/plugin/prelude.dart` | plugin | 同桌面端：增量暴露 `host.player.control/queue`、`host.ui`、`host.theme` | v1.2 |
+| android | `apps/android/lib/plugin/runtime.dart` | plugin | 同桌面端：扩展权限校验与运行时 `allowNetwork` 拦截 | v1.2 |
+| android | `apps/android/lib/plugin/plugin_source.dart` | plugin | 同桌面端：向后兼容 `Op.followedArtists` 与 `denyNetwork` | v1.1 / v1.2 |
+| android | `apps/android/lib/menus.dart` | plugin | 同桌面端：`trackMenu` 追加声明式 `pluginMenuActions` | v1.2 |
+| android | `apps/android/lib/pages/plugin_install.dart` | plugin | 同桌面端：风险徽章、通配符网络/进程告警与新权限说明 | v1.2 |
+| android | `apps/android/lib/pages/plugin_settings.dart` | plugin | 同桌面端：风险徽章与运行时权限开关 | v1.2 |
+| android | `apps/android/lib/pages/library.dart` | library / plugin | 同桌面端：本地音源「文件夹」标签页与 `PluginHomeCardsStrip` | v1.1 / v1.2 |
+| android | `apps/android/lib/updater.dart` | updater | 指向 `Sw1m813/music-player-next`，递增至 `forkReleaseTag = 'v1.2.0-rc.1'` | v1.1 / v1.2 |
+| android | `apps/android/lib/shell.dart` | connect / theme | 集成 `ThemeBackdropLayer`、`ConnectActiveBanner`、迷你栏远端接管与毛玻璃令牌 | Phase 2 / RC2 / v1.2 |
+| android | `apps/android/lib/pages/settings.dart` | connect / theme / updater / plugin | 外观/Connect/应用内更新 UI、插件安全模式卡片与品牌链接更新 | Phase 2 / 4 / v1.1 / v1.2 |
+| android | `apps/android/lib/pages/now_playing.dart` | theme / perf / connect / plugin | `_crispScale` 高质量抗锯齿歌词渲染（含 `_PhoneLyricPeek`）、`PluginNowPlayingBannerStrip`、远端控制与 Connect 按钮 | Phase 4 / v1.1 / v1.2 |
 | android | `apps/android/lib/pages/lyrics_geometry.dart` | theme | 同桌面端：`LyricsGeometrySpec` 纳入 `lineHeight`/`fontFamily` 缓存键并使用 `tsLyrics` 测量主歌词行 | RC1 |
 | android | `apps/android/lib/pages/playlist.dart` | theme | 接入 `activeTheme.compactTrackList` 紧凑歌曲列表行高 | Phase 4 |

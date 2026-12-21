@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -756,9 +756,20 @@ class AppState extends ChangeNotifier {
       'signInPrompt' => _signInPrompted(plugin, args),
       'player.current' => _playerAsk(plugin, 'state'),
       'player.lyrics' => _playerAsk(plugin, 'lyrics'),
+      'player.control' => _playerControlAsk(plugin, args),
+      'player.queue' => _playerQueueAsk(plugin),
       'cache.invalidate' => _pluginCacheInvalidate(plugin, args),
       'ui.toast' => Future.value(_pluginToast(plugin, args)),
       'ui.dialog' => _pluginDialog(plugin, args),
+      'ui.homeCards' => Future.value(_pluginRegisterHomeCards(plugin, args)),
+      'ui.menuActions' => Future.value(
+        _pluginRegisterMenuActions(plugin, args),
+      ),
+      'ui.nowPlayingBanner' => Future.value(
+        _pluginSetNowPlayingBanner(plugin, args),
+      ),
+      'theme.read' => Future.value(_pluginThemeRead(plugin)),
+      'theme.override' => _pluginThemeOverride(plugin, args),
       _ => throw StateError('$op is not available'),
     };
     // Plugins follow the app UI language (host.language(), host.t() and plugin error messages)
@@ -777,16 +788,22 @@ class AppState extends ChangeNotifier {
     final failed = <String, String>{};
     final failedDetails = <String, String>{};
     final skipped = <String, PluginManifest>{};
-    final list = await startPlugins(
-      pluginsDir(),
-      dataRoot: p.join(supportDir(), 'plugin-data'),
-      allowPrograms: allowPrograms,
-      disabled: _disabledIds,
-      skipped: skipped,
-      failed: failed,
-      failedDetails: failedDetails,
-      onLog: _pluginConsole,
-    );
+    final list = pluginSafeMode
+        ? <PluginSource>[]
+        : await startPlugins(
+            pluginsDir(),
+            dataRoot: p.join(supportDir(), 'plugin-data'),
+            allowPrograms: allowPrograms,
+            denyNetwork: {
+              for (final e in pluginPermissionPolicies.entries)
+                if (!e.value.allowNetwork) e.key,
+            },
+            disabled: _disabledIds,
+            skipped: skipped,
+            failed: failed,
+            failedDetails: failedDetails,
+            onLog: _pluginConsole,
+          );
     for (final s in list.toList()) {
       s.onStopped = _pluginStopped;
       try {
@@ -918,6 +935,263 @@ class AppState extends ChangeNotifier {
     if (s.id != old.id) accounts.remove(old.id);
     notifyListeners();
     if (s.can(Op.account)) _refreshAccount(s);
+  }
+
+  /// One-click safe mode suspending all third-party plugins & custom slots without deleting data.
+  bool get pluginSafeMode => _prefs()['pluginSafeMode'] == true;
+
+  Future<void> setPluginSafeMode(bool on) async {
+    _savePrefs({'pluginSafeMode': on});
+    if (on) {
+      _pluginHomeCardsByPlugin.clear();
+      _pluginMenuActionsByPlugin.clear();
+      _pluginNowPlayingBanner = null;
+      if (_sourceId != 'local') setSource('local');
+    }
+    await loadPlugins();
+    notifyListeners();
+  }
+
+  /// Per-plugin user-controlled runtime permission toggles.
+  Map<String, PluginPermissionPolicy> get pluginPermissionPolicies {
+    final raw = _prefs()['pluginPermissionPolicies'];
+    if (raw is! Map) return const {};
+    final allowedProc = allowPrograms;
+    return {
+      for (final e in raw.entries)
+        if (e.value is Map)
+          '${e.key}': PluginPermissionPolicy.fromJson(
+            (e.value as Map).cast<String, Object?>(),
+            defaultAllowProcess: allowedProc.contains('${e.key}'),
+          ),
+    };
+  }
+
+  PluginPermissionPolicy policyForPlugin(String id) {
+    final saved = pluginPermissionPolicies[id];
+    if (saved != null) return saved;
+    return PluginPermissionPolicy(allowProcess: allowPrograms.contains(id));
+  }
+
+  Future<void> setPluginPermissionPolicy(
+    String id,
+    PluginPermissionPolicy policy,
+  ) async {
+    final prev = policyForPlugin(id);
+    final all = Map<String, Object?>.from(
+      (_prefs()['pluginPermissionPolicies'] as Map?)?.cast<String, Object?>() ??
+          const {},
+    );
+    all[id] = policy.toJson();
+    final procs = allowPrograms;
+    final procChanged = policy.allowProcess != procs.contains(id);
+    final netChanged = policy.allowNetwork != prev.allowNetwork;
+    if (policy.allowProcess) {
+      procs.add(id);
+    } else {
+      procs.remove(id);
+    }
+    _savePrefs({
+      'pluginPermissionPolicies': all,
+      if (procChanged) 'allowPrograms': procs.toList()..sort(),
+    });
+    if (!policy.allowUi) {
+      _pluginHomeCardsByPlugin.remove(id);
+      _pluginMenuActionsByPlugin.remove(id);
+      if (_pluginNowPlayingBanner?.pluginId == id) {
+        _pluginNowPlayingBanner = null;
+      }
+    }
+    if (procChanged || netChanged) {
+      await loadPlugins();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  final Map<String, List<PluginHomeCard>> _pluginHomeCardsByPlugin = {};
+  final Map<String, List<PluginMenuAction>> _pluginMenuActionsByPlugin = {};
+  PluginNowPlayingBanner? _pluginNowPlayingBanner;
+
+  List<PluginHomeCard> get pluginHomeCards => [
+    for (final list in _pluginHomeCardsByPlugin.values) ...list,
+  ];
+
+  List<PluginMenuAction> get pluginMenuActions => [
+    for (final list in _pluginMenuActionsByPlugin.values) ...list,
+  ];
+
+  PluginNowPlayingBanner? get pluginNowPlayingBanner => _pluginNowPlayingBanner;
+
+  Future<void> triggerPluginExtensionAction(
+    String pluginId,
+    String actionId, [
+    Map<String, Object?> payload = const {},
+  ]) async {
+    if (pluginSafeMode) return;
+    final p = plugins.where((s) => s.id == pluginId).firstOrNull;
+    if (p == null) return;
+    try {
+      await p.invoke('onExtensionAction', {
+        'actionId': actionId,
+        'payload': payload,
+      });
+    } catch (_) {}
+  }
+
+  Future<Object?> _playerControlAsk(
+    PluginSource plugin,
+    Map<String, Object?> args,
+  ) async {
+    if (pluginSafeMode ||
+        !plugin.manifest.player.contains('control') ||
+        !policyForPlugin(plugin.id).allowPlayerControl) {
+      throw StateError('missing player:control permission');
+    }
+    final action = '${args['action'] ?? ''}';
+    final arg = args['arg'];
+    switch (action) {
+      case 'play':
+        play();
+      case 'pause':
+        pause();
+      case 'toggle':
+        togglePlay();
+      case 'next':
+        next();
+      case 'prev':
+        prev();
+      case 'seek':
+        if (arg is num) seekTo(arg.toDouble());
+      case 'volume':
+        if (arg is num) setVolume(arg.toDouble());
+      default:
+        throw StateError('unsupported player control action "$action"');
+    }
+    return {'ok': true};
+  }
+
+  Future<Object?> _playerQueueAsk(PluginSource plugin) async {
+    if (pluginSafeMode ||
+        !plugin.manifest.player.contains('queue') ||
+        !policyForPlugin(plugin.id).allowPlayerQueue) {
+      throw StateError('missing player:queue permission');
+    }
+    return {
+      'index': index,
+      'items': [
+        for (final t in queue.take(100))
+          {'id': t.key, 'title': t.title, 'artist': t.artist},
+      ],
+    };
+  }
+
+  Object? _pluginRegisterHomeCards(
+    PluginSource plugin,
+    Map<String, Object?> args,
+  ) {
+    if (pluginSafeMode ||
+        !plugin.manifest.ui.contains('homeWidget') ||
+        !policyForPlugin(plugin.id).allowUi) {
+      throw StateError('missing ui:homeWidget permission');
+    }
+    final raw = args['cards'];
+    final list = <PluginHomeCard>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (list.length >= ExtConfig.maxHomeCardsPerPlugin) break;
+        if (item is Map) {
+          final parsed = PluginHomeCard.fromJson(
+            plugin.id,
+            item.cast<String, Object?>(),
+          );
+          if (parsed != null) list.add(parsed);
+        }
+      }
+    }
+    if (list.isEmpty) {
+      _pluginHomeCardsByPlugin.remove(plugin.id);
+    } else {
+      _pluginHomeCardsByPlugin[plugin.id] = list;
+    }
+    notifyListeners();
+    return {'count': list.length};
+  }
+
+  Object? _pluginRegisterMenuActions(
+    PluginSource plugin,
+    Map<String, Object?> args,
+  ) {
+    if (pluginSafeMode ||
+        !plugin.manifest.ui.contains('contextMenu') ||
+        !policyForPlugin(plugin.id).allowUi) {
+      throw StateError('missing ui:contextMenu permission');
+    }
+    final raw = args['actions'];
+    final list = <PluginMenuAction>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (list.length >= ExtConfig.maxMenuActionsPerPlugin) break;
+        if (item is Map) {
+          final parsed = PluginMenuAction.fromJson(
+            plugin.id,
+            item.cast<String, Object?>(),
+          );
+          if (parsed != null) list.add(parsed);
+        }
+      }
+    }
+    if (list.isEmpty) {
+      _pluginMenuActionsByPlugin.remove(plugin.id);
+    } else {
+      _pluginMenuActionsByPlugin[plugin.id] = list;
+    }
+    notifyListeners();
+    return {'count': list.length};
+  }
+
+  Object? _pluginSetNowPlayingBanner(
+    PluginSource plugin,
+    Map<String, Object?> args,
+  ) {
+    if (pluginSafeMode ||
+        !plugin.manifest.ui.contains('nowPlayingBanner') ||
+        !policyForPlugin(plugin.id).allowUi) {
+      throw StateError('missing ui:nowPlayingBanner permission');
+    }
+    final parsed = PluginNowPlayingBanner.fromJson(plugin.id, args);
+    _pluginNowPlayingBanner = parsed;
+    notifyListeners();
+    return {'ok': true};
+  }
+
+  Object? _pluginThemeRead(PluginSource plugin) {
+    if (pluginSafeMode ||
+        !plugin.manifest.theme.contains('read') ||
+        !policyForPlugin(plugin.id).allowThemeRead) {
+      throw StateError('missing theme:read permission');
+    }
+    return {
+      'isDark': isDark,
+      'accentArgb': accent.toARGB32(),
+      'lyricsFontSize': activeTheme.lyricsFontSize,
+      'radiusMd': activeTheme.radiusMd,
+      'glassBlur': activeTheme.glassBlur,
+      'glassOpacity': activeTheme.glassOpacity,
+    };
+  }
+
+  Future<Object?> _pluginThemeOverride(
+    PluginSource plugin,
+    Map<String, Object?> args,
+  ) async {
+    if (pluginSafeMode ||
+        !plugin.manifest.theme.contains('override') ||
+        !policyForPlugin(plugin.id).allowThemeOverride) {
+      throw StateError('missing theme:override permission');
+    }
+    await themeEngine.applyPluginOverrides(args);
+    return {'ok': true};
   }
 
   /// Plugins the user allowed to run local programs (host.spawn). Changes take effect after reloading plugins.
@@ -2827,7 +3101,11 @@ class AppState extends ChangeNotifier {
 
   /// Answers a plugin's host.player request, checking the permission again on the main isolate.
   Future<Object?> _playerAsk(PluginSource plugin, String permission) async {
-    if (!plugin.manifest.player.contains(permission)) {
+    final policy = policyForPlugin(plugin.id);
+    final allowed = permission == 'state'
+        ? policy.allowPlayerState
+        : policy.allowPlayerLyrics;
+    if (pluginSafeMode || !plugin.manifest.player.contains(permission) || !allowed) {
       throw StateError('missing player permission "$permission"');
     }
     return permission == 'state'
@@ -5030,9 +5308,14 @@ class AppState extends ChangeNotifier {
   }
 
   void setSwatch(int index) {
-    if (!_validSwatch(index) || _swatch == index) return;
+    if (!_validSwatch(index)) return;
+    final alreadyOverriding =
+        themeEngine.prefs.preferUserSwatch &&
+        themeEngine.prefs.userAccentColorValue == null;
+    if (_swatch == index && alreadyOverriding) return;
     _swatch = index;
     _savePrefs({'swatch': swatchKeys[index]});
+    unawaited(themeEngine.selectUserSwatch());
     notifyListeners();
   }
 
@@ -5200,10 +5483,13 @@ class AppState extends ChangeNotifier {
       dark: P.dark,
       bg: P.ground,
     );
+    final swatchColor = (isDark ? swatchesDark : swatchesLight)[swatch];
     accent =
         dynamicAcc ??
-        activeTheme.customAccent ??
-        (isDark ? swatchesDark : swatchesLight)[swatch];
+        activeTheme.userAccentColor ??
+        (activeTheme.preferUserSwatch
+            ? swatchColor
+            : (activeTheme.customAccent ?? swatchColor));
   }
 
   void update(void Function() f) {
@@ -5220,9 +5506,45 @@ class AppState extends ChangeNotifier {
 
   int get themeRevision => themeEngine.revision;
 
+  bool autoStart = false;
+  bool autoStartMinimized = false;
+
+  Future<void> loadAutoStart() async {
+    if (!Platform.isWindows) return;
+    try {
+      const ch = MethodChannel('yesplaymusic/window');
+      final res = await ch.invokeMapMethod<String, Object?>('getAutoStart');
+      if (res != null) {
+        autoStart = res['enabled'] == true;
+        autoStartMinimized = res['minimized'] == true;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> setAutoStart(bool enabled, {bool? minimized}) async {
+    if (!Platform.isWindows) return false;
+    final nextMin = minimized ?? autoStartMinimized;
+    try {
+      const ch = MethodChannel('yesplaymusic/window');
+      final ok = await ch.invokeMethod<bool>('setAutoStart', {
+        'enabled': enabled,
+        'minimized': nextMin,
+      });
+      if (ok == true) {
+        autoStart = enabled;
+        autoStartMinimized = nextMin;
+        notifyListeners();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   void initExtensions() {
     connect.init();
     themeEngine.init();
+    if (Platform.isWindows) unawaited(loadAutoStart());
   }
 
   /// Session-only scroll positions and small page selections needed to restore them.

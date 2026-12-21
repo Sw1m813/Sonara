@@ -186,6 +186,19 @@ MenuSpec trackMenu(
             },
           ),
       ],
+      if (app.pluginMenuActions.isNotEmpty)
+        [
+          for (final a in app.pluginMenuActions)
+            MenuItem(
+              _icons.contains(a.icon) ? a.icon : 'plugin',
+              a.label,
+              onTap: () => app.triggerPluginExtensionAction(
+                a.pluginId,
+                a.actionId,
+                {'trackId': t.key, 'trackName': t.title, 'artist': t.artist},
+              ),
+            ),
+        ],
     ],
   );
 }

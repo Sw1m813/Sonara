@@ -7,12 +7,14 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../data.dart';
+import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui/dialog.dart';
 import '../ui/tap.dart';
 import '../ui/toggle.dart';
 import 'connect_controller.dart';
+import 'ext_settings_widgets.dart';
 
 /// Crisp vector Connect icon drawn without external PNG asset dependencies.
 class ConnectGlyph extends StatelessWidget {
@@ -828,313 +830,282 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
   @override
   Widget build(BuildContext context) {
     final c = widget.connect;
+    final s = ExtStrings.of(context.l10n.localeName);
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
         final pairUri = c.buildPairingUri();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            tx('跨端无缝接力（Connect）', 22, w: w700, c: P.ink),
-            const SizedBox(height: 6),
-            tx(
-              '使用自签 TLS（wss:// + 证书指纹钉扎）进行局域网与跨网遥控接力，100% 兼容上游社区插件。',
-              13,
-              w: w500,
-              c: P.muted,
-              lines: 3,
-            ),
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: squircle(14, color: P.surface, side: BorderSide(color: P.line)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            tx('启用 Connect 加密服务', 14, w: w700, c: P.ink),
-                            const SizedBox(height: 2),
-                            tx(
-                              c.isServerRunning
-                                  ? '监听端口 ${c.listeningPort} · 指纹 ${c.fingerprintShort}'
-                                  : '默认关闭；开启后允许已配对设备控制本机并接力音频',
-                              12,
-                              w: w500,
-                              c: P.muted,
-                              lines: 2,
-                            ),
-                          ],
-                        ),
-                      ),
-                      Toggle(
-                        value: c.config.enabled,
-                        onChanged: (v) => c.setEnabled(v),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      tx('监听端口：', 12, w: w600, c: P.muted),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 96,
-                        child: _TextInputField(
-                          controller: _listenPortCtrl,
-                          hint: '$ypmConnectDefaultPort',
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _SmallBtn(
-                        label: '应用端口',
-                        onTap: () {
-                          final p = int.tryParse(_listenPortCtrl.text.trim());
-                          if (p != null) c.setPort(p);
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _SmallBtn(
-                        label: '刷新网卡地址',
-                        onTap: () => c.refreshAddresses(),
-                      ),
-                    ],
-                  ),
-                ],
+        final statusCard = ExtSectionCard(
+          title: s.connectStatusCardTitle,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExtSettingRow(
+                label: s.connectEnableLabel,
+                hint: c.isServerRunning
+                    ? '${s.connectStatusRunning} · ${c.listeningPort} · ${c.fingerprintShort}'
+                    : s.connectEnableHint,
+                trailing: Toggle(
+                  value: c.config.enabled,
+                  onChanged: (v) => c.setEnabled(v),
+                ),
               ),
-            ),
-            if (pairUri != null) ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: squircle(14, color: P.surface, side: BorderSide(color: P.line)),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              const ExtDivider(),
+              ExtSettingRow(
+                label: s.connectPortLabel,
+                hint: c.candidateHosts.isEmpty
+                    ? ''
+                    : '${s.connectThisAddress}: ${c.candidateHosts.join(", ")}',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: squircle(12, color: white),
-                      child: QrImageView(
-                        data: pairUri,
-                        size: 136,
-                        backgroundColor: white,
+                    SizedBox(
+                      width: 84,
+                      child: _TextInputField(
+                        controller: _listenPortCtrl,
+                        hint: '${ExtConfig.connectDefaultPort}',
                       ),
                     ),
-                    const SizedBox(width: 18),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          tx('扫码配对 / 6 位配对码', 14, w: w700, c: P.ink),
-                          const SizedBox(height: 6),
-                          tx(
-                            c.pairingCode.isEmpty ? '------' : c.pairingCode,
-                            28,
-                            w: w800,
-                            c: accent,
-                            tnum: true,
-                          ),
-                          const SizedBox(height: 6),
-                          tx(
-                            '候选地址：${c.candidateHosts.join(", ")}',
-                            11,
-                            w: w500,
-                            c: P.faint,
-                            lines: 3,
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              _SmallBtn(
-                                label: '复制配对串',
-                                accented: true,
-                                onTap: () {
-                                  Clipboard.setData(ClipboardData(text: pairUri));
-                                  setState(() => _feedback = '已复制配对串');
-                                },
-                              ),
-                              _SmallBtn(
-                                label: '刷新配对码',
-                                onTap: c.rotatePairingCode,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                    const SizedBox(width: 8),
+                    _SmallBtn(
+                      label: s.actionSave,
+                      onTap: () {
+                        final p = int.tryParse(_listenPortCtrl.text.trim());
+                        if (p != null) c.setPort(p);
+                      },
+                    ),
+                    const SizedBox(width: 6),
+                    _SmallBtn(
+                      label: s.actionRefresh,
+                      onTap: () => c.refreshAddresses(),
                     ),
                   ],
                 ),
               ),
+              if (pairUri != null) ...[
+                const ExtDivider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: squircle(12, color: white),
+                        child: QrImageView(
+                          data: pairUri,
+                          size: 112,
+                          backgroundColor: white,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            tx(
+                              c.pairingCode.isEmpty ? '------' : c.pairingCode,
+                              26,
+                              w: w800,
+                              c: accent,
+                              tnum: true,
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _SmallBtn(
+                                  label: s.actionCopy,
+                                  accented: true,
+                                  onTap: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: pairUri),
+                                    );
+                                    setState(() => _feedback = s.connectCopiedToast);
+                                  },
+                                ),
+                                _SmallBtn(
+                                  label: s.actionRefresh,
+                                  onTap: c.rotatePairingCode,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: squircle(14, color: P.surface, side: BorderSide(color: P.line)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+        );
+
+        final manualCard = ExtSectionCard(
+          title: s.connectManualCardTitle,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 8),
+              tx(s.connectManualHint, 12, w: w500, c: P.muted, lines: 2),
+              const SizedBox(height: 10),
+              Row(
                 children: [
-                  tx('手动配对远端设备', 14, w: w700, c: P.ink),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _TextInputField(
-                          controller: _uriCtrl,
-                          hint: '粘贴 ypmconnect://v1?... 配对串',
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _SmallBtn(
-                        label: '粘贴配对',
-                        accented: true,
-                        onTap: () => c.pairWithUri(_uriCtrl.text),
-                      ),
-                    ],
+                  Expanded(
+                    child: _TextInputField(
+                      controller: _uriCtrl,
+                      hint: 'ypmconnect://v1?...',
+                    ),
                   ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: _TextInputField(
-                          controller: _hostCtrl,
-                          hint: 'IP / IPv6 / Tailscale IP',
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _TextInputField(
-                          controller: _portCtrl,
-                          hint: '端口',
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _TextInputField(
-                          controller: _codeCtrl,
-                          hint: '6 位码',
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _TextInputField(
-                          controller: _fpCtrl,
-                          hint: '目标证书 SHA-256 指纹（64 位十六进制）',
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _SmallBtn(
-                        label: '发起配对',
-                        onTap: () {
-                          final port =
-                              int.tryParse(_portCtrl.text.trim()) ??
-                              ypmConnectDefaultPort;
-                          c.pairManual(
-                            hosts: [_hostCtrl.text.trim()],
-                            port: port,
-                            fingerprintSha256: _fpCtrl.text.trim(),
-                            code: _codeCtrl.text.trim(),
-                          );
-                        },
-                      ),
-                    ],
+                  const SizedBox(width: 8),
+                  _SmallBtn(
+                    label: s.actionPair,
+                    accented: true,
+                    onTap: () => c.pairWithUri(_uriCtrl.text),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: squircle(14, color: P.surface, side: BorderSide(color: P.line)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              const SizedBox(height: 10),
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(child: tx('网络自检与诊断面板', 14, w: w700, c: P.ink)),
-                      _SmallBtn(
-                        label: '回环健康自测',
-                        onTap: () async {
-                          final ok = await c.runLoopbackHealthCheck();
-                          if (!mounted) return;
-                          setState(
-                            () => _feedback = ok ? '回环 /health 自测通过' : '自测失败，请检查服务是否开启',
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _SmallBtn(
-                        label: '复制日志',
-                        onTap: () {
-                          Clipboard.setData(
-                            ClipboardData(text: c.diagnostics.asText()),
-                          );
-                          setState(() => _feedback = '已复制诊断日志');
-                        },
-                      ),
-                    ],
+                  Expanded(
+                    flex: 2,
+                    child: _TextInputField(
+                      controller: _hostCtrl,
+                      hint: s.connectManualHostPlaceholder,
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  tx(
-                    'mDNS: ${c.mdnsStatus}  ·  已连入设备: ${c.serverPeers.length}  ·  RTT: ${c.lastRttMs}ms',
-                    12,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _TextInputField(
+                      controller: _portCtrl,
+                      hint: s.connectManualPortPlaceholder,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _TextInputField(
+                      controller: _codeCtrl,
+                      hint: 'PIN',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _TextInputField(
+                      controller: _fpCtrl,
+                      hint: s.connectFingerprint,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _SmallBtn(
+                    label: s.connectManualConnectBtn,
+                    onTap: () {
+                      final port =
+                          int.tryParse(_portCtrl.text.trim()) ??
+                          ExtConfig.connectDefaultPort;
+                      c.pairManual(
+                        hosts: [_hostCtrl.text.trim()],
+                        port: port,
+                        fingerprintSha256: _fpCtrl.text.trim(),
+                        code: _codeCtrl.text.trim(),
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+
+        final logsCard = ExtSectionCard(
+          title: s.connectLogsCardTitle,
+          trailing: Wrap(
+            spacing: 8,
+            children: [
+              _SmallBtn(
+                label: s.connectSelfLoopbackBtn,
+                onTap: () async {
+                  final ok = await c.runLoopbackHealthCheck();
+                  if (!mounted) return;
+                  setState(() => _feedback = ok ? 'OK' : 'FAILED');
+                },
+              ),
+              _SmallBtn(
+                label: s.connectCopyLogs,
+                onTap: () {
+                  Clipboard.setData(
+                    ClipboardData(text: c.diagnostics.asText()),
+                  );
+                  setState(() => _feedback = s.connectCopiedToast);
+                },
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 8),
+              tx(
+                'mDNS: ${c.mdnsStatus}  ·  Peers: ${c.serverPeers.length}  ·  RTT: ${c.lastRttMs}ms',
+                12,
+                w: w500,
+                c: P.muted,
+              ),
+              if (!c.firewallAllowed && c.firewallHint.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: squircle(10, color: const Color(0x28F6C453)),
+                  child: tx(c.firewallHint, 11, w: w500, c: P.ink, lines: 3),
+                ),
+              ],
+              if (_feedback.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                tx(_feedback, 12, w: w600, c: accent),
+              ],
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(minHeight: 80, maxHeight: 160),
+                padding: const EdgeInsets.all(10),
+                decoration: squircle(
+                  10,
+                  color: P.ground,
+                  side: BorderSide(color: P.line),
+                ),
+                child: SingleChildScrollView(
+                  child: tx(
+                    c.diagnostics.entries.isEmpty
+                        ? '-'
+                        : c.diagnostics.asText(),
+                    11,
                     w: w500,
-                    c: P.muted,
+                    c: P.faint,
+                    lines: null,
                   ),
-                  if (!c.firewallAllowed && c.firewallHint.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: squircle(10, color: const Color(0x28F6C453)),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          tx(
-                            '检测到 Windows 防火墙尚未添加入站放行规则，管理员终端可执行：',
-                            12,
-                            w: w600,
-                            c: P.ink,
-                          ),
-                          const SizedBox(height: 4),
-                          tx(c.firewallHint, 11, w: w500, c: P.muted, lines: 2),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (_feedback.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    tx(_feedback, 12, w: w600, c: accent),
-                  ],
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    constraints: const BoxConstraints(minHeight: 80, maxHeight: 160),
-                    padding: const EdgeInsets.all(10),
-                    decoration: squircle(10, color: P.ground, side: BorderSide(color: P.line)),
-                    child: SingleChildScrollView(
-                      child: tx(
-                        c.diagnostics.entries.isEmpty
-                            ? '暂无信令日志'
-                            : c.diagnostics.asText(),
-                        11,
-                        w: w500,
-                        c: P.faint,
-                        lines: null,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            tx(s.connectTitle, 22, w: w700, c: P.ink),
+            const SizedBox(height: 6),
+            tx(s.connectSubtitle, 13, w: w500, c: P.muted, lines: 3),
+            const SizedBox(height: 22),
+            ExtTwoColumnLayout(
+              left: [statusCard],
+              right: [manualCard, logsCard],
             ),
           ],
         );

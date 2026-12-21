@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
 import '../music/models.dart' as m;
@@ -85,6 +86,7 @@ class _PluginSettingsState extends State<_PluginSettings> {
   late final Set<String> _ops =
       widget.running?.ops ?? exportsOf(widget.dir, _mf.main);
   late bool _programs = context.appRead.allowPrograms.contains(_mf.id);
+  late PluginPermissionPolicy _policy = context.appRead.policyForPlugin(_mf.id);
   late final bool _updatable = context.appRead.canCheckPluginUpdate(_mf.id);
   late bool _autoUpdate = context.appRead.autoUpdatePlugins.contains(_mf.id);
   var _saving = false;
@@ -135,8 +137,13 @@ class _PluginSettingsState extends State<_PluginSettings> {
         await f.parent.create(recursive: true);
         await f.writeAsString(jsonEncode({..._saved, ...values}));
       }
-      if (_programs != app.allowPrograms.contains(_mf.id)) {
-        await app.setAllowPrograms(_mf.id, _programs);
+      if (_programs != app.allowPrograms.contains(_mf.id) ||
+          _policy.toJson().toString() !=
+              app.policyForPlugin(_mf.id).toJson().toString()) {
+        await app.setPluginPermissionPolicy(
+          _mf.id,
+          _policy.copyWith(allowProcess: _programs),
+        );
       }
       if (_autoUpdate != app.autoUpdatePlugins.contains(_mf.id)) {
         app.setAutoUpdatePlugin(_mf.id, _autoUpdate);
@@ -269,7 +276,21 @@ class _PluginSettingsState extends State<_PluginSettings> {
     final localSource = app.isSymlinkPlugin(_mf.id)
         ? null
         : app.pluginLocalSources[_mf.id];
-    final hasForm = _items.isNotEmpty || _mf.process.isNotEmpty || _updatable;
+    final hasForm =
+        _items.isNotEmpty ||
+        _mf.process.isNotEmpty ||
+        _mf.network.isNotEmpty ||
+        _mf.player.isNotEmpty ||
+        _mf.ui.isNotEmpty ||
+        _mf.theme.isNotEmpty ||
+        _updatable;
+    final audit = _mf.securityAudit;
+    final s = ExtStrings.of(l.localeName);
+    final riskLabel = switch (audit.level) {
+      PluginRiskLevel.high => s.pluginRiskHigh,
+      PluginRiskLevel.medium => s.pluginRiskMedium,
+      PluginRiskLevel.low => s.pluginRiskLow,
+    };
     final caps = capabilityLabels(_ops, l);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -320,12 +341,28 @@ class _PluginSettingsState extends State<_PluginSettings> {
                     ),
                     const SizedBox(height: 28),
                   ],
-                  sectionLabel(l.pluginSectionPermissions),
+                  Row(
+                    children: [
+                      Expanded(child: sectionLabel(l.pluginSectionPermissions)),
+                      UiBadge(
+                        riskLabel,
+                        accented: audit.level == PluginRiskLevel.high,
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 12),
                   PermRow(
                     icon: 'globe',
                     title: l.pluginPermNetwork,
                     detail: hostsText(_mf, l10n: l),
+                    trailing: _mf.network.isEmpty
+                        ? null
+                        : Toggle(
+                            value: _policy.allowNetwork,
+                            onChanged: (v) => setState(
+                              () => _policy = _policy.copyWith(allowNetwork: v),
+                            ),
+                          ),
                   ),
                   if (_mf.player.contains('state')) ...[
                     const SizedBox(height: 16),
@@ -333,6 +370,12 @@ class _PluginSettingsState extends State<_PluginSettings> {
                       icon: 'play',
                       title: l.pluginPermPlayerState,
                       detail: l.pluginPermPlayerStateDetail,
+                      trailing: Toggle(
+                        value: _policy.allowPlayerState,
+                        onChanged: (v) => setState(
+                          () => _policy = _policy.copyWith(allowPlayerState: v),
+                        ),
+                      ),
                     ),
                   ],
                   if (_mf.player.contains('lyrics')) ...[
@@ -341,6 +384,87 @@ class _PluginSettingsState extends State<_PluginSettings> {
                       icon: 'music',
                       title: l.pluginPermPlayerLyrics,
                       detail: l.pluginPermPlayerLyricsDetail,
+                      trailing: Toggle(
+                        value: _policy.allowPlayerLyrics,
+                        onChanged: (v) => setState(
+                          () =>
+                              _policy = _policy.copyWith(allowPlayerLyrics: v),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_mf.player.contains('control')) ...[
+                    const SizedBox(height: 16),
+                    PermRow(
+                      icon: 'play',
+                      title: s.pluginPermPlayerControl,
+                      detail: s.pluginPermPlayerControlDetail,
+                      trailing: Toggle(
+                        value: _policy.allowPlayerControl,
+                        onChanged: (v) => setState(
+                          () => _policy = _policy.copyWith(
+                            allowPlayerControl: v,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_mf.player.contains('queue')) ...[
+                    const SizedBox(height: 16),
+                    PermRow(
+                      icon: 'queue',
+                      title: s.pluginPermPlayerQueue,
+                      detail: s.pluginPermPlayerQueueDetail,
+                      trailing: Toggle(
+                        value: _policy.allowPlayerQueue,
+                        onChanged: (v) => setState(
+                          () => _policy = _policy.copyWith(allowPlayerQueue: v),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_mf.ui.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    PermRow(
+                      icon: 'sparkles',
+                      title: s.pluginPermUiSlots,
+                      detail: '${s.pluginPermUiSlotsDetail} (${_mf.ui.join(", ")})',
+                      trailing: Toggle(
+                        value: _policy.allowUi,
+                        onChanged: (v) => setState(
+                          () => _policy = _policy.copyWith(allowUi: v),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_mf.theme.contains('read')) ...[
+                    const SizedBox(height: 16),
+                    PermRow(
+                      icon: 'eye',
+                      title: s.pluginPermThemeRead,
+                      detail: s.pluginPermThemeReadDetail,
+                      trailing: Toggle(
+                        value: _policy.allowThemeRead,
+                        onChanged: (v) => setState(
+                          () => _policy = _policy.copyWith(allowThemeRead: v),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_mf.theme.contains('override')) ...[
+                    const SizedBox(height: 16),
+                    PermRow(
+                      icon: 'sparkles',
+                      title: s.pluginPermThemeOverride,
+                      detail: s.pluginPermThemeOverrideDetail,
+                      trailing: Toggle(
+                        value: _policy.allowThemeOverride,
+                        onChanged: (v) => setState(
+                          () => _policy = _policy.copyWith(
+                            allowThemeOverride: v,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                   if (_mf.process.isNotEmpty) ...[

@@ -1,0 +1,427 @@
+// Copyright (c) 2026 Sw1m813
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
+
+import '../l10n/l10n.dart';
+import '../state.dart';
+import '../theme.dart';
+import '../ui/tap.dart';
+
+/// Shared responsive two-column container matching upstream `_GeneralTab` rhythm.
+/// Collapses cleanly to a single column when narrow or on mobile.
+class ExtTwoColumnLayout extends StatelessWidget {
+  const ExtTwoColumnLayout({
+    super.key,
+    required this.left,
+    required this.right,
+    this.gap = 24,
+  });
+
+  final List<Widget> left;
+  final List<Widget> right;
+  final double gap;
+
+  Widget _stack(List<Widget> items) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var i = 0; i < items.length; i++) ...[
+        if (i > 0) SizedBox(height: gap),
+        items[i],
+      ],
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: ExtConfig.settingsMaxWidth),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final twoCol =
+              constraints.maxWidth >= ExtConfig.settingsTwoColumnBreakpoint;
+          if (!twoCol) {
+            return _stack([...left, ...right]);
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _stack(left)),
+              SizedBox(width: gap),
+              Expanded(child: _stack(right)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Upstream-matched `squircle(24, color: P.surface)` settings card with section title.
+class ExtSectionCard extends StatelessWidget {
+  const ExtSectionCard({
+    super.key,
+    required this.title,
+    required this.child,
+    this.trailing,
+  });
+
+  final String title;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: tx(title, 20, w: w700, f: F.semi, c: P.ink)),
+            ?trailing,
+          ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          decoration: squircle(
+            24,
+            color: P.surface.withValues(
+              alpha: activeTheme.hasBackgroundImage
+                  ? (activeTheme.glassOpacity * 0.92).clamp(0.55, 0.96)
+                  : 1.0,
+            ),
+          ),
+          child: child,
+        ),
+      ],
+    );
+  }
+}
+
+/// Thin horizontal divider matching upstream `_rule()`.
+class ExtDivider extends StatelessWidget {
+  const ExtDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(height: 1, color: P.line);
+}
+
+/// Clean settings row matching upstream `_row()` proportions.
+class ExtSettingRow extends StatelessWidget {
+  const ExtSettingRow({
+    super.key,
+    required this.label,
+    required this.trailing,
+    this.hint = '',
+    this.minHeight = 58,
+  });
+
+  final String label;
+  final String hint;
+  final Widget trailing;
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: minHeight),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  tx(label, 15, w: w700, c: P.ink),
+                  if (hint.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    tx(hint, 12, w: w500, c: P.muted, lines: 2),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 14),
+            trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact pill button used consistently across extension settings cards.
+class ExtActionChip extends StatelessWidget {
+  const ExtActionChip({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+    this.danger = false,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = active
+        ? accent
+        : (danger ? const Color(0x28FF5C7A) : P.raised);
+    final fg = active
+        ? (accent.computeLuminance() > 0.45 ? darkInk : white)
+        : (danger ? const Color(0xFFFF5C7A) : P.ink);
+    return Tap(
+      onTap: onTap,
+      builder: (_, h, p) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: squircle(
+          10,
+          color: bg.withValues(alpha: p ? 0.78 : (h ? 0.92 : 1.0)),
+          side: BorderSide(
+            color: active
+                ? const Color(0x00000000)
+                : (danger ? const Color(0x55FF5C7A) : P.line),
+          ),
+        ),
+        child: tx(label, 12, w: w600, c: fg),
+      ),
+    );
+  }
+}
+
+/// Numeric stepper control driven by [RangeSpec] (zero magic bounds).
+class ExtRangeStepper extends StatelessWidget {
+  const ExtRangeStepper({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.spec,
+    required this.valueText,
+    required this.onChanged,
+  });
+
+  final String label;
+  final double value;
+  final RangeSpec spec;
+  final String valueText;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final clamped = spec.clamp(value);
+    return ExtSettingRow(
+      label: label,
+      minHeight: 54,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExtActionChip(
+            label: '−',
+            onTap: () => onChanged(spec.clamp(clamped - spec.step)),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 56,
+            child: tx(
+              valueText,
+              13,
+              w: w700,
+              c: P.ink,
+              align: TextAlign.center,
+              tnum: true,
+            ),
+          ),
+          const SizedBox(width: 8),
+          ExtActionChip(
+            label: '+',
+            onTap: () => onChanged(spec.clamp(clamped + spec.step)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Optional full-window / full-screen background image rendered behind `Shell`.
+/// Respects [ActiveThemeStyle.reducedBlurMode] and [appRenderPaused] to save GPU.
+class ThemeBackdropLayer extends StatelessWidget {
+  const ThemeBackdropLayer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final path = activeTheme.backgroundImagePath;
+    if (path == null || path.isEmpty) return const SizedBox.shrink();
+    final file = File(path);
+    if (!file.existsSync()) return const SizedBox.shrink();
+
+    Widget image = Image.file(
+      file,
+      fit: BoxFit.cover,
+      filterQuality: FilterQuality.medium,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+
+    final blur =
+        !activeTheme.reducedBlurMode &&
+            !appRenderPaused &&
+            activeTheme.backgroundBlur > 0.1
+        ? ExtConfig.backgroundBlur.clamp(activeTheme.backgroundBlur)
+        : 0.0;
+    if (blur > 0.1) {
+      image = ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: image,
+      );
+    }
+
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            image,
+            ColoredBox(
+              color: P.ground.withValues(
+                alpha: ExtConfig.backgroundDim.clamp(activeTheme.backgroundDim),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Safe declarative JSON cards contributed by authorized plugins to the library/home page.
+class PluginHomeCardsStrip extends StatelessWidget {
+  const PluginHomeCardsStrip({super.key, required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = app.pluginHomeCards;
+    if (cards.isEmpty) return const SizedBox.shrink();
+    final s = ExtStrings.of(context.l10n.localeName);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(40, 8, 40, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          tx(s.pluginHomeCardsTitle, 12, w: w700, c: P.muted),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              for (final card in cards)
+                Tap(
+                  onTap: card.actionId.isEmpty
+                      ? null
+                      : () => app.triggerPluginExtensionAction(
+                          card.pluginId,
+                          card.actionId,
+                        ),
+                  builder: (_, h, _) => Container(
+                    constraints: const BoxConstraints(minWidth: 160, maxWidth: 260),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: squircle(
+                      16,
+                      color: h ? P.hover : P.surface,
+                      side: BorderSide(color: P.line),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: tx(card.title, 13, w: w700, c: P.ink),
+                            ),
+                            if (card.badge.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1,
+                                ),
+                                decoration: squircle(
+                                  6,
+                                  color: accent.withValues(alpha: 0.2),
+                                ),
+                                child: tx(card.badge, 10, w: w700, c: accent),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (card.subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          tx(card.subtitle, 11, w: w500, c: P.muted, lines: 2),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Subtle declarative JSON status pill contributed by an authorized plugin to Now Playing.
+class PluginNowPlayingBannerStrip extends StatelessWidget {
+  const PluginNowPlayingBannerStrip({super.key, required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final banner = app.pluginNowPlayingBanner;
+    if (banner == null) return const SizedBox.shrink();
+    return Tap(
+      onTap: banner.actionId.isEmpty
+          ? null
+          : () => app.triggerPluginExtensionAction(
+              banner.pluginId,
+              banner.actionId,
+            ),
+      builder: (_, h, _) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: squircle(
+          14,
+          color: h ? wa(0.18) : wa(0.11),
+          side: BorderSide(color: wa(0.2)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (banner.badge.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: squircle(6, color: accent.withValues(alpha: 0.28)),
+                child: tx(banner.badge, 10, w: w700, c: white),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Flexible(child: tx(banner.text, 12, w: w600, c: white)),
+          ],
+        ),
+      ),
+    );
+  }
+}

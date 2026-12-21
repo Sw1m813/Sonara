@@ -19,6 +19,7 @@
 import 'dart:convert';
 
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
 import '../music/models.dart';
@@ -32,6 +33,8 @@ class PluginManifest {
     this.process = const [],
     this.ipc = const [],
     this.player = const [],
+    this.ui = const [],
+    this.theme = const [],
     this.description = '',
     this.author = '',
     this.icon = '',
@@ -44,9 +47,24 @@ class PluginManifest {
   final String main, minAppVersion;
   final List<String> network, process, ipc;
 
-  /// Read-only player access: `state` allows host.player.current(), `lyrics` host.player.lyrics()
-  /// and the lyricsChanged event.
+  /// Player access: `state`, `lyrics` (read-only), plus optional `control`, `queue`.
   final List<String> player;
+
+  /// Declarative JSON UI slots: `homeWidget`, `contextMenu`, `nowPlayingBanner`.
+  final List<String> ui;
+
+  /// Safe theme bridge: `read`, `override`.
+  final List<String> theme;
+
+  /// Deterministic static permission audit classifying risk level & findings.
+  PluginPermissionAudit get securityAudit => PluginPermissionAudit.evaluate(
+    network: network,
+    process: process,
+    ipc: ipc,
+    player: player,
+    ui: ui,
+    theme: theme,
+  );
 
   /// A sentence or two of description and the author, shown on the plugin card; both optional.
   final String description, author;
@@ -113,7 +131,7 @@ class PluginManifest {
         : const [];
     List<String> player(Object? v) {
       if (v == null) return const [];
-      const valid = {'state', 'lyrics'};
+      const valid = {'state', 'lyrics', 'control', 'queue'};
       if (v is! List) {
         throw FormatException(L.pluginErrManifestPlayer('$v'));
       }
@@ -123,6 +141,15 @@ class PluginManifest {
           throw FormatException(L.pluginErrManifestPlayer('$x'));
         }
         if (!out.contains(x)) out.add(x);
+      }
+      return out;
+    }
+
+    List<String> scoped(Object? v, Set<String> valid) {
+      if (v is! List) return const [];
+      final out = <String>[];
+      for (final x in v) {
+        if (x is String && valid.contains(x) && !out.contains(x)) out.add(x);
       }
       return out;
     }
@@ -139,6 +166,12 @@ class PluginManifest {
           : strings(perms['process']),
       ipc: strings(perms['ipc']),
       player: player(perms['player']),
+      ui: scoped(perms['ui'], const {
+        'homeWidget',
+        'contextMenu',
+        'nowPlayingBanner',
+      }),
+      theme: scoped(perms['theme'], const {'read', 'override'}),
       description: j['description'] is String
           ? (j['description'] as String).trim()
           : '',

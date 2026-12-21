@@ -78,6 +78,11 @@ class ActiveThemeStyle {
     this.themeId = '',
     this.customPalette,
     this.customAccent,
+    this.userAccentColor,
+    this.preferUserSwatch = false,
+    this.backgroundImagePath,
+    this.backgroundBlur = 0.0,
+    this.backgroundDim = 0.55,
     this.uiFontFamily,
     this.lyricsFontFamily,
     this.radiusMd = 12.0,
@@ -101,6 +106,11 @@ class ActiveThemeStyle {
   final String themeId;
   final Palette? customPalette;
   final Color? customAccent;
+  final Color? userAccentColor;
+  final bool preferUserSwatch;
+  final String? backgroundImagePath;
+  final double backgroundBlur;
+  final double backgroundDim;
   final String? uiFontFamily;
   final String? lyricsFontFamily;
   final double radiusMd;
@@ -117,6 +127,9 @@ class ActiveThemeStyle {
   final bool showSidebar;
   final bool reducedBlurMode;
   final bool dynamicPaletteEnabled;
+
+  bool get hasBackgroundImage =>
+      backgroundImagePath != null && backgroundImagePath!.isNotEmpty;
 }
 
 /// Global resolved theme extension style (rebuilt in place when changed).

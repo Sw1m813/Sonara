@@ -103,9 +103,84 @@ std::wstring TruncateUtf16(std::wstring text, size_t max_chars) {
   return text;
 }
 
+// Windows Registry Run key for per-user launch at login (no admin required).
+constexpr wchar_t kAutoStartSubkey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kAutoStartValueName[] = L"MusicPlayerNext";
+
+std::wstring GetCurrentExePath() {
+  std::wstring path(MAX_PATH, L'\0');
+  for (;;) {
+    const DWORD len = ::GetModuleFileNameW(
+        nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (len == 0) return {};
+    if (len < path.size()) {
+      path.resize(len);
+      return path;
+    }
+    if (path.size() >= 32768) return {};
+    path.resize(path.size() * 2);
+  }
+}
+
+void ReadAutoStart(bool* enabled, bool* minimized) {
+  *enabled = false;
+  *minimized = false;
+  HKEY key = nullptr;
+  if (::RegOpenKeyExW(HKEY_CURRENT_USER, kAutoStartSubkey, 0, KEY_QUERY_VALUE,
+                      &key) != ERROR_SUCCESS) {
+    return;
+  }
+  DWORD type = 0;
+  DWORD bytes = 0;
+  if (::RegQueryValueExW(key, kAutoStartValueName, nullptr, &type, nullptr,
+                         &bytes) == ERROR_SUCCESS &&
+      (type == REG_SZ || type == REG_EXPAND_SZ) && bytes >= sizeof(wchar_t)) {
+    std::wstring val(bytes / sizeof(wchar_t), L'\0');
+    if (::RegQueryValueExW(key, kAutoStartValueName, nullptr, &type,
+                           reinterpret_cast<BYTE*>(val.data()),
+                           &bytes) == ERROR_SUCCESS) {
+      while (!val.empty() && val.back() == L'\0') val.pop_back();
+      if (!val.empty()) {
+        *enabled = true;
+        *minimized = val.find(L"--minimized") != std::wstring::npos;
+      }
+    }
+  }
+  ::RegCloseKey(key);
+}
+
+bool WriteAutoStart(bool enabled, bool minimized) {
+  HKEY key = nullptr;
+  if (::RegCreateKeyExW(HKEY_CURRENT_USER, kAutoStartSubkey, 0, nullptr,
+                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr, &key,
+                        nullptr) != ERROR_SUCCESS) {
+    return false;
+  }
+  LONG status = ERROR_SUCCESS;
+  if (enabled) {
+    const std::wstring exe = GetCurrentExePath();
+    if (exe.empty()) {
+      ::RegCloseKey(key);
+      return false;
+    }
+    std::wstring cmd = L"\"" + exe + L"\"";
+    if (minimized) cmd += L" --minimized";
+    const DWORD bytes = static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t));
+    status = ::RegSetValueExW(key, kAutoStartValueName, 0, REG_SZ,
+                              reinterpret_cast<const BYTE*>(cmd.c_str()),
+                              bytes);
+  } else {
+    status = ::RegDeleteValueW(key, kAutoStartValueName);
+    if (status == ERROR_FILE_NOT_FOUND) status = ERROR_SUCCESS;
+  }
+  ::RegCloseKey(key);
+  return status == ERROR_SUCCESS;
+}
+
 std::wstring FormatTrackText(const MediaPlaybackState& state,
                              size_t max_chars) {
-  if (!state.active || state.title.empty()) return L"YesPlayMusic";
+  if (!state.active || state.title.empty()) return L"MusicPlayerNext";
   std::wstring full = state.artist.empty()
                           ? state.title
                           : state.title + L" - " + state.artist;
@@ -150,8 +225,9 @@ LRESULT CALLBACK ViewProc(HWND hwnd, UINT message, WPARAM wparam,
 
 }  // namespace
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             bool start_minimized)
+    : project_(project), start_minimized_(start_minimized) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -236,6 +312,32 @@ bool FlutterWindow::OnCreate() {
                flutter::EncodableValue(active_)},
           }));
           return;
+        } else if (method == "getAutoStart") {
+          bool enabled = false;
+          bool minimized = false;
+          ReadAutoStart(&enabled, &minimized);
+          result->Success(flutter::EncodableValue(flutter::EncodableMap{
+              {flutter::EncodableValue("enabled"),
+               flutter::EncodableValue(enabled)},
+              {flutter::EncodableValue("minimized"),
+               flutter::EncodableValue(minimized)},
+          }));
+          return;
+        } else if (method == "setAutoStart") {
+          bool enabled = false;
+          bool minimized = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (const auto* e = Lookup(*args, "enabled")) {
+              if (const auto* b = std::get_if<bool>(e)) enabled = *b;
+            }
+            if (const auto* m = Lookup(*args, "minimized")) {
+              if (const auto* b = std::get_if<bool>(m)) minimized = *b;
+            }
+          }
+          const bool ok = WriteAutoStart(enabled, minimized);
+          result->Success(flutter::EncodableValue(ok));
+          return;
         } else {
           result->NotImplemented();
           return;
@@ -282,7 +384,12 @@ bool FlutterWindow::OnCreate() {
                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (start_minimized_) {
+      SetKeepRunning(true);
+      AddTrayIcon();
+    } else {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is

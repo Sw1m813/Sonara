@@ -33,6 +33,7 @@ class _Boot {
     this.settings,
     this.proxy,
     this.allowPrograms,
+    this.allowNetwork,
     this.language,
   );
   final SendPort port;
@@ -40,6 +41,7 @@ class _Boot {
   final Map<String, String> settings;
   final Map<String, Object?>? proxy;
   final bool allowPrograms;
+  final bool allowNetwork;
 }
 
 Future<void> _worker(_Boot b) async {
@@ -65,6 +67,7 @@ Future<void> _worker(_Boot b) async {
     settings: b.settings,
     proxy: HttpProxy.fromJson(b.proxy),
     allowPrograms: b.allowPrograms,
+    allowNetwork: b.allowNetwork,
     onAsk: ask,
     onLog: (level, msg) => b.port.send(['log', level, msg]),
   )..onBroken = (why) => b.port.send(['broken', why]);
@@ -153,6 +156,7 @@ class PluginSource extends Source {
     this.dataDir,
     this._settings,
     this.allowPrograms,
+    this.allowNetwork,
   );
 
   /// Where the app handles plugin requests (on the main isolate). All requests fail when unset.
@@ -176,6 +180,9 @@ class PluginSource extends Source {
 
   /// The user allowed this plugin to run local programs.
   final bool allowPrograms;
+
+  /// Runtime network policy toggle controlled by the user in plugin settings.
+  final bool allowNetwork;
 
   final PluginManifest manifest;
   final String dir, dataDir;
@@ -262,6 +269,7 @@ class PluginSource extends Source {
     required String dataRoot,
     void Function(String level, String message)? onLog,
     bool allowPrograms = false,
+    bool allowNetwork = true,
   }) async {
     final PluginManifest m;
     final String text;
@@ -299,6 +307,7 @@ class PluginSource extends Source {
       dataDir,
       initial,
       allowPrograms && m.process.isNotEmpty,
+      allowNetwork,
     )..onLog = onLog;
     try {
       await s._spawn(text);
@@ -403,6 +412,7 @@ class PluginSource extends Source {
         {..._settings},
         systemProxy()?.toJson(),
         allowPrograms,
+        allowNetwork,
         language,
       ),
       debugName: 'plugin:${manifest.id}',
@@ -927,6 +937,7 @@ Future<List<PluginSource>> startPlugins(
   Map<String, String>? failedDetails,
   void Function(String plugin, String level, String message)? onLog,
   Set<String> allowPrograms = const {},
+  Set<String> denyNetwork = const {},
   Set<String> disabled = const {},
   Map<String, PluginManifest>? skipped,
 }) async {
@@ -957,6 +968,7 @@ Future<List<PluginSource>> startPlugins(
         dataRoot: dataRoot,
         onLog: (l, m) => onLog?.call(dir, l, m),
         allowPrograms: allowPrograms.contains(_idIn(dir)),
+        allowNetwork: !denyNetwork.contains(_idIn(dir)),
       );
       if (!ids.add(s.id)) {
         await s.close();

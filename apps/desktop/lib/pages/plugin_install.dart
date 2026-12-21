@@ -6,6 +6,7 @@
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
 import '../plugin/installer.dart';
@@ -379,6 +380,18 @@ class _InstallFlowState extends State<_InstallFlow> {
     final app = context.app;
     final l = context.l10n;
     final mf = pkg.manifest;
+    final audit = mf.securityAudit;
+    final s = ExtStrings.of(l.localeName);
+    final riskLabel = switch (audit.level) {
+      PluginRiskLevel.high => s.pluginRiskHigh,
+      PluginRiskLevel.medium => s.pluginRiskMedium,
+      PluginRiskLevel.low => s.pluginRiskLow,
+    };
+    final riskColor = switch (audit.level) {
+      PluginRiskLevel.high => errorColor,
+      PluginRiskLevel.medium => warnColor,
+      PluginRiskLevel.low => const Color(0xFF1F9E6E),
+    };
     final installed = _installedVersion(app, mf);
     final conflict = app.pluginIdConflict(pkg);
     final blocked = pkg.blocked;
@@ -404,6 +417,7 @@ class _InstallFlowState extends State<_InstallFlow> {
             dir: pkg.dir,
             onClose: widget.onClose,
             badges: [
+              UiBadge(riskLabel, accented: audit.level == PluginRiskLevel.high),
               if (installed != null)
                 UiBadge(
                   l.pluginInstalledVersion(versionLabel(installed)).trim(),
@@ -492,6 +506,60 @@ class _InstallFlowState extends State<_InstallFlow> {
                       ],
                     ),
                   ],
+                  if (audit.hasWildcardNetwork) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: squircle(
+                        12,
+                        color: errorColor.withValues(alpha: 0.12),
+                        side: BorderSide(color: errorColor.withValues(alpha: 0.45)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Ico('warning', size: 16, color: errorColor),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: CjkText(
+                              s.pluginRiskBannerWildcard,
+                              style: ts(12, w: w600, c: riskColor, h: 18 / 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (audit.hasProcessAccess) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: squircle(
+                        12,
+                        color: errorColor.withValues(alpha: 0.12),
+                        side: BorderSide(color: errorColor.withValues(alpha: 0.45)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Ico('terminal', size: 16, color: errorColor),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: CjkText(
+                              s.pluginRiskBannerProcess,
+                              style: ts(12, w: w600, c: riskColor, h: 18 / 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 28),
                   sectionLabel(l.pluginPermissionsNeeded),
                   const SizedBox(height: 14),
@@ -528,6 +596,49 @@ class _InstallFlowState extends State<_InstallFlow> {
                       icon: 'music',
                       title: l.pluginPermPlayerLyrics,
                       detail: l.pluginPermPlayerLyricsDetail,
+                    ),
+                  ],
+                  if (mf.player.contains('control')) ...[
+                    const SizedBox(height: 18),
+                    PermRow(
+                      icon: 'play',
+                      title: s.pluginPermPlayerControl,
+                      detail: s.pluginPermPlayerControlDetail,
+                      iconColor: warnColor,
+                    ),
+                  ],
+                  if (mf.player.contains('queue')) ...[
+                    const SizedBox(height: 18),
+                    PermRow(
+                      icon: 'queue',
+                      title: s.pluginPermPlayerQueue,
+                      detail: s.pluginPermPlayerQueueDetail,
+                      iconColor: warnColor,
+                    ),
+                  ],
+                  if (mf.ui.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    PermRow(
+                      icon: 'sparkles',
+                      title: s.pluginPermUiSlots,
+                      detail: '${s.pluginPermUiSlotsDetail} (${mf.ui.join(", ")})',
+                    ),
+                  ],
+                  if (mf.theme.contains('read')) ...[
+                    const SizedBox(height: 18),
+                    PermRow(
+                      icon: 'eye',
+                      title: s.pluginPermThemeRead,
+                      detail: s.pluginPermThemeReadDetail,
+                    ),
+                  ],
+                  if (mf.theme.contains('override')) ...[
+                    const SizedBox(height: 18),
+                    PermRow(
+                      icon: 'sparkles',
+                      title: s.pluginPermThemeOverride,
+                      detail: s.pluginPermThemeOverrideDetail,
+                      iconColor: warnColor,
                     ),
                   ],
                   if (pkg.ops.contains(Op.signIn)) ...[

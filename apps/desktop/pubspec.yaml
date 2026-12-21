@@ -1,7 +1,7 @@
 name: yesplaymusic
 description: "MusicPlayerNext — a cross-device desktop music player with Connect & themes."
 publish_to: 'none'
-version: 3.1.1+6
+version: 3.1.1+7
 
 environment:
   sdk: ^3.14.0
