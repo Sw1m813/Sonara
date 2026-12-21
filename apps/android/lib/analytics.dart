@@ -25,8 +25,8 @@ import 'state.dart';
 import 'updater.dart';
 import 'version.dart';
 
-// GA4 data stream measurement ID (G-XXXXXXXXXX)
-const _measurementId = 'G-QY9X326Z43';
+// GA4 telemetry is disabled in MusicPlayerNext fork (empty measurement ID, off by default).
+const _measurementId = '';
 
 /// Event name and parameters.
 typedef AnalyticsEvent = (String, Map<String, Object>);

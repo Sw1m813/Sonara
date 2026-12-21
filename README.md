@@ -14,7 +14,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" />
   <img alt="Flutter 3.50.1" src="https://img.shields.io/badge/Flutter-3.50.1-02569B.svg?logo=flutter&logoColor=white" />
   <img alt="Dart 3.14.0" src="https://img.shields.io/badge/Dart-3.14.0-0175C2.svg?logo=dart&logoColor=white" />
-  <img alt="Latest Pre-release" src="https://img.shields.io/badge/pre--release-v1.2.0--rc.1-orange.svg" />
+  <img alt="Latest Pre-release" src="https://img.shields.io/badge/pre--release-v1.2.0--rc.2-orange.svg" />
 </p>
 
 ---
@@ -22,7 +22,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 ## 简体中文
 
 > **说明**：`music-player-next` / `MusicPlayerNext` 为当前开发阶段临时名称，正式品牌名与 Logo 确定后再统一替换。  
-> **最新测试版**：[`v1.2.0-rc.1`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.2.0-rc.1)（Windows 开机自启与静默托盘启动、双列设置重构与零硬编码、歌词抗锯齿、主题色覆盖修复、快捷背景图/字体/导出 `.ypmtheme` 以及带安全模式的插件扩展平台）。
+> **最新测试版**：[`v1.2.0-rc.2`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.2.0-rc.2)（隐藏/最小化彻底停绘与停采、`audio_tap.c` 线程安全、任务栏软件 D2D1 自动恢复、`player.json` 降频至 15s + `.tmp` 清理、IPC/Analytics 修复及硬编码中文彻底清零）。
 
 ### 核心特性
 
@@ -49,9 +49,9 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 
 ### 下载与安装
 
-前往 [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.2.0-rc.1) 下载对应安装包：
+前往 [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.2.0-rc.2) 下载对应安装包：
 
-- **Windows (x64)**：`MusicPlayerNext-1.2.0-rc.1-windows-x64-setup.exe`
+- **Windows (x64)**：`MusicPlayerNext-1.2.0-rc.2-windows-x64-setup.exe`
   - 首次运行完整安装；后续升级运行会自动跳过许可/目录/任务页直接原地覆盖升级，保留全部设置、已配对设备与主题。
   - 自动添加 Windows 防火墙入站放行规则（`profile=any`：TCP `37421`、UDP `37422`、UDP `5353`），卸载时自动清理。
 - **Android (arm64-v8a)**：`MusicPlayerNext-android-arm64.apk`

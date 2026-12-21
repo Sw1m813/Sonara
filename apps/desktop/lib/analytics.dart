@@ -25,8 +25,8 @@ import 'state.dart';
 import 'updater.dart';
 import 'version.dart';
 
-// GA4 data stream measurement ID (G-XXXXXXXXXX)
-const _measurementId = 'G-QY9X326Z43';
+// GA4 telemetry is disabled in MusicPlayerNext fork (empty measurement ID, off by default).
+const _measurementId = '';
 
 /// Event name and parameters.
 typedef AnalyticsEvent = (String, Map<String, Object>);
@@ -38,8 +38,8 @@ class Analytics extends ChangeNotifier {
   /// Idle duration after which a new GA4 session starts.
   static const sessionTimeout = Duration(minutes: 30);
 
-  /// Sends anonymous stats (can be turned off in Settings).
-  bool enabled = true;
+  /// Sends anonymous stats (off by default in MusicPlayerNext).
+  bool enabled = false;
 
   String _clientId = '';
   bool _firstVisit = false;

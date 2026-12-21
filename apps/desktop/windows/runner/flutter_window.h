@@ -57,6 +57,8 @@ class FlutterWindow : public Win32Window {
 
   // Last state sent over |window_channel_|, so it's only sent on change.
   bool maximized_ = false;
+  bool minimized_ = false;
+  bool hidden_ = false;
   bool active_ = true;
 
   void SendWindowState(bool active);

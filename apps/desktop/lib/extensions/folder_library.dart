@@ -228,7 +228,7 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
                   ),
                 ),
                 _FolderActionBtn(
-                  label: '播放',
+                  label: ExtStrings.of(context.l10n.localeName).folderActionPlay,
                   accented: true,
                   onTap: () => app.playList(
                     g.tracks,
@@ -239,7 +239,7 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
                 ),
                 const SizedBox(width: 8),
                 _FolderActionBtn(
-                  label: '随机',
+                  label: ExtStrings.of(context.l10n.localeName).folderActionShuffle,
                   onTap: () => app.playList(
                     g.tracks,
                     start: 0,

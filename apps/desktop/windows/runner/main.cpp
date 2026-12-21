@@ -116,11 +116,19 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       GetCommandLineArguments();
 
   bool start_minimized = false;
+  bool use_warp = false;
   for (const auto& arg : command_line_arguments) {
     if (arg == "--minimized") {
       start_minimized = true;
-      break;
+    } else if (arg == "--warp") {
+      use_warp = true;
     }
+  }
+  wchar_t warp_env[8] = {};
+  if (use_warp ||
+      (::GetEnvironmentVariableW(L"YPM_WARP", warp_env, 8) > 0 &&
+       warp_env[0] == L'1')) {
+    ::SetEnvironmentVariableW(L"ANGLE_DEFAULT_PLATFORM", L"warp");
   }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));

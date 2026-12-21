@@ -178,6 +178,67 @@ class ExtStrings {
   String get connectLogsCardTitle => _t('诊断与日志', 'Diagnostics & Logs');
   String get connectCopiedToast => _t('已复制到剪贴板', 'Copied to clipboard');
   String get connectSelfLoopbackBtn => _t('本机健康检查', 'Loopback Health Check');
+  String get connectModalTitle => _t('Connect 设备', 'Connect Devices');
+  String get connectRemoteFallback => _t('远端设备', 'Remote device');
+  String get connectThisDeviceShort => _t('本机', 'This device');
+  String connectConnectedTo(String name) => _t('已连接至「$name」', 'Connected to "$name"');
+  String get connectSwitchBackShort => _t('切回本机', 'Switch back');
+  String get connectSwitchOutputTooltip => _t('切换输出设备', 'Switch output device');
+  String get connectButtonTooltip => _t('Connect 设备接力与遥控', 'Connect device handoff & remote');
+  String get connectSyncingQueue => _t('正在同步远端队列…', 'Syncing remote queue…');
+  String get connectPinRefresh => _t('刷新 PIN', 'Refresh PIN');
+  String get connectPinReject => _t('拒绝', 'Reject');
+  String get connectPinSending => _t('正在向对方屏幕发送配对请求…', 'Sending pairing request…');
+  String get connectPinGuide => _t(
+    '请在对方屏幕上查看弹出的 6 位 PIN 码并输入（只需配对一次，以后自动记住）：',
+    'Enter the 6-digit PIN shown on the other device (pair once, remembered forever):',
+  );
+  String connectPinTriggerFailed(String err) => _t('无法触发对方弹窗：$err', 'Failed to prompt peer: $err');
+  String get connectPinInvalid => _t('PIN 码无效或已过期，请核对后重试', 'Invalid or expired PIN. Check and retry.');
+  String get connectPairingProgress => _t('配对中…', 'Pairing…');
+  String get connectResendPrompt => _t('重新发送弹窗', 'Resend prompt');
+  String get connectBackToList => _t('返回设备列表', 'Back to devices');
+  String connectThisDeviceRow(String name) => _t('本机 · $name', 'This device · $name');
+  String get connectTapToSwitchBack => _t('点击将播放切回本机', 'Tap to play on this device');
+  String get connectCurrentPlayingHere => _t('当前输出 · 正在本机播放', 'Active output · Playing here');
+  String get connectCurrentReady => _t('当前输出 · 就绪', 'Active output · Ready');
+  String get connectEnableBtn => _t('开启', 'Enable');
+  String get connectL3Notice => _t(
+    '正在播放 L3 远端本地无损串流：源设备休眠或退出将中断音频流。',
+    'Playing L3 local lossless stream: sleeping or closing the source device interrupts playback.',
+  );
+  String get connectVolumeLabel => _t('音量', 'Volume');
+  String get connectPrevLabel => _t('上一首', 'Previous');
+  String get connectNextLabel => _t('下一首', 'Next');
+  String get connectPlayLabel => _t('播放', 'Play');
+  String get connectPauseLabel => _t('暂停', 'Pause');
+  String get connectCurrentOutputDevice => _t('当前输出设备', 'Active output device');
+  String get connectConnectedTapSwitch => _t('已连接 · 点击切换到此设备播放', 'Connected · Tap to transfer playback');
+  String get connectOnlineTapSwitch => _t('局域网在线 · 点击一键切换', 'Online on LAN · Tap to switch');
+  String get connectOffline => _t('离线', 'Offline');
+  String get connectDisconnect => _t('断开', 'Disconnect');
+  String get connectForgetShort => _t('忘记', 'Forget');
+  String get connectDiscoveryOffHint => _t(
+    '局域网发现未开启，点击上方「开启」后会自动搜索同一 Wi-Fi 下的设备。',
+    'LAN discovery is off. Tap "Enable" above to find devices on the same Wi-Fi.',
+  );
+  String get connectSearchingLan => _t(
+    '正在局域网搜索设备… 请确保电脑和手机在同一 Wi-Fi 并已打开本应用。',
+    'Searching LAN… Make sure both devices are on the same Wi-Fi with the app open.',
+  );
+  String get connectFirstPairPinHint => _t(
+    '首次连接需在对方查看 6 位 PIN 码',
+    'First pairing requires the 6-digit PIN from the peer',
+  );
+  String get connectMoreSettingsHint => _t(
+    '跨网 / Tailscale / 二维码与网络诊断请前往「设置 → Connect」',
+    'For remote IP / Tailscale / QR / diagnostics, open Settings → Connect',
+  );
+  String connectRememberedToast(String name) => _t('已记住设备 $name', 'Remembered device $name');
+  String get defaultThemeLabel => _t('默认主题', 'Default');
+  String get folderActionPlay => _t('播放', 'Play');
+  String get folderActionShuffle => _t('随机', 'Shuffle');
+  String get connectQrHint => _t('对准桌面端 Connect 二维码', 'Align with desktop Connect QR code');
 
   // ───── Folder Library ─────
   String get folderLibraryTitle => _t('本地文件夹音乐', 'Local Folder Music');

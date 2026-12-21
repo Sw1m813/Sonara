@@ -13,6 +13,7 @@ import 'cover_color.dart';
 import 'global_shortcuts.dart';
 import 'l10n/l10n.dart';
 import 'log.dart';
+import 'music/live_spectrum.dart';
 import 'music/player.dart';
 import 'media_session.dart';
 import 'net/proxy.dart';
@@ -20,6 +21,7 @@ import 'shell.dart';
 import 'shortcuts.dart';
 import 'state.dart';
 import 'track_notification.dart';
+import 'ui/frame_clock.dart';
 import 'updater.dart';
 import 'version.dart';
 import 'theme.dart';
@@ -89,12 +91,32 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
   late final _media = MediaSession(state);
   late final _notifications = TrackNotificationService(state);
   late final AppLifecycleListener _lifecycle;
+  bool _lifecyclePaused = false;
+
+  void _onWindowPausedChanged() => _syncRenderPaused();
+
+  void _syncRenderPaused() {
+    final effective = _lifecyclePaused || windowPaused.value;
+    if (appRenderPaused == effective) return;
+    appRenderPaused = effective;
+    FrameClock.instance.setPaused(effective);
+    LiveSpectrum.instance.setVisible(!effective);
+    state.connect.setAppBackgrounded(effective);
+    if (!mounted) return;
+    void mark(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(mark);
+    }
+
+    (context as Element).visitChildren(mark);
+  }
 
   @override
   void initState() {
     super.initState();
     state.addListener(_onState);
     state.themeEngine.addListener(_onThemeChanged);
+    windowPaused.addListener(_onWindowPausedChanged);
     _keys.attach();
     _globalKeys.attach();
     _media.attach();
@@ -102,21 +124,21 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
     // Refetch the library when the window comes back to the front (a song may have just been liked in the official client)
     _lifecycle = AppLifecycleListener(
       onShow: () {
-        appRenderPaused = false;
-        state.connect.setAppBackgrounded(false);
+        _lifecyclePaused = false;
+        _syncRenderPaused();
       },
       onResume: () {
-        appRenderPaused = false;
-        state.connect.setAppBackgrounded(false);
+        _lifecyclePaused = false;
+        _syncRenderPaused();
         state.onAppResume();
       },
       onHide: () {
-        appRenderPaused = true;
-        state.connect.setAppBackgrounded(true);
+        _lifecyclePaused = true;
+        _syncRenderPaused();
       },
       onPause: () {
-        appRenderPaused = true;
-        state.connect.setAppBackgrounded(true);
+        _lifecyclePaused = true;
+        _syncRenderPaused();
       },
       onExitRequested: () async {
         await _globalKeys.detach();
@@ -174,6 +196,7 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
   void dispose() {
     state.removeListener(_onState);
     state.themeEngine.removeListener(_onThemeChanged);
+    windowPaused.removeListener(_onWindowPausedChanged);
     _keys.detach();
     _globalKeys.detach();
     _media.detach();

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
+import '../l10n/l10n.dart';
 import '../theme.dart';
 import '../ui/tap.dart';
 
@@ -50,7 +51,12 @@ void showConnectQrScanner(
                   builder: (_, h, p) => Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     decoration: squircle(12, color: ba(0.65)),
-                    child: tx('关闭', 14, w: w600, c: white),
+                    child: tx(
+                      ExtStrings.of(context.l10n.localeName).actionClose,
+                      14,
+                      w: w600,
+                      c: white,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -58,7 +64,12 @@ void showConnectQrScanner(
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: squircle(12, color: ba(0.55)),
-                    child: tx('对准桌面端 Connect 二维码', 13, w: w600, c: white),
+                    child: tx(
+                      ExtStrings.of(context.l10n.localeName).connectQrHint,
+                      13,
+                      w: w600,
+                      c: white,
+                    ),
                   ),
                 ),
               ],

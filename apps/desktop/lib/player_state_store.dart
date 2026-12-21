@@ -145,6 +145,7 @@ class AsyncAtomicStateStore<T> {
   }
 
   Future<void> _write(_StateWrite<T> job) async {
+    File? tmp;
     try {
       final snapshot = job.snapshot;
       final encoder = encode;
@@ -154,7 +155,7 @@ class AsyncAtomicStateStore<T> {
       if (_superseded(job.generation) || text == _lastText) return;
       final f = File(path);
       await f.parent.create(recursive: true);
-      final tmp = File(_tmpPath(job.generation));
+      tmp = File(_tmpPath(job.generation));
       await tmp.writeAsString(text, flush: true);
       final gate = beforeCommit;
       if (gate != null) await gate(job.generation);
@@ -166,10 +167,14 @@ class AsyncAtomicStateStore<T> {
       _lastText = text;
     } catch (e) {
       _log(e);
+      if (tmp != null) await _deleteTmp(tmp);
     }
   }
 
-  Future<String> _encodeInIsolate(StateEncoder<T> encoder, T snapshot) async {
+  static Future<String> _encodeInIsolate<R>(
+    StateEncoder<R> encoder,
+    R snapshot,
+  ) async {
     try {
       return await Isolate.run(() => encoder(snapshot));
     } on ArgumentError {

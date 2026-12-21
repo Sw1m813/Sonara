@@ -156,11 +156,33 @@ static const double kStale = 0.15;      // s without new audio → let the bars 
 static ypm_spectrum spec;
 static float pcm[YPM_WINDOW];
 static atomic_flag spec_lock = ATOMIC_FLAG_INIT;
+// Seqlock-protected snapshot so contended readers never tear or race on spec.output.
+static _Atomic uint32_t pub_seq = 0;
+static double pub_output[YPM_BANDS];
 static double last_frame = -1;    // time of the last analysis
 static double last_audio = -1;    // when new samples last arrived
 static uint64_t last_written = 0; // `written` at the last analysis
 static _Atomic uint32_t reset_gen, seen_gen;
 static _Atomic int32_t held;
+
+static void publish_output(const double *src) {
+  const uint32_t s = atomic_load_explicit(&pub_seq, memory_order_relaxed);
+  atomic_store_explicit(&pub_seq, s + 1, memory_order_release);
+  memcpy(pub_output, src, sizeof pub_output);
+  atomic_store_explicit(&pub_seq, s + 2, memory_order_release);
+}
+
+static void read_published_output(double *dst) {
+  for (int attempt = 0; attempt < 16; attempt++) {
+    const uint32_t s1 = atomic_load_explicit(&pub_seq, memory_order_acquire);
+    if (s1 & 1u) continue;
+    memcpy(dst, pub_output, sizeof pub_output);
+    atomic_thread_fence(memory_order_acquire);
+    const uint32_t s2 = atomic_load_explicit(&pub_seq, memory_order_relaxed);
+    if (s1 == s2) return;
+  }
+  memset(dst, 0, sizeof pub_output);
+}
 
 /// Discards buffered samples from the previous track without mutating the ring
 /// (lock-free with the audio callback) and zeroes the band analysis.
@@ -186,9 +208,9 @@ YPM_EXPORT int32_t ypm_tap_bands(double *out) {
     memset(out, 0, sizeof(double) * YPM_BANDS);
     return 0;
   }
-  // One analysis at a time; a concurrent caller just reuses the last output.
+  // One analysis at a time; a contended caller reads the latest seqlock snapshot.
   if (atomic_flag_test_and_set_explicit(&spec_lock, memory_order_acquire)) {
-    memcpy(out, spec.output, sizeof spec.output);
+    read_published_output(out);
     return 1;
   }
   const double now = now_seconds();
@@ -215,6 +237,7 @@ YPM_EXPORT int32_t ypm_tap_bands(double *out) {
       ypm_spectrum_step(&spec, pcm, YPM_WINDOW, ypm_tap_rate(), dt);
     }
   }
+  publish_output(spec.output);
   memcpy(out, spec.output, sizeof spec.output);
   atomic_flag_clear_explicit(&spec_lock, memory_order_release);
   return 1;
@@ -376,8 +399,18 @@ static const IID ypm_IID_IAudioCaptureClient = {
 static const GUID ypm_SUBTYPE_FLOAT = {
     0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 
-static HANDLE thread;
-static volatile LONG running;
+static SRWLOCK tap_ctrl_lock = SRWLOCK_INIT;
+static HANDLE stop_event = NULL;
+static HANDLE thread = NULL;
+static volatile LONG running = 0;
+
+static void wait_stop_or_ms(DWORD ms) {
+  if (stop_event) {
+    WaitForSingleObject(stop_event, ms);
+  } else {
+    Sleep(ms);
+  }
+}
 
 /// One capture session on the current default device. Returns when stopped
 /// or when the device goes away (the caller then opens the new default).
@@ -420,7 +453,8 @@ static void capture_session(void) {
   if (FAILED(IAudioClient_Start(client))) goto done;
 
   while (running) {
-    Sleep(10);
+    wait_stop_or_ms(10);
+    if (!running) break;
     UINT32 packet = 0;
     for (;;) {
       HRESULT hr = IAudioCaptureClient_GetNextPacketSize(cap, &packet);
@@ -457,7 +491,7 @@ static DWORD WINAPI capture_main(LPVOID arg) {
   while (running) {
     capture_session();
     // Device switched or unavailable: retry shortly while still playing
-    if (running) Sleep(300);
+    if (running) wait_stop_or_ms(300);
   }
   if (SUCCEEDED(co)) CoUninitialize();
   return 0;
@@ -466,21 +500,53 @@ static DWORD WINAPI capture_main(LPVOID arg) {
 /// Loopback needs nothing hooked; capture starts with ypm_tap_active(1).
 YPM_EXPORT int32_t ypm_tap_install(void) { return 1; }
 
-/// Starts capture while the app plays and stops it on pause, so nothing runs
-/// (or hears other apps) while the app is quiet. Called from one thread.
+/// Starts capture while the app plays and stops it on pause/hide, ensuring
+/// at most one producer thread can ever write to the ring buffer.
 YPM_EXPORT void ypm_tap_active(int32_t on) {
+  AcquireSRWLockExclusive(&tap_ctrl_lock);
   if (on) {
-    if (thread) return;
+    if (thread) {
+      const DWORD check = WaitForSingleObject(thread, 0);
+      if (check == WAIT_OBJECT_0) {
+        CloseHandle(thread);
+        thread = NULL;
+      } else if (InterlockedCompareExchange(&running, 1, 1) == 1) {
+        ReleaseSRWLockExclusive(&tap_ctrl_lock);
+        return;
+      } else {
+        // Prior stop timed out; wait for the old producer to exit before spawning another.
+        const DWORD drain = WaitForSingleObject(thread, 2000);
+        if (drain != WAIT_OBJECT_0) {
+          ReleaseSRWLockExclusive(&tap_ctrl_lock);
+          return;
+        }
+        CloseHandle(thread);
+        thread = NULL;
+      }
+    }
+    if (!stop_event) {
+      stop_event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    }
+    if (stop_event) ResetEvent(stop_event);
     InterlockedExchange(&running, 1);
     thread = CreateThread(NULL, 0, capture_main, NULL, 0, NULL);
     if (!thread) InterlockedExchange(&running, 0);
   } else {
-    if (!thread) return;
+    if (!thread) {
+      ReleaseSRWLockExclusive(&tap_ctrl_lock);
+      return;
+    }
     InterlockedExchange(&running, 0);
-    WaitForSingleObject(thread, 2000);
-    CloseHandle(thread);
-    thread = NULL;
+    if (stop_event) SetEvent(stop_event);
+    const DWORD wr = WaitForSingleObject(thread, 2000);
+    if (wr == WAIT_OBJECT_0) {
+      CloseHandle(thread);
+      thread = NULL;
+    }
+    // On WAIT_TIMEOUT, keep `thread` alive so a subsequent start cannot spawn
+    // a concurrent producer writing into ring[].
   }
+  ReleaseSRWLockExclusive(&tap_ctrl_lock);
 }
 
 #else

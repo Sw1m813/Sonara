@@ -47,6 +47,7 @@ class FrameClock {
   Timer? _timer;
   Duration? _last;
   bool _visible = true;
+  bool _externalPaused = false;
   AppLifecycleListener? _lifecycle;
 
   /// Whether the periodic timer is running.
@@ -68,6 +69,13 @@ class FrameClock {
 
   void remove(FrameTick tick) {
     _listeners.remove(tick);
+    _sync();
+  }
+
+  /// Externally pauses or resumes the clock (e.g. window hidden to tray or minimized).
+  void setPaused(bool paused) {
+    if (_externalPaused == paused) return;
+    _externalPaused = paused;
     _sync();
   }
 
@@ -108,7 +116,7 @@ class FrameClock {
   }
 
   void _sync() {
-    final want = _listeners.isNotEmpty && _visible;
+    final want = _listeners.isNotEmpty && _visible && !_externalPaused;
     if (want && _timer == null) {
       // The first tick after a (re)start gets one interval, not the pause.
       _last = null;

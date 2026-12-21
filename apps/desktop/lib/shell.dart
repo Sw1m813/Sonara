@@ -75,11 +75,13 @@ class DragWindow extends StatelessWidget {
 /// Window state the native side reports (Windows only).
 final _maximized = ValueNotifier(false);
 final _active = ValueNotifier(true);
+final windowPaused = ValueNotifier(false);
 
 void _applyWindowState(Object? state) {
   if (state is! Map) return;
   _maximized.value = state['maximized'] == true;
   _active.value = state['active'] != false;
+  windowPaused.value = (state['hidden'] == true) || (state['minimized'] == true);
 }
 
 /// Minimize, maximize and close for Windows, where the app draws its own title bar.

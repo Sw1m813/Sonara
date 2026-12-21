@@ -256,10 +256,16 @@ class _PipeConnection with _Queue implements IpcConnection {
     }
   }
 
+  static Future<bool> _runPipeWrite(int h, Uint8List bytes) =>
+      Isolate.run(() => _pipeWrite((h, bytes)));
+
+  static Future<Uint8List?> _runPipeRead(int h) =>
+      Isolate.run(() => _pipeRead(h));
+
   @override
   Future<void> write(Uint8List bytes) => _then(() async {
     final h = _h;
-    if (h == null || !await Isolate.run(() => _pipeWrite((h, bytes)))) {
+    if (h == null || !await _runPipeWrite(h, bytes)) {
       throw const FileSystemException('ipc write failed');
     }
   });
@@ -268,7 +274,7 @@ class _PipeConnection with _Queue implements IpcConnection {
   Future<Uint8List?> read() => _then(() async {
     final h = _h;
     if (h == null) return null;
-    final d = await Isolate.run(() => _pipeRead(h));
+    final d = await _runPipeRead(h);
     if (d == null) close();
     return d;
   });

@@ -198,7 +198,8 @@ class ConnectController extends ChangeNotifier {
   /// True ONLY when hardware volume keys on Android should control the remote peer.
   bool get shouldInterceptAndroidVolume => isControllingRemote && !app.playing;
 
-  String get remoteDeviceLabel => connectedPeerName ?? '远端设备';
+  String get remoteDeviceLabel =>
+      connectedPeerName ?? ExtStrings.of(app.lang).connectRemoteFallback;
   ConnectTrackRef? get remoteTrack => remoteSnapshot?.currentTrack;
   bool get remotePlaying => remoteSnapshot?.playing ?? false;
   double get remotePositionSec => interpolatedRemotePositionMs / 1000.0;
@@ -501,7 +502,9 @@ class ConnectController extends ChangeNotifier {
     activePairPrompt = null;
     _userDisconnected = false;
     unawaited(_saveConfig());
-    _statusMessage = '已记住设备 ${record.deviceName}';
+    _statusMessage = ExtStrings.of(
+      app.lang,
+    ).connectRememberedToast(record.deviceName);
     _notify();
   }
 

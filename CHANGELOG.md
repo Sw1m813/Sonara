@@ -2,6 +2,31 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.2.0-rc.2] — 2026-12-21（隐藏/最小化彻底停绘、audio_tap 线程安全、D2D1 恢复、写盘降频、IPC/Analytics 修复与零硬编码彻底清零）
+
+### 修复与加固（Fixed & Hardened）
+1. **窗口隐藏/最小化/失活彻底停绘**：
+   - `flutter_window.cpp` 新增 `minimized` 与 `hidden` 窗口状态上报（覆盖 `WM_SIZE`、`WM_SHOWWINDOW`、`WM_CLOSE` 隐藏托盘与 `RestoreWindow()`）。
+   - `FrameClock` 新增 `setPaused(bool)`；`LiveSpectrum` 新增 `setVisible(bool)` 在隐藏/最小化期间立即停止 Windows WASAPI 环回采集、恢复显示后按需续采。
+   - `main.dart`（双端）统一 `_syncRenderPaused` / `_setRenderPaused` 同步暂停模糊/时钟并原地标记整棵树重建（而非仅修改布尔标志）。
+2. **`audio_tap.c` 线程安全与锁竞争修复**：
+   - 为 `ypm_tap_bands` 竞争读路径引入无撕裂 **seqlock** 快照缓冲（`pub_seq` + `pub_output`），消除并发读 `spec.output` 竞态。
+   - 为 Windows WASAPI 启停引入 `SRWLOCK` + `stop_event` 快速唤醒；仅在 `WaitForSingleObject == WAIT_OBJECT_0` 时 `CloseHandle` 并清空线程句柄，超时绝不并发启动第二个生产者线程写 `ring[]`。
+3. **`cover_color.dart` 句柄释放与 `.tmp` 清理（双端）**：`_extract` / `_extractFrom` 使用 `try / finally` 确保 `ui.Codec` 与 `ui.Image` 在异常路径也必释放；磁盘缓存写失败时清理 `.tmp`。
+4. **`taskbar_controls.cpp` 软件 D2D1 与 `D2DERR_RECREATE_TARGET` 自动恢复**：任务栏小图标渲染切换为 `D2D1_RENDER_TARGET_TYPE_SOFTWARE` 避免与 Flutter D3D11/ANGLE 争抢；捕获 `D2DERR_RECREATE_TARGET` 自动重建渲染目标并重试一次。
+5. **`player.json` 写盘降频与 `.tmp` 清理（双端）**：播放进度落盘周期由 `2s` 调整为 `15s`（`ExtConfig.playerStateSaveIntervalSeconds`），`pause()` 立即落盘；`_encodeInIsolate` 改为 `static` 避免捕获 `this`，写盘/重命名异常时必清理残留 `.tmp`。
+6. **IPC 隔离、Analytics 彻底关闭与静默 `--warp` 诊断钩子**：
+   - `_PipeConnection`（`ipc.dart`）与 `LocalSource.lyrics`（`local_source.dart`）改为 `static` 辅助函数调 `Isolate.run`，消除捕获 `this`。
+   - 双端 `analytics.dart` 清空上游 GA4 ID（`G-QY9X326Z43` → `''`）且默认 `enabled = false`。
+   - `main.cpp` 支持可选静默 `--warp` 参数 / `YPM_WARP=1` 环境变量切换 `ANGLE_DEFAULT_PLATFORM=warp` 兜底（无冗余设置项）。
+7. **彻底清零残留硬编码中文**：清理 `connect_ui.dart`（双端）、`connect_qr_scanner.dart`、`connect_controller.dart`、`folder_library.dart`、`theme_ui.dart` 及 `now_playing.dart` 全部剩余硬编码中文并收口至 `ExtStrings`。
+
+### 版本与测试（Versions & Tests）
+- 版本号递增：桌面端 `3.1.1+8`，Android 端 `3.1.2+8`（发行 Tag：`v1.2.0-rc.2`）。
+- 自动化测试：`packages/ypm_extensions_core` **34/34 通过**，`apps/desktop` **56/56 通过**，`apps/android` **57/57 通过**，三端 `analyze` 均为 0 issues，扩展目录零 `material.dart` 引入、零硬编码中文字符。
+
+---
+
 ## [v1.2.0-rc.1] — 2026-12-21（开机自启、设置重构与去硬编码、歌词抗锯齿、主题色修复、快捷外观定制与插件安全扩展平台）
 
 ### 新增（Added）

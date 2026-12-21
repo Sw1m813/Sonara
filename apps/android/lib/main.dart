@@ -23,6 +23,7 @@ import 'shortcuts.dart';
 import 'state.dart';
 import 'storage_permission.dart';
 import 'track_notification.dart';
+import 'ui/frame_clock.dart';
 import 'updater.dart';
 import 'version.dart';
 import 'theme.dart';
@@ -105,6 +106,20 @@ class _YesPlayMusicState extends State<YesPlayMusic>
   late final _notifications = TrackNotificationService(state);
   late final AppLifecycleListener _lifecycle;
 
+  void _setRenderPaused(bool paused) {
+    if (appRenderPaused == paused) return;
+    appRenderPaused = paused;
+    FrameClock.instance.setPaused(paused);
+    state.connect.setAppBackgrounded(paused);
+    if (!mounted) return;
+    void mark(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(mark);
+    }
+
+    (context as Element).visitChildren(mark);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -126,23 +141,13 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     );
     // Refetch the library when the window comes back to the front (a song may have just been liked in the official client)
     _lifecycle = AppLifecycleListener(
-      onShow: () {
-        appRenderPaused = false;
-        state.connect.setAppBackgrounded(false);
-      },
+      onShow: () => _setRenderPaused(false),
       onResume: () {
-        appRenderPaused = false;
-        state.connect.setAppBackgrounded(false);
+        _setRenderPaused(false);
         state.onAppResume();
       },
-      onHide: () {
-        appRenderPaused = true;
-        state.connect.setAppBackgrounded(true);
-      },
-      onPause: () {
-        appRenderPaused = true;
-        state.connect.setAppBackgrounded(true);
-      },
+      onHide: () => _setRenderPaused(true),
+      onPause: () => _setRenderPaused(true),
       onExitRequested: () async {
         await _globalKeys.detach();
         await state.flushPlayerState().timeout(

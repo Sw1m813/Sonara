@@ -88,9 +88,10 @@ class ConnectActiveBanner extends StatelessWidget {
       listenable: c,
       builder: (context, _) {
         if (!c.isControllingRemote) return const SizedBox.shrink();
+        final s = ExtStrings.of(context.l10n.localeName);
         final label = c.remotePlaying
-            ? '正在「${c.remoteDeviceLabel}」上播放'
-            : '已连接至「${c.remoteDeviceLabel}」';
+            ? s.connectActiveOn(c.remoteDeviceLabel)
+            : s.connectConnectedTo(c.remoteDeviceLabel);
         final onAccent = accent.computeLuminance() > 0.45
             ? const Color(0xFF0B0B0D)
             : const Color(0xFFFFFFFF);
@@ -125,7 +126,7 @@ class ConnectActiveBanner extends StatelessWidget {
                 ),
               const SizedBox(width: 10),
               Tap(
-                tip: '切回本机播放',
+                tip: s.connectStopRemote,
                 onTap: () => c.switchOutputToThisDevice(),
                 builder: (_, h, p) => Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -133,14 +134,14 @@ class ConnectActiveBanner extends StatelessWidget {
                     8,
                     color: onAccent.withValues(alpha: h || p ? 0.24 : 0.14),
                   ),
-                  child: tx('切回本机', 11, w: w700, c: onAccent),
+                  child: tx(s.connectSwitchBackShort, 11, w: w700, c: onAccent),
                 ),
               ),
             ],
           ),
         );
         return Tap(
-          tip: '切换输出设备',
+          tip: s.connectSwitchOutputTooltip,
           onTap: () => showConnectModal(context, app),
           builder: (_, _, _) => bar,
         );
@@ -252,10 +253,10 @@ class ConnectPinPromptOverlay extends StatelessWidget {
                   children: [
                     ConnectGlyph(size: 28, color: accent),
                     const SizedBox(height: 12),
-                    tx('配对请求', 17, w: w700, c: P.ink),
+                    tx(ExtStrings.of(context.l10n.localeName).connectPinTitle, 17, w: w700, c: P.ink),
                     const SizedBox(height: 6),
                     tx(
-                      '「${prompt.deviceName}」想要连接到本机，请在对方屏幕输入以下 6 位 PIN 码：',
+                      ExtStrings.of(context.l10n.localeName).connectPinBody(prompt.deviceName),
                       13,
                       w: w500,
                       c: P.muted,
@@ -286,12 +287,12 @@ class ConnectPinPromptOverlay extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         _SmallBtn(
-                          label: '刷新 PIN',
+                          label: ExtStrings.of(context.l10n.localeName).connectPinRefresh,
                           onTap: connect.rotatePairingCode,
                         ),
                         const SizedBox(width: 10),
                         _SmallBtn(
-                          label: '拒绝',
+                          label: ExtStrings.of(context.l10n.localeName).connectPinReject,
                           onTap: () => connect.dismissPairPrompt(reject: true),
                         ),
                       ],
@@ -313,7 +314,7 @@ void showConnectModal(BuildContext context, AppState app) {
   final w = (MediaQuery.sizeOf(context).width - 28).clamp(300.0, 440.0);
   showDialogCard(
     context,
-    title: 'Connect 设备',
+    title: ExtStrings.of(context.l10n.localeName).connectModalTitle,
     width: w,
     body: (close) => _ConnectModalBody(connect: connect),
   );
@@ -361,7 +362,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
     setState(() {
       _pinBusy = false;
       if (err != null) {
-        _pinError = '无法触发对方弹窗：$err';
+        _pinError = ExtStrings.of(context.l10n.localeName).connectPinTriggerFailed(err);
       }
     });
   }
@@ -382,7 +383,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
         _pinTarget = null;
         _pinCtrl.clear();
       } else {
-        _pinError = 'PIN 码无效或已过期，请核对后重试';
+        _pinError = ExtStrings.of(context.l10n.localeName).connectPinInvalid;
         _pinCtrl.clear();
       }
     });
@@ -397,15 +398,14 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
   }
 
   Widget _buildPinView(ConnectController c, DiscoveredPeer target) {
+    final s = ExtStrings.of(context.l10n.localeName);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        tx('连接到「${target.deviceName}」', 15, w: w700, c: P.ink),
+        tx(s.connectConnectingTo(target.deviceName), 15, w: w700, c: P.ink),
         const SizedBox(height: 6),
         tx(
-          _pinBusy
-              ? '正在向对方屏幕发送配对请求…'
-              : '请在对方屏幕上查看弹出的 6 位 PIN 码并输入（只需配对一次，以后自动记住）：',
+          _pinBusy ? s.connectPinSending : s.connectPinGuide,
           12,
           w: w500,
           c: P.muted,
@@ -417,13 +417,13 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
             Expanded(
               child: _TextInputField(
                 controller: _pinCtrl,
-                hint: '输入 6 位数字 PIN',
+                hint: s.connectInputPinPlaceholder,
                 autofocus: true,
               ),
             ),
             const SizedBox(width: 8),
             _SmallBtn(
-              label: _submitting ? '配对中…' : '配对',
+              label: _submitting ? s.connectPairingProgress : s.actionPair,
               accented: true,
               onTap: () => _submitPin(_pinCtrl.text),
             ),
@@ -439,11 +439,11 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
           runSpacing: 8,
           children: [
             _SmallBtn(
-              label: '重新发送弹窗',
+              label: s.connectResendPrompt,
               onTap: () => _startPinFlow(target),
             ),
             _SmallBtn(
-              label: '返回设备列表',
+              label: s.connectBackToList,
               onTap: () => setState(() {
                 _pinTarget = null;
                 _pinError = '';
@@ -474,16 +474,19 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
         final onlineIds = c.onlineDeviceIds;
         final paired = c.sortedPairedDevices;
         final nearby = c.unpairedDiscoveredPeers;
+        final s = ExtStrings.of(context.l10n.localeName);
 
         return SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _DeviceRowCard(
-                name: '本机 · ${c.config.deviceName}',
+                name: s.connectThisDeviceRow(c.config.deviceName),
                 subtitle: controllingRemote
-                    ? '点击将播放切回本机'
-                    : (c.app.playing ? '当前输出 · 正在本机播放' : '当前输出 · 就绪'),
+                    ? s.connectTapToSwitchBack
+                    : (c.app.playing
+                          ? s.connectCurrentPlayingHere
+                          : s.connectCurrentReady),
                 active: !controllingRemote,
                 online: true,
                 onTap: (controllingRemote || remotePlaying)
@@ -491,7 +494,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     : null,
                 trailing: !c.config.enabled
                     ? _SmallBtn(
-                        label: '开启',
+                        label: s.connectEnableBtn,
                         accented: true,
                         onTap: () => c.setEnabled(true),
                       )
@@ -507,7 +510,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     side: const BorderSide(color: Color(0x66F6C453)),
                   ),
                   child: tx(
-                    '正在播放 L3 远端本地无损串流：源电脑休眠、合盖或退出将中断音频流。',
+                    s.connectL3Notice,
                     12,
                     w: w500,
                     c: P.ink,
@@ -528,7 +531,9 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       tx(
-                        '正在 ${c.connectedPeerName ?? '远端设备'} 播放',
+                        s.connectActiveOn(
+                          c.connectedPeerName ?? s.connectRemoteFallback,
+                        ),
                         11,
                         w: w600,
                         c: accent,
@@ -560,7 +565,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          tx('音量', 11, w: w600, c: P.muted),
+                          tx(s.connectVolumeLabel, 11, w: w600, c: P.muted),
                           const SizedBox(width: 8),
                           Expanded(
                             child: ConnectVolumeSlider(
@@ -588,20 +593,22 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                         runSpacing: 8,
                         children: [
                           _SmallBtn(
-                            label: '上一首',
+                            label: s.connectPrevLabel,
                             onTap: c.remotePrev,
                           ),
                           _SmallBtn(
-                            label: remote.playing ? '暂停' : '播放',
+                            label: remote.playing
+                                ? s.connectPauseLabel
+                                : s.connectPlayLabel,
                             accented: true,
                             onTap: c.remoteTogglePlay,
                           ),
                           _SmallBtn(
-                            label: '下一首',
+                            label: s.connectNextLabel,
                             onTap: c.remoteNext,
                           ),
                           _SmallBtn(
-                            label: '切回本机',
+                            label: s.connectSwitchBackShort,
                             onTap: () => c.switchOutputToThisDevice(),
                           ),
                         ],
@@ -612,7 +619,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
               ],
               if (paired.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                tx('已记住的设备', 12, w: w600, c: P.muted),
+                tx(s.connectPairedCardTitle, 12, w: w600, c: P.muted),
                 const SizedBox(height: 6),
                 for (final d in paired)
                   Padding(
@@ -620,12 +627,12 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     child: _DeviceRowCard(
                       name: d.deviceName,
                       subtitle: (controllingRemote && c.connectedPeerId == d.deviceId)
-                          ? '当前输出设备'
+                          ? s.connectCurrentOutputDevice
                           : (c.connectedPeerId == d.deviceId
-                                ? '已连接 · 点击切换到此设备播放'
+                                ? s.connectConnectedTapSwitch
                                 : (onlineIds.contains(d.deviceId)
-                                      ? '局域网在线 · 点击一键切换'
-                                      : '离线')),
+                                      ? s.connectOnlineTapSwitch
+                                      : s.connectOffline)),
                       active: controllingRemote && c.connectedPeerId == d.deviceId,
                       online: onlineIds.contains(d.deviceId),
                       onTap: () => c.switchOutputToPeer(d),
@@ -634,13 +641,13 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                         children: [
                           if (c.connectedPeerId == d.deviceId) ...[
                             _SmallBtn(
-                              label: '断开',
+                              label: s.connectDisconnect,
                               onTap: () => c.disconnectClient(),
                             ),
                             const SizedBox(width: 6),
                           ],
                           _SmallBtn(
-                            label: '忘记',
+                            label: s.connectForgetShort,
                             onTap: () => c.revokeDevice(d.deviceId),
                           ),
                         ],
@@ -651,10 +658,10 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  Expanded(child: tx('附近的设备', 12, w: w600, c: P.muted)),
+                  Expanded(child: tx(s.connectNearbyCardTitle, 12, w: w600, c: P.muted)),
                   if (c.isServerRunning)
                     _SmallBtn(
-                      label: '刷新',
+                      label: s.actionRefresh,
                       onTap: () => c.triggerDiscoveryScan(),
                     ),
                 ],
@@ -666,7 +673,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                   padding: const EdgeInsets.all(12),
                   decoration: squircle(10, color: P.surface),
                   child: tx(
-                    '局域网发现未开启，点击上方「开启」后会自动搜索同一 Wi-Fi 下的设备。',
+                    s.connectDiscoveryOffHint,
                     12,
                     w: w500,
                     c: P.muted,
@@ -679,7 +686,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                   padding: const EdgeInsets.all(12),
                   decoration: squircle(10, color: P.surface),
                   child: tx(
-                    '正在局域网搜索设备… 请确保手机和电脑在同一 Wi-Fi 并已打开本应用。',
+                    s.connectSearchingLan,
                     12,
                     w: w500,
                     c: P.faint,
@@ -692,12 +699,12 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     padding: const EdgeInsets.only(bottom: 6),
                     child: _DeviceRowCard(
                       name: p.deviceName,
-                      subtitle: '首次连接需在对方查看 6 位 PIN 码',
+                      subtitle: s.connectFirstPairPinHint,
                       active: false,
                       online: true,
                       onTap: () => _startPinFlow(p),
                       trailing: _SmallBtn(
-                        label: '配对',
+                        label: s.actionPair,
                         accented: true,
                         onTap: () => _startPinFlow(p),
                       ),
@@ -705,7 +712,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                   ),
               const SizedBox(height: 14),
               tx(
-                '跨网 / Tailscale / 扫码与网络诊断请前往「设置 → Connect」',
+                s.connectMoreSettingsHint,
                 11,
                 w: w500,
                 c: P.faint,

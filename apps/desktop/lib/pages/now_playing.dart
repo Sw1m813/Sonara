@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../cover_color.dart';
 import '../data.dart';
@@ -107,7 +108,7 @@ class NowPlayingPage extends StatelessWidget {
             child: _NpList(
               label: '${context.l10n.miniQueue} · ${c.remoteDeviceLabel}',
               items: rq,
-              empty: '正在同步远端队列…',
+              empty: ExtStrings.of(context.l10n.localeName).connectSyncingQueue,
               showDur: true,
               onTap: (i) => c.remotePlayQueueAt(i),
             ),
@@ -1293,7 +1294,7 @@ class _BottomBar extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Tap(
-          tip: 'Connect 设备接力与遥控',
+          tip: ExtStrings.of(context.l10n.localeName).connectButtonTooltip,
           tipOnCover: true,
           onTap: () => showConnectModal(context, app),
           builder: (_, h, p) => AnimatedContainer(

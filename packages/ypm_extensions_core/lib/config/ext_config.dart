@@ -72,6 +72,9 @@ class ExtConfig {
   static const int connectMaxPort = 65535;
   static const int connectPinLength = 6;
 
+  // Player persistence throttling (seconds)
+  static const int playerStateSaveIntervalSeconds = 15;
+
   // Settings layout breakpoints
   static const double settingsTwoColumnBreakpoint = 760.0;
   static const double settingsMaxWidth = 1048.0;

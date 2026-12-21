@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../cover_color.dart';
 import '../data.dart';
@@ -1479,7 +1480,7 @@ class _BottomBar extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Tap(
-              tip: 'Connect 设备接力与遥控',
+              tip: ExtStrings.of(context.l10n.localeName).connectButtonTooltip,
               tipOnCover: true,
               onTap: () => showConnectModal(context, app),
               builder: (_, h, p) => AnimatedContainer(
@@ -1879,7 +1880,7 @@ class _PhoneHeader extends StatelessWidget {
     final l = context.l10n;
     final t = app.track;
     final headerTitle = isRemote
-        ? '正在「${c.remoteDeviceLabel}」上播放'
+        ? ExtStrings.of(context.l10n.localeName).connectActiveOn(c.remoteDeviceLabel)
         : (app.queueName.isEmpty ? l.npTitle : app.queueName);
     final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
     final dispTitle = isRemote && rt != null ? rt.title : t.title;
@@ -2510,7 +2511,7 @@ class _PhoneControls extends StatelessWidget {
           Row(
             children: [
               Tap(
-                tip: '切换输出设备',
+                tip: ExtStrings.of(context.l10n.localeName).connectSwitchOutputTooltip,
                 tipOnCover: true,
                 onTap: () => showConnectModal(context, app),
                 builder: (_, h, p) => Container(
@@ -2540,7 +2541,7 @@ class _PhoneControls extends StatelessWidget {
                       tx(
                         c.isControllingRemote
                             ? c.remoteDeviceLabel
-                            : '本机',
+                            : ExtStrings.of(context.l10n.localeName).connectThisDeviceShort,
                         12,
                         w: w700,
                         c: c.isControllingRemote ? accent : white,
@@ -2692,7 +2693,7 @@ class _QueueSheet extends StatelessWidget {
                       ? '${l.miniQueue} · ${c.remoteDeviceLabel}'
                       : l.miniQueue;
                   final emptyMsg = isRemote
-                      ? (c.remoteTrack != null ? '正在同步远端队列…' : l.npQueueEmpty)
+                      ? (c.remoteTrack != null ? ExtStrings.of(context.l10n.localeName).connectSyncingQueue : l.npQueueEmpty)
                       : l.npQueueEmpty;
                   return Column(
                     mainAxisSize: MainAxisSize.min,

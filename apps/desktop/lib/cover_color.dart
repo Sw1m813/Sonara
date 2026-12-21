@@ -448,14 +448,17 @@ class CoverColors extends ChangeNotifier {
       'entries': Map<String, int>.from(_diskEntries),
     });
     _writing = _writing.then((_) async {
+      File? tmp;
       try {
         final file = File(path);
         await file.parent.create(recursive: true);
-        final tmp = File('$path.tmp');
+        tmp = File('$path.tmp');
         await tmp.writeAsString(snapshot, flush: true);
         await tmp.rename(path);
       } catch (_) {
-        // Disk cache is best-effort; never break UI on I/O errors.
+        try {
+          if (tmp != null && await tmp.exists()) await tmp.delete();
+        } catch (_) {}
       }
     });
   }
@@ -476,22 +479,26 @@ class CoverColors extends ChangeNotifier {
   }
 
   static Future<CoverPalette?> _extract(String coverId) async {
+    ui.Codec? codec;
+    ui.Image? image;
     try {
-      final codec = await ui.instantiateImageCodec(
+      codec = await ui.instantiateImageCodec(
         await _bytes(coverId),
         targetWidth: 48,
         targetHeight: 48,
       );
       final frame = await codec.getNextFrame();
-      final bytes = await frame.image.toByteData(
+      image = frame.image;
+      final bytes = await image.toByteData(
         format: ui.ImageByteFormat.rawRgba,
       );
-      frame.image.dispose();
-      codec.dispose();
       if (bytes == null) return null;
       return CoverPalette.fromPixels(bytes.buffer.asUint8List());
     } catch (_) {
       return null;
+    } finally {
+      image?.dispose();
+      codec?.dispose();
     }
   }
 }

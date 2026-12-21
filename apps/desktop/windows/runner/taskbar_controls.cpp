@@ -99,7 +99,7 @@ HRESULT CreateHeartGeometry(ID2D1Factory* factory,
 
 HICON RenderGlyphIcon(ID2D1Factory* factory, ID2D1DCRenderTarget* rt,
                       ID2D1StrokeStyle* stroke_style, int size, Glyph glyph,
-                      bool light_theme) {
+                      bool light_theme, HRESULT* out_hr = nullptr) {
   HDC mem_dc = CreateCompatibleDC(nullptr);
   if (!mem_dc) return nullptr;
 
@@ -199,6 +199,7 @@ HICON RenderGlyphIcon(ID2D1Factory* factory, ID2D1DCRenderTarget* rt,
 
   SelectObject(mem_dc, old_bmp);
   DeleteDC(mem_dc);
+  if (out_hr) *out_hr = hr;
 
   HICON icon = nullptr;
   if (SUCCEEDED(hr)) {
@@ -300,16 +301,18 @@ class TaskbarControls::Impl {
         return false;
       }
     }
-    if (!rt_) {
+    auto ensure_rt = [&]() -> bool {
+      if (rt_) return true;
+      // Use software D2D for tiny taskbar icons so they never contend with
+      // Flutter's D3D11/ANGLE GPU context or trigger driver hangs.
       const auto props = D2D1::RenderTargetProperties(
-          D2D1_RENDER_TARGET_TYPE_DEFAULT,
+          D2D1_RENDER_TARGET_TYPE_SOFTWARE,
           D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
                             D2D1_ALPHA_MODE_PREMULTIPLIED),
           96.0f, 96.0f);
-      if (FAILED(factory_->CreateDCRenderTarget(&props, rt_.put()))) {
-        return false;
-      }
-    }
+      return SUCCEEDED(factory_->CreateDCRenderTarget(&props, rt_.put()));
+    };
+    if (!ensure_rt()) return false;
     if (!stroke_style_) {
       const auto stroke_props = D2D1::StrokeStyleProperties(
           D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
@@ -327,9 +330,18 @@ class TaskbarControls::Impl {
     };
     std::array<HICON, 6> next_icons{};
     for (size_t i = 0; i < kGlyphs.size(); ++i) {
+      HRESULT hr = S_OK;
       next_icons[i] = RenderGlyphIcon(factory_.get(), rt_.get(),
                                       stroke_style_.get(), icon_px, kGlyphs[i],
-                                      light);
+                                      light, &hr);
+      if (!next_icons[i] && hr == D2DERR_RECREATE_TARGET) {
+        rt_ = nullptr;
+        if (ensure_rt()) {
+          next_icons[i] = RenderGlyphIcon(factory_.get(), rt_.get(),
+                                          stroke_style_.get(), icon_px,
+                                          kGlyphs[i], light, &hr);
+        }
+      }
       if (!next_icons[i]) {
         for (HICON icon : next_icons) {
           if (icon) DestroyIcon(icon);

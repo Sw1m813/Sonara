@@ -86,10 +86,28 @@ class LiveSpectrum {
 
   double _gain = 1;
 
+  bool _wantPlaying = false;
+  bool _visible = true;
+
+  void _syncCapture() {
+    if (_available && Platform.isWindows) {
+      _tapActive((_wantPlaying && _visible) ? 1 : 0);
+    }
+  }
+
   /// Whether the app is playing. Windows captures the whole output device,
-  /// so capture only runs while the app plays.
+  /// so capture only runs while the app plays AND the window is visible.
   set playing(bool on) {
-    if (_available && Platform.isWindows) _tapActive(on ? 1 : 0);
+    _wantPlaying = on;
+    _syncCapture();
+  }
+
+  /// Suspends WASAPI loopback capture when the window is hidden or minimized,
+  /// and resumes automatically once visible again if playback is still active.
+  void setVisible(bool visible) {
+    if (_visible == visible) return;
+    _visible = visible;
+    _syncCapture();
   }
 
   final _pcm = Float32List(spectrumWindow);

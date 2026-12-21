@@ -448,7 +448,9 @@ class LocalSource extends Source {
 
   /// Looks for a .lrc with the same name (and a .trans.lrc translation) first, then lyrics embedded in the tags.
   @override
-  Future<Lyrics> lyrics(String id) => Isolate.run(() {
+  Future<Lyrics> lyrics(String id) => _readLyricsInIsolate(id);
+
+  static Future<Lyrics> _readLyricsInIsolate(String id) => Isolate.run(() {
     final base = p.withoutExtension(id);
     final lrc = _readSidecar(base, '.lrc');
     if (lrc != null) {

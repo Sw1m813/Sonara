@@ -2862,12 +2862,15 @@ class AppState extends ChangeNotifier {
     return original;
   }
 
-  /// Playback position changed: written at most once every 2 seconds.
+  /// Playback position changed: throttled to avoid excessive disk writes.
   void _savePlayerSoon() {
     if (_disposed || !hasQueue) return;
     _playerStateDirty = true;
     if (_playerSave?.isActive ?? false) return;
-    _playerSave = Timer(const Duration(seconds: 2), _savePlayer);
+    _playerSave = Timer(
+      const Duration(seconds: ExtConfig.playerStateSaveIntervalSeconds),
+      _savePlayer,
+    );
   }
 
   PlayerStateSnapshot _playerSnapshot() {
@@ -4012,6 +4015,7 @@ class AppState extends ChangeNotifier {
     playing = false;
     notifyListeners();
     _sync();
+    _savePlayer();
   }
 
   // Dragging the progress bar only moves the displayed position; the real seek happens on release, and old positions from mpv are ignored until it completes.

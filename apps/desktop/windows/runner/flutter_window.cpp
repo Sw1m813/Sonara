@@ -227,7 +227,9 @@ LRESULT CALLBACK ViewProc(HWND hwnd, UINT message, WPARAM wparam,
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
                              bool start_minimized)
-    : project_(project), start_minimized_(start_minimized) {}
+    : project_(project),
+      start_minimized_(start_minimized),
+      hidden_(start_minimized) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -308,6 +310,10 @@ bool FlutterWindow::OnCreate() {
           result->Success(flutter::EncodableValue(flutter::EncodableMap{
               {flutter::EncodableValue("maximized"),
                flutter::EncodableValue(maximized_)},
+              {flutter::EncodableValue("minimized"),
+               flutter::EncodableValue(minimized_)},
+              {flutter::EncodableValue("hidden"),
+               flutter::EncodableValue(hidden_)},
               {flutter::EncodableValue("active"),
                flutter::EncodableValue(active_)},
           }));
@@ -404,13 +410,24 @@ void FlutterWindow::SendWindowState(bool active) {
   HWND hwnd = GetHandle();
   if (!window_channel_ || !hwnd) return;
   const bool maximized = IsZoomed(hwnd) != 0;
-  if (maximized == maximized_ && active == active_) return;
+  const bool minimized = IsIconic(hwnd) != 0;
+  const bool hidden = !IsWindowVisible(hwnd);
+  if (maximized == maximized_ && minimized == minimized_ &&
+      hidden == hidden_ && active == active_) {
+    return;
+  }
   maximized_ = maximized;
+  minimized_ = minimized;
+  hidden_ = hidden;
   active_ = active;
   window_channel_->InvokeMethod(
       "state", std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
                    {flutter::EncodableValue("maximized"),
                     flutter::EncodableValue(maximized_)},
+                   {flutter::EncodableValue("minimized"),
+                    flutter::EncodableValue(minimized_)},
+                   {flutter::EncodableValue("hidden"),
+                    flutter::EncodableValue(hidden_)},
                    {flutter::EncodableValue("active"),
                     flutter::EncodableValue(active_)},
                }));
@@ -487,6 +504,7 @@ void FlutterWindow::RestoreWindow() {
   if (!IsWindowVisible(hwnd)) ShowWindow(hwnd, SW_SHOW);
   if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
   SetForegroundWindow(hwnd);
+  SendWindowState(true);
 }
 
 void FlutterWindow::ShowTrayMenu(POINT at) {
@@ -685,6 +703,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // WM_CLOSE. Intercept it first when the tray owns the window lifetime.
   if (message == WM_CLOSE && keep_running_ && tray_added_) {
     ShowWindow(hwnd, SW_HIDE);
+    SendWindowState(false);
     return 0;
   }
 
@@ -773,6 +792,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (pt.x >= rc.right - frame) return HTTOPRIGHT;
       return HTTOP;
     }
+    case WM_SHOWWINDOW:
+      SendWindowState(wparam != FALSE ? active_ : false);
+      break;
     case WM_SIZE:
       SendWindowState(active_);
       SetTimer(hwnd, kSaveFrameTimer, kSaveFrameDelayMs, nullptr);

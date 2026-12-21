@@ -596,9 +596,7 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                       runSpacing: 8,
                       children: [
                         ExtActionChip(
-                          label: s.fontPresetCustom == 'Custom Font'
-                              ? 'Default'
-                              : '默认主题',
+                          label: s.defaultThemeLabel,
                           active: activeId.isEmpty,
                           onTap: () => controller.applyThemeById(''),
                         ),
