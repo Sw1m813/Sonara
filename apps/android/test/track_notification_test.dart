@@ -4,13 +4,13 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:yesplaymusic/data.dart';
-import 'package:yesplaymusic/music/eq.dart';
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/music/player.dart';
-import 'package:yesplaymusic/music/source.dart';
-import 'package:yesplaymusic/state.dart';
-import 'package:yesplaymusic/track_notification.dart';
+import 'package:sonara/data.dart';
+import 'package:sonara/music/eq.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/music/player.dart';
+import 'package:sonara/music/source.dart';
+import 'package:sonara/state.dart';
+import 'package:sonara/track_notification.dart';
 
 class _StubSource extends Source {
   @override

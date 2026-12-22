@@ -3,8 +3,8 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/cache/swr.dart';
-import 'package:yesplaymusic/plugin/cache_invalidation.dart';
+import 'package:sonara/cache/swr.dart';
+import 'package:sonara/plugin/cache_invalidation.dart';
 
 int _decodedLength(Object? raw) => (raw as List).length;
 

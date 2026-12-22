@@ -1,4 +1,6 @@
-# MusicPlayerNext (`music-player-next`)
+# Sonara
+
+<img src="apps/desktop/assets/app_icon.png" alt="Sonara" width="96" />
 
 > **上游原仓库 / Upstream Repositories**：基于 [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic)（`v3.1.1`，最后一个 Flutter 稳定版）与 [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic)（`v3.1.2`）构建，原项目版权归原作者所有。  
 > Built on [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic) (`v3.1.1`, last Flutter release) and [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic) (`v3.1.2`). All credit for the base players belongs to the original authors.
@@ -21,7 +23,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 
 ## 简体中文
 
-> **说明**：`music-player-next` / `MusicPlayerNext` 为当前开发阶段临时名称，正式品牌名与 Logo 确定后再统一替换。  
+> **名称变更**：MusicPlayerNext 现已更名为 **Sonara**。下方列出的历史测试包仍使用旧文件名。
 > **最新测试版**：[`v1.2.0-rc.2`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.2.0-rc.2)（隐藏/最小化彻底停绘与停采、`audio_tap.c` 线程安全、任务栏软件 D2D1 自动恢复、`player.json` 降频至 15s + `.tmp` 清理、IPC/Analytics 修复及硬编码中文彻底清零）。
 
 ### 核心特性
@@ -45,7 +47,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 - **插件生态、低功耗与实用增强**
   - **QuickJS 插件向后兼容**：严格保留 `v3.1` 插件 API（`appVersion` 保持 `3.1.1`/`3.1.2`），并增量兼容 `v3.2` 的 `followedArtists` 双模式回退、`AudioStream.expiresAt` 续期/截断重试与独立歌词插件来源选择。
   - **低功耗与体验增强**：Connect 插值按需启停、UDP 发现后台自适应退避（`3s` ↔ `25s`）、后台暂停高斯模糊与图片缓存上限；支持**按本地顶层文件夹听歌**、**Windows 单实例托盘唤醒**与 **Android 应用内更新下载安装**。
-  - **与原版共存**：Android 包名为 `com.sw1m813.musicplayernext`（标签 `MusicPlayerNext`），桌面端配置/缓存/`window.json`、macOS Bundle ID 及 Inno Setup `AppId` 均已独立隔离。
+  - **升级说明**：Android、macOS 和 Linux 的应用标识为 `com.sw1m813.sonara`。Android 将作为新应用安装，不会自动迁移旧版私有数据。桌面端优先使用 `Sonara` 目录，若仅有 `MusicPlayerNext` 目录则沿用。Windows 安装器保留原 `AppId`。
 
 ### 下载与安装
 
@@ -117,7 +119,7 @@ flutter build apk --release
 
 ## English
 
-> **Note**: `music-player-next` / `MusicPlayerNext` is a temporary repository/project name until final branding and logo are settled.  
+> **New name**: MusicPlayerNext is now **Sonara**. Historical downloads below retain their original filenames.
 > **Latest Pre-release**: [`v1.1.0-rc.3`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.3) — fixes shuffle Connect handoff corruption plus 7 hidden Connect/queue/media-key bugs.
 
 ### Features
@@ -141,7 +143,7 @@ flutter build apk --release
 - **Plugin Compatibility, Efficiency & Utilities**
   - **Backward-compatible QuickJS plugins**: Keeps `v3.1` plugin compatibility intact (`appVersion` stays at `3.1.1`/`3.1.2`) while adding optional `v3.2` support for `followedArtists` fallback, `AudioStream.expiresAt` refresh/truncation retry, and standalone lyrics plugin selection.
   - **Low-power & UX upgrades**: On-demand interpolation timer, adaptive UDP discovery backoff (`3s` ↔ `25s`), background blur pause, image cache caps, **local top-level folder playback**, **Windows single-instance window wake**, and **Android in-app APK updates**.
-  - **Side-by-side install**: Android uses `com.sw1m813.musicplayernext` (`MusicPlayerNext`); Desktop data/cache/`window.json`, macOS bundle ID, and Inno Setup `AppId` are all isolated.
+  - **Upgrading**: Android, macOS and Linux use `com.sw1m813.sonara`. Android installs separately and does not automatically migrate private data. Desktop builds use `Sonara` for new data and reuse `MusicPlayerNext` if it is the only existing profile. The Windows installer retains its `AppId`.
 
 ### Download & Install
 

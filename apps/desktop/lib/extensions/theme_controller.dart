@@ -701,7 +701,7 @@ class ThemeController extends ChangeNotifier {
   /// custom fonts if loaded from disk, glass/radius/lyrics settings).
   Future<Uint8List> buildCurrentThemeBytes({
     required String name,
-    String author = 'MusicPlayerNext User',
+    String author = 'Sonara User',
   }) async {
     final assets = <String, Uint8List>{};
     final uiPath = prefs.customUiFontPath;
@@ -768,7 +768,7 @@ class ThemeController extends ChangeNotifier {
       name: name.trim().isEmpty ? 'Custom Theme' : name.trim(),
       author: author,
       version: '1.0.0',
-      description: 'Exported from MusicPlayerNext',
+      description: 'Exported from Sonara',
       darkTokens: P.dark ? tokens : activeManifest?.darkTokens,
       lightTokens: P.dark ? activeManifest?.lightTokens : tokens,
       uiFont: uiFontCfg,

@@ -10,6 +10,9 @@ class AppLocalizationsEs extends AppLocalizations {
   AppLocalizationsEs([String locale = 'es']) : super(locale);
 
   @override
+  String get appName => 'Sonara';
+
+  @override
   String get navHome => 'Inicio';
 
   @override
@@ -1810,7 +1813,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String pluginErrMinAppVersion(String required, String current) {
-    return 'Requiere YesPlayMusic $required o superior (actual: $current)';
+    return 'Requiere Sonara $required o superior (actual: $current)';
   }
 
   @override
@@ -1910,7 +1913,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String pluginErrMinVersionSimple(String name, String version) {
-    return '$name requiere YesPlayMusic $version o superior';
+    return '$name requiere Sonara $version o superior';
   }
 
   @override

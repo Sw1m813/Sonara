@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/net/proxy.dart';
+import 'package:sonara/net/proxy.dart';
 
 const _scutil = '''
 <dictionary> {

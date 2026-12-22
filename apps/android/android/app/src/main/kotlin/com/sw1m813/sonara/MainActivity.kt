@@ -1,4 +1,4 @@
-package com.yesplaymusic.yesplaymusic
+package com.sw1m813.sonara
 
 import android.Manifest
 import android.content.Context
@@ -238,7 +238,7 @@ class MainActivity : FlutterActivity() {
                     try {
                         val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
                         if (multicastLock == null && wm != null) {
-                            multicastLock = wm.createMulticastLock("MusicPlayerNextConnect").apply {
+                            multicastLock = wm.createMulticastLock("SonaraConnect").apply {
                                 setReferenceCounted(false)
                             }
                         }

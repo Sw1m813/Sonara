@@ -19,9 +19,13 @@ class WindowsReleaseWorkflowTest(unittest.TestCase):
     def test_windows_packaging_uses_architecture_paths_and_asset_names(self):
         self.assertIn('BUILD_DIR="build/windows/$ARCH/runner/Release"', WORKFLOW)
         self.assertIn('"//DAppArch=$ARCH"', WORKFLOW)
-        self.assertIn("YesPlayMusic-$VERSION-windows-$ARCH-setup", WORKFLOW)
-        self.assertIn("YesPlayMusic-$VERSION-windows-$ARCH-portable.zip", WORKFLOW)
+        self.assertIn("Sonara-$VERSION-windows-$ARCH-setup", WORKFLOW)
+        self.assertIn("Sonara-$VERSION-windows-$ARCH-portable.zip", WORKFLOW)
         self.assertIn('> "dist/$APPCAST"', WORKFLOW)
+
+    def test_winget_targets_the_fork_package(self):
+        workflow = Path(__file__).parents[1] / ".github" / "workflows" / "winget.yml"
+        self.assertIn("identifier: Sw1m813.Sonara", workflow.read_text(encoding="utf-8"))
 
     def test_ci_builds_windows_x64_and_arm64_on_native_runners(self):
         self.assertIn("name: windows-x64", CI)

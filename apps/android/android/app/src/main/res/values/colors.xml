@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- White, matching the launcher artwork's background -->
-    <color name="ic_launcher_background">#FFF8C8A1</color>
-    <!-- Launch screen background, matching the icon artwork's peach base -->
-    <color name="splash_background">#FFF8C8A1</color>
+    <color name="ic_launcher_background">#102F49</color>
+    <color name="splash_background">@color/ic_launcher_background</color>
 </resources>

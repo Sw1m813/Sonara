@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/global_shortcuts.dart';
-import 'package:yesplaymusic/shortcuts.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/global_shortcuts.dart';
+import 'package:sonara/shortcuts.dart';
+import 'package:sonara/state.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

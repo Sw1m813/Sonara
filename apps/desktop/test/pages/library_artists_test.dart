@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/pages/artist_cloud_layout.dart';
-import 'package:yesplaymusic/pages/library.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/pages/artist_cloud_layout.dart';
+import 'package:sonara/pages/library.dart';
+import 'package:sonara/state.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 

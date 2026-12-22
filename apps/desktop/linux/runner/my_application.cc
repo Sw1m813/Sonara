@@ -49,8 +49,12 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 constexpr guint kSaveFrameDelayMs = 500;
 
 static gchar* window_frame_path() {
-  return g_build_filename(g_get_user_data_dir(), "YesPlayMusic", "window.json",
-                          nullptr);
+  const gchar* root = g_get_user_data_dir();
+  g_autofree gchar* current = g_build_filename(root, "Sonara", nullptr);
+  g_autofree gchar* legacy = g_build_filename(root, "MusicPlayerNext", nullptr);
+  const bool use_legacy = !g_file_test(current, G_FILE_TEST_IS_DIR) &&
+                          g_file_test(legacy, G_FILE_TEST_IS_DIR);
+  return g_build_filename(use_legacy ? legacy : current, "window.json", nullptr);
 }
 
 // Only X11 lets an application place its own window; under Wayland the
@@ -306,7 +310,7 @@ static void notification_method_cb(FlMethodChannel* channel, FlMethodCall* call,
   if (title[0] != '\0') {
     const gchar* body = lookup_string(args, "body");
     const gchar* artwork = lookup_string(args, "artworkPath");
-    const gchar* icon = artwork[0] != '\0' ? artwork : "yesplaymusic";
+    const gchar* icon = artwork[0] != '\0' ? artwork : "sonara";
     if (self->session_bus == nullptr) {
       self->session_bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
     }
@@ -325,7 +329,7 @@ static void notification_method_cb(FlMethodChannel* channel, FlMethodCall* call,
           self->session_bus, "org.freedesktop.Notifications",
           "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
           "Notify",
-          g_variant_new("(susss@as@a{sv}i)", "YesPlayMusic",
+          g_variant_new("(susss@as@a{sv}i)", "Sonara",
                         self->notification_id, icon, title, body,
                         g_variant_builder_end(&actions),
                         g_variant_builder_end(&hints), -1),
@@ -399,14 +403,14 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
-  gtk_window_set_title(window, "YesPlayMusic");
-  // 打包时图标装在 <可执行文件目录>/data/yesplaymusic.png；装进系统的话用主题图标
+  gtk_window_set_title(window, "Sonara");
+  // 打包时图标装在 <可执行文件目录>/data/sonara.png；装进系统的话用主题图标
   g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
   g_autofree gchar* dir = exe ? g_path_get_dirname(exe) : nullptr;
   g_autofree gchar* icon =
-      dir ? g_build_filename(dir, "data", "yesplaymusic.png", nullptr) : nullptr;
+      dir ? g_build_filename(dir, "data", "sonara.png", nullptr) : nullptr;
   if (icon == nullptr || !gtk_window_set_icon_from_file(window, icon, nullptr)) {
-    gtk_window_set_icon_name(window, "yesplaymusic");
+    gtk_window_set_icon_name(window, "sonara");
   }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();

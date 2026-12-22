@@ -4,12 +4,12 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/music/source.dart';
-import 'package:yesplaymusic/pages/home_skeleton.dart';
-import 'package:yesplaymusic/pages/plugin_ui.dart' show SourceIcon;
-import 'package:yesplaymusic/shell.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/music/source.dart';
+import 'package:sonara/pages/home_skeleton.dart';
+import 'package:sonara/pages/plugin_ui.dart' show SourceIcon;
+import 'package:sonara/shell.dart';
+import 'package:sonara/state.dart';
 
 import '../music/local_source_test.dart' show wav;
 import 'pages_smoke_test.dart' show appFor, prepareEnv;

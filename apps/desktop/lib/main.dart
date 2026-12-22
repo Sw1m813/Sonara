@@ -37,7 +37,7 @@ Future<void> main() async {
   AppLog.captureErrors();
   AppLog.write(
     'I',
-    'YesPlayMusic $appVersion starting (${Platform.operatingSystem} '
+    'Sonara $appVersion starting (${Platform.operatingSystem} '
         '${Platform.operatingSystemVersion}）',
   );
   // Network covers etc. also use the system proxy (HttpClient doesn't read macOS proxy settings itself).
@@ -57,7 +57,7 @@ Future<void> main() async {
         .where((a) => a.startsWith('assets/covers/') && a.endsWith('.jpg'))
         .map((a) => a.substring('assets/covers/'.length, a.length - 4)),
   );
-  runApp(const YesPlayMusic());
+  runApp(const Sonara());
 }
 
 class _AppHttpOverrides extends HttpOverrides {
@@ -68,20 +68,20 @@ class _AppHttpOverrides extends HttpOverrides {
   // User-Agent in the headers only appends to the default value, so replace the client's userAgent instead.
   @override
   HttpClient createHttpClient(SecurityContext? context) {
-    final c = super.createHttpClient(context)..userAgent = 'YesPlayMusic';
+    final c = super.createHttpClient(context)..userAgent = 'Sonara';
     if (proxy != null) c.findProxy = proxy!.findProxy;
     return c;
   }
 }
 
-class YesPlayMusic extends StatefulWidget {
-  const YesPlayMusic({super.key});
+class Sonara extends StatefulWidget {
+  const Sonara({super.key});
 
   @override
-  State<YesPlayMusic> createState() => _YesPlayMusicState();
+  State<Sonara> createState() => _SonaraState();
 }
 
-class _YesPlayMusicState extends State<YesPlayMusic> {
+class _SonaraState extends State<Sonara> {
   final state = AppState();
   late int _swatch = state.swatch;
   late int _themeRev = state.themeRevision;
@@ -209,7 +209,7 @@ class _YesPlayMusicState extends State<YesPlayMusic> {
   @override
   Widget build(BuildContext context) {
     return WidgetsApp(
-      title: 'MusicPlayerNext',
+      onGenerateTitle: (context) => context.l10n.appName,
       color: const Color(0xFF0B0B0D),
       debugShowCheckedModeBanner: false,
       locale: state.locale,

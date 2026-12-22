@@ -220,7 +220,7 @@ class Updater extends ChangeNotifier {
     final proxy = systemProxy();
     final http = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20)
-      ..userAgent = 'MusicPlayerNext/$forkReleaseTag';
+      ..userAgent = 'Sonara/$forkReleaseTag';
     if (proxy != null) http.findProxy = proxy.findProxy;
     try {
       final req = await http.getUrl(Uri.parse(url));
@@ -279,7 +279,7 @@ class Updater extends ChangeNotifier {
     final proxy = systemProxy();
     final http = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
-      ..userAgent = 'MusicPlayerNext/$forkReleaseTag';
+      ..userAgent = 'Sonara/$forkReleaseTag';
     if (proxy != null) http.findProxy = proxy.findProxy;
     try {
       final req = await http.getUrl(

@@ -8,32 +8,32 @@
 #ifndef AppArch
   #define AppArch "x64"
 #endif
-#define AppUserModelId "Sw1m813.MusicPlayerNext"
+#define AppUserModelId "Sw1m813.Sonara"
 
 [Setup]
 AppId={{B7A8E4D2-3C91-4F6E-9A25-8D41F2C6E901}
-AppName=MusicPlayerNext
+AppName=Sonara
 AppVersion={#AppVersion}
 AppPublisher=Sw1m813
 AppPublisherURL=https://github.com/Sw1m813/music-player-next
 AppSupportURL=https://github.com/Sw1m813/music-player-next/issues
 AppUpdatesURL=https://github.com/Sw1m813/music-player-next/releases
-DefaultDirName={autopf}\MusicPlayerNext
-DefaultGroupName=MusicPlayerNext
+DefaultDirName={autopf}\Sonara
+DefaultGroupName=Sonara
 DisableProgramGroupPage=yes
 LicenseFile=..\..\LICENSE
 OutputDir=..\..\dist
 #ifdef OutputBaseFilename
 OutputBaseFilename={#OutputBaseFilename}
 #elif AppArch == "arm64"
-OutputBaseFilename=MusicPlayerNext-{#AppVersion}-windows-arm64-setup
+OutputBaseFilename=Sonara-{#AppVersion}-windows-arm64-setup
 #elif AppArch == "x64"
-OutputBaseFilename=MusicPlayerNext-{#AppVersion}-windows-x64-setup
+OutputBaseFilename=Sonara-{#AppVersion}-windows-x64-setup
 #else
 #error Unsupported AppArch; expected x64 or arm64
 #endif
 SetupIconFile=..\runner\resources\app_icon.ico
-UninstallDisplayIcon={app}\YesPlayMusic.exe
+UninstallDisplayIcon={app}\Sonara.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -51,7 +51,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=force
-CloseApplicationsFilter=YesPlayMusic.exe
+CloseApplicationsFilter=Sonara.exe,YesPlayMusic.exe
 RestartApplications=yes
 UsePreviousAppDir=yes
 UsePreviousGroup=yes
@@ -63,38 +63,44 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[InstallDelete]
+; Only retire files installed by the previous version during an in-place upgrade.
+Type: files; Name: "{app}\YesPlayMusic.exe"; Check: IsUpgrade
+Type: files; Name: "{autoprograms}\MusicPlayerNext.lnk"; Check: IsUpgrade
+Type: files; Name: "{autodesktop}\MusicPlayerNext.lnk"; Check: IsUpgrade
+
 [Files]
 #ifdef SourceDir
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\YesPlayMusic.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 #elif AppArch == "arm64"
-Source: "..\..\build\windows\arm64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\build\windows\arm64\runner\Release\*"; DestDir: "{app}"; Excludes: "\YesPlayMusic.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 #elif AppArch == "x64"
-Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "\YesPlayMusic.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 #else
 #error Unsupported AppArch; expected x64 or arm64
 #endif
 
 [Icons]
-Name: "{autoprograms}\MusicPlayerNext"; Filename: "{app}\YesPlayMusic.exe"; AppUserModelID: "{#AppUserModelId}"
-Name: "{autodesktop}\MusicPlayerNext"; Filename: "{app}\YesPlayMusic.exe"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
+Name: "{autoprograms}\Sonara"; Filename: "{app}\Sonara.exe"; AppUserModelID: "{#AppUserModelId}"
+Name: "{autodesktop}\Sonara"; Filename: "{app}\Sonara.exe"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "MusicPlayerNext"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "Sonara"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\data\flutter_assets\assets\app_icon.png"; Flags: uninsdeletekey
 
 [Run]
-Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MusicPlayerNext Connect TCP"""; Flags: runhidden waituntilterminated
-Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MusicPlayerNext Connect UDP"""; Flags: runhidden waituntilterminated
-Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MusicPlayerNext Connect mDNS"""; Flags: runhidden waituntilterminated
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MusicPlayerNext Connect TCP"" dir=in action=allow profile=any protocol=TCP localport=37421 program=""{app}\YesPlayMusic.exe"""; Flags: runhidden waituntilterminated
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MusicPlayerNext Connect UDP"" dir=in action=allow profile=any protocol=UDP localport=37422 program=""{app}\YesPlayMusic.exe"""; Flags: runhidden waituntilterminated
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MusicPlayerNext Connect mDNS"" dir=in action=allow profile=any protocol=UDP localport=5353 program=""{app}\YesPlayMusic.exe"""; Flags: runhidden waituntilterminated
-Filename: "{app}\YesPlayMusic.exe"; Description: "{cm:LaunchProgram,MusicPlayerNext}"; Flags: nowait postinstall skipifsilent
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""Sonara Connect TCP"""; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""Sonara Connect UDP"""; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""Sonara Connect mDNS"""; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""Sonara Connect TCP"" dir=in action=allow profile=any protocol=TCP localport=37421 program=""{app}\Sonara.exe"""; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""Sonara Connect UDP"" dir=in action=allow profile=any protocol=UDP localport=37422 program=""{app}\Sonara.exe"""; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""Sonara Connect mDNS"" dir=in action=allow profile=any protocol=UDP localport=5353 program=""{app}\Sonara.exe"""; Flags: runhidden waituntilterminated
+Filename: "{app}\Sonara.exe"; Description: "{cm:LaunchProgram,Sonara}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MusicPlayerNext Connect TCP"""; Flags: runhidden; RunOnceId: "RemoveConnectTCP"
-Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MusicPlayerNext Connect UDP"""; Flags: runhidden; RunOnceId: "RemoveConnectUDP"
-Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MusicPlayerNext Connect mDNS"""; Flags: runhidden; RunOnceId: "RemoveConnectMDNS"
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""Sonara Connect TCP"""; Flags: runhidden; RunOnceId: "RemoveConnectTCP"
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""Sonara Connect UDP"""; Flags: runhidden; RunOnceId: "RemoveConnectUDP"
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""Sonara Connect mDNS"""; Flags: runhidden; RunOnceId: "RemoveConnectMDNS"
 
 [Code]
 function IsUpgrade(): Boolean;
@@ -103,6 +109,25 @@ var
 begin
   UninstallPath := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B7A8E4D2-3C91-4F6E-9A25-8D41F2C6E901}_is1';
   Result := RegKeyExists(HKLM, UninstallPath) or RegKeyExists(HKCU, UninstallPath);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+var
+  Command, OldExe, NewExe: String;
+begin
+  if CurStep <> ssPostInstall then Exit;
+  { Preserve opt-in and minimized state only for this installation. }
+  if RegValueExists(HKCU, RunKey, 'Sonara') then Exit;
+  if not RegQueryStringValue(HKCU, RunKey, 'MusicPlayerNext', Command) then Exit;
+  OldExe := ExpandConstant('"{app}\YesPlayMusic.exe"');
+  NewExe := ExpandConstant('"{app}\Sonara.exe"');
+  if CompareText(Command, OldExe + ' --minimized') = 0 then
+    NewExe := NewExe + ' --minimized'
+  else if CompareText(Command, OldExe) <> 0 then Exit;
+  if RegWriteStringValue(HKCU, RunKey, 'Sonara', NewExe) then
+    RegDeleteValue(HKCU, RunKey, 'MusicPlayerNext');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -120,7 +145,7 @@ begin
   if IsUpgrade() then
   begin
     WizardForm.WelcomeLabel2.Caption :=
-      'Detected an existing MusicPlayerNext installation on this computer.' + #13#10 + #13#10 +
+      'Detected an existing installation on this computer.' + #13#10 + #13#10 +
       'Setup will upgrade it in place to v{#AppVersion}, preserving all your settings, paired Connect devices, and imported themes.';
   end;
 end;

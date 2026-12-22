@@ -10,6 +10,9 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
+  String get appName => 'Sonara';
+
+  @override
   String get navHome => '홈';
 
   @override
@@ -1739,7 +1742,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String pluginErrMinAppVersion(String required, String current) {
-    return 'YesPlayMusic $required 이상이 필요합니다 (현재: $current)';
+    return 'Sonara $required 이상이 필요합니다 (현재: $current)';
   }
 
   @override
@@ -1837,7 +1840,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String pluginErrMinVersionSimple(String name, String version) {
-    return '$name에는 YesPlayMusic $version 이상이 필요합니다';
+    return '$name에는 Sonara $version 이상이 필요합니다';
   }
 
   @override

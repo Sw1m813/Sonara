@@ -9,8 +9,8 @@
 
 namespace {
 
-constexpr wchar_t kAppUserModelId[] = L"Sw1m813.MusicPlayerNext";
-constexpr wchar_t kToastGroup[] = L"yesplaymusic";
+constexpr wchar_t kAppUserModelId[] = L"Sw1m813.Sonara";
+constexpr wchar_t kToastGroup[] = L"sonara";
 constexpr wchar_t kDefaultTag[] = L"track_change";
 
 std::wstring Utf16FromUtf8(const std::string& s) {

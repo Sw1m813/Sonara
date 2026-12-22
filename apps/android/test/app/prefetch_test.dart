@@ -2,14 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/cover_color.dart';
-import 'package:yesplaymusic/data.dart';
-import 'package:yesplaymusic/music/eq.dart';
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/music/player.dart';
-import 'package:yesplaymusic/music/replay_gain.dart';
-import 'package:yesplaymusic/music/source.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/cover_color.dart';
+import 'package:sonara/data.dart';
+import 'package:sonara/music/eq.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/music/player.dart';
+import 'package:sonara/music/replay_gain.dart';
+import 'package:sonara/music/source.dart';
+import 'package:sonara/state.dart';
 
 /// Records every opened key; playback never advances by itself.
 class _Engine implements PlaybackEngine {

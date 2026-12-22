@@ -77,7 +77,7 @@ def preprocess_installer(defines):
 class WindowsInstallerTest(unittest.TestCase):
     def test_x64_transformation_keeps_existing_architecture_behavior(self):
         text = preprocess_installer({"AppArch": "x64"})
-        self.assertIn("OutputBaseFilename=YesPlayMusic-0.0.0-windows-x64-setup", text)
+        self.assertIn("OutputBaseFilename=Sonara-0.0.0-windows-x64-setup", text)
         self.assertIn("ArchitecturesAllowed=x64compatible", text)
         self.assertIn("ArchitecturesInstallIn64BitMode=x64compatible", text)
         self.assertIn('Source: "..\\..\\build\\windows\\x64\\runner\\Release\\*"', text)
@@ -85,7 +85,7 @@ class WindowsInstallerTest(unittest.TestCase):
 
     def test_arm64_transformation_uses_native_architecture(self):
         text = preprocess_installer({"AppArch": "arm64"})
-        self.assertIn("OutputBaseFilename=YesPlayMusic-0.0.0-windows-arm64-setup", text)
+        self.assertIn("OutputBaseFilename=Sonara-0.0.0-windows-arm64-setup", text)
         self.assertIn("ArchitecturesAllowed=arm64", text)
         self.assertIn("ArchitecturesInstallIn64BitMode=arm64", text)
         self.assertIn('Source: "..\\..\\build\\windows\\arm64\\runner\\Release\\*"', text)
@@ -96,11 +96,22 @@ class WindowsInstallerTest(unittest.TestCase):
             {
                 "AppArch": "arm64",
                 "SourceDir": r"C:\build\Release",
-                "OutputBaseFilename": "YesPlayMusic-9.9.9-windows-arm64-setup",
+                "OutputBaseFilename": "Sonara-9.9.9-windows-arm64-setup",
             }
         )
         self.assertIn('Source: "C:\\build\\Release\\*"', text)
-        self.assertIn("OutputBaseFilename=YesPlayMusic-9.9.9-windows-arm64-setup", text)
+        self.assertIn("OutputBaseFilename=Sonara-9.9.9-windows-arm64-setup", text)
+
+    def test_sonara_keeps_upgrade_identity_and_shortcuts(self):
+        text = preprocess_installer({})
+        self.assertIn('AppId={{B7A8E4D2-3C91-4F6E-9A25-8D41F2C6E901}', text)
+        self.assertIn('AppName=Sonara', text)
+        self.assertIn('CloseApplicationsFilter=Sonara.exe,YesPlayMusic.exe', text)
+        self.assertIn(r'Name: "{app}\YesPlayMusic.exe"; Check: IsUpgrade', text)
+        self.assertIn('UsePreviousAppDir=yes', text)
+        self.assertEqual(text.count('AppUserModelID: "Sw1m813.Sonara"'), 2)
+        self.assertIn(r'UninstallDisplayIcon={app}\Sonara.exe', text)
+        self.assertIn(r'Name: "{autoprograms}\Sonara"; Filename: "{app}\Sonara.exe"', text)
 
     def test_unknown_architecture_is_a_compile_time_error(self):
         with self.assertRaises(AssertionError):

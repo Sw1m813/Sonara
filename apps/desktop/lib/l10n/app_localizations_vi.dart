@@ -10,6 +10,9 @@ class AppLocalizationsVi extends AppLocalizations {
   AppLocalizationsVi([String locale = 'vi']) : super(locale);
 
   @override
+  String get appName => 'Sonara';
+
+  @override
   String get navHome => 'Trang chủ';
 
   @override
@@ -1772,7 +1775,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String pluginErrMinAppVersion(String required, String current) {
-    return 'Yêu cầu YesPlayMusic $required trở lên (hiện tại: $current)';
+    return 'Yêu cầu Sonara $required trở lên (hiện tại: $current)';
   }
 
   @override
@@ -1872,7 +1875,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String pluginErrMinVersionSimple(String name, String version) {
-    return '$name yêu cầu YesPlayMusic $version trở lên';
+    return '$name yêu cầu Sonara $version trở lên';
   }
 
   @override

@@ -3,18 +3,18 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:yesplaymusic/cache/requests.dart';
-import 'package:yesplaymusic/data.dart';
-import 'package:yesplaymusic/mcp/config.dart';
-import 'package:yesplaymusic/mcp/resources.dart';
-import 'package:yesplaymusic/mcp/tool_registry.dart';
-import 'package:yesplaymusic/mcp/tools_core.dart';
-import 'package:yesplaymusic/music/eq.dart';
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/music/player.dart';
-import 'package:yesplaymusic/music/replay_gain.dart';
-import 'package:yesplaymusic/music/source.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/cache/requests.dart';
+import 'package:sonara/data.dart';
+import 'package:sonara/mcp/config.dart';
+import 'package:sonara/mcp/resources.dart';
+import 'package:sonara/mcp/tool_registry.dart';
+import 'package:sonara/mcp/tools_core.dart';
+import 'package:sonara/music/eq.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/music/player.dart';
+import 'package:sonara/music/replay_gain.dart';
+import 'package:sonara/music/source.dart';
+import 'package:sonara/state.dart';
 
 import '../music/local_source_test.dart' show wav;
 

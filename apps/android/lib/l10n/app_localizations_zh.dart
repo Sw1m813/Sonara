@@ -10,6 +10,9 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get appName => 'Sonara';
+
+  @override
   String get navHome => '首页';
 
   @override
@@ -1758,7 +1761,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String pluginErrMinAppVersion(String required, String current) {
-    return '需要 YesPlayMusic $required 或更新的版本，当前是 $current';
+    return '需要 Sonara $required 或更新的版本，当前是 $current';
   }
 
   @override
@@ -1855,7 +1858,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String pluginErrMinVersionSimple(String name, String version) {
-    return '$name 需要 YesPlayMusic $version 或更新的版本';
+    return '$name 需要 Sonara $version 或更新的版本';
   }
 
   @override
@@ -2166,6 +2169,9 @@ class AppLocalizationsZh extends AppLocalizations {
 /// The translations for Chinese, using the Han script (`zh_Hant`).
 class AppLocalizationsZhHant extends AppLocalizationsZh {
   AppLocalizationsZhHant() : super('zh_Hant');
+
+  @override
+  String get appName => 'Sonara';
 
   @override
   String get navHome => '首頁';
@@ -3916,7 +3922,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String pluginErrMinAppVersion(String required, String current) {
-    return '需要 YesPlayMusic $required 或更新的版本，目前為 $current';
+    return '需要 Sonara $required 或更新的版本，目前為 $current';
   }
 
   @override
@@ -4013,7 +4019,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String pluginErrMinVersionSimple(String name, String version) {
-    return '$name 需要 YesPlayMusic $version 或更新的版本';
+    return '$name 需要 Sonara $version 或更新的版本';
   }
 
   @override

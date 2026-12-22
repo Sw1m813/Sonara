@@ -106,7 +106,7 @@ std::wstring TruncateUtf16(std::wstring text, size_t max_chars) {
 // Windows Registry Run key for per-user launch at login (no admin required).
 constexpr wchar_t kAutoStartSubkey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr wchar_t kAutoStartValueName[] = L"MusicPlayerNext";
+constexpr wchar_t kAutoStartValueName[] = L"Sonara";
 
 std::wstring GetCurrentExePath() {
   std::wstring path(MAX_PATH, L'\0');
@@ -180,7 +180,7 @@ bool WriteAutoStart(bool enabled, bool minimized) {
 
 std::wstring FormatTrackText(const MediaPlaybackState& state,
                              size_t max_chars) {
-  if (!state.active || state.title.empty()) return L"MusicPlayerNext";
+  if (!state.active || state.title.empty()) return L"Sonara";
   std::wstring full = state.artist.empty()
                           ? state.title
                           : state.title + L" - " + state.artist;

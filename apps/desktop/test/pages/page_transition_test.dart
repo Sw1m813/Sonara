@@ -1,11 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/pages/library.dart';
-import 'package:yesplaymusic/pages/profile.dart';
-import 'package:yesplaymusic/pages/remote.dart';
-import 'package:yesplaymusic/pages/settings.dart';
-import 'package:yesplaymusic/shell.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/pages/library.dart';
+import 'package:sonara/pages/profile.dart';
+import 'package:sonara/pages/remote.dart';
+import 'package:sonara/pages/settings.dart';
+import 'package:sonara/shell.dart';
+import 'package:sonara/state.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 

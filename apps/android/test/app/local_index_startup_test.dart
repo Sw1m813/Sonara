@@ -3,10 +3,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:yesplaymusic/music/local/local_index.dart';
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/music/source.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/music/local/local_index.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/music/source.dart';
+import 'package:sonara/state.dart';
 
 import '../music/local_source_test.dart' show wav;
 

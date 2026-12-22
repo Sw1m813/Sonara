@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/plugin/cache_invalidation.dart';
+import 'package:sonara/plugin/cache_invalidation.dart';
 
 void main() {
   test('normalizes and validates invalidation paths', () {

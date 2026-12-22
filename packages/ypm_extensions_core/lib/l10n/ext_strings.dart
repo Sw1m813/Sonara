@@ -37,8 +37,8 @@ class ExtStrings {
   // ───── Windows Launch at Login ─────
   String get autoStartTitle => _t('开机自启动', 'Launch at Login');
   String get autoStartHint => _t(
-    '登录 Windows 后自动启动 MusicPlayerNext（无需管理员权限）',
-    'Automatically start MusicPlayerNext when signing into Windows',
+    '登录 Windows 后自动启动 Sonara（无需管理员权限）',
+    'Automatically start Sonara when signing into Windows',
   );
   String get autoStartMinimizedTitle => _t('启动时静默到托盘', 'Start Minimized to Tray');
   String get autoStartMinimizedHint => _t(

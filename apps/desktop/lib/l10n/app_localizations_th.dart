@@ -10,6 +10,9 @@ class AppLocalizationsTh extends AppLocalizations {
   AppLocalizationsTh([String locale = 'th']) : super(locale);
 
   @override
+  String get appName => 'Sonara';
+
+  @override
   String get navHome => 'หน้าหลัก';
 
   @override
@@ -1757,7 +1760,7 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String pluginErrMinAppVersion(String required, String current) {
-    return 'ต้องใช้ YesPlayMusic $required ขึ้นไป (ปัจจุบัน: $current)';
+    return 'ต้องใช้ Sonara $required ขึ้นไป (ปัจจุบัน: $current)';
   }
 
   @override
@@ -1856,7 +1859,7 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String pluginErrMinVersionSimple(String name, String version) {
-    return '$name ต้องใช้ YesPlayMusic $version ขึ้นไป';
+    return '$name ต้องใช้ Sonara $version ขึ้นไป';
   }
 
   @override

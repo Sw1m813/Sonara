@@ -25,7 +25,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-constexpr wchar_t kWindowClassName[] = L"YesPlayMusicWebSignIn";
+constexpr wchar_t kWindowClassName[] = L"SonaraWebSignIn";
 constexpr UINT_PTR kCookiePollTimer = 1;
 constexpr UINT kCookiePollDelayMs = 350;
 

@@ -5,9 +5,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:yesplaymusic/analytics.dart';
-import 'package:yesplaymusic/player_state_store.dart';
-import 'package:yesplaymusic/ui/frame_clock.dart';
+import 'package:sonara/analytics.dart';
+import 'package:sonara/player_state_store.dart';
+import 'package:sonara/ui/frame_clock.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 void main() {
@@ -49,7 +49,7 @@ void main() {
     }
   });
 
-  test('Analytics defaults to disabled in MusicPlayerNext', () {
+  test('Analytics defaults to disabled in Sonara', () {
     expect(Analytics.instance.enabled, isFalse);
   });
 

@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
-import 'package:yesplaymusic/state.dart';
-import 'package:yesplaymusic/theme.dart';
+import 'package:sonara/state.dart';
+import 'package:sonara/theme.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

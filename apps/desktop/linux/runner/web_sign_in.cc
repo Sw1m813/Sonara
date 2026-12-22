@@ -22,7 +22,7 @@ using ypm_web_sign_in::kProtocolMagic;
 
 namespace {
 
-constexpr char kHelperName[] = "yesplaymusic-web-sign-in";
+constexpr char kHelperName[] = "sonara-web-sign-in";
 constexpr size_t kMaxBufferedOutput =
     ypm_web_sign_in::kMaxNoiseBytes + ypm_web_sign_in::kMaxFrameBytes + 4096;
 

@@ -1,13 +1,13 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/data.dart';
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/music/source.dart';
-import 'package:yesplaymusic/pages/common.dart' show LineTabs;
-import 'package:yesplaymusic/pages/search_results.dart' show resetSearchTab;
-import 'package:yesplaymusic/state.dart';
-import 'package:yesplaymusic/ui.dart';
+import 'package:sonara/data.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/music/source.dart';
+import 'package:sonara/pages/common.dart' show LineTabs;
+import 'package:sonara/pages/search_results.dart' show resetSearchTab;
+import 'package:sonara/state.dart';
+import 'package:sonara/ui.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 

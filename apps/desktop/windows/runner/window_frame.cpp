@@ -43,7 +43,13 @@ std::filesystem::path FramePath() {
   wchar_t appdata[MAX_PATH];
   const DWORD n = GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
   if (n == 0 || n >= MAX_PATH) return {};
-  return std::filesystem::path(appdata) / L"MusicPlayerNext" / L"window.json";
+  const auto root = std::filesystem::path(appdata);
+  const auto current = root / L"Sonara";
+  const auto legacy = root / L"MusicPlayerNext";
+  std::error_code ec;
+  const bool use_legacy = !std::filesystem::is_directory(current, ec) &&
+                          std::filesystem::is_directory(legacy, ec);
+  return (use_legacy ? legacy : current) / L"window.json";
 }
 
 LONG Round(double v) { return static_cast<LONG>(lround(v)); }

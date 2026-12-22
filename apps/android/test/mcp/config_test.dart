@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/mcp/config.dart';
-import 'package:yesplaymusic/mcp/json_rpc.dart';
+import 'package:sonara/mcp/config.dart';
+import 'package:sonara/mcp/json_rpc.dart';
 
 void main() {
   group('McpConfig', () {

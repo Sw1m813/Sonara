@@ -11,8 +11,9 @@
 
 namespace {
 
-constexpr wchar_t kAppUserModelId[] = L"Sw1m813.MusicPlayerNext";
-constexpr wchar_t kAppDisplayName[] = L"MusicPlayerNext";
+constexpr wchar_t kAppUserModelId[] = L"Sw1m813.Sonara";
+constexpr wchar_t kAppDisplayName[] = L"Sonara";
+// Old builds share the same profile. Don't let both versions write it at once.
 constexpr wchar_t kSingleInstanceMutex[] = L"Local\\Sw1m813.MusicPlayerNext.SingleInstance";
 constexpr wchar_t kSingleInstanceProp[] = L"Sw1m813.MusicPlayerNext.MainWindow";
 
@@ -137,7 +138,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // 界面按 1440 × 900 设计，最小尺寸见 FlutterWindow::MessageHandler。
   // Opens where it was last time, fitted to the monitors there are now
   // (window_frame.h); the window stays hidden until Flutter's first frame.
-  if (!window.Create(L"MusicPlayerNext", InitialWindowFrame())) {
+  if (!window.Create(kAppDisplayName, InitialWindowFrame())) {
     if (single_instance_mutex) ::CloseHandle(single_instance_mutex);
     return EXIT_FAILURE;
   }

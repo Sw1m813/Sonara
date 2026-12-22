@@ -5,10 +5,10 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/extensions/theme_controller.dart';
-import 'package:yesplaymusic/plugin/manifest.dart';
-import 'package:yesplaymusic/state.dart';
-import 'package:yesplaymusic/theme.dart';
+import 'package:sonara/extensions/theme_controller.dart';
+import 'package:sonara/plugin/manifest.dart';
+import 'package:sonara/state.dart';
+import 'package:sonara/theme.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 void main() {

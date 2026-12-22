@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/plugin/qjs.dart';
+import 'package:sonara/plugin/qjs.dart';
 
 void main() {
   late JsRuntime js;

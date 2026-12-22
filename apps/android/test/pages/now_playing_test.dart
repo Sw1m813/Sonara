@@ -7,13 +7,13 @@ import 'package:flutter/rendering.dart' show RenderBox, RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:yesplaymusic/data.dart';
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/music/source.dart';
-import 'package:yesplaymusic/pages/now_playing.dart';
-import 'package:yesplaymusic/state.dart';
-import 'package:yesplaymusic/theme.dart';
-import 'package:yesplaymusic/ui.dart' show Cover, Ico, Scrubber;
+import 'package:sonara/data.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/music/source.dart';
+import 'package:sonara/pages/now_playing.dart';
+import 'package:sonara/state.dart';
+import 'package:sonara/theme.dart';
+import 'package:sonara/ui.dart' show Cover, Ico, Scrubber;
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 

@@ -143,9 +143,16 @@ class MainFlutterWindow: NSWindow {
 /// side). The rules for fitting it to the screens are shared with the Windows
 /// and Linux runners: native/window_placement.h.
 final class WindowFrameStore {
-  private let url = URL(
-    fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-  ).appendingPathComponent("Library/Application Support/YesPlayMusic/window.json")
+  private let url: URL = {
+    let root = URL(
+      fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+    ).appendingPathComponent("Library/Application Support")
+    let current = root.appendingPathComponent("Sonara")
+    let legacy = root.appendingPathComponent("MusicPlayerNext")
+    let files = FileManager.default
+    let useLegacy = !files.fileExists(atPath: current.path) && files.fileExists(atPath: legacy.path)
+    return (useLegacy ? legacy : current).appendingPathComponent("window.json")
+  }()
 
   /// Cocoa's y axis points up from the bottom of the primary screen; the
   /// shared code works top-down. This is the line both are measured from.

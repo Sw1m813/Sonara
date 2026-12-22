@@ -1,4 +1,4 @@
-package com.yesplaymusic.yesplaymusic
+package com.sw1m813.sonara
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -26,12 +26,12 @@ import io.flutter.plugin.common.MethodChannel
  */
 class PlaybackService : Service() {
     companion object {
-        const val ACTION_PLAY = "com.yesplaymusic.PLAY"
-        const val ACTION_PAUSE = "com.yesplaymusic.PAUSE"
-        const val ACTION_NEXT = "com.yesplaymusic.NEXT"
-        const val ACTION_PREVIOUS = "com.yesplaymusic.PREVIOUS"
+        const val ACTION_PLAY = "com.sw1m813.sonara.PLAY"
+        const val ACTION_PAUSE = "com.sw1m813.sonara.PAUSE"
+        const val ACTION_NEXT = "com.sw1m813.sonara.NEXT"
+        const val ACTION_PREVIOUS = "com.sw1m813.sonara.PREVIOUS"
 
-        private const val CHANNEL_ID = "yesplaymusic.playback"
+        private const val CHANNEL_ID = "com.sw1m813.sonara.playback"
         private const val NOTIFICATION_ID = 4711
 
         /// Set by MainActivity; commands from the notification go back through it.
@@ -91,7 +91,7 @@ class PlaybackService : Service() {
         super.onCreate()
         instance = this
         createChannel()
-        session = MediaSession(this, "YesPlayMusic")
+        session = MediaSession(this, "Sonara")
         session.setCallback(object : MediaSession.Callback() {
             override fun onPlay() = send("play")
             override fun onPause() = send("pause")

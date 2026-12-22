@@ -5,11 +5,11 @@ import 'package:archive/archive.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:yesplaymusic/l10n/l10n.dart';
-import 'package:yesplaymusic/pages/plugin_install.dart';
-import 'package:yesplaymusic/pages/plugin_settings.dart';
-import 'package:yesplaymusic/plugin/installer.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/l10n/l10n.dart';
+import 'package:sonara/pages/plugin_install.dart';
+import 'package:sonara/pages/plugin_settings.dart';
+import 'package:sonara/plugin/installer.dart';
+import 'package:sonara/state.dart';
 
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 

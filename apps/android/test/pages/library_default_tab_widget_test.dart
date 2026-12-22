@@ -4,13 +4,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:yesplaymusic/data.dart';
-import 'package:yesplaymusic/l10n/l10n.dart';
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/pages/library.dart';
-import 'package:yesplaymusic/pages/settings.dart';
-import 'package:yesplaymusic/shell.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/data.dart';
+import 'package:sonara/l10n/l10n.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/pages/library.dart';
+import 'package:sonara/pages/settings.dart';
+import 'package:sonara/shell.dart';
+import 'package:sonara/state.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 

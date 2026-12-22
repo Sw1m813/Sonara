@@ -378,23 +378,30 @@ class AppState extends ChangeNotifier {
       ? Directory.systemTemp.createTempSync('ypm_test_').path
       : null;
 
+  // Keep absolute paths in existing profiles valid. Never move user files.
+  static String _appDir(String parent) {
+    final current = p.join(parent, 'Sonara');
+    final legacy = p.join(parent, 'MusicPlayerNext');
+    if (!Directory(current).existsSync() && Directory(legacy).existsSync()) {
+      return legacy;
+    }
+    return current;
+  }
+
   static String _cacheDir() {
     if (_testRoot case final t?) return p.join(t, 'cache');
     final env = Platform.environment;
     if (Platform.isMacOS && _home.isNotEmpty) {
-      return p.join(_home, 'Library', 'Caches', 'MusicPlayerNext');
+      return _appDir(p.join(_home, 'Library', 'Caches'));
     }
     if (Platform.isWindows && (env['LOCALAPPDATA'] ?? '').isNotEmpty) {
-      return p.join(env['LOCALAPPDATA']!, 'MusicPlayerNext', 'Cache');
+      return p.join(_appDir(env['LOCALAPPDATA']!), 'Cache');
     }
     if (Platform.isLinux && _home.isNotEmpty) {
       final xdg = env['XDG_CACHE_HOME'] ?? '';
-      return p.join(
-        xdg.isNotEmpty ? xdg : p.join(_home, '.cache'),
-        'MusicPlayerNext',
-      );
+      return _appDir(xdg.isNotEmpty ? xdg : p.join(_home, '.cache'));
     }
-    return p.join(Directory.systemTemp.path, 'YesPlayMusic');
+    return p.join(Directory.systemTemp.path, 'Sonara');
   }
 
   /// Local music is being scanned. While scanning, an empty library doesn't show the empty state, avoiding a flash at launch.
@@ -717,20 +724,23 @@ class AppState extends ChangeNotifier {
   /// Plugins that failed to load: directory → reason.
   Map<String, String> pluginErrors = const {};
 
-  /// App data directory: ~/Library/Application Support/YesPlayMusic on macOS.
+  /// Resolve the profile once, just as the native window frame stores do.
   static String supportDir() {
     if (_testRoot case final t?) return p.join(t, 'support');
+    return _profileDir;
+  }
+
+  static final String _profileDir = _resolveProfileDir();
+
+  static String _resolveProfileDir() {
     if (Platform.isMacOS) {
-      return p.join(_home, 'Library', 'Application Support', 'MusicPlayerNext');
+      return _appDir(p.join(_home, 'Library', 'Application Support'));
     }
     if (Platform.isWindows) {
-      return p.join(Platform.environment['APPDATA'] ?? _home, 'MusicPlayerNext');
+      return _appDir(Platform.environment['APPDATA'] ?? _home);
     }
     final xdg = Platform.environment['XDG_DATA_HOME'] ?? '';
-    return p.join(
-      xdg.isNotEmpty ? xdg : p.join(_home, '.local', 'share'),
-      'MusicPlayerNext',
-    );
+    return _appDir(xdg.isNotEmpty ? xdg : p.join(_home, '.local', 'share'));
   }
 
   static String pluginsDir() => p.join(supportDir(), 'plugins');
@@ -5407,7 +5417,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Deletes only YesPlayMusic-managed cache subdirectories/files inside [root],
+  /// Deletes only Sonara-managed cache subdirectories/files inside [root],
   /// never touching unrelated user files.
   static Future<void> clearManagedCacheDir(String root) async {
     for (final sub in const ['api', 'images', 'audio']) {

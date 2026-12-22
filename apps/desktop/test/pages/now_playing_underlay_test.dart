@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/pages/now_playing.dart';
-import 'package:yesplaymusic/shell.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/pages/now_playing.dart';
+import 'package:sonara/shell.dart';
+import 'package:sonara/state.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 

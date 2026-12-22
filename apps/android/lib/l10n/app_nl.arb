@@ -1,5 +1,6 @@
 {
   "@@locale": "nl",
+  "appName": "Sonara",
   "navHome": "Home",
   "navDiscover": "Ontdekken",
   "navLibrary": "Bibliotheek",
@@ -549,7 +550,7 @@
   "toastPlaylistUnsaved": "Verwijderd uit bibliotheek",
 
   "pluginErrIdTaken": "id {id} is al in gebruik",
-  "pluginErrMinAppVersion": "Vereist YesPlayMusic {required} of nieuwer (huidig: {current})",
+  "pluginErrMinAppVersion": "Vereist Sonara {required} of nieuwer (huidig: {current})",
   "pluginErrEmptyLink": "Voer een link in",
   "pluginErrInvalidLink": "Niet-herkende link",
   "pluginErrDownloadNetwork": "Download mislukt, controleer je netwerk: {error}",
@@ -572,7 +573,7 @@
   "pluginErrManifestIcon": "icon \"{file}\" moet een png-, jpg- of webp-bestand in de plug-inmap zijn",
   "pluginErrStopped": "{name} is gestopt",
   "pluginErrNoManifestDir": "{dir}: plugin.json ontbreekt",
-  "pluginErrMinVersionSimple": "{name} vereist YesPlayMusic {version} of nieuwer",
+  "pluginErrMinVersionSimple": "{name} vereist Sonara {version} of nieuwer",
   "pluginErrProcessExited": "{name}: plug-inproces onverwacht gestopt",
   "pluginErrNotObject": "{name}.{op} gaf geen object terug",
   "pluginErrNotArray": "{name}.{op} gaf geen array terug",

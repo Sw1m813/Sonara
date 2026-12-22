@@ -1,5 +1,6 @@
 {
   "@@locale": "vi",
+  "appName": "Sonara",
   "navHome": "Trang chủ",
   "navDiscover": "Khám phá",
   "navLibrary": "Thư viện",
@@ -549,7 +550,7 @@
   "toastPlaylistUnsaved": "Đã xóa khỏi thư viện",
 
   "pluginErrIdTaken": "id {id} đã được sử dụng",
-  "pluginErrMinAppVersion": "Yêu cầu YesPlayMusic {required} trở lên (hiện tại: {current})",
+  "pluginErrMinAppVersion": "Yêu cầu Sonara {required} trở lên (hiện tại: {current})",
   "pluginErrEmptyLink": "Vui lòng nhập liên kết",
   "pluginErrInvalidLink": "Không nhận diện được liên kết này",
   "pluginErrDownloadNetwork": "Tải xuống thất bại, hãy kiểm tra mạng: {error}",
@@ -572,7 +573,7 @@
   "pluginErrManifestIcon": "icon \"{file}\" phải là tệp png, jpg hoặc webp nằm trong thư mục plugin",
   "pluginErrStopped": "{name} đã dừng",
   "pluginErrNoManifestDir": "{dir}: thiếu plugin.json",
-  "pluginErrMinVersionSimple": "{name} yêu cầu YesPlayMusic {version} trở lên",
+  "pluginErrMinVersionSimple": "{name} yêu cầu Sonara {version} trở lên",
   "pluginErrProcessExited": "{name}: tiến trình plugin đã thoát bất ngờ",
   "pluginErrNotObject": "{name}.{op} không trả về một đối tượng",
   "pluginErrNotArray": "{name}.{op} không trả về một mảng",

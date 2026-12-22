@@ -15,7 +15,7 @@ constexpr char kPlayerInterface[] = "org.mpris.MediaPlayer2.Player";
 constexpr char kPropertiesInterface[] = "org.freedesktop.DBus.Properties";
 constexpr char kBusInterface[] = "org.freedesktop.DBus";
 constexpr char kBusPath[] = "/org/freedesktop/DBus";
-constexpr char kBaseBusName[] = "org.mpris.MediaPlayer2.yesplaymusic";
+constexpr char kBaseBusName[] = "org.mpris.MediaPlayer2.sonara";
 constexpr guint32 kRequestNameDoNotQueue = 4;
 constexpr guint32 kRequestNamePrimaryOwner = 1;
 constexpr guint32 kRequestNameAlreadyOwner = 4;
@@ -474,10 +474,10 @@ GVariant* MprisMediaSession::RootGetProperty(
     return g_variant_new_boolean(FALSE);
   }
   if (g_strcmp0(property_name, "Identity") == 0) {
-    return g_variant_new_string("YesPlayMusic");
+    return g_variant_new_string("Sonara");
   }
   if (g_strcmp0(property_name, "DesktopEntry") == 0) {
-    return g_variant_new_string("yesplaymusic");
+    return g_variant_new_string("sonara");
   }
   if (g_strcmp0(property_name, "SupportedUriSchemes") == 0 ||
       g_strcmp0(property_name, "SupportedMimeTypes") == 0) {

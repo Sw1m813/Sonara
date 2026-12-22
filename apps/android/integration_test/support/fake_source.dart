@@ -1,7 +1,7 @@
 // A deterministic Dart-only music source for UI e2e tests: home/Discover/
 // search from in-memory data, no plugin runtime and no network.
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/music/source.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/music/source.dart';
 
 class FakeRemoteSource extends Source {
   FakeRemoteSource({

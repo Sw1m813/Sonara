@@ -4,10 +4,10 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:yesplaymusic/l10n/l10n.dart';
-import 'package:yesplaymusic/pages/settings.dart';
-import 'package:yesplaymusic/state.dart';
-import 'package:yesplaymusic/ui.dart';
+import 'package:sonara/l10n/l10n.dart';
+import 'package:sonara/pages/settings.dart';
+import 'package:sonara/state.dart';
+import 'package:sonara/ui.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 

@@ -7,14 +7,14 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
-import 'package:yesplaymusic/data.dart';
-import 'package:yesplaymusic/extensions/connect_controller.dart';
-import 'package:yesplaymusic/music/eq.dart';
-import 'package:yesplaymusic/music/models.dart' as m;
-import 'package:yesplaymusic/music/player.dart';
-import 'package:yesplaymusic/music/source.dart';
-import 'package:yesplaymusic/pages/lyrics_geometry.dart';
-import 'package:yesplaymusic/state.dart';
+import 'package:sonara/data.dart';
+import 'package:sonara/extensions/connect_controller.dart';
+import 'package:sonara/music/eq.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/music/player.dart';
+import 'package:sonara/music/source.dart';
+import 'package:sonara/pages/lyrics_geometry.dart';
+import 'package:sonara/state.dart';
 
 class _NoopEngine implements PlaybackEngine {
   @override

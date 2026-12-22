@@ -25,7 +25,7 @@ import 'state.dart';
 import 'updater.dart';
 import 'version.dart';
 
-// GA4 telemetry is disabled in MusicPlayerNext fork (empty measurement ID, off by default).
+// GA4 telemetry is disabled in Sonara fork (empty measurement ID, off by default).
 const _measurementId = '';
 
 /// Event name and parameters.
@@ -38,7 +38,7 @@ class Analytics extends ChangeNotifier {
   /// Idle duration after which a new GA4 session starts.
   static const sessionTimeout = Duration(minutes: 30);
 
-  /// Sends anonymous stats (off by default in MusicPlayerNext).
+  /// Sends anonymous stats (off by default in Sonara).
   bool enabled = false;
 
   String _clientId = '';
@@ -384,7 +384,7 @@ class Analytics extends ChangeNotifier {
       if (screenResolution != null && screenResolution.isNotEmpty)
         'sr': screenResolution,
       'dl': 'https://app.yesplaymusic/',
-      'dt': 'YesPlayMusic',
+      'dt': 'Sonara',
     });
   }
 

@@ -3,10 +3,10 @@
 // pixel width.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/data.dart' as d;
-import 'package:yesplaymusic/music/images.dart';
-import 'package:yesplaymusic/music/models.dart';
-import 'package:yesplaymusic/ui/icons.dart';
+import 'package:sonara/data.dart' as d;
+import 'package:sonara/music/images.dart';
+import 'package:sonara/music/models.dart';
+import 'package:sonara/ui/icons.dart';
 
 const _all = ImageSet(small: 's', medium: 'm', large: 'l');
 

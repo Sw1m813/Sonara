@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/l10n/l10n.dart';
+import 'package:sonara/l10n/l10n.dart';
 
 void main() {
   test('all 17 locales load cleanly with non-empty core strings', () {
@@ -13,6 +13,7 @@ void main() {
     );
     for (final loc in AppLocalizations.supportedLocales) {
       final l = lookupAppLocalizations(loc);
+      expect(l.appName, 'Sonara');
       expect(l.navHome, isNotEmpty);
       expect(l.navSettings, isNotEmpty);
       expect(l.langSystem, isNotEmpty);

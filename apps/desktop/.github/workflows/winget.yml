@@ -25,7 +25,7 @@ jobs:
       # can raise update PRs for newer commits.
       - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
         with:
-          identifier: qier222.YesPlayMusic
+          identifier: Sw1m813.Sonara
           # Only the Inno Setup installers; portable zips, dmgs, tarballs and
           # appcast XML files are not winget installers. Matches both
           # -windows-x64-setup.exe and -windows-arm64-setup.exe.
