@@ -1529,10 +1529,10 @@ class _ClearCacheDialogBodyState extends State<_ClearCacheDialogBody> {
 // ───────────── Plugin settings page (Sketch final "v31 / 设置 · 插件（卡片）") ─────────────
 
 const _docsUrl =
-    'https://github.com/Sw1m813/music-player-next/blob/main/apps/android/docs/plugins.md';
+    'https://github.com/Sw1m813/Sonara/blob/main/apps/android/docs/plugins.md';
 const _findPluginsUrl =
     'https://github.com/search?q=topic%3Ayesplaymusic-plugin&type=repositories';
-const _websiteUrl = 'https://github.com/Sw1m813/music-player-next#readme';
+const _websiteUrl = 'https://github.com/Sw1m813/Sonara#readme';
 
 void _openPluginsDir() {
   final dir = AppState.pluginsDir();
