@@ -1,10 +1,8 @@
 # Sonara
-
-<img src="apps/desktop/assets/app_icon.png" alt="Sonara" width="96" />
-
 > **上游原仓库 / Upstream Repositories**：基于 [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic)（`v3.1.1`，最后一个 Flutter 稳定版）与 [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic)（`v3.1.2`）构建，原项目版权归原作者所有。  
 > Built on [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic) (`v3.1.1`, last Flutter release) and [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic) (`v3.1.2`). All credit for the base players belongs to the original authors.
 
+<img src="apps/desktop/assets/app_icon.png" alt="Sonara" width="96" />
 跨设备 **Connect 无感接力** + **`.ypmtheme` 外观主题引擎** 增强版音乐播放器（Flutter 双端/三端同构 Monorepo，GPL-3.0）。  
 A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo built on Flutter (GPL-3.0).
 
@@ -24,7 +22,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 ## 简体中文
 
 > **名称变更**：MusicPlayerNext 现已更名为 **Sonara**。下方列出的历史测试包仍使用旧文件名。
-> **最新测试版**：[`v1.2.0-rc.2`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.2.0-rc.2)（隐藏/最小化彻底停绘与停采、`audio_tap.c` 线程安全、任务栏软件 D2D1 自动恢复、`player.json` 降频至 15s + `.tmp` 清理、IPC/Analytics 修复及硬编码中文彻底清零）。
+> **最新正式版版**：[`点我下载`](https://github.com/Sw1m813/music-player-next/releases/)
 
 ### 核心特性
 
@@ -51,7 +49,7 @@ A cross-device **Connect** & **`.ypmtheme` Theme Engine** music player monorepo 
 
 ### 下载与安装
 
-前往 [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.2.0-rc.2) 下载对应安装包：
+前往 [Releases](https://github.com/Sw1m813/music-player-next/releases/) 下载对应安装包：
 
 - **Windows (x64)**：`MusicPlayerNext-1.2.0-rc.2-windows-x64-setup.exe`
   - 首次运行完整安装；后续升级运行会自动跳过许可/目录/任务页直接原地覆盖升级，保留全部设置、已配对设备与主题。
@@ -120,7 +118,7 @@ flutter build apk --release
 ## English
 
 > **New name**: MusicPlayerNext is now **Sonara**. Historical downloads below retain their original filenames.
-> **Latest Pre-release**: [`v1.1.0-rc.3`](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.3) — fixes shuffle Connect handoff corruption plus 7 hidden Connect/queue/media-key bugs.
+> **Latest Release**: [`Click Me`](https://github.com/Sw1m813/music-player-next/releases/)
 
 ### Features
 
@@ -147,7 +145,7 @@ flutter build apk --release
 
 ### Download & Install
 
-Grab builds from [Releases](https://github.com/Sw1m813/music-player-next/releases/tag/v1.1.0-rc.3):
+Grab builds from [Releases](https://github.com/Sw1m813/music-player-next/releases/):
 
 - **Windows (x64)**: `MusicPlayerNext-1.1.0-rc.3-windows-x64-setup.exe`
   - Auto-detects existing installations and performs an in-place upgrade (preserving settings, paired devices, and themes).
