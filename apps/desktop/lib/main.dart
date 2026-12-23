@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -95,6 +96,35 @@ class _SonaraState extends State<Sonara> {
 
   void _onWindowPausedChanged() => _syncRenderPaused();
 
+  bool _markScheduled = false;
+
+  void _markTreeNeedsBuild() {
+    if (!mounted) return;
+    final phase = WidgetsBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      if (_markScheduled) return;
+      _markScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _markScheduled = false;
+        _markTreeNow();
+      });
+      return;
+    }
+    _markTreeNow();
+  }
+
+  void _markTreeNow() {
+    if (!mounted) return;
+    void mark(Element e) {
+      if (!e.mounted) return;
+      e.markNeedsBuild();
+      e.visitChildren(mark);
+    }
+
+    (context as Element).visitChildren(mark);
+  }
+
   void _syncRenderPaused() {
     final effective = _lifecyclePaused || windowPaused.value;
     if (appRenderPaused == effective) return;
@@ -102,13 +132,7 @@ class _SonaraState extends State<Sonara> {
     FrameClock.instance.setPaused(effective);
     LiveSpectrum.instance.setVisible(!effective);
     state.connect.setAppBackgrounded(effective);
-    if (!mounted) return;
-    void mark(Element e) {
-      e.markNeedsBuild();
-      e.visitChildren(mark);
-    }
-
-    (context as Element).visitChildren(mark);
+    if (!effective) _markTreeNeedsBuild();
   }
 
   @override
@@ -166,12 +190,7 @@ class _SonaraState extends State<Sonara> {
     if (state.themeRevision == _themeRev) return;
     _themeRev = state.themeRevision;
     state.applyTheme();
-    void mark(Element e) {
-      e.markNeedsBuild();
-      e.visitChildren(mark);
-    }
-
-    (context as Element).visitChildren(mark);
+    _markTreeNeedsBuild();
   }
 
   void _onState() {
@@ -184,12 +203,7 @@ class _SonaraState extends State<Sonara> {
     _lang = state.lang;
     if (swatchChanged || themeChanged) state.applyTheme();
     if (langChanged) setState(() {});
-    void mark(Element e) {
-      e.markNeedsBuild();
-      e.visitChildren(mark);
-    }
-
-    (context as Element).visitChildren(mark);
+    _markTreeNeedsBuild();
   }
 
   @override

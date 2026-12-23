@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -1818,8 +1819,24 @@ class ConnectController extends ChangeNotifier {
     return '$prefix-$suffix';
   }
 
+  bool _notifyScheduled = false;
+
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    try {
+      final phase = SchedulerBinding.instance.schedulerPhase;
+      if (phase == SchedulerPhase.persistentCallbacks ||
+          phase == SchedulerPhase.midFrameMicrotasks) {
+        if (_notifyScheduled) return;
+        _notifyScheduled = true;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _notifyScheduled = false;
+          if (!_disposed) notifyListeners();
+        });
+        return;
+      }
+    } catch (_) {}
+    notifyListeners();
   }
 
   @override

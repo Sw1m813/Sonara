@@ -248,7 +248,7 @@ void main() {
     try {
       expect(app.themeMode, 'dark');
       expect(app.isDark, isTrue);
-      expect(forkReleaseTag, 'v1.0.0');
+      expect(forkReleaseTag, 'v1.0.1');
     } finally {
       app.dispose();
     }

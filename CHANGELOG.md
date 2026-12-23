@@ -2,6 +2,16 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.0.1] — 2026-12-23（Windows 网页登录崩溃修复、Android 沉浸式歌词与双端生命周期帧阶段保护）
+
+### 修复与改进（Fixed & Improved）
+1. **修复 Windows 网页登录崩溃（`0xc0000005` in `EmbeddedBrowserWebView.dll`）**：`web_sign_in.cpp` 通过 `PostMessageW(window_, WM_APP + 1)` 延迟执行 `Shutdown()`，确保所有 WebView2 COM 回调干净返回后再关闭 `controller_` 与销毁 `HWND`，并加 `shutdown_keepalive_` 保活与幂等保护。
+2. **双端生命周期与 Connect 状态通知帧阶段保护**：桌面与 Android `main.dart` 统一改为 `_markTreeNeedsBuild()`（处于 `persistentCallbacks`/`midFrameMicrotasks` 时延迟至下一帧，并校验 `e.mounted`）；双端 `ConnectController._notify()` 同步增加 `SchedulerBinding` 帧阶段保护，避免帧构建期内重入触发 `markNeedsBuild()` 异常。
+3. **Android 手机端沉浸式歌词**：默认靠左对齐 + `anchorRatio: 0.36` + 字号 `30/16` / 行距 `28` + 非当前行按距离渐进动态模糊（默认最大 `3.5 px`，浏览/后台/减少模糊模式自动关闭）；封面 3 行预览 `_PhoneLyricPeek` 同步跟随对齐方式与双语/仅译文模式。
+4. **版本号递增**：`1.0.1+10`（发行 Tag：`v1.0.1`），保持 `pluginApiVersion = '3.2.0'` 不变；仓库 URL 已统一指向 `Sw1m813/Sonara`。
+
+---
+
 ## [v1.0.0] — 2026-12-23（Sonara 首个正式版、插件 API v3.2 兼容与核心交互修复）
 
 ### 变更与新增（Added & Changed）

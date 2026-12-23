@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -105,18 +106,43 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
   late final _notifications = TrackNotificationService(state);
   late final AppLifecycleListener _lifecycle;
 
-  void _setRenderPaused(bool paused) {
-    if (appRenderPaused == paused) return;
-    appRenderPaused = paused;
-    FrameClock.instance.setPaused(paused);
-    state.connect.setAppBackgrounded(paused);
+  bool _markScheduled = false;
+
+  void _markTreeNeedsBuild() {
+    if (!mounted) return;
+    final phase = WidgetsBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      if (_markScheduled) return;
+      _markScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _markScheduled = false;
+        _markTreeNow();
+      });
+      return;
+    }
+    _markTreeNow();
+  }
+
+  void _markTreeNow() {
     if (!mounted) return;
     void mark(Element e) {
+      if (!e.mounted) return;
       e.markNeedsBuild();
       e.visitChildren(mark);
     }
 
     (context as Element).visitChildren(mark);
+  }
+
+  void _setRenderPaused(bool paused) {
+    if (appRenderPaused == paused) return;
+    appRenderPaused = paused;
+    FrameClock.instance.setPaused(paused);
+    state.connect.setAppBackgrounded(paused);
+    // Defer the tree mark so AppLifecycle callbacks never mark defunct or
+    // mid-build elements during resume on Android.
+    if (!paused) _markTreeNeedsBuild();
   }
 
   @override
@@ -173,12 +199,7 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     if (state.themeRevision == _themeRev) return;
     _themeRev = state.themeRevision;
     state.applyTheme();
-    void mark(Element e) {
-      e.markNeedsBuild();
-      e.visitChildren(mark);
-    }
-
-    (context as Element).visitChildren(mark);
+    _markTreeNeedsBuild();
   }
 
   void _onState() {
@@ -191,12 +212,7 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     _lang = state.lang;
     if (swatchChanged || themeChanged) state.applyTheme();
     if (langChanged) setState(() {});
-    void mark(Element e) {
-      e.markNeedsBuild();
-      e.visitChildren(mark);
-    }
-
-    (context as Element).visitChildren(mark);
+    _markTreeNeedsBuild();
   }
 
   @override
