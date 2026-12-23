@@ -70,8 +70,8 @@ class PluginPackage {
   /// Why it can't be installed on the current app version.
   String? get blocked =>
       manifest.minAppVersion.isNotEmpty &&
-          compareVersions(appVersion, manifest.minAppVersion) < 0
-      ? L.pluginErrMinAppVersion(manifest.minAppVersion, appVersion)
+          compareVersions(pluginApiVersion, manifest.minAppVersion) < 0
+      ? L.pluginErrMinAppVersion(manifest.minAppVersion, pluginApiVersion)
       : null;
 
   Future<void> discard() async {

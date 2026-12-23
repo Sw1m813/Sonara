@@ -16,6 +16,7 @@ class Scrubber extends StatefulWidget {
     required this.builder,
     required this.onChanged,
     this.onCommit,
+    this.onCancel,
     this.vertical = false,
     this.onScroll,
   });
@@ -23,6 +24,9 @@ class Scrubber extends StatefulWidget {
   builder;
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onCommit;
+
+  /// The gesture was cancelled by the system (no release): nothing is committed.
+  final VoidCallback? onCancel;
   final bool vertical;
   final ValueChanged<double>? onScroll;
 
@@ -57,6 +61,12 @@ class _ScrubberState extends State<Scrubber> {
     widget.onCommit?.call(_last);
   }
 
+  void _cancel() {
+    if (!_drag) return;
+    _setDrag(false);
+    widget.onCancel?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Listener(
@@ -79,7 +89,7 @@ class _ScrubberState extends State<Scrubber> {
         _move(e.localPosition);
         _end();
       },
-      onPointerCancel: (_) => _end(),
+      onPointerCancel: (_) => _cancel(),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onHover: (e) => setState(() => _hover = _frac(e.localPosition)),

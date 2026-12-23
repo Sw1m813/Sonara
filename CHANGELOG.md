@@ -2,6 +2,30 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.0.0] — 2026-12-23（Sonara 首个正式版、插件 API v3.2 兼容与核心交互修复）
+
+### 变更与新增（Added & Changed）
+1. **品牌正式更名为 Sonara**：全语言界面统一使用 `Sonara` 英文名称并替换简洁版应用图标；Dart 包名 `sonara`，Android/macOS/Linux 应用标识 `com.sw1m813.sonara`，Windows AUMID `Sw1m813.Sonara`。
+2. **版本号体系解耦 & 插件 API `3.2.0` 兼容**：
+   - 应用自身版本正式设为 `1.0.0+9`（发行 Tag：`v1.0.0`），旧 `MusicPlayerNext` `rc` 版本视为历史预发布。
+   - 新增独立常量 `pluginApiVersion = '3.2.0'`（桌面 + Android 双端），插件 `minAppVersion` 兼容性校验改用 `pluginApiVersion`，不再与自身 `appVersion` 耦合。
+   - 对照上游 `YesPlayMusic v3.2.0` 插件规范补齐关键 API：
+     - `playEnded` 事件（每次开始播放结束时上报最终收听时长，即使低于 scrobble 阈值）。
+     - `lookupLyrics` 独立歌词提供商接口（支持 `text`、`lrc`/`elrc`、`ttml`、`yrc`、`qrc` 及原有 `{lrc}`/`{lines}` 格式；本地曲目优先内置/同目录歌词，缺失时回退查询；无时间轴文本不可点击跳转；内置大小与 XML 实体/DOCTYPE 安全限制）。
+     - `player.play()` / `player.pause()` JS 宿主快捷方法（需声明 `player: ["control"]` 且用户授权）。
+     - 桌面端 `images` 分级字段缺失 `imageUrl` 时自动回退最大尺寸（`large` → `medium` → `small`）。
+   - **尚未对齐的 v3.2 差异（如实记录）**：`contentRating`（显式 E 标记展示）、桌面端完整 `ImageSet` 多档按渲染像素宽度动态选图、完整 `library` 移除 `artists` 行为切换等仍保留现有向后兼容实现。
+
+### 修复（Fixed）
+1. **搜索结果重选当前曲目不再重启播放**：桌面端与 Android 端 `search_idle.dart` 识别到与当前播放曲目相同时，仅打开正在播放页，不改变播放状态与进度。
+2. **进度条拖动取消（cancel）不再误提交 seek**：双端 `Scrubber` 新增 `onCancel` 回调并将 `onPointerCancel` 与 `onCommit` 解耦，取消拖动时调用 `cancelScrub()` 恢复原始播放进度。
+
+### 已知问题（Known Issues）
+- 本次发布聚焦上述核心体验修复与插件 API v3.2 兼容；以下项暂不阻塞 `v1.0.0`：内置主题 `warm_paper` / `minimal_glass` 导出漏打包字体资源、俄语曲库页 `1280×800` 下两栏矩形轻微相交、Android 专辑日期比较器双空违规、以及部分预置/历史回归测试待整理。
+- 本版仅提供 **Windows x64** 与 **Android arm64-v8a** 构建产物；macOS / Linux 暂不随本版发布。
+
+---
+
 ## [v1.2.0-rc.2] — 2026-12-21（隐藏/最小化彻底停绘、audio_tap 线程安全、D2D1 恢复、写盘降频、IPC/Analytics 修复与零硬编码彻底清零）
 
 ### 修复与加固（Fixed & Hardened）

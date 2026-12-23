@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 
 import '../l10n/l10n.dart';
 import '../music/models.dart';
+import '../music/lyric_formats.dart';
 import '../net/proxy.dart';
 import '../music/source.dart';
 import '../version.dart';
@@ -246,6 +247,7 @@ class PluginSource extends Source {
     Op.similar, Op.station, Op.dislike, Op.trackMenu, Op.menuAction,
     Op.comments, Op.postComment, Op.likeComment,
     Op.nowPlaying, Op.scrobble, Op.playback, Op.lyricsChanged,
+    Op.playEnded, Op.lookupLyrics,
   };
 
   @override
@@ -288,7 +290,7 @@ class PluginSource extends Source {
       );
     }
     if (m.minAppVersion.isNotEmpty &&
-        compareVersions(appVersion, m.minAppVersion) < 0) {
+        compareVersions(pluginApiVersion, m.minAppVersion) < 0) {
       throw SourceError(
         SourceErrorKind.setup,
         L.pluginErrMinVersionSimple(m.info.name, m.minAppVersion),
@@ -730,6 +732,32 @@ class PluginSource extends Source {
     'startedAt': startedAt.toUtc().toIso8601String(),
     'played': playedMs,
   });
+
+  @override
+  Future<void> playEnded(
+    Track track, {
+    required DateTime startedAt,
+    required int playedMs,
+  }) => invoke(Op.playEnded, {
+    'track': track.toJson(),
+    'startedAt': startedAt.toUtc().toIso8601String(),
+    'played': playedMs,
+  });
+
+  @override
+  Future<Lyrics?> lookupLyrics({
+    required String title,
+    required List<String> artists,
+    String album = '',
+    int durationMs = 0,
+  }) async => lyricsFromLookup(
+    await invoke(Op.lookupLyrics, {
+      'title': title,
+      'artists': artists,
+      'album': album,
+      'duration': durationMs,
+    }),
+  );
 
   @override
   Future<void> playback(

@@ -44,7 +44,8 @@ class NowPlayingPage extends StatelessWidget {
               )
             : app.track;
         final mv = !isRemote && t.mv;
-        final noLyrics = !isRemote && !app.hasLyrics && !app.lyricsLoading && !mv;
+        final noLyrics =
+            !isRemote && !app.hasLyrics && !app.lyricsLoading && !mv;
 
         // When the source can't give similar songs (e.g. local music) this tab doesn't exist; stay on the queue
         var tab = isRemote
@@ -53,7 +54,9 @@ class NowPlayingPage extends StatelessWidget {
         if (tab == NpTab.similar && !app.canSimilar) tab = NpTab.queue;
         if (tab == NpTab.comments && !app.canComments) tab = NpTab.queue;
         if (mv && tab == NpTab.lyrics) tab = NpTab.queue;
-        final big = (isRemote && tab != NpTab.queue) || (tab == NpTab.lyrics && noLyrics);
+        final big =
+            (isRemote && tab != NpTab.queue) ||
+            (tab == NpTab.lyrics && noLyrics);
 
         // Only switch the content below; the song info above isn't part of the switch, so two copies don't overlap and flicker
         final Widget body;
@@ -171,7 +174,11 @@ class NowPlayingPage extends StatelessWidget {
           builder: (context, pal) => ColoredBox(
             color: activeTheme.isDefault
                 ? pal.deep
-                : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
+                : (Color.lerp(
+                        P.ground,
+                        pal.deep,
+                        activeTheme.paletteMixStrength,
+                      ) ??
                       pal.deep),
             child: ClipRect(
               child: LayoutBuilder(
@@ -815,8 +822,12 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
               ? 18
               : (activeTheme.lyricsFontSize * activeTheme.translationScale)
                     .clamp(12.0, 32.0),
-          lineHeight: activeTheme.isDefault ? 1.1 : activeTheme.lyricsLineHeight,
-          fontFamily: activeTheme.isDefault ? null : activeTheme.lyricsFontFamily,
+          lineHeight: activeTheme.isDefault
+              ? 1.1
+              : activeTheme.lyricsLineHeight,
+          fontFamily: activeTheme.isDefault
+              ? null
+              : activeTheme.lyricsFontFamily,
         );
         final geometry = lyricsGeometryFor(spec);
         final activeRow = _scrolling ? -1 : playing;
@@ -979,7 +990,9 @@ class _LyricRow extends StatelessWidget {
             // Scale only the painting, not the layout: line breaks always match the current line
             final km = small + (1 - small) * k;
             final ks = subSmall + (1 - subSmall) * k;
-            final align = activeTheme.isDefault ? null : activeTheme.lyricsAlign;
+            final align = activeTheme.isDefault
+                ? null
+                : activeTheme.lyricsAlign;
             final lineHeight = activeTheme.isDefault
                 ? 1.1
                 : activeTheme.lyricsLineHeight;
@@ -994,7 +1007,13 @@ class _LyricRow extends StatelessWidget {
               child: CjkText(
                 main,
                 textAlign: align,
-                style: tsLyrics(size, w: w900, f: F.wide, c: white, h: lineHeight),
+                style: tsLyrics(
+                  size,
+                  w: w900,
+                  f: F.wide,
+                  c: white,
+                  h: lineHeight,
+                ),
               ),
             );
             final blurSigma =
@@ -1498,7 +1517,13 @@ class _Progress extends StatelessWidget {
                   top: 0,
                   bottom: 0,
                   child: Center(
-                    child: tx(fmtTime(c.remotePositionSec), 14, w: w700, c: col, tnum: true),
+                    child: tx(
+                      fmtTime(c.remotePositionSec),
+                      14,
+                      w: w700,
+                      c: col,
+                      tnum: true,
+                    ),
                   ),
                 ),
                 Positioned(
@@ -1506,7 +1531,13 @@ class _Progress extends StatelessWidget {
                   top: 0,
                   bottom: 0,
                   child: Center(
-                    child: tx(fmtTime(duration), 14, w: w700, c: col, tnum: true),
+                    child: tx(
+                      fmtTime(duration),
+                      14,
+                      w: w700,
+                      c: col,
+                      tnum: true,
+                    ),
                   ),
                 ),
               ],
@@ -1600,6 +1631,7 @@ class _Progress extends StatelessWidget {
               );
               return Scrubber(
                 onChanged: app.scrub,
+                onCancel: app.cancelScrub,
                 onCommit: app.seek,
                 builder: (_, at, dragging) => TipAnchor(
                   text: fmtTime((at ?? 0) * duration),

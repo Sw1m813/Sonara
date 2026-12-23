@@ -1502,7 +1502,7 @@ class _LyricSegState extends State<_LyricSeg> {
           final prog = app.progress;
           final duration = app.playbackDuration;
           return Scrubber(
-            onChanged: app.scrub,
+            onChanged: app.scrub, onCancel: app.cancelScrub,
             onCommit: app.seek,
             builder: (_, at, dragging) {
               final lyricIdx = app.lyricIndex;

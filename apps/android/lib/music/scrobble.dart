@@ -15,6 +15,7 @@ class Scrobbler {
   Scrobbler({
     required this.onNowPlaying,
     required this.onScrobble,
+    this.onPlayEnded,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -24,6 +25,12 @@ class Scrobbler {
   /// A track was listened to long enough. [startedAt] is when playback started,
   /// [playedMs] is how long it was actually listened to.
   final void Function(Track track, DateTime startedAt, int playedMs) onScrobble;
+
+  /// A started play ended (finished, skipped, restarted or stopped) with its
+  /// final listening time. Sent once per started play, even below the scrobble
+  /// threshold.
+  final void Function(Track track, DateTime startedAt, int playedMs)?
+  onPlayEnded;
 
   final DateTime Function() _now;
 
@@ -48,6 +55,7 @@ class Scrobbler {
   /// (paused) the position is only remembered.
   void position(Track t, double at, {required bool playing}) {
     if (_track?.key != t.key) {
+      _endPlay();
       _track = t;
       _startedAt = null;
       _last = at;
@@ -71,5 +79,15 @@ class Scrobbler {
   }
 
   /// This play finished: playing the same track again counts as a new listen.
-  void reset() => _track = null;
+  void reset() {
+    _endPlay();
+    _track = null;
+  }
+
+  void _endPlay() {
+    final t = _track, at = _startedAt;
+    _startedAt = null;
+    if (t == null || at == null) return;
+    onPlayEnded?.call(t, at, (_played * 1000).round());
+  }
 }

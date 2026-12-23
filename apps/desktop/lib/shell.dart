@@ -16,6 +16,7 @@ import 'pages/plugin_dialog_layer.dart';
 import 'pages/plugin_ui.dart';
 import 'pages/profile.dart';
 import 'pages/remote.dart';
+
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'extensions/connect_ui.dart';
@@ -81,7 +82,8 @@ void _applyWindowState(Object? state) {
   if (state is! Map) return;
   _maximized.value = state['maximized'] == true;
   _active.value = state['active'] != false;
-  windowPaused.value = (state['hidden'] == true) || (state['minimized'] == true);
+  windowPaused.value =
+      (state['hidden'] == true) || (state['minimized'] == true);
 }
 
 /// Minimize, maximize and close for Windows, where the app draws its own title bar.
@@ -943,7 +945,9 @@ class _Seg extends StatelessWidget {
       decoration: squircle(
         radius,
         color: useBlur
-            ? baseColor.withValues(alpha: activeTheme.glassOpacity.clamp(0.72, 1.0))
+            ? baseColor.withValues(
+                alpha: activeTheme.glassOpacity.clamp(0.72, 1.0),
+              )
             : baseColor,
         shadows: [_segShadow(pal.dark)],
         side: pal.dark ? null : BorderSide(color: ba(0.06)),
@@ -1087,9 +1091,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
                             LoopMode.one => context.l10n.miniRepeatOne,
                             LoopMode.off => context.l10n.miniRepeatOff,
                           },
-                          color: effRepeat != LoopMode.off
-                              ? accent
-                              : pal.muted,
+                          color: effRepeat != LoopMode.off ? accent : pal.muted,
                           dot: effRepeat != LoopMode.off,
                           onDark: onDark,
                           onTap: isRemote
@@ -1225,7 +1227,9 @@ class _NowSeg extends StatelessWidget {
     return Tap(
       tip: context.l10n.miniOpenNowPlaying,
       onTap: () => app.openNowPlaying(NpTab.lyrics),
-      onMenu: isRemote ? null : (pos) => showMenu(context, pos, trackMenu(context, t)),
+      onMenu: isRemote
+          ? null
+          : (pos) => showMenu(context, pos, trackMenu(context, t)),
       builder: (_, h, p) => _Seg(
         width: 264,
         hover: h,
@@ -1507,7 +1511,9 @@ class _LyricSegState extends State<_LyricSeg> {
           },
           builder: (_, at, dragging) {
             final shownProg = dragging && at != null ? at : prog;
-            final elapsed = dragging && at != null ? at * duration : c.remotePositionSec;
+            final elapsed = dragging && at != null
+                ? at * duration
+                : c.remotePositionSec;
             return ClipRSuperellipse(
               borderRadius: BorderRadius.circular(radius),
               child: Container(
@@ -1528,9 +1534,21 @@ class _LyricSegState extends State<_LyricSeg> {
                       bottom: 0,
                       child: Row(
                         children: [
-                          tx(fmtTime(elapsed), 12, w: w600, c: pal.ink, tnum: true),
+                          tx(
+                            fmtTime(elapsed),
+                            12,
+                            w: w600,
+                            c: pal.ink,
+                            tnum: true,
+                          ),
                           const Spacer(),
-                          tx(fmtTime(duration), 12, w: w600, c: pal.muted, tnum: true),
+                          tx(
+                            fmtTime(duration),
+                            12,
+                            w: w600,
+                            c: pal.muted,
+                            tnum: true,
+                          ),
                         ],
                       ),
                     ),
@@ -1555,6 +1573,7 @@ class _LyricSegState extends State<_LyricSeg> {
           final duration = app.playbackDuration;
           return Scrubber(
             onChanged: app.scrub,
+            onCancel: app.cancelScrub,
             onCommit: app.seek,
             builder: (_, at, dragging) {
               final lyricIdx = app.lyricIndex;
@@ -1819,7 +1838,9 @@ class _VolumeSegState extends State<VolumeSeg> {
     final c = app.connect;
     final isRemote = c.isControllingRemote;
     final open = _hover || _drag;
-    final vol = isRemote ? (c.remoteMuted ? 0.0 : c.remoteVolume) : app.effectiveVolume;
+    final vol = isRemote
+        ? (c.remoteMuted ? 0.0 : c.remoteVolume)
+        : app.effectiveVolume;
     final isMuted = isRemote ? c.remoteMuted : app.muted;
     final w = widget.width;
     final base = widget.base;
@@ -1852,7 +1873,9 @@ class _VolumeSegState extends State<VolumeSeg> {
                 onPointerSignal: (e) {
                   if (e is PointerScrollEvent) {
                     if (isRemote) {
-                      c.remoteSetVolume(c.remoteVolume - e.scrollDelta.dy / 600);
+                      c.remoteSetVolume(
+                        c.remoteVolume - e.scrollDelta.dy / 600,
+                      );
                     } else {
                       app.setVolume(app.volume - e.scrollDelta.dy / 600);
                     }

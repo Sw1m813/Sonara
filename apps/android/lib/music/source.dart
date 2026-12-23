@@ -79,6 +79,15 @@ abstract final class Op {
   /// that exports them is called, not just the current music source.
   static const nowPlaying = 'nowPlaying', scrobble = 'scrobble';
 
+  /// A play finished, was skipped or stopped (plugin API 3.2). Sent once per
+  /// started play with the final listening time, even below the scrobble
+  /// threshold.
+  static const playEnded = 'playEnded';
+
+  /// Independent lyrics provider (plugin API 3.2): looked up by title, artists,
+  /// album and duration instead of a track ID.
+  static const lookupLyrics = 'lookupLyrics';
+
   /// Playback state changed (track change, play / pause, seek, stop), e.g. to
   /// show a Discord status. Sent to every plugin that exports it, like
   /// scrobbling.
@@ -240,6 +249,23 @@ abstract class Source {
     required DateTime startedAt,
     required int playedMs,
   }) async => _no(Op.scrobble);
+
+  /// A play ended (finished, skipped or stopped). [playedMs] is the final
+  /// listening time; unlike [scrobble] it is sent even for short listens.
+  Future<void> playEnded(
+    Track track, {
+    required DateTime startedAt,
+    required int playedMs,
+  }) async => _no(Op.playEnded);
+
+  /// Looks lyrics up by metadata only (no track or source IDs). Returns null
+  /// when there is no confident match.
+  Future<Lyrics?> lookupLyrics({
+    required String title,
+    required List<String> artists,
+    String album = '',
+    int durationMs = 0,
+  }) async => _no(Op.lookupLyrics);
 
   /// Playback state changed. [track] is null when nothing is playing;
   /// [positionMs] is the position right now.

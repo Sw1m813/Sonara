@@ -433,6 +433,8 @@ g.host = Object.freeze({
     current: () => later("player.current", {}).promise,
     lyrics: () => later("player.lyrics", {}).promise,
     control: (action, arg) => later("player.control", { action: String(action || ""), arg }).promise,
+    play: () => later("player.control", { action: "play" }).promise,
+    pause: () => later("player.control", { action: "pause" }).promise,
     queue: () => later("player.queue", {}).promise,
   }),
   ui: Object.freeze({

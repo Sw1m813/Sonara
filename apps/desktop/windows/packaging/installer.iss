@@ -112,11 +112,10 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
-const
-  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 var
-  Command, OldExe, NewExe: String;
+  Command, OldExe, NewExe, RunKey: String;
 begin
+  RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
   if CurStep <> ssPostInstall then Exit;
   { Preserve opt-in and minimized state only for this installation. }
   if RegValueExists(HKCU, RunKey, 'Sonara') then Exit;

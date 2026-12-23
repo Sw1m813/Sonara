@@ -7,6 +7,20 @@
 typedef Json = Map<String, dynamic>;
 
 String _s(Object? v) => v == null ? '' : '$v';
+
+/// `imageUrl`, or the largest of the optional `images` tiers (plugin API 3.2:
+/// "if you leave imageUrl out, the largest tier you send takes its place").
+String _img(Json j) {
+  final url = _s(j['imageUrl']);
+  if (url.isNotEmpty) return url;
+  final tiers = j['images'];
+  if (tiers is! Map) return '';
+  for (final k in const ['large', 'medium', 'small']) {
+    final v = _s(tiers[k]);
+    if (v.isNotEmpty) return v;
+  }
+  return '';
+}
 int _i(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 double _d(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 bool _b(Object? v) => v == true;
@@ -47,7 +61,7 @@ class Artist {
   factory Artist.fromJson(Json j) => Artist(
     id: _s(j['id']),
     name: _s(j['name']),
-    imageUrl: _s(j['imageUrl']),
+    imageUrl: _img(j),
     following: _b(j['following']),
   );
 
@@ -95,7 +109,7 @@ class Album {
   factory Album.fromJson(Json j) => Album(
     id: _s(j['id']),
     name: _s(j['name']),
-    imageUrl: _s(j['imageUrl']),
+    imageUrl: _img(j),
     artists: _list(j['artists'], Artist.fromJson),
     released: _s(j['released']),
     saved: _b(j['saved']),
@@ -248,7 +262,7 @@ class Playlist {
   factory Playlist.fromJson(Json j) => Playlist(
     id: _s(j['id']),
     name: _s(j['name']),
-    imageUrl: _s(j['imageUrl']),
+    imageUrl: _img(j),
     description: _s(j['description']),
     owner: _s(j['owner']),
     subtitle: _s(j['subtitle']),
@@ -324,7 +338,7 @@ class Account {
   factory Account.fromJson(Json j) => Account(
     id: _s(j['id']),
     name: _s(j['name']),
-    imageUrl: _s(j['imageUrl']),
+    imageUrl: _img(j),
     page: _s(j['page']),
   );
 }
@@ -368,7 +382,7 @@ class Profile {
         : const <String, dynamic>{};
     return Profile(
       name: _s(j['name']),
-      imageUrl: _s(j['imageUrl']),
+      imageUrl: _img(j),
       signature: _s(j['signature']),
       badges: [
         for (final b in j['badges'] is List ? j['badges'] as List : const [])
@@ -504,7 +518,7 @@ class Comment {
       text: _s(j['text']),
       userId: _s(u['id']),
       userName: _s(u['name']),
-      userImageUrl: _s(u['imageUrl']),
+      userImageUrl: _img(u),
       time: _i(j['time']),
       likes: _i(j['likes']),
       liked: _b(j['liked']),
@@ -570,7 +584,7 @@ class Browse {
   factory Browse.fromJson(Json j) => Browse(
     title: _s(j['title']),
     subtitle: _s(j['subtitle']),
-    imageUrl: _s(j['imageUrl']),
+    imageUrl: _img(j),
     description: _s(j['description']),
     sections: _list(j['sections'], Section.fromJson),
     tabs: _list(j['tabs'], Choice.fromJson),
@@ -699,7 +713,7 @@ class Mode {
     title: _s(j['title']),
     subtitle: _s(j['subtitle']),
     note: _s(j['note']),
-    imageUrl: _s(j['imageUrl']),
+    imageUrl: _img(j),
     tracks: _list(j['tracks'], Track.fromJson),
     playlist: _s(j['playlist']),
     station: _s(j['station']),
@@ -719,7 +733,7 @@ class Link {
     title: _s(j['title']),
     page: _s(j['page']),
     subtitle: _s(j['subtitle']),
-    imageUrl: _s(j['imageUrl']),
+    imageUrl: _img(j),
   );
 }
 

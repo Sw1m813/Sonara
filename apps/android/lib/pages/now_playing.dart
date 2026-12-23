@@ -1700,7 +1700,7 @@ class _Progress extends StatelessWidget {
                 ],
               );
               return Scrubber(
-                onChanged: app.scrub,
+                onChanged: app.scrub, onCancel: app.cancelScrub,
                 onCommit: app.seek,
                 builder: (_, at, dragging) => TipAnchor(
                   text: fmtTime((at ?? 0) * duration),
@@ -2898,7 +2898,7 @@ class _PhoneProgress extends StatelessWidget {
       builder: (context, _, _) {
         final duration = app.playbackDuration;
         return Scrubber(
-          onChanged: app.scrub,
+          onChanged: app.scrub, onCancel: app.cancelScrub,
           onCommit: app.seek,
           builder: (_, at, dragging) {
             final prog = (dragging && at != null ? at : app.progress).clamp(

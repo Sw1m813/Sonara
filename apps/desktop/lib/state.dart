@@ -48,6 +48,7 @@ import 'theme.dart';
 import 'ui.dart' show showToast;
 import 'ui/scroll_restoration.dart';
 import 'version.dart' show compareVersions;
+import 'music/lyric_formats.dart' show untimedLyricStart;
 import 'web_sign_in.dart';
 
 enum NpTab { lyrics, queue, similar, comments }
@@ -3012,6 +3013,10 @@ class AppState extends ChangeNotifier {
         (s) => s.scrobble(t, startedAt: at, playedMs: ms),
       );
     },
+    onPlayEnded: (t, at, ms) => _broadcast(
+      Op.playEnded,
+      (s) => s.playEnded(t, startedAt: at, playedMs: ms),
+    ),
   );
 
   // ── Playback state (playback) ──
@@ -3973,8 +3978,19 @@ class AppState extends ChangeNotifier {
   void scrub(double frac) {
     final total = playbackDuration;
     if (total <= 0) return;
+    if (!_scrubbing) _scrubFrom = position;
     _scrubbing = true;
     position = frac.clamp(0.0, 1.0) * total;
+  }
+
+  double _scrubFrom = 0;
+
+  /// The drag was cancelled (no release): drop the preview, don't seek, and
+  /// show the real position again.
+  void cancelScrub() {
+    if (!_scrubbing) return;
+    _scrubbing = false;
+    position = _scrubFrom;
   }
 
   /// Seeks to [frac] (0–1). Called on release when dragging the progress bar.
@@ -5103,6 +5119,7 @@ class AppState extends ChangeNotifier {
   void seekLyric(int i) {
     final ls = lyricLines;
     if (i < 0 || i >= ls.length) return;
+    if (ls[i].start >= untimedLyricStart) return; // untimed text can't seek
     seekTo(ls[i].start / 1000);
   }
 
@@ -5131,16 +5148,28 @@ class AppState extends ChangeNotifier {
         }
         return;
       }
-      m.Lyrics? standaloneLyrics;
-      if (lyricsSourceId.isNotEmpty && lyricsSourceId != ref.source) {
-        standaloneLyrics = await _fetchStandaloneLyrics(t, lyricsSourceId);
+      final useProvider =
+          lyricsSourceId.isNotEmpty && lyricsSourceId != ref.source;
+      Future<m.Lyrics> own() async => src == null || !src.can(Op.lyrics)
+          ? const m.Lyrics()
+          : await getData(DataReq.lyrics(ref.source, ref.id));
+      m.Lyrics l;
+      if (useProvider && ref.source == 'local') {
+        // Local songs: sidecar or embedded lyrics first; the provider only
+        // fills in what is missing.
+        l = await own();
+        if (!currentRequest()) return;
+        if (l.isEmpty) {
+          final p = await _fetchStandaloneLyrics(t, lyricsSourceId);
+          if (p != null && !p.isEmpty) l = p;
+        }
+      } else {
+        final p = useProvider
+            ? await _fetchStandaloneLyrics(t, lyricsSourceId)
+            : null;
+        if (!currentRequest()) return;
+        l = (p != null && !p.isEmpty) ? p : await own();
       }
-      if (!currentRequest()) return;
-      final l = (standaloneLyrics != null && !standaloneLyrics.isEmpty)
-          ? standaloneLyrics
-          : (src == null || !src.can(Op.lyrics)
-                ? const m.Lyrics()
-                : await getData(DataReq.lyrics(ref.source, ref.id)));
       if (!currentRequest()) return;
       _settleLyrics(t, l);
     } catch (_) {
@@ -5168,8 +5197,12 @@ class AppState extends ChangeNotifier {
   /// Optional standalone lyrics plugin ID (empty = use current track's source).
   String lyricsSourceId = (_prefs()['lyricsSourceId'] as String?) ?? '';
 
-  List<Source> get lyricsCapablePlugins =>
-      sources.all.where((s) => s.id != 'local' && s.can(Op.lyrics)).toList();
+  List<Source> get lyricsCapablePlugins => sources.all
+      .where(
+        (s) =>
+            s.id != 'local' && (s.can(Op.lookupLyrics) || s.can(Op.lyrics)),
+      )
+      .toList();
 
   void setLyricsSourceId(String id) {
     final clean = id.trim();
@@ -5185,7 +5218,26 @@ class AppState extends ChangeNotifier {
 
   Future<m.Lyrics?> _fetchStandaloneLyrics(Track t, String providerId) async {
     final provider = sources[providerId];
-    if (provider == null || !provider.can(Op.lyrics)) return null;
+    if (provider == null) return null;
+    if (provider.can(Op.lookupLyrics)) {
+      // Independent provider (plugin API 3.2): metadata only, never IDs.
+      try {
+        return await provider
+            .lookupLyrics(
+              title: t.title,
+              artists: [
+                for (final a in t.artist.split(', '))
+                  if (a.trim().isNotEmpty) a.trim(),
+              ],
+              album: t.album,
+              durationMs: t.seconds * 1000,
+            )
+            .timeout(const Duration(seconds: 15));
+      } catch (_) {
+        return null;
+      }
+    }
+    if (!provider.can(Op.lyrics)) return null;
     try {
       if (provider.can(Op.search)) {
         final query = '${t.title} ${t.artist}'.trim();

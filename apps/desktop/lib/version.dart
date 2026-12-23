@@ -1,5 +1,10 @@
 /// App version, same as version in pubspec.yaml (checked by test/version_test.dart).
-const appVersion = '3.1.1';
+const appVersion = '1.0.0';
+
+/// Plugin API level this app implements (YesPlayMusic plugin guide 3.2). A
+/// plugin's `minAppVersion` is checked against this, not against [appVersion],
+/// so the app's own release number stays independent of the plugin contract.
+const pluginApiVersion = '3.2.0';
 
 /// Compares two x.y.z versions: positive if a is newer than b, 0 if equal, negative if older.
 /// Missing segments count as 0; suffixes like -beta are ignored.

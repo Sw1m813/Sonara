@@ -171,7 +171,15 @@ class _HitRow extends StatelessWidget {
   void _open(AppState app) {
     app.rememberHit(h);
     final t = h.track;
-    if (t != null) return app.playTrack(Track.of(t));
+    if (t != null) {
+      final track = Track.of(t);
+      // Picking the song that is already current only opens Now Playing: it
+      // must not restart it or change its play state or position.
+      if (app.hasQueue && app.track.key == track.key) {
+        return app.openNowPlaying();
+      }
+      return app.playTrack(track);
+    }
     app.go(AppState.remoteRoute(h.kind, h.source, h.id));
   }
 

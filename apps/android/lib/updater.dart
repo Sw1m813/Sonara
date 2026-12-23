@@ -21,7 +21,7 @@ import 'state.dart';
 import 'system.dart';
 
 const _repo = 'Sw1m813/music-player-next';
-const forkReleaseTag = 'v1.2.0-rc.2';
+const forkReleaseTag = 'v1.0.0';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
 const _androidWindowChannel = MethodChannel('yesplaymusic/window');
 
