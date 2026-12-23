@@ -847,9 +847,18 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           subBig: activeTheme.isDefault
               ? widget.subBig
               : (effBig * activeTheme.translationScale).clamp(12.0, 32.0),
-          lineHeight: activeTheme.isDefault ? 1.1 : activeTheme.lyricsLineHeight,
-          fontFamily: activeTheme.isDefault ? null : activeTheme.lyricsFontFamily,
-          gap: widget.gap,
+          lineHeight: activeTheme.isDefault
+              ? 1.1
+              : activeTheme.lyricsLineHeight,
+          fontFamily: activeTheme.isDefault
+              ? null
+              : activeTheme.lyricsFontFamily,
+          gap: activeTheme.isDefault
+              ? widget.gap
+              : (widget.gap * (activeTheme.lyricsLineHeight / 1.28)).clamp(
+                  12.0,
+                  56.0,
+                ),
         );
         final geometry = lyricsGeometryFor(spec);
         final activeRow = _scrolling ? -1 : playing;
@@ -1099,63 +1108,76 @@ class _LyricRow extends StatelessWidget {
           // Scale only the painting, not the layout: line breaks always match the current line
           final km = small + (1 - small) * k;
           final ks = subSmall + (1 - subSmall) * k;
-          final effAlign = activeTheme.isDefault ? align : activeTheme.lyricsAlign;
+          final effAlign = activeTheme.isDefault
+              ? align
+              : activeTheme.lyricsAlign;
           final effOrigin = switch (effAlign) {
             TextAlign.center => Alignment.topCenter,
             TextAlign.right => Alignment.topRight,
             _ => origin,
           };
           final lineHeight = activeTheme.isDefault
-              ? 1.1
+              ? 1.15
               : activeTheme.lyricsLineHeight;
-          Widget lyric = _crispScale(
+          final lyric = _crispScale(
             scale: km,
             alignment: effOrigin,
             child: CjkText(
               main,
               textAlign: effAlign,
-              style: tsLyrics(size, w: w900, f: F.wide, c: white, h: lineHeight),
+              style: tsLyrics(
+                size,
+                w: w900,
+                f: F.wide,
+                c: white,
+                h: lineHeight,
+              ),
             ),
           );
+          final maxBlur = activeTheme.isDefault
+              ? (mobileLayout ? 3.5 : 0.0)
+              : activeTheme.inactiveLyricsBlur;
           final blurSigma =
               !current &&
                   !browsing &&
                   !appRenderPaused &&
                   !activeTheme.reducedBlurMode &&
-                  activeTheme.inactiveLyricsBlur > 0.1
-              ? activeTheme.inactiveLyricsBlur
+                  maxBlur > 0.1
+              ? maxBlur * (distance.clamp(0, 3) / 3.0)
               : 0.0;
+          final s = sub;
+          Widget content = s == null
+              ? lyric
+              : Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    lyric,
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: mainHeight * km + 8,
+                      child: _crispScale(
+                        scale: ks,
+                        alignment: effOrigin,
+                        child: CjkText(
+                          s,
+                          textAlign: effAlign,
+                          style: ts(subSize, w: w700, c: wa(0.85), h: 1.3),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
           if (blurSigma > 0.1) {
-            lyric = ImageFiltered(
+            content = ImageFiltered(
               imageFilter: ImageFilter.blur(
                 sigmaX: blurSigma,
                 sigmaY: blurSigma,
               ),
-              child: lyric,
+              child: content,
             );
           }
-          final s = sub;
-          if (s == null) return lyric;
-          return Stack(
-            clipBehavior: Clip.none,
-            children: [
-              lyric,
-              Positioned(
-                left: 0,
-                right: 0,
-                top: mainHeight * km + 8,
-                child: _crispScale(
-                  scale: ks,
-                  alignment: origin,
-                  child: CjkText(
-                    s,
-                    textAlign: align,
-                    style: ts(subSize, w: w700, c: wa(0.85), h: 1.3),
-                  ),
-                ),
-              ),
-            ],
-          );
+          return content;
         },
       ),
     );
@@ -1700,7 +1722,8 @@ class _Progress extends StatelessWidget {
                 ],
               );
               return Scrubber(
-                onChanged: app.scrub, onCancel: app.cancelScrub,
+                onChanged: app.scrub,
+                onCancel: app.cancelScrub,
                 onCommit: app.seek,
                 builder: (_, at, dragging) => TipAnchor(
                   text: fmtTime((at ?? 0) * duration),
@@ -1838,7 +1861,11 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
           builder: (context, pal) => ColoredBox(
             color: activeTheme.isDefault
                 ? pal.deep
-                : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
+                : (Color.lerp(
+                        P.ground,
+                        pal.deep,
+                        activeTheme.paletteMixStrength,
+                      ) ??
                       pal.deep),
             child: SafeArea(
               child: Column(
@@ -1880,7 +1907,8 @@ class _PhoneHeader extends StatelessWidget {
     final l = context.l10n;
     final t = app.track;
     final headerTitle = isRemote
-        ? ExtStrings.of(context.l10n.localeName).connectActiveOn(c.remoteDeviceLabel)
+        ? ExtStrings.of(context.l10n.localeName)
+              .connectActiveOn(c.remoteDeviceLabel)
         : (app.queueName.isEmpty ? l.npTitle : app.queueName);
     final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
     final dispTitle = isRemote && rt != null ? rt.title : t.title;
@@ -1988,15 +2016,17 @@ class _PhoneLyrics extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     if (app.hasLyrics) {
-      // Phone: the sung line is centred both ways, with the seek row on it
+      // Phone: immersive left-aligned lyrics by default, with current line
+      // slightly above centre (0.36) and progressive blur on inactive lines.
+      // Alignment, size, line height and blur can all be tuned in settings.
       return const Padding(
-        padding: EdgeInsets.fromLTRB(20, 8, 20, 0),
+        padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
         child: _Lyrics(
-          big: 28,
-          subBig: 15,
-          gap: 24,
-          anchorRatio: 0.5,
-          center: true,
+          big: 30,
+          subBig: 16,
+          gap: 28,
+          anchorRatio: 0.36,
+          center: false,
         ),
       );
     }
@@ -2178,21 +2208,53 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     super.dispose();
   }
 
-  /// One preview row; the middle row is the loudest and grows the most.
-  Widget _row(String text, double scroll, int k) {
+  /// One preview row; follows the active lyrics alignment and translation mode.
+  Widget _row(LyricLine line, LyricMode mode, double scroll, int k) {
     final near = (1 - (k - scroll).abs()).clamp(0.0, 1.0);
     final e = near * near * (3 - 2 * near);
+    final hasTrans = line.trans.isNotEmpty;
+    final primary = mode == LyricMode.trans && hasTrans
+        ? line.trans
+        : line.text;
+    final secondary = mode == LyricMode.both && hasTrans ? line.trans : null;
+    final effAlign = activeTheme.isDefault
+        ? TextAlign.left
+        : activeTheme.lyricsAlign;
+    final scaleAlign = switch (effAlign) {
+      TextAlign.center => Alignment.center,
+      TextAlign.right => Alignment.centerRight,
+      _ => Alignment.centerLeft,
+    };
+    final crossAlign = switch (effAlign) {
+      TextAlign.center => CrossAxisAlignment.center,
+      TextAlign.right => CrossAxisAlignment.end,
+      _ => CrossAxisAlignment.start,
+    };
     return Opacity(
-      opacity: 0.55 + 0.45 * e,
+      opacity: 0.45 + 0.55 * e,
       child: _crispScale(
-        scale: 0.94 + 0.29 * e,
-        alignment: Alignment.center,
-        child: Text(
-          text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: tsLyrics(13, w: w600, c: white),
+        scale: 0.94 + 0.22 * e,
+        alignment: scaleAlign,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: crossAlign,
+          children: [
+            Text(
+              primary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: effAlign,
+              style: tsLyrics(13.5, w: w700, c: white, h: 1.15),
+            ),
+            if (secondary != null)
+              Text(
+                secondary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: effAlign,
+                style: ts(11, w: w600, c: wa(0.75), h: 1.15),
+              ),
+          ],
         ),
       ),
     );
@@ -2203,9 +2265,21 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     final app = context.app;
     final lines = app.lyricLines;
     if (lines.isEmpty) return const SizedBox.shrink();
+    final mode = app.lyricMode;
+    final showSub =
+        mode == LyricMode.both && lines.any((l) => l.trans.isNotEmpty);
+    final rowH = showSub ? 40.0 : _rowHeight;
+    final effAlign = activeTheme.isDefault
+        ? TextAlign.left
+        : activeTheme.lyricsAlign;
+    final slotAlign = switch (effAlign) {
+      TextAlign.center => Alignment.center,
+      TextAlign.right => Alignment.centerRight,
+      _ => Alignment.centerLeft,
+    };
     return RepaintBoundary(
       child: SizedBox(
-        height: _rowHeight * 3,
+        height: rowH * 3,
         child: ClipRect(
           child: AnimatedBuilder(
             animation: _ease,
@@ -2218,15 +2292,16 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
                   for (var k = first; k <= first + 4; k++)
                     if (k >= 0 && k < lines.length)
                       Positioned(
-                        left: 32,
-                        right: 32,
-                        top: (k - scroll + 1) * _rowHeight,
-                        height: _rowHeight,
-                        child: Center(
+                        left: 28,
+                        right: 28,
+                        top: (k - scroll + 1) * rowH,
+                        height: rowH,
+                        child: Align(
+                          alignment: slotAlign,
                           // The emphasis follows the distance from the middle
                           // row continuously, so the line grows and lights up
                           // as it slides in instead of snapping when it arrives
-                          child: _row(lines[k].text, scroll, k),
+                          child: _row(lines[k], mode, scroll, k),
                         ),
                       ),
                 ],
@@ -2511,7 +2586,8 @@ class _PhoneControls extends StatelessWidget {
           Row(
             children: [
               Tap(
-                tip: ExtStrings.of(context.l10n.localeName).connectSwitchOutputTooltip,
+                tip: ExtStrings.of(context.l10n.localeName)
+                    .connectSwitchOutputTooltip,
                 tipOnCover: true,
                 onTap: () => showConnectModal(context, app),
                 builder: (_, h, p) => Container(
@@ -2541,7 +2617,8 @@ class _PhoneControls extends StatelessWidget {
                       tx(
                         c.isControllingRemote
                             ? c.remoteDeviceLabel
-                            : ExtStrings.of(context.l10n.localeName).connectThisDeviceShort,
+                            : ExtStrings.of(context.l10n.localeName)
+                                  .connectThisDeviceShort,
                         12,
                         w: w700,
                         c: c.isControllingRemote ? accent : white,
@@ -2693,7 +2770,10 @@ class _QueueSheet extends StatelessWidget {
                       ? '${l.miniQueue} · ${c.remoteDeviceLabel}'
                       : l.miniQueue;
                   final emptyMsg = isRemote
-                      ? (c.remoteTrack != null ? ExtStrings.of(context.l10n.localeName).connectSyncingQueue : l.npQueueEmpty)
+                      ? (c.remoteTrack != null
+                            ? ExtStrings.of(context.l10n.localeName)
+                                  .connectSyncingQueue
+                            : l.npQueueEmpty)
                       : l.npQueueEmpty;
                   return Column(
                     mainAxisSize: MainAxisSize.min,
@@ -2730,7 +2810,10 @@ class _QueueSheet extends StatelessWidget {
                         Flexible(
                           child: ListView.builder(
                             shrinkWrap: true,
-                            padding: EdgeInsets.only(top: 4, bottom: 8 + bottom),
+                            padding: EdgeInsets.only(
+                              top: 4,
+                              bottom: 8 + bottom,
+                            ),
                             itemCount: items.length,
                             itemBuilder: (context, i) => _QueueRow(
                               track: items[i],
@@ -2877,13 +2960,7 @@ class _PhoneProgress extends StatelessWidget {
               ),
               Row(
                 children: [
-                  tx(
-                    fmtTime(elapsed),
-                    11,
-                    w: w600,
-                    c: wa(0.7),
-                    tnum: true,
-                  ),
+                  tx(fmtTime(elapsed), 11, w: w600, c: wa(0.7), tnum: true),
                   const Spacer(),
                   tx(fmtTime(duration), 11, w: w600, c: wa(0.5), tnum: true),
                 ],
@@ -2898,7 +2975,8 @@ class _PhoneProgress extends StatelessWidget {
       builder: (context, _, _) {
         final duration = app.playbackDuration;
         return Scrubber(
-          onChanged: app.scrub, onCancel: app.cancelScrub,
+          onChanged: app.scrub,
+          onCancel: app.cancelScrub,
           onCommit: app.seek,
           builder: (_, at, dragging) {
             final prog = (dragging && at != null ? at : app.progress).clamp(

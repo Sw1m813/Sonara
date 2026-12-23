@@ -337,7 +337,8 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
               right: [
                 ExtSectionCard(
                   title: s.cardAccentTitle,
-                  trailing: hasThemeAccent &&
+                  trailing:
+                      hasThemeAccent &&
                           (prefs.preferUserSwatch ||
                               prefs.userAccentColorValue != null)
                       ? ExtActionChip(
@@ -433,7 +434,12 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                         ),
                                       ),
                                       const SizedBox(width: 6),
-                                      tx(preset.label(lang), 12, w: w600, c: P.ink),
+                                      tx(
+                                        preset.label(lang),
+                                        12,
+                                        w: w600,
+                                        c: P.ink,
+                                      ),
                                     ],
                                   ),
                                 );
@@ -540,10 +546,12 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                         label: s.inactiveLyricsBlurLabel,
                         value:
                             prefs.inactiveLyricsBlurOverride ??
-                            activeTheme.inactiveLyricsBlur,
+                            (activeTheme.isDefault && !_isDesktop
+                                ? 3.5
+                                : activeTheme.inactiveLyricsBlur),
                         spec: ExtConfig.inactiveLyricsBlur,
                         valueText:
-                            '${(prefs.inactiveLyricsBlurOverride ?? activeTheme.inactiveLyricsBlur).toStringAsFixed(1)} px',
+                            '${(prefs.inactiveLyricsBlurOverride ?? (activeTheme.isDefault && !_isDesktop ? 3.5 : activeTheme.inactiveLyricsBlur)).toStringAsFixed(1)} px',
                         onChanged: (v) => controller.updatePrefs(
                           prefs.copyWith(inactiveLyricsBlurOverride: v),
                         ),

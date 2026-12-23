@@ -28,6 +28,7 @@ namespace {
 constexpr wchar_t kWindowClassName[] = L"SonaraWebSignIn";
 constexpr UINT_PTR kCookiePollTimer = 1;
 constexpr UINT kCookiePollDelayMs = 350;
+constexpr UINT kDeferredShutdownMessage = WM_APP + 1;
 
 std::wstring Utf16FromUtf8(const std::string& value) {
   if (value.empty()) return std::wstring();
@@ -312,7 +313,7 @@ class WebSignInSession : public std::enable_shared_from_this<WebSignInSession> {
         title_(std::move(title)),
         result_(std::move(result)) {}
 
-  ~WebSignInSession() { Cancel(); }
+  ~WebSignInSession() { Shutdown(); }
 
   static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam,
                                      LPARAM lparam) {
@@ -338,6 +339,14 @@ class WebSignInSession : public std::enable_shared_from_this<WebSignInSession> {
           return 0;
         }
         break;
+      case kDeferredShutdownMessage: {
+        // Keep the session alive for the duration of Shutdown() even if the
+        // host already released its pointer.
+        auto keep = session->shutdown_keepalive_;
+        session->shutdown_keepalive_.reset();
+        session->Shutdown();
+        return 0;
+      }
       case WM_CLOSE:
         session->Cancel();
         return 0;
@@ -523,6 +532,7 @@ class WebSignInSession : public std::enable_shared_from_this<WebSignInSession> {
     navigation_handler_ = Callback<ICoreWebView2NavigationCompletedEventHandler>(
         [weak](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
           if (std::shared_ptr<WebSignInSession> self = weak.lock()) {
+            if (self->settled_) return S_OK;
             BOOL success = TRUE;
             COREWEBVIEW2_WEB_ERROR_STATUS status =
                 COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
@@ -613,24 +623,47 @@ class WebSignInSession : public std::enable_shared_from_this<WebSignInSession> {
   void FinishSuccess(const std::string& cookie) {
     if (settled_) return;
     settled_ = true;
+    if (window_ != nullptr) KillTimer(window_, kCookiePollTimer);
     if (result_ != nullptr) {
       result_->Success(flutter::EncodableValue(cookie));
       result_.reset();
     }
-    Shutdown();
+    ScheduleShutdown();
   }
 
   void FinishError(const std::string& code, const std::string& message) {
     if (settled_) return;
     settled_ = true;
+    if (window_ != nullptr) KillTimer(window_, kCookiePollTimer);
     if (result_ != nullptr) {
       result_->Error(code, message);
       result_.reset();
+    }
+    ScheduleShutdown();
+  }
+
+  // Defer closing the WebView2 controller and destroying the host HWND until
+  // the current COM callback unwinds; tearing them down re-entrantly inside
+  // EmbeddedBrowserWebView.dll triggers 0xC0000005 access violations.
+  void ScheduleShutdown() {
+    if (shutdown_done_ || shutdown_scheduled_) return;
+    if (window_ != nullptr) {
+      shutdown_keepalive_ = shared_from_this();
+      shutdown_scheduled_ = true;
+      if (PostMessageW(window_, kDeferredShutdownMessage, 0, 0) != 0) {
+        return;
+      }
+      shutdown_scheduled_ = false;
+      shutdown_keepalive_.reset();
     }
     Shutdown();
   }
 
   void Shutdown() {
+    if (shutdown_done_) return;
+    shutdown_done_ = true;
+    shutdown_scheduled_ = false;
+    shutdown_keepalive_.reset();
     if (window_ != nullptr) {
       KillTimer(window_, kCookiePollTimer);
     }
@@ -677,6 +710,7 @@ class WebSignInSession : public std::enable_shared_from_this<WebSignInSession> {
 
   void HandleWindowDestroyed() {
     window_ = nullptr;
+    shutdown_keepalive_.reset();
     Cancel();
   }
 
@@ -690,6 +724,9 @@ class WebSignInSession : public std::enable_shared_from_this<WebSignInSession> {
 
   HWND window_ = nullptr;
   bool settled_ = false;
+  bool shutdown_scheduled_ = false;
+  bool shutdown_done_ = false;
+  std::shared_ptr<WebSignInSession> shutdown_keepalive_;
   bool checking_cookies_ = false;
   int pending_webview2_operations_ = 0;
   bool cleanup_started_ = false;
@@ -737,8 +774,9 @@ WebSignInHost::WebSignInHost(flutter::BinaryMessenger* messenger,
 }
 
 WebSignInHost::~WebSignInHost() {
-  if (active_ != nullptr && !active_->settled()) {
-    active_->Cancel();
+  if (active_ != nullptr) {
+    if (!active_->settled()) active_->Cancel();
+    active_->Shutdown();
   }
   active_.reset();
   if (channel_ != nullptr) channel_->SetMethodCallHandler(nullptr);
