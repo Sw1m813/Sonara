@@ -89,6 +89,7 @@ class MediaSession {
   void _sync() {
     final t = app.track;
     if (_clearsWhenEmpty && identical(t, Track.none)) {
+      if (app.connect.shouldInterceptAndroidVolume) return;
       if (_key != null) {
         _resetSent();
         _send('clear');

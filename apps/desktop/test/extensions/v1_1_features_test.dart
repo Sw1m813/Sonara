@@ -13,7 +13,8 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 class _LyricsProvider extends Source {
   @override
-  m.SourceInfo get info => const m.SourceInfo(id: 'plugin.lrc', name: 'Lyrics Plus');
+  m.SourceInfo get info =>
+      const m.SourceInfo(id: 'plugin.lrc', name: 'Lyrics Plus');
 
   @override
   Set<String> get ops => const {Op.search, Op.lyrics};
@@ -44,33 +45,36 @@ class _LyricsProvider extends Source {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('Phase A: ConnectController interpolation timer is strictly on-demand', () async {
-    final app = AppState();
-    try {
-      await app.connect.init();
-      await app.connect.setPort(0);
-      await app.connect.startService();
-      // No Connect modal open -> 500ms interpolation timer must NOT run.
-      expect(app.connect.isInterpTimerRunning, isFalse);
+  test(
+    'Phase A: ConnectController interpolation timer is strictly on-demand',
+    () async {
+      final app = AppState();
+      try {
+        await app.connect.init();
+        await app.connect.setPort(0);
+        await app.connect.startService();
+        // No Connect modal open -> 500ms interpolation timer must NOT run.
+        expect(app.connect.isInterpTimerRunning, isFalse);
 
-      app.connect.attachProgressUi();
-      expect(app.connect.isInterpTimerRunning, isTrue);
+        app.connect.attachProgressUi();
+        expect(app.connect.isInterpTimerRunning, isTrue);
 
-      // Backgrounding pauses interpolation and enables discovery low-power backoff.
-      app.connect.setAppBackgrounded(true);
-      expect(app.connect.isInterpTimerRunning, isFalse);
-      expect(app.connect.isDiscoveryLowPower, isTrue);
+        // Backgrounding pauses interpolation and enables discovery low-power backoff.
+        app.connect.setAppBackgrounded(true);
+        expect(app.connect.isInterpTimerRunning, isFalse);
+        expect(app.connect.isDiscoveryLowPower, isTrue);
 
-      app.connect.setAppBackgrounded(false);
-      expect(app.connect.isInterpTimerRunning, isTrue);
+        app.connect.setAppBackgrounded(false);
+        expect(app.connect.isInterpTimerRunning, isTrue);
 
-      app.connect.detachProgressUi();
-      expect(app.connect.isInterpTimerRunning, isFalse);
-      await app.connect.stopService();
-    } finally {
-      app.dispose();
-    }
-  });
+        app.connect.detachProgressUi();
+        expect(app.connect.isInterpTimerRunning, isFalse);
+        await app.connect.stopService();
+      } finally {
+        app.dispose();
+      }
+    },
+  );
 
   test('Phase C: AudioStream expiresAt & expiresIn parsing and v3.2 followedArtists op', () {
     expect(PluginSource.knownOps.contains(Op.followedArtists), isTrue);
@@ -115,49 +119,51 @@ void main() {
     }
   });
 
-  test('Bonus: groupTracksByTopLevelFolder groups Windows and POSIX paths cleanly', () {
-    Track localTrack(String path, String title, {String cover = ''}) => Track(
-      title: title,
-      artist: 'Artist',
-      album: 'Album',
-      cover: cover,
-      seconds: 200,
-      ref: m.Track(
-        id: path,
-        name: title,
-        source: 'local',
-      ),
-    );
+  test(
+    'Bonus: groupTracksByTopLevelFolder groups Windows and POSIX paths cleanly',
+    () {
+      Track localTrack(String path, String title, {String cover = ''}) => Track(
+        title: title,
+        artist: 'Artist',
+        album: 'Album',
+        cover: cover,
+        seconds: 200,
+        ref: m.Track(id: path, name: title, source: 'local'),
+      );
 
-    final tracks = [
-      localTrack(r'D:\Music\Jazz\Album1\01.flac', 'Take Five', cover: 'c1'),
-      localTrack(r'D:\Music\Jazz\Album2\02.flac', 'So What'),
-      localTrack(r'D:\Music\Rock\01.mp3', 'Bohemian'),
-      localTrack(r'D:\Music\loose.mp3', 'Loose Song'),
-      const Track(
-        title: 'Remote',
-        artist: 'A',
-        album: 'B',
-        cover: '',
-        seconds: 180,
-        ref: m.Track(id: 'r1', name: 'Remote', source: 'plugin.demo'),
-      ),
-    ];
+      final tracks = [
+        localTrack(r'D:\Music\Jazz\Album1\01.flac', 'Take Five', cover: 'c1'),
+        localTrack(r'D:\Music\Jazz\Album2\02.flac', 'So What'),
+        localTrack(r'D:\Music\Rock\01.mp3', 'Bohemian'),
+        localTrack(r'D:\Music\loose.mp3', 'Loose Song'),
+        const Track(
+          title: 'Remote',
+          artist: 'A',
+          album: 'B',
+          cover: '',
+          seconds: 180,
+          ref: m.Track(id: 'r1', name: 'Remote', source: 'plugin.demo'),
+        ),
+      ];
 
-    final groups = groupTracksByTopLevelFolder(tracks, const [r'D:\Music']);
-    expect(groups.map((g) => g.name).toList(), ['Jazz', 'Music', 'Rock']);
-    final jazz = groups.firstWhere((g) => g.name == 'Jazz');
-    expect(jazz.tracks.length, 2);
-    expect(jazz.cover, 'c1');
-  });
+      final groups = groupTracksByTopLevelFolder(tracks, const [r'D:\Music']);
+      expect(groups.map((g) => g.name).toList(), ['Jazz', 'Music', 'Rock']);
+      final jazz = groups.firstWhere((g) => g.name == 'Jazz');
+      expect(jazz.tracks.length, 2);
+      expect(jazz.cover, 'c1');
+    },
+  );
 
-  test('Bonus: compareReleaseTags handles stable and rc prerelease ordering', () {
-    expect(compareReleaseTags('v1.1.0', 'v1.1.0-rc.1'), greaterThan(0));
-    expect(compareReleaseTags('v1.1.0-rc.2', 'v1.1.0-rc.1'), greaterThan(0));
-    expect(compareReleaseTags('v1.1.0-rc.1', 'v1.0.0-rc.3'), greaterThan(0));
-    expect(compareReleaseTags('v1.1.0-rc.1', 'v1.1.0-rc.1'), 0);
-    expect(compareReleaseTags('v1.0.0-rc.3', 'v1.1.0-rc.1'), lessThan(0));
-  });
+  test(
+    'Bonus: compareReleaseTags handles stable and rc prerelease ordering',
+    () {
+      expect(compareReleaseTags('v1.1.0', 'v1.1.0-rc.1'), greaterThan(0));
+      expect(compareReleaseTags('v1.1.0-rc.2', 'v1.1.0-rc.1'), greaterThan(0));
+      expect(compareReleaseTags('v1.1.0-rc.1', 'v1.0.0-rc.3'), greaterThan(0));
+      expect(compareReleaseTags('v1.1.0-rc.1', 'v1.1.0-rc.1'), 0);
+      expect(compareReleaseTags('v1.0.0-rc.3', 'v1.1.0-rc.1'), lessThan(0));
+    },
+  );
 
   test('RC2: Spotify Connect single active output intercepts playTrack and releases on switch back', () async {
     final app = AppState();
@@ -220,7 +226,7 @@ void main() {
 
       app.connect.switchOutputToThisDevice();
       expect(app.connect.isControllingRemote, isFalse);
-      expect(forkReleaseTag, 'v1.0.1');
+      expect(forkReleaseTag, 'v1.0.2');
     } finally {
       app.dispose();
     }
@@ -422,7 +428,10 @@ void main() {
       expect(app.playing, isFalse);
       expect(app.connect.remoteShuffle, isTrue);
       expect(app.connect.remoteQueueIndex, 0);
-      expect(app.connect.remoteTrack?.title, app.connect.remoteQueue.first.title);
+      expect(
+        app.connect.remoteTrack?.title,
+        app.connect.remoteQueue.first.title,
+      );
     } finally {
       app.dispose();
     }

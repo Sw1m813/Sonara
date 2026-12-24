@@ -81,7 +81,9 @@ class ExtSectionCard extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: tx(title, 20, w: w700, f: F.semi, c: P.ink)),
+            Expanded(
+              child: tx(title, 20, w: w700, f: F.semi, c: P.ink),
+            ),
             ?trailing,
           ],
         ),
@@ -133,24 +135,35 @@ class ExtSettingRow extends StatelessWidget {
       constraints: BoxConstraints(minHeight: minHeight),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  tx(label, 15, w: w700, c: P.ink),
-                  if (hint.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    tx(hint, 12, w: w500, c: P.muted, lines: 2),
-                  ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final labelBlock = Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                tx(label, 15, w: w700, c: P.ink),
+                if (hint.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  tx(hint, 12, w: w500, c: P.muted, lines: 2),
                 ],
-              ),
-            ),
-            const SizedBox(width: 14),
-            trailing,
-          ],
+              ],
+            );
+            if (constraints.maxWidth < 360) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [labelBlock, const SizedBox(height: 8), trailing],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: labelBlock),
+                const SizedBox(width: 14),
+                Flexible(fit: FlexFit.loose, child: trailing),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -174,9 +187,7 @@ class ExtActionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = active
-        ? accent
-        : (danger ? const Color(0x28FF5C7A) : P.raised);
+    final bg = active ? accent : (danger ? const Color(0x28FF5C7A) : P.raised);
     final fg = active
         ? (accent.computeLuminance() > 0.45 ? darkInk : white)
         : (danger ? const Color(0xFFFF5C7A) : P.ink);
@@ -332,7 +343,10 @@ class PluginHomeCardsStrip extends StatelessWidget {
                           card.actionId,
                         ),
                   builder: (_, h, _) => Container(
-                    constraints: const BoxConstraints(minWidth: 160, maxWidth: 260),
+                    constraints: const BoxConstraints(
+                      minWidth: 160,
+                      maxWidth: 260,
+                    ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 10,
@@ -418,7 +432,9 @@ class PluginNowPlayingBannerStrip extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
-            Flexible(child: tx(banner.text, 12, w: w600, c: white)),
+            Flexible(
+              child: tx(banner.text, 12, w: w600, c: white),
+            ),
           ],
         ),
       ),

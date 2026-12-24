@@ -100,6 +100,8 @@ class YpmThemePackageLoader {
       manifest = YpmThemeManifest.fromJson(decoded.cast<String, Object?>());
     } on FormatException catch (e) {
       throw ThemePackageException('Invalid theme.json: ${e.message}');
+    } catch (e) {
+      throw ThemePackageException('Invalid theme.json: $e');
     }
 
     final fontBytes = <String, Uint8List>{};

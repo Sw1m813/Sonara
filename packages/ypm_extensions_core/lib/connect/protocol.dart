@@ -181,17 +181,18 @@ class ConnectTrackRef {
     if (localStreamId.isNotEmpty) 'localStreamId': localStreamId,
   };
 
-  factory ConnectTrackRef.fromJson(Map<String, Object?> json) => ConnectTrackRef(
-    sourceId: (json['sourceId'] as String?) ?? '',
-    trackId: (json['trackId'] as String?) ?? '',
-    title: (json['title'] as String?) ?? '',
-    artist: (json['artist'] as String?) ?? '',
-    album: (json['album'] as String?) ?? '',
-    durationMs: (json['durationMs'] as num?)?.round() ?? 0,
-    coverUrl: (json['coverUrl'] as String?) ?? '',
-    isLocal: (json['isLocal'] as bool?) ?? false,
-    localStreamId: (json['localStreamId'] as String?) ?? '',
-  );
+  factory ConnectTrackRef.fromJson(Map<String, Object?> json) =>
+      ConnectTrackRef(
+        sourceId: (json['sourceId'] as String?) ?? '',
+        trackId: (json['trackId'] as String?) ?? '',
+        title: (json['title'] as String?) ?? '',
+        artist: (json['artist'] as String?) ?? '',
+        album: (json['album'] as String?) ?? '',
+        durationMs: (json['durationMs'] as num?)?.round() ?? 0,
+        coverUrl: (json['coverUrl'] as String?) ?? '',
+        isLocal: (json['isLocal'] as bool?) ?? false,
+        localStreamId: (json['localStreamId'] as String?) ?? '',
+      );
 }
 
 /// Lightweight playback state snapshot exchanged across peers.
@@ -368,6 +369,54 @@ NegotiatedSession negotiateSession({
   );
 }
 
+/// Per-queue-entry L3 stream details carried by a [HandoffRequestPayload].
+///
+/// A handoff can contain more than one local track.  The original L3 fields on
+/// [HandoffRequestPayload] describe only the currently selected track, which
+/// left subsequent local queue entries without a stream route.  This optional
+/// descriptor keeps every queue entry's opaque, expiring stream token and its
+/// associated metadata together.  [queueIndex] refers to the index in
+/// [HandoffRequestPayload.snapshot]'s queue.
+class HandoffL3Track {
+  const HandoffL3Track({
+    required this.queueIndex,
+    required this.streamToken,
+    required this.streamPath,
+    this.artworkPath = '',
+    this.lyricsPath = '',
+    this.mimeType = '',
+    this.durationMs = 0,
+  });
+
+  final int queueIndex;
+  final String streamToken;
+  final String streamPath;
+  final String artworkPath;
+  final String lyricsPath;
+  final String mimeType;
+  final int durationMs;
+
+  Map<String, Object?> toJson() => {
+    'queueIndex': queueIndex,
+    'streamToken': streamToken,
+    'streamPath': streamPath,
+    if (artworkPath.isNotEmpty) 'artworkPath': artworkPath,
+    if (lyricsPath.isNotEmpty) 'lyricsPath': lyricsPath,
+    if (mimeType.isNotEmpty) 'mimeType': mimeType,
+    if (durationMs > 0) 'durationMs': durationMs,
+  };
+
+  factory HandoffL3Track.fromJson(Map<String, Object?> json) => HandoffL3Track(
+    queueIndex: (json['queueIndex'] as num?)?.toInt() ?? -1,
+    streamToken: (json['streamToken'] as String?) ?? '',
+    streamPath: (json['streamPath'] as String?) ?? '',
+    artworkPath: (json['artworkPath'] as String?) ?? '',
+    lyricsPath: (json['lyricsPath'] as String?) ?? '',
+    mimeType: (json['mimeType'] as String?) ?? '',
+    durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+  );
+}
+
 /// Payload carried inside `handoffRequest` messages.
 class HandoffRequestPayload {
   const HandoffRequestPayload({
@@ -377,6 +426,7 @@ class HandoffRequestPayload {
     this.l3StreamPath = '',
     this.l3ArtworkPath = '',
     this.l3LyricsPath = '',
+    this.l3Tracks = const [],
   });
 
   final String handoffId;
@@ -386,6 +436,10 @@ class HandoffRequestPayload {
   final String l3ArtworkPath;
   final String l3LyricsPath;
 
+  /// Optional per-queue-entry L3 routes.  The legacy single-track fields
+  /// above remain populated for older peers and for the selected entry.
+  final List<HandoffL3Track> l3Tracks;
+
   Map<String, Object?> toJson() => {
     'handoffId': handoffId,
     'snapshot': snapshot.toJson(),
@@ -393,19 +447,41 @@ class HandoffRequestPayload {
     if (l3StreamPath.isNotEmpty) 'l3StreamPath': l3StreamPath,
     if (l3ArtworkPath.isNotEmpty) 'l3ArtworkPath': l3ArtworkPath,
     if (l3LyricsPath.isNotEmpty) 'l3LyricsPath': l3LyricsPath,
+    if (l3Tracks.isNotEmpty)
+      'l3Tracks': l3Tracks.map((track) => track.toJson()).toList(),
   };
 
-  factory HandoffRequestPayload.fromJson(Map<String, Object?> json) =>
-      HandoffRequestPayload(
-        handoffId: (json['handoffId'] as String?) ?? '',
-        snapshot: PlaybackSnapshot.fromJson(
-          (json['snapshot'] as Map).cast<String, Object?>(),
-        ),
-        streamToken: (json['streamToken'] as String?) ?? '',
-        l3StreamPath: (json['l3StreamPath'] as String?) ?? '',
-        l3ArtworkPath: (json['l3ArtworkPath'] as String?) ?? '',
-        l3LyricsPath: (json['l3LyricsPath'] as String?) ?? '',
-      );
+  factory HandoffRequestPayload.fromJson(Map<String, Object?> json) {
+    final l3TracksRaw = json['l3Tracks'];
+    final l3Tracks = l3TracksRaw is List
+        ? l3TracksRaw
+              .whereType<Map>()
+              .map(
+                (entry) =>
+                    HandoffL3Track.fromJson(entry.cast<String, Object?>()),
+              )
+              .where(
+                (entry) =>
+                    entry.queueIndex >= 0 &&
+                    entry.streamToken.isNotEmpty &&
+                    entry.streamPath.isNotEmpty,
+              )
+              .toList(growable: false)
+        : const <HandoffL3Track>[];
+    final snapRaw = json['snapshot'];
+    if (snapRaw is! Map) {
+      throw const FormatException('Missing handoff snapshot');
+    }
+    return HandoffRequestPayload(
+      handoffId: (json['handoffId'] as String?) ?? '',
+      snapshot: PlaybackSnapshot.fromJson(snapRaw.cast<String, Object?>()),
+      streamToken: (json['streamToken'] as String?) ?? '',
+      l3StreamPath: (json['l3StreamPath'] as String?) ?? '',
+      l3ArtworkPath: (json['l3ArtworkPath'] as String?) ?? '',
+      l3LyricsPath: (json['l3LyricsPath'] as String?) ?? '',
+      l3Tracks: l3Tracks,
+    );
+  }
 }
 
 /// Payload carried inside `handoffAck` messages.

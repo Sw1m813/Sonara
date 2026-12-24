@@ -130,9 +130,7 @@ bool _isRfc1918Ipv4(String ip) {
   if (parts.length != 4) return false;
   final a = int.tryParse(parts[0]) ?? -1;
   final b = int.tryParse(parts[1]) ?? -1;
-  return a == 10 ||
-      (a == 172 && b >= 16 && b <= 31) ||
-      (a == 192 && b == 168);
+  return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
 }
 
 /// Pure address ranker useful for unit tests and [listCandidateAddresses].
@@ -273,7 +271,8 @@ class ConnectServer {
   final Future<void> Function(
     ConnectedPeerSession peer,
     ConnectMessage message,
-  )? onMessage;
+  )?
+  onMessage;
   final void Function(List<ConnectedPeerSession> peers)? onPeersChanged;
   final void Function(IncomingPairRequest request)? onPairRequested;
   final void Function(PairedDeviceRecord record)? onDevicePaired;
@@ -281,7 +280,9 @@ class ConnectServer {
   HttpServer? _server;
   final Map<String, ConnectedPeerSession> _peers = {};
   final Map<String, int> _pairRequestByIpMs = {};
+  final Map<String, Queue<int>> _pairAttemptsByIpMs = {};
   final Queue<int> _globalPairRequestMs = Queue<int>();
+  int _pinLockedUntilMs = 0;
 
   bool get isRunning => _server != null;
   int get port => _server?.port ?? 0;
@@ -297,7 +298,12 @@ class ConnectServer {
     final ctx = identity.toSecurityContext();
     Future<HttpServer> bindWith(int targetPort) async {
       if (bindAddress != null) {
-        return HttpServer.bindSecure(bindAddress, targetPort, ctx, shared: false);
+        return HttpServer.bindSecure(
+          bindAddress,
+          targetPort,
+          ctx,
+          shared: false,
+        );
       }
       try {
         return await HttpServer.bindSecure(
@@ -332,7 +338,11 @@ class ConnectServer {
         diagnostics.add('E', 'server', 'Listener error: $err');
       },
     );
-    diagnostics.add('I', 'server', 'Listening on https/wss port ${_server!.port}');
+    diagnostics.add(
+      'I',
+      'server',
+      'Listening on https/wss port ${_server!.port}',
+    );
     return _server!.port;
   }
 
@@ -364,7 +374,11 @@ class ConnectServer {
       try {
         peer.socket.add(raw);
       } catch (e) {
-        diagnostics.add('W', 'ws', 'Send failed to ${peer.record.deviceName}: $e');
+        diagnostics.add(
+          'W',
+          'ws',
+          'Send failed to ${peer.record.deviceName}: $e',
+        );
       }
     }
   }
@@ -377,6 +391,17 @@ class ConnectServer {
     } catch (e) {
       diagnostics.add('W', 'ws', 'Send failed to $peerDeviceId: $e');
     }
+  }
+
+  /// Closes and removes an active inbound peer session by [peerDeviceId].
+  Future<void> disconnectPeer(String peerDeviceId) async {
+    final peer = _peers.remove(peerDeviceId);
+    if (peer == null) return;
+    try {
+      await peer.socket.close();
+    } catch (_) {}
+    onPeersChanged?.call(peers);
+    diagnostics.add('I', 'ws', 'Disconnected peer: ${peer.record.deviceName}');
   }
 
   Future<void> _handleRequest(HttpRequest req) async {
@@ -416,15 +441,15 @@ class ConnectServer {
         await _handleLyrics(req, path.substring('/lyrics/'.length));
         return;
       }
-      await _writeJson(req.response, HttpStatus.notFound, {'error': 'not_found'});
+      await _writeJson(req.response, HttpStatus.notFound, {
+        'error': 'not_found',
+      });
     } catch (e) {
       diagnostics.add('E', 'http', 'Request ${req.uri.path} failed: $e');
       try {
-        await _writeJson(
-          req.response,
-          HttpStatus.internalServerError,
-          {'error': 'internal_error'},
-        );
+        await _writeJson(req.response, HttpStatus.internalServerError, {
+          'error': 'internal_error',
+        });
       } catch (_) {}
     }
   }
@@ -434,12 +459,14 @@ class ConnectServer {
     final remoteIp = (req.connectionInfo?.remoteAddress.address ?? '')
         .split('%')
         .first;
+    _pairRequestByIpMs.removeWhere((_, ts) => now - ts > 60000);
     final prevIp = _pairRequestByIpMs[remoteIp] ?? 0;
     while (_globalPairRequestMs.isNotEmpty &&
         now - _globalPairRequestMs.first > 60000) {
       _globalPairRequestMs.removeFirst();
     }
-    if ((remoteIp.isNotEmpty && now - prevIp < 2000) ||
+    if (now < _pinLockedUntilMs ||
+        (remoteIp.isNotEmpty && now - prevIp < 2000) ||
         _globalPairRequestMs.length >= 12) {
       await _writeJson(req.response, HttpStatus.tooManyRequests, {
         'error': 'rate_limited',
@@ -456,14 +483,18 @@ class ConnectServer {
       if (parsed is! Map) throw const FormatException('Expected object');
       body = parsed.cast<String, Object?>();
     } on FormatException {
-      await _writeJson(req.response, HttpStatus.badRequest, {'error': 'invalid_json'});
+      await _writeJson(req.response, HttpStatus.badRequest, {
+        'error': 'invalid_json',
+      });
       return;
     }
 
     final peerId = (body['deviceId'] as String?) ?? '';
     final peerName = ((body['deviceName'] as String?) ?? '').trim();
     if (peerId.isEmpty) {
-      await _writeJson(req.response, HttpStatus.badRequest, {'error': 'missing_device_id'});
+      await _writeJson(req.response, HttpStatus.badRequest, {
+        'error': 'missing_device_id',
+      });
       return;
     }
     if (!pairingManager.hasValidCode) {
@@ -478,7 +509,11 @@ class ConnectServer {
       code: pairingManager.activeCode,
       expiresAtMs: expiresAtMs,
     );
-    diagnostics.add('I', 'pair', 'PIN prompt shown for ${prompt.deviceName} ($remoteIp)');
+    diagnostics.add(
+      'I',
+      'pair',
+      'PIN prompt shown for ${prompt.deviceName} ($remoteIp)',
+    );
     onPairRequested?.call(prompt);
     // Intentionally never leak `code` in HTTP response; user reads it from target screen.
     await _writeJson(req.response, HttpStatus.ok, {
@@ -490,6 +525,30 @@ class ConnectServer {
   }
 
   Future<void> _handlePair(HttpRequest req) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final remoteIp = (req.connectionInfo?.remoteAddress.address ?? '')
+        .split('%')
+        .first;
+    _pairAttemptsByIpMs.removeWhere((_, q) {
+      while (q.isNotEmpty && now - q.first > 60000) {
+        q.removeFirst();
+      }
+      return q.isEmpty;
+    });
+    if (remoteIp.isNotEmpty) {
+      final attempts = _pairAttemptsByIpMs.putIfAbsent(
+        remoteIp,
+        Queue<int>.new,
+      );
+      if (attempts.length >= 10) {
+        await _writeJson(req.response, HttpStatus.tooManyRequests, {
+          'error': 'rate_limited',
+        });
+        return;
+      }
+      attempts.addLast(now);
+    }
+
     final bodyStr = await utf8.decoder.bind(req).join();
     Map<String, Object?> body;
     try {
@@ -497,7 +556,9 @@ class ConnectServer {
       if (parsed is! Map) throw const FormatException('Expected object');
       body = parsed.cast<String, Object?>();
     } on FormatException {
-      await _writeJson(req.response, HttpStatus.badRequest, {'error': 'invalid_json'});
+      await _writeJson(req.response, HttpStatus.badRequest, {
+        'error': 'invalid_json',
+      });
       return;
     }
 
@@ -506,14 +567,20 @@ class ConnectServer {
     final peerName = (body['deviceName'] as String?) ?? 'Music Player';
     final peerPort = (body['port'] as num?)?.toInt() ?? ypmConnectDefaultPort;
     final peerFp = (body['fingerprintSha256'] as String?) ?? '';
-    final remoteIp = req.connectionInfo?.remoteAddress.address ?? '';
     final hosts = <String>[
-      if (remoteIp.isNotEmpty) remoteIp,
-      ...((body['hosts'] as List?) ?? const []).whereType<String>(),
+      if (remoteIp.isNotEmpty &&
+          !isExcludedAddress(remoteIp, isIpv6: remoteIp.contains(':')))
+        remoteIp,
+      ...((body['hosts'] as List?) ?? const [])
+          .whereType<String>()
+          .map((h) => h.trim().split('%').first)
+          .where((h) => h.isNotEmpty),
     ];
 
     if (peerId.isEmpty) {
-      await _writeJson(req.response, HttpStatus.badRequest, {'error': 'missing_device_id'});
+      await _writeJson(req.response, HttpStatus.badRequest, {
+        'error': 'missing_device_id',
+      });
       return;
     }
     final record = pairingManager.completePairing(
@@ -525,10 +592,20 @@ class ConnectServer {
       peerFingerprintSha256: peerFp,
     );
     if (record == null) {
-      diagnostics.add('W', 'pair', 'Rejected pairing attempt from $peerName ($remoteIp)');
-      await _writeJson(req.response, HttpStatus.unauthorized, {'error': 'invalid_or_expired_code'});
+      if (!pairingManager.hasValidCode) {
+        _pinLockedUntilMs = now + 30000;
+      }
+      diagnostics.add(
+        'W',
+        'pair',
+        'Rejected pairing attempt from $peerName ($remoteIp)',
+      );
+      await _writeJson(req.response, HttpStatus.unauthorized, {
+        'error': 'invalid_or_expired_code',
+      });
       return;
     }
+    _pinLockedUntilMs = 0;
     diagnostics.add('I', 'pair', 'Paired device $peerName ($peerId)');
     onDevicePaired?.call(record);
     await _writeJson(req.response, HttpStatus.ok, {
@@ -547,7 +624,9 @@ class ConnectServer {
     );
     if (record == null) {
       diagnostics.add('W', 'ws', 'Unauthorized WS upgrade rejected');
-      await _writeJson(req.response, HttpStatus.unauthorized, {'error': 'unauthorized'});
+      await _writeJson(req.response, HttpStatus.unauthorized, {
+        'error': 'unauthorized',
+      });
       return;
     }
     final ws = await WebSocketTransformer.upgrade(req);
@@ -562,6 +641,10 @@ class ConnectServer {
       record: record,
       negotiated: initial,
     );
+    final previous = _peers[record.deviceId];
+    if (previous != null && !identical(previous.socket, ws)) {
+      unawaited(previous.socket.close().catchError((_) {}));
+    }
     _peers[record.deviceId] = peer;
     onPeersChanged?.call(peers);
     diagnostics.add('I', 'ws', 'Peer connected: ${record.deviceName}');
@@ -591,9 +674,11 @@ class ConnectServer {
           final negotiated = negotiateSession(
             localVersion: ypmConnectProtocolVersion,
             localCapabilities: capabilities,
-            remoteVersion: (msg.payload['protocolVersion'] as num?)?.toInt() ?? 1,
+            remoteVersion:
+                (msg.payload['protocolVersion'] as num?)?.toInt() ?? 1,
             remoteCapabilities:
-                ((msg.payload['capabilities'] as List?) ?? const []).whereType<String>(),
+                ((msg.payload['capabilities'] as List?) ?? const [])
+                    .whereType<String>(),
             peerDeviceId: record.deviceId,
             peerDeviceName:
                 (msg.payload['deviceName'] as String?) ?? record.deviceName,
@@ -606,7 +691,9 @@ class ConnectServer {
               id: msg.id,
               payload: {
                 'protocolVersion': negotiated.protocolVersion,
-                'capabilities': negotiated.capabilities.map((c) => c.name).toList(),
+                'capabilities': negotiated.capabilities
+                    .map((c) => c.name)
+                    .toList(),
                 'deviceId': deviceId,
                 'deviceName': deviceName,
                 if (onSnapshotRequested?.call() case final s?)
@@ -630,7 +717,15 @@ class ConnectServer {
           );
           return;
         }
-        await onMessage?.call(peer, msg);
+        try {
+          await onMessage?.call(peer, msg);
+        } catch (e) {
+          diagnostics.add(
+            'W',
+            'ws',
+            'Message handler error (${record.deviceName}): $e',
+          );
+        }
       },
       onDone: () {
         if (identical(_peers[record.deviceId], peer)) {
@@ -659,12 +754,16 @@ class ConnectServer {
   Future<void> _handleStream(HttpRequest req, String streamId) async {
     final decoded = Uri.decodeComponent(streamId);
     if (!_isAuthorizedForMedia(req, decoded)) {
-      await _writeJson(req.response, HttpStatus.unauthorized, {'error': 'unauthorized'});
+      await _writeJson(req.response, HttpStatus.unauthorized, {
+        'error': 'unauthorized',
+      });
       return;
     }
     final entry = mediaWhitelist.lookup(decoded);
     if (entry == null) {
-      await _writeJson(req.response, HttpStatus.notFound, {'error': 'not_found'});
+      await _writeJson(req.response, HttpStatus.notFound, {
+        'error': 'not_found',
+      });
       return;
     }
     final file = File(entry.filePath);
@@ -711,17 +810,24 @@ class ConnectServer {
   Future<void> _handleArtwork(HttpRequest req, String streamId) async {
     final decoded = Uri.decodeComponent(streamId);
     if (!_isAuthorizedForMedia(req, decoded)) {
-      await _writeJson(req.response, HttpStatus.unauthorized, {'error': 'unauthorized'});
+      await _writeJson(req.response, HttpStatus.unauthorized, {
+        'error': 'unauthorized',
+      });
       return;
     }
     final entry = mediaWhitelist.lookup(decoded);
     if (entry == null) {
-      await _writeJson(req.response, HttpStatus.notFound, {'error': 'not_found'});
+      await _writeJson(req.response, HttpStatus.notFound, {
+        'error': 'not_found',
+      });
       return;
     }
     if (entry.artworkBytes != null && entry.artworkBytes!.isNotEmpty) {
       req.response.statusCode = HttpStatus.ok;
-      req.response.headers.set(HttpHeaders.contentTypeHeader, entry.artworkMimeType);
+      req.response.headers.set(
+        HttpHeaders.contentTypeHeader,
+        entry.artworkMimeType,
+      );
       req.response.contentLength = entry.artworkBytes!.length;
       req.response.add(entry.artworkBytes!);
       await req.response.close();
@@ -732,25 +838,36 @@ class ConnectServer {
       if (await artFile.exists()) {
         final len = await artFile.length();
         req.response.statusCode = HttpStatus.ok;
-        req.response.headers.set(HttpHeaders.contentTypeHeader, entry.artworkMimeType);
+        req.response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          entry.artworkMimeType,
+        );
         req.response.contentLength = len;
         await req.response.addStream(artFile.openRead());
         await req.response.close();
         return;
       }
     }
-    await _writeJson(req.response, HttpStatus.notFound, {'error': 'no_artwork'});
+    await _writeJson(req.response, HttpStatus.notFound, {
+      'error': 'no_artwork',
+    });
   }
 
   Future<void> _handleLyrics(HttpRequest req, String streamId) async {
     final decoded = Uri.decodeComponent(streamId);
     if (!_isAuthorizedForMedia(req, decoded)) {
-      await _writeJson(req.response, HttpStatus.unauthorized, {'error': 'unauthorized'});
+      await _writeJson(req.response, HttpStatus.unauthorized, {
+        'error': 'unauthorized',
+      });
       return;
     }
     final entry = mediaWhitelist.lookup(decoded);
-    if (entry == null || entry.lyricsText == null || entry.lyricsText!.isEmpty) {
-      await _writeJson(req.response, HttpStatus.notFound, {'error': 'no_lyrics'});
+    if (entry == null ||
+        entry.lyricsText == null ||
+        entry.lyricsText!.isEmpty) {
+      await _writeJson(req.response, HttpStatus.notFound, {
+        'error': 'no_lyrics',
+      });
       return;
     }
     final bytes = utf8.encode(entry.lyricsText!);
@@ -771,7 +888,10 @@ class ConnectServer {
   ) async {
     final bytes = utf8.encode(jsonEncode(body));
     res.statusCode = status;
-    res.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+    res.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'application/json; charset=utf-8',
+    );
     res.contentLength = bytes.length;
     res.add(bytes);
     await res.close();

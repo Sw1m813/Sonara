@@ -21,7 +21,7 @@ import 'state.dart';
 import 'system.dart';
 
 const _repo = 'Sw1m813/Sonara';
-const forkReleaseTag = 'v1.0.1';
+const forkReleaseTag = 'v1.0.2';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
 const _androidWindowChannel = MethodChannel('yesplaymusic/window');
 
@@ -148,10 +148,7 @@ class Updater extends ChangeNotifier {
       final f = File(_file);
       await f.parent.create(recursive: true);
       await f.writeAsString(
-        jsonEncode({
-          'autoCheck': autoCheck,
-          'skippedVersion': skippedVersion,
-        }),
+        jsonEncode({'autoCheck': autoCheck, 'skippedVersion': skippedVersion}),
       );
     } catch (_) {}
   }
@@ -228,7 +225,8 @@ class Updater extends ChangeNotifier {
       if (res.statusCode != HttpStatus.ok) {
         throw HttpException('HTTP ${res.statusCode}');
       }
-      final baseCache = AppState.androidCacheDir ?? AppState.resolvedCacheRoot();
+      final baseCache =
+          AppState.androidCacheDir ?? AppState.resolvedCacheRoot();
       final updatesDir = Directory(p.join(baseCache, 'updates'));
       await updatesDir.create(recursive: true);
       final outFile = File(p.join(updatesDir.path, 'update.apk'));
@@ -274,7 +272,9 @@ class Updater extends ChangeNotifier {
   void openDownload() => openExternal(latestPage ?? releasesPage);
 
   /// The latest non-draft release on GitHub.
-  static Future<({String tag, String pageUrl, String? apkUrl, String? apkName})?>
+  static Future<
+    ({String tag, String pageUrl, String? apkUrl, String? apkName})?
+  >
   _latestRelease() async {
     final proxy = systemProxy();
     final http = HttpClient()

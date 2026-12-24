@@ -2353,9 +2353,7 @@ class AppState extends ChangeNotifier {
           });
           if (stale()) return;
           final items =
-              (field == null
-                      ? v
-                      : (v is List ? v : (v as Map?)?[field]))
+              (field == null ? v : (v is List ? v : (v as Map?)?[field]))
                   as List? ??
               const [];
           all.addAll(items);
@@ -3020,6 +3018,12 @@ class AppState extends ChangeNotifier {
 
   PlaybackEngine? _engine;
 
+  /// Serializes engine operations and invalidates work for an older target.
+  /// A stream/open can outlive a rapid queue edit, so only the latest sync is
+  /// allowed to touch the engine after an await.
+  Future<void> _syncTail = Future<void>.value();
+  int _syncGeneration = 0;
+
   /// Creates the playback engine; tests swap in a fake.
   @visibleForTesting
   static PlaybackEngine Function() engineFactory = AudioEngine.new;
@@ -3161,7 +3165,9 @@ class AppState extends ChangeNotifier {
     final allowed = permission == 'state'
         ? policy.allowPlayerState
         : policy.allowPlayerLyrics;
-    if (pluginSafeMode || !plugin.manifest.player.contains(permission) || !allowed) {
+    if (pluginSafeMode ||
+        !plugin.manifest.player.contains(permission) ||
+        !allowed) {
       throw StateError('missing player permission "$permission"');
     }
     return permission == 'state'
@@ -3560,7 +3566,9 @@ class AppState extends ChangeNotifier {
     final playbackErr = reason != 'truncated' && playing;
     if (!expired && !prematureTrunc && !playbackErr) return false;
     _retriedStreamTrackKey = t.key;
-    debugPrint('stream-recovery: retrying ${t.title} at ${position.toStringAsFixed(1)}s ($reason)');
+    debugPrint(
+      'stream-recovery: retrying ${t.title} at ${position.toStringAsFixed(1)}s ($reason)',
+    );
     _loadedKey = null;
     _engineKey = null;
     _engineStream = null;
@@ -3851,7 +3859,17 @@ class AppState extends ChangeNotifier {
   }
 
   /// Brings the engine in line with the current state: reopens on song change, otherwise just toggles play/pause.
-  Future<void> _sync() async {
+  Future<void> _sync() {
+    final generation = ++_syncGeneration;
+    final run = _syncTail.then((_) => _syncImpl(generation));
+    _syncTail = run.catchError((Object e, StackTrace st) {
+      debugPrint('sync: $e');
+    });
+    return run;
+  }
+
+  Future<void> _syncImpl(int generation) async {
+    if (generation != _syncGeneration) return;
     _playbackSoon();
     _topUpStation();
     final t = track;
@@ -3860,7 +3878,7 @@ class AppState extends ChangeNotifier {
       _stopEngine();
       return;
     }
-    if (_loadedKey == t.key) {
+    if (_loadedKey == t.key && _engineKey == t.key) {
       playing ? await _eng.play() : await _eng.pause();
       if (playing) _schedulePrefetch();
       return;
@@ -3895,7 +3913,7 @@ class AppState extends ChangeNotifier {
     m.AudioStream? cached;
     if (audioKey != null) {
       cached = await audioCache.get(audioKey);
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
     }
     final rawPreloaded = cached == null ? _takePreloadedStream(t.key) : null;
     final preloaded =
@@ -3906,7 +3924,7 @@ class AppState extends ChangeNotifier {
     // When skipping through songs quickly, only ask the plugin for the URL and lyrics of the song that's settled on; preloaded ones start right away.
     if (ref.source != 'local' && cached == null && preloaded == null) {
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
     }
     _loadLyrics(t);
     final streamGen = _streamGen(ref.source);
@@ -3918,7 +3936,7 @@ class AppState extends ChangeNotifier {
           ? m.AudioStream(url: l3Url, type: 'flac')
           : (cached ?? preloaded ?? await sources.stream(ref));
       // Switched to another song while fetching the URL
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
       final at = position;
       final rg = _rg;
       _engineSeconds = 0;
@@ -3930,7 +3948,7 @@ class AppState extends ChangeNotifier {
         rg: rg,
         gainDb: streamGainDb(s, rg),
       );
-      if (_loadedKey == t.key) {
+      if (generation == _syncGeneration && _loadedKey == t.key) {
         // The load settled: the direct-selection suppression was for this one
         // load, so skipping is armed again for whatever plays next.
         _skipUnavailableOnLoad = true;
@@ -3955,9 +3973,13 @@ class AppState extends ChangeNotifier {
           audioCache.cache(audioKey, s).ignore();
         }
         if (playing) _schedulePrefetch();
+      } else {
+        // An old open may have started playback before a newer queue edit
+        // invalidated it. Stop it before the next serialized sync runs.
+        await _eng.stop();
       }
     } on SourceError catch (e) {
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
       _loadedKey = null;
       // The direct-selection suppression covers one load only: it is consumed
       // when that load settles, so natural playback after it skips again.
@@ -3977,7 +3999,7 @@ class AppState extends ChangeNotifier {
       // Unexpected errors like the engine failing to open: drop this song too. Otherwise _loadedKey would stay on it,
       // and later pressing play would only play an empty engine, so this song could never play again; the error would also become uncaught.
       debugPrint('play: $e');
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
       _loadedKey = null;
       playing = false;
       showToast(L.toastCannotPlayTrack(t.title));
@@ -4001,7 +4023,9 @@ class AppState extends ChangeNotifier {
       return;
     }
     playing = true;
-    if (_engineOnTrack && _isCurrentStreamExpired() && _retriedStreamTrackKey != track.key) {
+    if (_engineOnTrack &&
+        _isCurrentStreamExpired() &&
+        _retriedStreamTrackKey != track.key) {
       _retriedStreamTrackKey = track.key;
       _loadedKey = null;
       _engineKey = null;
@@ -4050,6 +4074,10 @@ class AppState extends ChangeNotifier {
   void seek(double frac) => seekTo(frac.clamp(0.0, 1.0) * playbackDuration);
 
   void seekTo(double seconds) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteSeek(seconds);
+      return;
+    }
     _scrubbing = false;
     final total = playbackDuration;
     if (total <= 0) return;
@@ -4963,6 +4991,10 @@ class AppState extends ChangeNotifier {
   }
 
   void setLoopMode(LoopMode mode) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteSetRepeatMode(mode);
+      return;
+    }
     if (repeatMode == mode) return;
     repeatMode = mode;
     _playerStructureChanged();
@@ -5103,6 +5135,10 @@ class AppState extends ChangeNotifier {
   }
 
   void setVolume(double v) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteSetVolume(v);
+      return;
+    }
     volume = v.clamp(0.0, 1.0);
     muted = volume == 0;
     _engine?.setVolume(effectiveVolume);
@@ -5120,6 +5156,10 @@ class AppState extends ChangeNotifier {
   }
 
   void toggleMute() {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteToggleMute();
+      return;
+    }
     muted = !muted;
     _engine?.setVolume(effectiveVolume);
     _saveVolumeSoon();
@@ -5289,8 +5329,7 @@ class AppState extends ChangeNotifier {
 
   List<Source> get lyricsCapablePlugins => sources.all
       .where(
-        (s) =>
-            s.id != 'local' && (s.can(Op.lookupLyrics) || s.can(Op.lyrics)),
+        (s) => s.id != 'local' && (s.can(Op.lookupLyrics) || s.can(Op.lyrics)),
       )
       .toList();
 
@@ -5632,9 +5671,12 @@ class AppState extends ChangeNotifier {
       WidgetsBinding.instance.platformDispatcher.platformBrightness ==
       Brightness.dark;
 
-  bool get isDark => activeTheme.isDefault
-      ? (_themeMode == 'dark' || (_themeMode == 'system' && _systemDark))
-      : !activeTheme.isLight;
+  bool get isDark {
+    if (!activeTheme.hasPackage || activeTheme.hasBothThemeModes) {
+      return _themeMode == 'dark' || (_themeMode == 'system' && _systemDark);
+    }
+    return !activeTheme.isLight;
+  }
 
   /// Last system bar style pushed, so it is only set when the look changes.
   String? _styledKey;
@@ -5654,10 +5696,12 @@ class AppState extends ChangeNotifier {
   }
 
   void applyTheme() {
-    P =
-        activeTheme.customPalette ??
-        (isDark ? Palette.darkPalette : Palette.lightPalette);
-    final coverSeed = activeTheme.dynamicPaletteEnabled && track.cover.isNotEmpty
+    final pkgPalette = isDark
+        ? (activeTheme.customDarkPalette ?? activeTheme.customPalette)
+        : (activeTheme.customLightPalette ?? activeTheme.customPalette);
+    P = pkgPalette ?? (isDark ? Palette.darkPalette : Palette.lightPalette);
+    final coverSeed =
+        activeTheme.dynamicPaletteEnabled && track.cover.isNotEmpty
         ? CoverColors.instance.peek(track.cover)?.dominant
         : null;
     final dynamicAcc = themeEngine.resolveDynamicAccent(
@@ -5665,13 +5709,16 @@ class AppState extends ChangeNotifier {
       dark: P.dark,
       bg: P.ground,
     );
+    final pkgAccent = isDark
+        ? (activeTheme.customDarkAccent ?? activeTheme.customAccent)
+        : (activeTheme.customLightAccent ?? activeTheme.customAccent);
     final swatchColor = (isDark ? swatchesDark : swatchesLight)[swatch];
     accent =
         dynamicAcc ??
         activeTheme.userAccentColor ??
         (activeTheme.preferUserSwatch
             ? swatchColor
-            : (activeTheme.customAccent ?? swatchColor));
+            : (pkgAccent ?? swatchColor));
     // Now Playing paints a dark cover tone even on the light theme, so it needs
     // light icons of its own; the key covers leaving the page as well.
     final key = '${isDark}_$npOpen';

@@ -91,9 +91,9 @@ class NowPlayingPage extends StatelessWidget {
             ),
           );
         } else if (isRemote) {
-          if (c.remoteQueue.isEmpty) {
-            c.requestRemoteQueue();
-          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            c.ensureRemoteQueueRequested();
+          });
           final rq = c.remoteQueue
               .map(
                 (r) => Track(
@@ -172,7 +172,7 @@ class NowPlayingPage extends StatelessWidget {
           duration: const Duration(milliseconds: 1200),
           curve: Curves.easeInOut,
           builder: (context, pal) => ColoredBox(
-            color: activeTheme.isDefault
+            color: !activeTheme.hasPackage
                 ? pal.deep
                 : (Color.lerp(
                         P.ground,
@@ -272,9 +272,9 @@ class _Art extends StatelessWidget {
       right = -(artW * bleedRatio);
     }
     final top = centerY - artH / 2;
-    final radius = activeTheme.isDefault
-        ? (artH * (28.0 / 580.0)).clamp(20.0, 44.0)
-        : activeTheme.coverRadius.clamp(0.0, 48.0);
+    final radius = activeTheme.hasPackage || activeTheme.hasCoverRadiusOverride
+        ? activeTheme.coverRadius.clamp(0.0, 48.0)
+        : (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
 
     final Widget art = mv
         ? Tap(
@@ -817,17 +817,21 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           maxWidth: maxW,
           textScaler: MediaQuery.textScalerOf(context),
           locale: Localizations.maybeLocaleOf(context),
-          big: activeTheme.isDefault ? 40 : activeTheme.lyricsFontSize,
-          subBig: activeTheme.isDefault
-              ? 18
-              : (activeTheme.lyricsFontSize * activeTheme.translationScale)
-                    .clamp(12.0, 32.0),
-          lineHeight: activeTheme.isDefault
-              ? 1.1
-              : activeTheme.lyricsLineHeight,
-          fontFamily: activeTheme.isDefault
-              ? null
-              : activeTheme.lyricsFontFamily,
+          big: activeTheme.hasPackage || activeTheme.hasLyricsFontSizeOverride
+              ? activeTheme.lyricsFontSize
+              : 40,
+          subBig:
+              activeTheme.hasPackage || activeTheme.hasLyricsFontSizeOverride
+              ? (activeTheme.lyricsFontSize * activeTheme.translationScale)
+                    .clamp(12.0, 32.0)
+              : 18,
+          lineHeight:
+              activeTheme.hasPackage || activeTheme.hasLyricsLineHeightOverride
+              ? activeTheme.lyricsLineHeight
+              : 1.1,
+          fontFamily: activeTheme.hasPackage
+              ? activeTheme.lyricsFontFamily
+              : (activeTheme.lyricsFontFamily ?? activeTheme.uiFontFamily),
         );
         final geometry = lyricsGeometryFor(spec);
         final activeRow = _scrolling ? -1 : playing;
@@ -990,29 +994,35 @@ class _LyricRow extends StatelessWidget {
             // Scale only the painting, not the layout: line breaks always match the current line
             final km = small + (1 - small) * k;
             final ks = subSmall + (1 - subSmall) * k;
-            final align = activeTheme.isDefault
-                ? null
-                : activeTheme.lyricsAlign;
-            final lineHeight = activeTheme.isDefault
-                ? 1.1
-                : activeTheme.lyricsLineHeight;
+            final align =
+                activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
+                ? activeTheme.lyricsAlign
+                : null;
+            final lineHeight =
+                activeTheme.hasPackage ||
+                    activeTheme.hasLyricsLineHeightOverride
+                ? activeTheme.lyricsLineHeight
+                : 1.1;
             final scaleOrigin = switch (align) {
               TextAlign.center => Alignment.topCenter,
               TextAlign.right => Alignment.topRight,
               _ => Alignment.topLeft,
             };
-            Widget lyric = _crispScale(
-              scale: km,
-              alignment: scaleOrigin,
-              child: CjkText(
-                main,
-                textAlign: align,
-                style: tsLyrics(
-                  size,
-                  w: w900,
-                  f: F.wide,
-                  c: white,
-                  h: lineHeight,
+            final lyric = SizedBox(
+              width: double.infinity,
+              child: _crispScale(
+                scale: km,
+                alignment: scaleOrigin,
+                child: CjkText(
+                  main,
+                  textAlign: align,
+                  style: tsLyrics(
+                    size,
+                    w: w900,
+                    f: F.wide,
+                    c: white,
+                    h: lineHeight,
+                  ),
                 ),
               ),
             );
@@ -1022,38 +1032,41 @@ class _LyricRow extends StatelessWidget {
                     !appRenderPaused &&
                     !activeTheme.reducedBlurMode &&
                     activeTheme.inactiveLyricsBlur > 0.1
-                ? activeTheme.inactiveLyricsBlur
+                ? activeTheme.inactiveLyricsBlur * (distance.clamp(0, 3) / 3.0)
                 : 0.0;
+            final s = sub;
+            Widget content = s == null
+                ? lyric
+                : Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      lyric,
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: mainHeight * km + 8,
+                        child: _crispScale(
+                          scale: ks,
+                          alignment: scaleOrigin,
+                          child: CjkText(
+                            s,
+                            textAlign: align,
+                            style: ts(subSize, w: w700, c: wa(0.85), h: 1.3),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
             if (blurSigma > 0.1) {
-              lyric = ImageFiltered(
+              content = ImageFiltered(
                 imageFilter: ImageFilter.blur(
                   sigmaX: blurSigma,
                   sigmaY: blurSigma,
                 ),
-                child: lyric,
+                child: content,
               );
             }
-            final s = sub;
-            if (s == null) return lyric;
-            return Stack(
-              clipBehavior: Clip.none,
-              children: [
-                lyric,
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: mainHeight * km + 8,
-                  child: _crispScale(
-                    scale: ks,
-                    alignment: Alignment.topLeft,
-                    child: CjkText(
-                      s,
-                      style: ts(subSize, w: w700, c: wa(0.85), h: 1.3),
-                    ),
-                  ),
-                ),
-              ],
-            );
+            return content;
           },
         ),
       ),

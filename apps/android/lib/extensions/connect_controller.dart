@@ -108,8 +108,12 @@ class ConnectController extends ChangeNotifier {
   final HandoffGuard handoffGuard = HandoffGuard();
   final LoopbackTlsProxy loopbackProxy = LoopbackTlsProxy();
 
-  late final PeerStateArbiter _arbiter;
-  late ConnectConfig config;
+  PeerStateArbiter _arbiter = PeerStateArbiter(localDeviceId: 'pending');
+  ConnectConfig config = ConnectConfig(
+    port: ypmConnectDefaultPort,
+    deviceId: 'pending',
+    deviceName: _defaultDeviceName(),
+  );
   SelfSignedTlsIdentity? identity;
   PairingManager? _pairingManager;
   ConnectServer? _server;
@@ -122,8 +126,12 @@ class ConnectController extends ChangeNotifier {
   bool _suppressLocalEmit = false;
   bool _suppressRemoteIntercept = false;
   String? _activeOutputPeerId;
-  int _localPlaybackStartedAtMs = 0;
   bool _wasLocalPlaying = false;
+  final Map<String, bool> _lastPeerPlaying = {};
+  final Map<String, String> _lastPeerTrackKey = {};
+  int _lastQueueReqVersion = -1;
+  int _lastQueueReqAtMs = 0;
+  final List<String> _l3TempCoverFiles = [];
   bool? _lastRemoteVolumeEnabled;
   int? _lastRemoteVolumePct;
   final bool _firewallAllowed = true;
@@ -174,8 +182,8 @@ class ConnectController extends ChangeNotifier {
   String get mdnsStatus => _discovery == null
       ? 'stopped'
       : _discovery!.isRunning
-          ? 'running'
-          : (_discovery!.lastError.isNotEmpty ? _discovery!.lastError : 'idle');
+      ? 'running'
+      : (_discovery!.lastError.isNotEmpty ? _discovery!.lastError : 'idle');
 
   List<PairedDeviceRecord> get pairedDevices =>
       _pairingManager?.devices ?? config.pairedDevices;
@@ -212,11 +220,12 @@ class ConnectController extends ChangeNotifier {
   bool get remoteShuffle => remoteSnapshot?.shuffle ?? false;
   List<ConnectTrackRef> get remoteQueue => remoteSnapshot?.queue ?? const [];
   int get remoteQueueIndex => remoteSnapshot?.queueIndex ?? 0;
-  LoopMode get remoteRepeatMode => switch (remoteSnapshot?.repeatMode ?? ConnectRepeatMode.off) {
-    ConnectRepeatMode.all => LoopMode.all,
-    ConnectRepeatMode.one => LoopMode.one,
-    ConnectRepeatMode.off => LoopMode.off,
-  };
+  LoopMode get remoteRepeatMode =>
+      switch (remoteSnapshot?.repeatMode ?? ConnectRepeatMode.off) {
+        ConnectRepeatMode.all => LoopMode.all,
+        ConnectRepeatMode.one => LoopMode.one,
+        ConnectRepeatMode.off => LoopMode.off,
+      };
 
   String? get connectedPeerId =>
       activeRemotePeer?.deviceId ??
@@ -247,6 +256,7 @@ class ConnectController extends ChangeNotifier {
       if (online.contains(d.deviceId)) return 1;
       return 2;
     }
+
     final list = List<PairedDeviceRecord>.of(pairedDevices);
     list.sort((a, b) {
       final ra = rank(a);
@@ -266,7 +276,8 @@ class ConnectController extends ChangeNotifier {
     ConnectCapability.remoteVolume,
   };
 
-  Directory get _connectDir => Directory(p.join(AppState.supportDir(), 'connect'));
+  Directory get _connectDir =>
+      Directory(p.join(AppState.supportDir(), 'connect'));
   File get _configFile => File(p.join(_connectDir.path, 'config.json'));
 
   String? resolveL3StreamUrl(String streamKey) => _l3StreamUrls[streamKey];
@@ -380,8 +391,8 @@ class ConnectController extends ChangeNotifier {
     final fallbackName = Platform.isAndroid
         ? 'Android Phone'
         : Platform.localHostname.isNotEmpty
-            ? Platform.localHostname
-            : 'Desktop Player';
+        ? Platform.localHostname
+        : 'Desktop Player';
     try {
       if (await _configFile.exists()) {
         final raw = await _configFile.readAsString();
@@ -500,9 +511,8 @@ class ConnectController extends ChangeNotifier {
     activePairPrompt = null;
     _userDisconnected = false;
     unawaited(_saveConfig());
-    _statusMessage = ExtStrings.of(
-      app.lang,
-    ).connectRememberedToast(record.deviceName);
+    _statusMessage = ExtStrings.of(app.lang)
+        .connectRememberedToast(record.deviceName);
     _notify();
   }
 
@@ -528,11 +538,11 @@ class ConnectController extends ChangeNotifier {
         }
       }
       if (match == null) continue;
-      final mergedHosts = <String>[
-        ...p.hosts,
-        ...match.hosts,
-      ]
-          .where((h) => h.isNotEmpty && !isExcludedAddress(h, isIpv6: h.contains(':')))
+      final mergedHosts = <String>[...p.hosts, ...match.hosts]
+          .where(
+            (h) =>
+                h.isNotEmpty && !isExcludedAddress(h, isIpv6: h.contains(':')),
+          )
           .toSet()
           .take(6)
           .toList();
@@ -543,7 +553,9 @@ class ConnectController extends ChangeNotifier {
       final updated = changed
           ? PairedDeviceRecord(
               deviceId: match.deviceId,
-              deviceName: p.deviceName.isNotEmpty ? p.deviceName : match.deviceName,
+              deviceName: p.deviceName.isNotEmpty
+                  ? p.deviceName
+                  : match.deviceName,
               hosts: mergedHosts.isNotEmpty ? mergedHosts : match.hosts,
               port: p.port > 0 ? p.port : match.port,
               fingerprintSha256: match.fingerprintSha256,
@@ -602,7 +614,11 @@ class ConnectController extends ChangeNotifier {
       );
       return null;
     } catch (e) {
-      diagnostics.add('W', 'pair', 'PIN request failed for ${peer.deviceName}: $e');
+      diagnostics.add(
+        'W',
+        'pair',
+        'PIN request failed for ${peer.deviceName}: $e',
+      );
       return '$e';
     }
   }
@@ -627,10 +643,7 @@ class ConnectController extends ChangeNotifier {
         : PairedDeviceRecord(
             deviceId: peer.deviceId,
             deviceName: peer.deviceName,
-            hosts: {
-              ...onlineMatch.hosts,
-              ...peer.hosts,
-            }.toList(),
+            hosts: {...onlineMatch.hosts, ...peer.hosts}.toList(),
             port: onlineMatch.port > 0 ? onlineMatch.port : peer.port,
             fingerprintSha256: peer.fingerprintSha256,
             token: peer.token,
@@ -646,7 +659,8 @@ class ConnectController extends ChangeNotifier {
       _activeOutputPeerId = target.deviceId;
       _syncInterpTimer();
       unawaited(_syncAndroidRemoteVolume());
-      if (app.playing || (app.hasQueue && !(remoteSnapshot?.playing ?? false))) {
+      if (app.playing ||
+          (app.hasQueue && !(remoteSnapshot?.playing ?? false))) {
         await handoffToActivePeer(targetPeer: target);
       } else {
         _notify();
@@ -657,12 +671,15 @@ class ConnectController extends ChangeNotifier {
   }
 
   void switchOutputToThisDevice() {
+    final shouldPull =
+        remoteSnapshot?.currentTrack != null && isAnyPeerConnected;
+    if (shouldPull) {
+      requestRemotePullHandoff();
+    }
     _activeOutputPeerId = null;
     _syncInterpTimer();
     unawaited(_syncAndroidRemoteVolume());
-    if (remoteSnapshot?.currentTrack != null && isAnyPeerConnected) {
-      requestRemotePullHandoff();
-    } else {
+    if (!shouldPull) {
       _notify();
     }
   }
@@ -764,7 +781,8 @@ class ConnectController extends ChangeNotifier {
 
   void _ensureTimersRunning() {
     _driftTimer ??= Timer.periodic(const Duration(seconds: 6), (_) {
-      if (app.playing && (_server?.peers.isNotEmpty == true || clientConnected)) {
+      if (app.playing &&
+          (_server?.peers.isNotEmpty == true || clientConnected)) {
         emitLocalState(force: true);
       }
     });
@@ -846,11 +864,19 @@ class ConnectController extends ChangeNotifier {
     _userDisconnected = true;
     _autoReconnectTimer?.cancel();
     _autoReconnectTimer = null;
+    final inboundIds = serverPeers.map((p) => p.record.deviceId).toList();
     await _client?.disconnect();
+    for (final id in inboundIds) {
+      await _server?.disconnectPeer(id);
+    }
+    await _cleanupL3Resources();
     remoteSnapshot = null;
     activeRemotePeer = null;
     clientConnected = false;
-    if (serverPeers.isEmpty) _activeOutputPeerId = null;
+    _activeOutputPeerId = null;
+    _lastQueueReqVersion = -1;
+    _lastPeerPlaying.clear();
+    _lastPeerTrackKey.clear();
     if (!isServerRunning) _stopTimers();
     await _syncAndroidRemoteVolume();
     _statusMessage = 'Disconnected';
@@ -861,6 +887,9 @@ class ConnectController extends ChangeNotifier {
     if (activeRemotePeer?.deviceId == deviceId) {
       await disconnectClient();
     }
+    await _server?.disconnectPeer(deviceId);
+    _lastPeerPlaying.remove(deviceId);
+    _lastPeerTrackKey.remove(deviceId);
     _pairingManager?.revokeDevice(deviceId);
     await _saveConfig();
     _notify();
@@ -892,10 +921,38 @@ class ConnectController extends ChangeNotifier {
       id: _client?.nextId('cmd') ?? 'cmd',
       payload: {'action': action.name, ...extra},
     );
+    _sendToActivePeer(msg);
+  }
+
+  /// Sends a command to the selected output peer only.
+  ///
+  /// A device may have an outgoing client connection and one or more incoming
+  /// server connections at the same time. Commands must follow
+  /// [_activeOutputPeerId] instead of whichever connection happens to be
+  /// present first, otherwise a control can affect the wrong device or every
+  /// incoming peer.
+  void _sendToActivePeer(ConnectMessage msg) {
+    final targetId = _activeOutputPeerId ?? connectedPeerId;
+    if (targetId != null) {
+      if (clientConnected && activeRemotePeer?.deviceId == targetId) {
+        _client?.send(msg);
+        return;
+      }
+      final peers = _server?.peers ?? const <ConnectedPeerSession>[];
+      for (final peer in peers) {
+        if (peer.record.deviceId == targetId) {
+          _server?.sendTo(targetId, msg);
+          return;
+        }
+      }
+    }
+    // Preserve the single-client fallback during connection setup, while
+    // avoiding a broadcast when the selected peer cannot be found.
     if (clientConnected) {
       _client?.send(msg);
-    } else if (_server?.peers.isNotEmpty == true) {
-      _server!.broadcast(msg);
+    } else {
+      final peers = _server?.peers ?? const <ConnectedPeerSession>[];
+      if (peers.length == 1) _server?.sendTo(peers.first.record.deviceId, msg);
     }
   }
 
@@ -917,7 +974,9 @@ class ConnectController extends ChangeNotifier {
   void remoteSeek(double seconds) {
     if (!isAnyPeerConnected) return;
     final dur = remoteDurationSec;
-    final clamped = dur > 0 ? seconds.clamp(0.0, dur) : seconds.clamp(0.0, double.infinity);
+    final clamped = dur > 0
+        ? seconds.clamp(0.0, dur)
+        : seconds.clamp(0.0, double.infinity);
     final now = DateTime.now().millisecondsSinceEpoch;
     final snap = remoteSnapshot;
     if (snap != null) {
@@ -939,7 +998,10 @@ class ConnectController extends ChangeNotifier {
       unawaited(_syncAndroidRemoteVolume());
       _notify();
     }
-    sendRemoteCommand(ConnectCommandAction.setVolume, extra: {'value': clamped});
+    sendRemoteCommand(
+      ConnectCommandAction.setVolume,
+      extra: {'value': clamped},
+    );
   }
 
   void remoteToggleMute() {
@@ -966,30 +1028,78 @@ class ConnectController extends ChangeNotifier {
       LoopMode.all => ConnectRepeatMode.one,
       LoopMode.one => ConnectRepeatMode.off,
     };
-    sendRemoteCommand(ConnectCommandAction.setRepeat, extra: {'value': next.name});
+    sendRemoteCommand(
+      ConnectCommandAction.setRepeat,
+      extra: {'value': next.name},
+    );
+  }
+
+  void remoteSetRepeatMode(LoopMode mode) {
+    if (!isAnyPeerConnected) return;
+    final wire = switch (mode) {
+      LoopMode.all => ConnectRepeatMode.all.name,
+      LoopMode.one => ConnectRepeatMode.one.name,
+      LoopMode.off => ConnectRepeatMode.off.name,
+    };
+    sendRemoteCommand(ConnectCommandAction.setRepeat, extra: {'value': wire});
   }
 
   void remoteCyclePlayMode() {
     if (!isAnyPeerConnected) return;
     if (remoteShuffle) {
-      sendRemoteCommand(ConnectCommandAction.setShuffle, extra: {'value': false});
-      sendRemoteCommand(ConnectCommandAction.setRepeat, extra: {'value': ConnectRepeatMode.off.name});
+      sendRemoteCommand(
+        ConnectCommandAction.setShuffle,
+        extra: {'value': false},
+      );
+      sendRemoteCommand(
+        ConnectCommandAction.setRepeat,
+        extra: {'value': ConnectRepeatMode.off.name},
+      );
       return;
     }
     switch (remoteRepeatMode) {
       case LoopMode.off:
-        sendRemoteCommand(ConnectCommandAction.setRepeat, extra: {'value': ConnectRepeatMode.all.name});
+        sendRemoteCommand(
+          ConnectCommandAction.setRepeat,
+          extra: {'value': ConnectRepeatMode.all.name},
+        );
       case LoopMode.all:
-        sendRemoteCommand(ConnectCommandAction.setRepeat, extra: {'value': ConnectRepeatMode.one.name});
+        sendRemoteCommand(
+          ConnectCommandAction.setRepeat,
+          extra: {'value': ConnectRepeatMode.one.name},
+        );
       case LoopMode.one:
-        sendRemoteCommand(ConnectCommandAction.setRepeat, extra: {'value': ConnectRepeatMode.off.name});
-        sendRemoteCommand(ConnectCommandAction.setShuffle, extra: {'value': true});
+        sendRemoteCommand(
+          ConnectCommandAction.setRepeat,
+          extra: {'value': ConnectRepeatMode.off.name},
+        );
+        sendRemoteCommand(
+          ConnectCommandAction.setShuffle,
+          extra: {'value': true},
+        );
     }
   }
 
   void remotePlayQueueAt(int index) {
     if (!isAnyPeerConnected) return;
-    sendRemoteCommand(ConnectCommandAction.playQueueAt, extra: {'index': index});
+    sendRemoteCommand(
+      ConnectCommandAction.playQueueAt,
+      extra: {'index': index},
+    );
+  }
+
+  void ensureRemoteQueueRequested() {
+    final snap = remoteSnapshot;
+    if (!isAnyPeerConnected || snap == null || remoteQueue.isNotEmpty) return;
+    if (snap.queueTotal <= 0) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (snap.queueVersion == _lastQueueReqVersion &&
+        now - _lastQueueReqAtMs < 5000) {
+      return;
+    }
+    _lastQueueReqVersion = snap.queueVersion;
+    _lastQueueReqAtMs = now;
+    requestRemoteQueue();
   }
 
   void requestRemoteQueue() {
@@ -998,15 +1108,47 @@ class ConnectController extends ChangeNotifier {
       type: ConnectMessageType.queueRequest,
       id: _client?.nextId('q') ?? _randomId('q'),
     );
-    if (clientConnected) {
-      _client?.send(msg);
-    } else if (_server?.peers.isNotEmpty == true) {
-      _server?.broadcast(msg);
+    _sendToActivePeer(msg);
+  }
+
+  Future<void> _cleanupL3Resources() async {
+    loopbackProxy.clearRoutes();
+    _l3StreamUrls.clear();
+    _l3Lyrics.clear();
+    for (final path in List<String>.of(_l3TempCoverFiles)) {
+      try {
+        final f = File(path);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
     }
+    _l3TempCoverFiles.clear();
+  }
+
+  Future<List<HandoffL3Track>> _prepareQueueL3Tracks(
+    List<Track> queue, {
+    int limit = 200,
+  }) async {
+    mediaWhitelist.clear();
+    final out = <HandoffL3Track>[];
+    final cap = queue.length < limit ? queue.length : limit;
+    for (var i = 0; i < cap; i++) {
+      final l3 = await _prepareLocalL3Payload(queue[i]);
+      if (l3.token.isEmpty || l3.streamPath.isEmpty) continue;
+      out.add(
+        HandoffL3Track(
+          queueIndex: i,
+          streamToken: l3.token,
+          streamPath: l3.streamPath,
+          artworkPath: l3.artPath,
+          lyricsPath: l3.lyrPath,
+        ),
+      );
+    }
+    return out;
   }
 
   Future<({String token, String streamPath, String artPath, String lyrPath})>
-      _prepareLocalL3Payload(Track current) async {
+  _prepareLocalL3Payload(Track current) async {
     var streamToken = '';
     var streamPath = '';
     var artPath = '';
@@ -1023,13 +1165,23 @@ class ConnectController extends ChangeNotifier {
                 ? Uri.parse(current.cover).toFilePath()
                 : current.cover;
           }
-          final lyrText = app.lyricLines.isNotEmpty
+          // Only attach currently loaded lyrics when preparing that exact track.
+          final isCurrentLoaded = current.key == app.track.key;
+          final lyrText = isCurrentLoaded && app.lyricLines.isNotEmpty
               ? app.lyricLines
                     .map((l) {
                       if (l.start >= 0) {
-                        final mm = (l.start ~/ 60000).toString().padLeft(2, '0');
-                        final ss = ((l.start % 60000) ~/ 1000).toString().padLeft(2, '0');
-                        final cs = ((l.start % 1000) ~/ 10).toString().padLeft(2, '0');
+                        final mm = (l.start ~/ 60000).toString().padLeft(
+                          2,
+                          '0',
+                        );
+                        final ss = ((l.start % 60000) ~/ 1000)
+                            .toString()
+                            .padLeft(2, '0');
+                        final cs = ((l.start % 1000) ~/ 10).toString().padLeft(
+                          2,
+                          '0',
+                        );
                         return '[$mm:$ss.$cs]${l.text}';
                       }
                       return l.text;
@@ -1069,7 +1221,9 @@ class ConnectController extends ChangeNotifier {
     if (ts.isEmpty) return;
     final peer =
         activeRemotePeer ??
-        (_server?.peers.isNotEmpty == true ? _server!.peers.first.record : null);
+        (_server?.peers.isNotEmpty == true
+            ? _server!.peers.first.record
+            : null);
     if (peer == null) return;
     final ordered = List<Track>.of(ts);
     int idx;
@@ -1110,15 +1264,17 @@ class ConnectController extends ChangeNotifier {
     unawaited(_syncAndroidRemoteVolume());
     _notify();
 
-    final l3 = await _prepareLocalL3Payload(selected);
+    final l3Tracks = await _prepareQueueL3Tracks(ordered);
+    final activeL3 = l3Tracks.where((e) => e.queueIndex == idx).firstOrNull;
 
     final req = HandoffRequestPayload(
       handoffId: handoffId,
       snapshot: snap,
-      streamToken: l3.token,
-      l3StreamPath: l3.streamPath,
-      l3ArtworkPath: l3.artPath,
-      l3LyricsPath: l3.lyrPath,
+      streamToken: activeL3?.streamToken ?? '',
+      l3StreamPath: activeL3?.streamPath ?? '',
+      l3ArtworkPath: activeL3?.artworkPath ?? '',
+      l3LyricsPath: activeL3?.lyricsPath ?? '',
+      l3Tracks: l3Tracks,
     );
     final msg = ConnectMessage(
       type: ConnectMessageType.handoffRequest,
@@ -1133,9 +1289,12 @@ class ConnectController extends ChangeNotifier {
   }
 
   Future<void> handoffToActivePeer({PairedDeviceRecord? targetPeer}) async {
-    final peer = targetPeer ??
+    final peer =
+        targetPeer ??
         activeRemotePeer ??
-        (_server?.peers.isNotEmpty == true ? _server!.peers.first.record : null);
+        (_server?.peers.isNotEmpty == true
+            ? _server!.peers.first.record
+            : null);
     if (peer == null) {
       _statusMessage = 'No connected peer to hand off';
       _notify();
@@ -1151,15 +1310,19 @@ class ConnectController extends ChangeNotifier {
     final handoffId = _randomId('ho');
     handoffGuard.registerOutgoing(handoffId);
 
-    final l3 = await _prepareLocalL3Payload(app.track);
+    final l3Tracks = await _prepareQueueL3Tracks(app.queue);
+    final activeL3 = l3Tracks
+        .where((e) => e.queueIndex == snapshot.queueIndex)
+        .firstOrNull;
 
     final req = HandoffRequestPayload(
       handoffId: handoffId,
       snapshot: snapshot,
-      streamToken: l3.token,
-      l3StreamPath: l3.streamPath,
-      l3ArtworkPath: l3.artPath,
-      l3LyricsPath: l3.lyrPath,
+      streamToken: activeL3?.streamToken ?? '',
+      l3StreamPath: activeL3?.streamPath ?? '',
+      l3ArtworkPath: activeL3?.artworkPath ?? '',
+      l3LyricsPath: activeL3?.lyricsPath ?? '',
+      l3Tracks: l3Tracks,
     );
     final msg = ConnectMessage(
       type: ConnectMessageType.handoffRequest,
@@ -1190,9 +1353,7 @@ class ConnectController extends ChangeNotifier {
       _queueVersion++;
     }
     final t = app.track;
-    final trackRef = app.hasQueue && t.title.isNotEmpty
-        ? _toTrackRef(t)
-        : null;
+    final trackRef = app.hasQueue && t.title.isNotEmpty ? _toTrackRef(t) : null;
     final rev = _arbiter.nextLocalRevision();
     final snap = PlaybackSnapshot(
       originDeviceId: config.deviceId,
@@ -1216,7 +1377,7 @@ class ConnectController extends ChangeNotifier {
       queueTotal: app.queue.length,
       queue: includeQueue ? app.queue.map(_toTrackRef).toList() : null,
     );
-    _arbiter.recordLocal(snap);
+    _arbiter.recordLocalOutgoing(snap);
     return snap;
   }
 
@@ -1242,7 +1403,6 @@ class ConnectController extends ChangeNotifier {
     if (_disposed || _suppressLocalEmit) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (app.playing && !_wasLocalPlaying) {
-      _localPlaybackStartedAtMs = nowMs;
       if (_activeOutputPeerId != null) {
         _activeOutputPeerId = null;
         _syncInterpTimer();
@@ -1289,7 +1449,10 @@ class ConnectController extends ChangeNotifier {
       id: 'state-${snap.revision}',
       payload: {'snapshot': snap.toJson()},
     );
-    _server?.broadcast(msg);
+    _server?.broadcast(
+      msg,
+      excludeDeviceId: clientConnected ? activeRemotePeer?.deviceId : null,
+    );
     if (clientConnected) {
       _client?.send(msg);
     }
@@ -1368,10 +1531,16 @@ class ConnectController extends ChangeNotifier {
     }
     remoteSnapshot = snap;
     final peerId = fromPeer?.deviceId ?? connectedPeerId;
-    if (snap.playing && peerId != null && snap.originDeviceId != config.deviceId) {
+    if (snap.playing &&
+        peerId != null &&
+        snap.originDeviceId != config.deviceId) {
+      final trackId = snap.currentTrack?.trackId ?? '';
+      final newlyStarted =
+          !(_lastPeerPlaying[peerId] ?? false) ||
+          trackId != (_lastPeerTrackKey[peerId] ?? '');
       if (!app.playing) {
         _activeOutputPeerId = peerId;
-      } else if (snap.timestampMs > _localPlaybackStartedAtMs &&
+      } else if (newlyStarted &&
           !handoffGuard.shouldSuppressLocalPauseBroadcast()) {
         _suppressLocalEmit = true;
         _suppressRemoteIntercept = true;
@@ -1384,8 +1553,11 @@ class ConnectController extends ChangeNotifier {
         _wasLocalPlaying = false;
         _activeOutputPeerId = peerId;
       }
-    } else if (!snap.playing && app.playing) {
-      _activeOutputPeerId = null;
+      _lastPeerPlaying[peerId] = true;
+      _lastPeerTrackKey[peerId] = trackId;
+    } else if (peerId != null && snap.originDeviceId != config.deviceId) {
+      _lastPeerPlaying[peerId] = false;
+      if (app.playing) _activeOutputPeerId = null;
     }
     _syncInterpTimer();
     unawaited(_syncAndroidRemoteVolume());
@@ -1465,7 +1637,11 @@ class ConnectController extends ChangeNotifier {
         _applyRemoteCommand(msg, fromPeer: fromPeer);
       case ConnectMessageType.handoffRequest:
         final req = HandoffRequestPayload.fromJson(msg.payload);
-        await _executeIncomingHandoff(req, fromPeer: fromPeer, replyServer: replyServer);
+        await _executeIncomingHandoff(
+          req,
+          fromPeer: fromPeer,
+          replyServer: replyServer,
+        );
       case ConnectMessageType.handoffAck:
         final ack = HandoffAckPayload.fromJson(msg.payload);
         if (handoffGuard.consumeAccepted(ack.handoffId) && ack.accepted) {
@@ -1494,7 +1670,9 @@ class ConnectController extends ChangeNotifier {
   }
 
   void _applyRemoteCommand(ConnectMessage msg, {PairedDeviceRecord? fromPeer}) {
-    final action = ConnectCommandAction.fromWire(msg.payload['action'] as String?);
+    final action = ConnectCommandAction.fromWire(
+      msg.payload['action'] as String?,
+    );
     if (action == null) return;
     if (action == ConnectCommandAction.requestHandoff) {
       unawaited(handoffToActivePeer(targetPeer: fromPeer));
@@ -1530,7 +1708,9 @@ class ConnectController extends ChangeNotifier {
           final b = msg.payload['value'] as bool?;
           if (b == null || b != app.shuffle) app.toggleShuffle();
         case ConnectCommandAction.setRepeat:
-          final mode = ConnectRepeatMode.fromWire(msg.payload['value'] as String?);
+          final mode = ConnectRepeatMode.fromWire(
+            msg.payload['value'] as String?,
+          );
           app.setLoopMode(switch (mode) {
             ConnectRepeatMode.all => LoopMode.all,
             ConnectRepeatMode.one => LoopMode.one,
@@ -1596,78 +1776,118 @@ class ConnectController extends ChangeNotifier {
       if (resolvedTrack != null) usedTier = HandoffTier.l2;
     }
 
-    if (resolvedTrack == null &&
+    final l3ByIndex = <int, HandoffL3Track>{
+      for (final entry in req.l3Tracks) entry.queueIndex: entry,
+    };
+    final activeIdx = req.snapshot.queueIndex;
+    if (!l3ByIndex.containsKey(activeIdx) &&
         req.l3StreamPath.isNotEmpty &&
-        req.streamToken.isNotEmpty &&
-        fromPeer != null) {
+        req.streamToken.isNotEmpty) {
+      l3ByIndex[activeIdx] = HandoffL3Track(
+        queueIndex: activeIdx,
+        streamToken: req.streamToken,
+        streamPath: req.l3StreamPath,
+        artworkPath: req.l3ArtworkPath,
+        lyricsPath: req.l3LyricsPath,
+      );
+    }
+    final registeredL3Queue = <int, Track>{};
+    if (l3ByIndex.isNotEmpty && fromPeer != null) {
       final livePeer = discoveredPeers
           .where((p) => p.deviceId == fromPeer.deviceId)
           .firstOrNull;
-      final host = (_client?.activeHost.isNotEmpty == true &&
-              activeRemotePeer?.deviceId == fromPeer.deviceId)
-          ? _client!.activeHost
-          : (livePeer != null && livePeer.hosts.isNotEmpty
-                ? livePeer.hosts.first
-                : (fromPeer.hosts.isNotEmpty ? fromPeer.hosts.first : ''));
+      final candidateHosts =
+          <String>[
+                if (_client?.activeHost.isNotEmpty == true &&
+                    activeRemotePeer?.deviceId == fromPeer.deviceId)
+                  _client!.activeHost,
+                if (livePeer != null) ...livePeer.hosts,
+                ...fromPeer.hosts,
+              ]
+              .map((h) => h.trim().split('%').first)
+              .where((h) => h.isNotEmpty)
+              .toSet()
+              .toList();
       final port = (livePeer != null && livePeer.port > 0)
           ? livePeer.port
           : fromPeer.port;
+      final host = candidateHosts.isNotEmpty ? candidateHosts.first : '';
       if (host.isNotEmpty) {
-        final proxyUrl = await loopbackProxy.registerStream(
-          remoteHost: host,
-          remotePort: port,
-          remotePath: req.l3StreamPath,
-          fingerprintSha256: fromPeer.fingerprintSha256,
-          streamToken: req.streamToken,
-        );
-        final key = 'l3_${req.handoffId}';
-        _l3StreamUrls[key] = proxyUrl;
-
-        var coverPath = '';
-        if (req.l3ArtworkPath.isNotEmpty && _client != null) {
-          final artBytes = await _client!.fetchBytes(
-            host: host,
-            port: port,
-            path: req.l3ArtworkPath,
-            expectedFingerprintSha256: fromPeer.fingerprintSha256,
-            queryToken: req.streamToken,
+        await _cleanupL3Resources();
+        final incomingQueue = req.snapshot.queue;
+        for (final entry in l3ByIndex.entries) {
+          final idx = entry.key;
+          final l3Item = entry.value;
+          final qRef =
+              (incomingQueue != null && idx >= 0 && idx < incomingQueue.length)
+              ? incomingQueue[idx]
+              : (idx == activeIdx ? target : null);
+          if (qRef == null) continue;
+          final key = 'l3_${req.handoffId}_$idx';
+          final proxyUrl = await loopbackProxy.registerStream(
+            remoteHost: host,
+            remotePort: port,
+            remotePath: l3Item.streamPath,
+            fingerprintSha256: fromPeer.fingerprintSha256,
+            streamToken: l3Item.streamToken,
           );
-          if (artBytes != null && artBytes.isNotEmpty) {
-            final artFile = File(p.join(_connectDir.path, 'l3_cover_$key.jpg'));
-            await artFile.writeAsBytes(artBytes);
-            coverPath = artFile.path;
-          }
-        }
-        if (req.l3LyricsPath.isNotEmpty && _client != null) {
-          final lyrBytes = await _client!.fetchBytes(
-            host: host,
-            port: port,
-            path: req.l3LyricsPath,
-            expectedFingerprintSha256: fromPeer.fingerprintSha256,
-            queryToken: req.streamToken,
-          );
-          if (lyrBytes != null && lyrBytes.isNotEmpty) {
-            _l3Lyrics[key] = utf8.decode(lyrBytes, allowMalformed: true);
-          }
-        }
+          _l3StreamUrls[key] = proxyUrl;
 
-        resolvedTrack = Track(
-          title: target.title,
-          artist: target.artist,
-          album: target.album,
-          cover: coverPath,
-          seconds: (target.durationMs / 1000).round(),
-          ref: m.Track(
-            id: key,
-            name: target.title,
-            source: l3SourceId,
-            artists: [m.Artist(id: '', name: target.artist)],
-            album: m.Album(id: '', name: target.album, imageUrl: coverPath),
-            duration: target.durationMs,
-          ),
-        );
-        _isRemoteL3Playback = true;
-        usedTier = HandoffTier.l3;
+          var coverPath = '';
+          if (l3Item.artworkPath.isNotEmpty &&
+              _client != null &&
+              idx == activeIdx) {
+            final artBytes = await _client!.fetchBytes(
+              host: host,
+              port: port,
+              path: l3Item.artworkPath,
+              expectedFingerprintSha256: fromPeer.fingerprintSha256,
+              queryToken: l3Item.streamToken,
+            );
+            if (artBytes != null && artBytes.isNotEmpty) {
+              final artFile = File(
+                p.join(_connectDir.path, 'l3_cover_$key.jpg'),
+              );
+              await artFile.writeAsBytes(artBytes);
+              _l3TempCoverFiles.add(artFile.path);
+              coverPath = artFile.path;
+            }
+          }
+          if (l3Item.lyricsPath.isNotEmpty &&
+              _client != null &&
+              idx == activeIdx) {
+            final lyrBytes = await _client!.fetchBytes(
+              host: host,
+              port: port,
+              path: l3Item.lyricsPath,
+              expectedFingerprintSha256: fromPeer.fingerprintSha256,
+              queryToken: l3Item.streamToken,
+            );
+            if (lyrBytes != null && lyrBytes.isNotEmpty) {
+              _l3Lyrics[key] = utf8.decode(lyrBytes, allowMalformed: true);
+            }
+          }
+          registeredL3Queue[idx] = Track(
+            title: qRef.title,
+            artist: qRef.artist,
+            album: qRef.album,
+            cover: coverPath,
+            seconds: (qRef.durationMs / 1000).round(),
+            ref: m.Track(
+              id: key,
+              name: qRef.title,
+              source: l3SourceId,
+              artists: [m.Artist(id: '', name: qRef.artist)],
+              album: m.Album(id: '', name: qRef.album, imageUrl: coverPath),
+              duration: qRef.durationMs,
+            ),
+          );
+        }
+        if (resolvedTrack == null && registeredL3Queue.containsKey(activeIdx)) {
+          resolvedTrack = registeredL3Queue[activeIdx];
+          _isRemoteL3Playback = true;
+          usedTier = HandoffTier.l3;
+        }
       }
     }
 
@@ -1703,8 +1923,14 @@ class ConnectController extends ChangeNotifier {
     try {
       final incomingQueue = req.snapshot.queue;
       if (incomingQueue != null && incomingQueue.isNotEmpty) {
-        final queueTracks = incomingQueue.map(_buildTrackFromRef).toList();
-        final targetIdx = req.snapshot.queueIndex.clamp(0, queueTracks.length - 1);
+        final queueTracks = [
+          for (var i = 0; i < incomingQueue.length; i++)
+            registeredL3Queue[i] ?? _buildTrackFromRef(incomingQueue[i]),
+        ];
+        final targetIdx = req.snapshot.queueIndex.clamp(
+          0,
+          queueTracks.length - 1,
+        );
         queueTracks[targetIdx] = resolvedTrack;
         app.playList(
           queueTracks,
@@ -1721,7 +1947,10 @@ class ConnectController extends ChangeNotifier {
         ConnectRepeatMode.off => LoopMode.off,
       });
       final now = DateTime.now().millisecondsSinceEpoch;
-      final expectedMs = PeerStateArbiter.interpolatePositionMs(req.snapshot, now);
+      final expectedMs = PeerStateArbiter.interpolatePositionMs(
+        req.snapshot,
+        now,
+      );
       if (expectedMs > 500) {
         final targetSec = expectedMs / 1000.0;
         if (app.playbackDuration > 0) {
@@ -1734,7 +1963,6 @@ class ConnectController extends ChangeNotifier {
         app.pause();
       }
       _activeOutputPeerId = null;
-      _localPlaybackStartedAtMs = now;
       _wasLocalPlaying = req.snapshot.playing;
     } finally {
       _suppressRemoteIntercept = false;
@@ -1755,7 +1983,11 @@ class ConnectController extends ChangeNotifier {
       ),
     );
     emitLocalState(force: true);
-    diagnostics.add('I', 'handoff', 'Accepted ${usedTier.label} for ${target.title}');
+    diagnostics.add(
+      'I',
+      'handoff',
+      'Accepted ${usedTier.label} for ${target.title}',
+    );
     _notify();
   }
 
@@ -1786,7 +2018,9 @@ class ConnectController extends ChangeNotifier {
         _l1TrackCache.clear();
         for (final t in res.tracks) {
           final resolvedSource = t.source.isNotEmpty ? t.source : src.id;
-          _l1TrackCache['$resolvedSource:${t.id}'] = t.withSource(resolvedSource);
+          _l1TrackCache['$resolvedSource:${t.id}'] = t.withSource(
+            resolvedSource,
+          );
           candidates.add(
             ConnectTrackRef(
               sourceId: resolvedSource,
@@ -1801,7 +2035,8 @@ class ConnectController extends ChangeNotifier {
         }
         final best = TrackHandoffMatcher.pickBestL2Match(target, candidates);
         if (best != null) {
-          final hit = _l1TrackCache['${best.candidate.sourceId}:${best.candidate.trackId}'];
+          final hit =
+              _l1TrackCache['${best.candidate.sourceId}:${best.candidate.trackId}'];
           if (hit != null) return Track.of(hit);
         }
       } catch (e) {
@@ -1811,11 +2046,18 @@ class ConnectController extends ChangeNotifier {
     return null;
   }
 
+  static String _defaultDeviceName() => Platform.isAndroid
+      ? 'Android Phone'
+      : Platform.localHostname.isNotEmpty
+      ? Platform.localHostname
+      : 'Desktop Player';
+
   static String _randomId(String prefix) {
     final rng = Random.secure();
-    final suffix = List<int>.generate(6, (_) => rng.nextInt(16))
-        .map((n) => n.toRadixString(16))
-        .join();
+    final suffix = List<int>.generate(
+      6,
+      (_) => rng.nextInt(16),
+    ).map((n) => n.toRadixString(16)).join();
     return '$prefix-$suffix';
   }
 
@@ -1849,6 +2091,7 @@ class ConnectController extends ChangeNotifier {
     _discovery?.stop();
     unawaited(_client?.disconnect(suppressCallback: true));
     unawaited(_server?.stop());
+    unawaited(_cleanupL3Resources());
     unawaited(loopbackProxy.stop());
     super.dispose();
   }

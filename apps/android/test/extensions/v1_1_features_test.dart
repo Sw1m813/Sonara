@@ -13,7 +13,8 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 class _LyricsProvider extends Source {
   @override
-  m.SourceInfo get info => const m.SourceInfo(id: 'plugin.lrc', name: 'Lyrics Plus');
+  m.SourceInfo get info =>
+      const m.SourceInfo(id: 'plugin.lrc', name: 'Lyrics Plus');
 
   @override
   Set<String> get ops => const {Op.search, Op.lyrics};
@@ -44,31 +45,34 @@ class _LyricsProvider extends Source {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('Phase A: ConnectController interpolation timer is strictly on-demand', () async {
-    final app = AppState();
-    try {
-      await app.connect.init();
-      await app.connect.setPort(0);
-      await app.connect.startService();
-      expect(app.connect.isInterpTimerRunning, isFalse);
+  test(
+    'Phase A: ConnectController interpolation timer is strictly on-demand',
+    () async {
+      final app = AppState();
+      try {
+        await app.connect.init();
+        await app.connect.setPort(0);
+        await app.connect.startService();
+        expect(app.connect.isInterpTimerRunning, isFalse);
 
-      app.connect.attachProgressUi();
-      expect(app.connect.isInterpTimerRunning, isTrue);
+        app.connect.attachProgressUi();
+        expect(app.connect.isInterpTimerRunning, isTrue);
 
-      app.connect.setAppBackgrounded(true);
-      expect(app.connect.isInterpTimerRunning, isFalse);
-      expect(app.connect.isDiscoveryLowPower, isTrue);
+        app.connect.setAppBackgrounded(true);
+        expect(app.connect.isInterpTimerRunning, isFalse);
+        expect(app.connect.isDiscoveryLowPower, isTrue);
 
-      app.connect.setAppBackgrounded(false);
-      expect(app.connect.isInterpTimerRunning, isTrue);
+        app.connect.setAppBackgrounded(false);
+        expect(app.connect.isInterpTimerRunning, isTrue);
 
-      app.connect.detachProgressUi();
-      expect(app.connect.isInterpTimerRunning, isFalse);
-      await app.connect.stopService();
-    } finally {
-      app.dispose();
-    }
-  });
+        app.connect.detachProgressUi();
+        expect(app.connect.isInterpTimerRunning, isFalse);
+        await app.connect.stopService();
+      } finally {
+        app.dispose();
+      }
+    },
+  );
 
   test('Phase C: AudioStream expiresAt & expiresIn parsing and v3.2 followedArtists op', () {
     expect(PluginSource.knownOps.contains(Op.followedArtists), isTrue);
@@ -113,44 +117,49 @@ void main() {
     }
   });
 
-  test('Bonus: groupTracksByTopLevelFolder groups POSIX Android paths cleanly', () {
-    Track localTrack(String path, String title, {String cover = ''}) => Track(
-      title: title,
-      artist: 'Artist',
-      album: 'Album',
-      cover: cover,
-      seconds: 200,
-      ref: m.Track(
-        id: path,
-        name: title,
-        source: 'local',
-      ),
-    );
+  test(
+    'Bonus: groupTracksByTopLevelFolder groups POSIX Android paths cleanly',
+    () {
+      Track localTrack(String path, String title, {String cover = ''}) => Track(
+        title: title,
+        artist: 'Artist',
+        album: 'Album',
+        cover: cover,
+        seconds: 200,
+        ref: m.Track(id: path, name: title, source: 'local'),
+      );
 
-    final tracks = [
-      localTrack('/storage/emulated/0/Music/OST/Disc1/01.flac', 'Track 1', cover: 'c1'),
-      localTrack('/storage/emulated/0/Music/OST/Disc2/02.flac', 'Track 2'),
-      localTrack('/storage/emulated/0/Music/Pop/01.mp3', 'Pop Song'),
-      localTrack('/storage/emulated/0/Music/single.mp3', 'Single'),
-    ];
+      final tracks = [
+        localTrack(
+          '/storage/emulated/0/Music/OST/Disc1/01.flac',
+          'Track 1',
+          cover: 'c1',
+        ),
+        localTrack('/storage/emulated/0/Music/OST/Disc2/02.flac', 'Track 2'),
+        localTrack('/storage/emulated/0/Music/Pop/01.mp3', 'Pop Song'),
+        localTrack('/storage/emulated/0/Music/single.mp3', 'Single'),
+      ];
 
-    final groups = groupTracksByTopLevelFolder(
-      tracks,
-      const ['/storage/emulated/0/Music'],
-    );
-    expect(groups.map((g) => g.name).toList(), ['Music', 'OST', 'Pop']);
-    final ost = groups.firstWhere((g) => g.name == 'OST');
-    expect(ost.tracks.length, 2);
-    expect(ost.cover, 'c1');
-  });
+      final groups = groupTracksByTopLevelFolder(tracks, const [
+        '/storage/emulated/0/Music',
+      ]);
+      expect(groups.map((g) => g.name).toList(), ['Music', 'OST', 'Pop']);
+      final ost = groups.firstWhere((g) => g.name == 'OST');
+      expect(ost.tracks.length, 2);
+      expect(ost.cover, 'c1');
+    },
+  );
 
-  test('Bonus: compareReleaseTags handles stable and rc prerelease ordering', () {
-    expect(compareReleaseTags('v1.1.0', 'v1.1.0-rc.1'), greaterThan(0));
-    expect(compareReleaseTags('v1.1.0-rc.2', 'v1.1.0-rc.1'), greaterThan(0));
-    expect(compareReleaseTags('v1.1.0-rc.1', 'v1.0.0-rc.3'), greaterThan(0));
-    expect(compareReleaseTags('v1.1.0-rc.1', 'v1.1.0-rc.1'), 0);
-    expect(compareReleaseTags('v1.0.0-rc.3', 'v1.1.0-rc.1'), lessThan(0));
-  });
+  test(
+    'Bonus: compareReleaseTags handles stable and rc prerelease ordering',
+    () {
+      expect(compareReleaseTags('v1.1.0', 'v1.1.0-rc.1'), greaterThan(0));
+      expect(compareReleaseTags('v1.1.0-rc.2', 'v1.1.0-rc.1'), greaterThan(0));
+      expect(compareReleaseTags('v1.1.0-rc.1', 'v1.0.0-rc.3'), greaterThan(0));
+      expect(compareReleaseTags('v1.1.0-rc.1', 'v1.1.0-rc.1'), 0);
+      expect(compareReleaseTags('v1.0.0-rc.3', 'v1.1.0-rc.1'), lessThan(0));
+    },
+  );
 
   test('RC2: Android volume key only intercepts remote when peer is active output and local is paused', () async {
     final app = AppState();
@@ -248,7 +257,7 @@ void main() {
     try {
       expect(app.themeMode, 'dark');
       expect(app.isDark, isTrue);
-      expect(forkReleaseTag, 'v1.0.1');
+      expect(forkReleaseTag, 'v1.0.2');
     } finally {
       app.dispose();
     }
@@ -454,7 +463,10 @@ void main() {
       expect(app.playing, isFalse);
       expect(app.connect.remoteShuffle, isTrue);
       expect(app.connect.remoteQueueIndex, 0);
-      expect(app.connect.remoteTrack?.title, app.connect.remoteQueue.first.title);
+      expect(
+        app.connect.remoteTrack?.title,
+        app.connect.remoteQueue.first.title,
+      );
     } finally {
       app.dispose();
     }

@@ -2,6 +2,29 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.0.2] — 2026-12-24（修复 Theme 与 Connect 12 项高危 Bug 及关键中危体验问题）
+
+### 主题引擎修复（Theme）
+1. **路径穿越与内置 ID 覆盖防护**：`YpmThemeManifest.fromJson` 严格校验 `id` 格式（禁止 `..`、`/`、`\`、`:`）；`YpmThemePackageLoader` 将异常字段类型统一包装为 `ThemePackageException`；禁止导入覆盖内置主题 ID。
+2. **修复导出/再导入漏打包字体资源**：`ThemeController` 缓存当前激活包的字体字节，导出时完整拷贝并过滤缺失权重，保留 `dynamicPalette` 参数（`maxSaturation` / `enforceMinContrast`）。
+3. **解耦 `hasPackage` 与快捷外观覆盖 + 双配色模式自动切换**：未加载 `.ypmtheme` 时始终尊重浅色/深色/跟随系统与手机默认 `3.5 px` 歌词模糊；加载同时含 `dark`/`light` 双配色的主题包时随系统/用户设置切换；正在播放页背景色与圆角不再因无关快捷项突变。
+4. **修复封面动态取色不刷新**：双端 `main.dart` 订阅 `CoverColors.instance` 并在封面变更/取色完成后刷新 `accent` 与 `const` 子树。
+5. **修复 `applying.lock` 误清配置与并发竞态**：仅在用户触发保存/切换主题时写锁，隐藏/托盘启动时立即清锁；安全模式仅重置 `activeThemeId`；新增 `_applySerial` 防止并发乱序覆盖；包裹文件选择器异常并修复桌面歌词译文对齐/模糊及窄屏 `ExtSettingRow` 溢出。
+
+### 跨设备接力修复（Connect）
+1. **修复桌面端播放页队列 Tab 无限发包循环**：新增 `ensureRemoteQueueRequested()` 节流去重并在 `addPostFrameCallback` 中调用。
+2. **修复 Android 12+ 后台 `ForegroundServiceStartNotAllowedException` 崩溃**：`MainActivity.kt` 跟踪前后台状态，仅在前台且开启远程音量时启动前台服务并捕获异常；`MediaSession` 在远程音量接管时不停止服务。
+3. **消除 `LateInitializationError`**：`ConnectController` 构造时立即初始化 `config` 与 `_arbiter` 默认值。
+4. **多曲队列 L3 接力与歌词错配修复**：复用 `HandoffRequestPayload.l3Tracks` 批量注册最多 200 首本地队列曲目并在接收端完整解码；仅在准备当前已加载曲目时附带歌词；接力/断开/销毁时自动清理旧 L3 代理路由与临时封面。
+5. **修复跨设备时钟偏差强制暂停本机与 `recordLocalOutgoing` 快照覆盖**：改为基于对端播放状态/曲目变更判定接管；`recordLocalOutgoing` 不再覆盖更新的远端快照（保留 `acceptAuthoritative` 在对端重启时的重置语义，避免重启后对端修订号被误判陈旧）。
+6. **修复重连竞态、僵尸连接与断开/撤销漏洞**：`ConnectClient` 引入 `_connectGen` 与 `35s` 心跳超时；`ConnectServer` 新增 `disconnectPeer()`、关闭重复入站 socket、剥离 IPv6 `%zoneId`；新增 `/pair` 限流与 PIN 耗尽 30s 冷却。
+7. **远控语义对齐**：`seekTo`、`setVolume`、`toggleMute`、`setLoopMode` 在远控模式下统一转发至远端；`switchOutputToThisDevice()` 先发起拉取再清活跃状态；`emitLocalState()` 避免双发重复包。
+
+### 版本号
+- `1.0.2+11`（发行 Tag：`v1.0.2`），保持 `pluginApiVersion = '3.2.0'`。
+
+---
+
 ## [v1.0.1] — 2026-12-23（Windows 网页登录崩溃修复、Android 沉浸式歌词与双端生命周期帧阶段保护）
 
 ### 修复与改进（Fixed & Improved）

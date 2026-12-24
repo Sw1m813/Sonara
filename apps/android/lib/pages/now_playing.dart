@@ -130,7 +130,7 @@ class NowPlayingPage extends StatelessWidget {
       duration: const Duration(milliseconds: 1200),
       curve: Curves.easeInOut,
       builder: (context, pal) => ColoredBox(
-        color: activeTheme.isDefault
+        color: !activeTheme.hasPackage
             ? pal.deep
             : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
                   pal.deep),
@@ -224,9 +224,9 @@ class _Art extends StatelessWidget {
       right = -(artW * bleedRatio);
     }
     final top = centerY - artH / 2;
-    final radius = activeTheme.isDefault
-        ? (artH * (28.0 / 580.0)).clamp(20.0, 44.0)
-        : activeTheme.coverRadius.clamp(0.0, 48.0);
+    final radius = activeTheme.hasPackage || activeTheme.hasCoverRadiusOverride
+        ? activeTheme.coverRadius.clamp(0.0, 48.0)
+        : (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
 
     final Widget art = mv
         ? Tap(
@@ -834,9 +834,13 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
       builder: (context, box) {
         final maxW = math.min(760.0, box.maxWidth);
         final fontScale = mobileLayout ? 0.72 : 1.0;
-        final effBig = activeTheme.isDefault
-            ? widget.big
-            : (activeTheme.lyricsFontSize * fontScale).clamp(18.0, 56.0);
+        final useCustomFontSize =
+            activeTheme.hasPackage || activeTheme.hasLyricsFontSizeOverride;
+        final useCustomLineHeight =
+            activeTheme.hasPackage || activeTheme.hasLyricsLineHeightOverride;
+        final effBig = useCustomFontSize
+            ? (activeTheme.lyricsFontSize * fontScale).clamp(18.0, 56.0)
+            : widget.big;
         final spec = LyricsGeometrySpec(
           lines: ls,
           mode: mode,
@@ -844,21 +848,19 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           textScaler: MediaQuery.textScalerOf(context),
           locale: Localizations.maybeLocaleOf(context),
           big: effBig,
-          subBig: activeTheme.isDefault
-              ? widget.subBig
-              : (effBig * activeTheme.translationScale).clamp(12.0, 32.0),
-          lineHeight: activeTheme.isDefault
-              ? 1.1
-              : activeTheme.lyricsLineHeight,
-          fontFamily: activeTheme.isDefault
-              ? null
-              : activeTheme.lyricsFontFamily,
-          gap: activeTheme.isDefault
-              ? widget.gap
-              : (widget.gap * (activeTheme.lyricsLineHeight / 1.28)).clamp(
+          subBig: useCustomFontSize
+              ? (effBig * activeTheme.translationScale).clamp(12.0, 32.0)
+              : widget.subBig,
+          lineHeight: useCustomLineHeight ? activeTheme.lyricsLineHeight : 1.1,
+          fontFamily: activeTheme.hasPackage
+              ? activeTheme.lyricsFontFamily
+              : (activeTheme.lyricsFontFamily ?? activeTheme.uiFontFamily),
+          gap: useCustomLineHeight
+              ? (widget.gap * (activeTheme.lyricsLineHeight / 1.28)).clamp(
                   12.0,
                   56.0,
-                ),
+                )
+              : widget.gap,
         );
         final geometry = lyricsGeometryFor(spec);
         final activeRow = _scrolling ? -1 : playing;
@@ -1108,35 +1110,42 @@ class _LyricRow extends StatelessWidget {
           // Scale only the painting, not the layout: line breaks always match the current line
           final km = small + (1 - small) * k;
           final ks = subSmall + (1 - subSmall) * k;
-          final effAlign = activeTheme.isDefault
-              ? align
-              : activeTheme.lyricsAlign;
+          final effAlign =
+              activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
+              ? activeTheme.lyricsAlign
+              : align;
           final effOrigin = switch (effAlign) {
             TextAlign.center => Alignment.topCenter,
             TextAlign.right => Alignment.topRight,
             _ => origin,
           };
-          final lineHeight = activeTheme.isDefault
-              ? 1.15
-              : activeTheme.lyricsLineHeight;
-          final lyric = _crispScale(
-            scale: km,
-            alignment: effOrigin,
-            child: CjkText(
-              main,
-              textAlign: effAlign,
-              style: tsLyrics(
-                size,
-                w: w900,
-                f: F.wide,
-                c: white,
-                h: lineHeight,
+          final lineHeight =
+              activeTheme.hasPackage || activeTheme.hasLyricsLineHeightOverride
+              ? activeTheme.lyricsLineHeight
+              : 1.15;
+          final lyric = SizedBox(
+            width: double.infinity,
+            child: _crispScale(
+              scale: km,
+              alignment: effOrigin,
+              child: CjkText(
+                main,
+                textAlign: effAlign,
+                style: tsLyrics(
+                  size,
+                  w: w900,
+                  f: F.wide,
+                  c: white,
+                  h: lineHeight,
+                ),
               ),
             ),
           );
-          final maxBlur = activeTheme.isDefault
-              ? (mobileLayout ? 3.5 : 0.0)
-              : activeTheme.inactiveLyricsBlur;
+          final maxBlur =
+              activeTheme.hasPackage ||
+                  activeTheme.hasInactiveLyricsBlurOverride
+              ? activeTheme.inactiveLyricsBlur
+              : (mobileLayout ? 3.5 : 0.0);
           final blurSigma =
               !current &&
                   !browsing &&
@@ -1859,7 +1868,7 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
           duration: const Duration(milliseconds: 1200),
           curve: Curves.easeInOut,
           builder: (context, pal) => ColoredBox(
-            color: activeTheme.isDefault
+            color: !activeTheme.hasPackage
                 ? pal.deep
                 : (Color.lerp(
                         P.ground,
@@ -2092,9 +2101,10 @@ class _PhoneBigInfo extends StatelessWidget {
             math
                 .min(box.maxWidth - 80, math.max(120.0, box.maxHeight - 170))
                 .clamp(120.0, 300.0);
-        final radius = activeTheme.isDefault
-            ? art * 0.055
-            : activeTheme.coverRadius.clamp(0.0, 48.0);
+        final radius =
+            activeTheme.hasPackage || activeTheme.hasCoverRadiusOverride
+            ? activeTheme.coverRadius.clamp(0.0, 48.0)
+            : art * 0.055;
         return Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -2217,9 +2227,10 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
         ? line.trans
         : line.text;
     final secondary = mode == LyricMode.both && hasTrans ? line.trans : null;
-    final effAlign = activeTheme.isDefault
-        ? TextAlign.left
-        : activeTheme.lyricsAlign;
+    final effAlign =
+        activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
+        ? activeTheme.lyricsAlign
+        : TextAlign.left;
     final scaleAlign = switch (effAlign) {
       TextAlign.center => Alignment.center,
       TextAlign.right => Alignment.centerRight,
@@ -2269,9 +2280,10 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     final showSub =
         mode == LyricMode.both && lines.any((l) => l.trans.isNotEmpty);
     final rowH = showSub ? 40.0 : _rowHeight;
-    final effAlign = activeTheme.isDefault
-        ? TextAlign.left
-        : activeTheme.lyricsAlign;
+    final effAlign =
+        activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
+        ? activeTheme.lyricsAlign
+        : TextAlign.left;
     final slotAlign = switch (effAlign) {
       TextAlign.center => Alignment.center,
       TextAlign.right => Alignment.centerRight,
@@ -2696,7 +2708,7 @@ bool closeQueueSheet() {
 void showQueueSheet(BuildContext context) {
   final c = context.appRead.connect;
   if (c.isControllingRemote && c.remoteQueue.isEmpty) {
-    c.requestRemoteQueue();
+    c.ensureRemoteQueueRequested();
   }
   closeQueueSheet();
   _queueLease = AppModalLease()..acquire();

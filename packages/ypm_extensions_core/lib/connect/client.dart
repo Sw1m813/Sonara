@@ -67,7 +67,8 @@ class ConnectClient {
   PairedDeviceRecord? _target;
   String _activeHost = '';
   bool _manualDisconnect = false;
-  bool _connecting = false;
+  int _connectGen = 0;
+  int _lastPongAtMs = 0;
   int _reconnectAttempt = 0;
   Timer? _heartbeatTimer;
   Timer? _reconnectTimer;
@@ -102,7 +103,9 @@ class ConnectClient {
         connectionTimeout: const Duration(seconds: 3),
       );
       try {
-        final uri = Uri.parse('https://${formatUrlHost(host)}:$port/pair/request');
+        final uri = Uri.parse(
+          'https://${formatUrlHost(host)}:$port/pair/request',
+        );
         final req = await client.postUrl(uri);
         req.headers.set(
           HttpHeaders.contentTypeHeader,
@@ -119,7 +122,9 @@ class ConnectClient {
         final res = await req.close().timeout(const Duration(seconds: 4));
         final bodyStr = await utf8.decoder.bind(res).join();
         if (res.statusCode == HttpStatus.ok) return;
-        throw HttpException('PIN request rejected (${res.statusCode}): $bodyStr');
+        throw HttpException(
+          'PIN request rejected (${res.statusCode}): $bodyStr',
+        );
       } catch (e) {
         if (!isIpv6 && preferredIpv4Error == null) {
           preferredIpv4Error = e;
@@ -191,7 +196,8 @@ class ConnectClient {
           hosts: [host, ...filteredHosts.where((h) => h != host)],
           port: port,
           fingerprintSha256:
-              ((json['fingerprintSha256'] as String?) ?? expectedFingerprintSha256)
+              ((json['fingerprintSha256'] as String?) ??
+                      expectedFingerprintSha256)
                   .toLowerCase(),
           token: (json['token'] as String?) ?? '',
           pairedAtMs: DateTime.now().millisecondsSinceEpoch,
@@ -214,136 +220,169 @@ class ConnectClient {
   /// Connects to a paired remote peer over pinned `wss://` WebSocket.
   Future<void> connect(PairedDeviceRecord peer) async {
     await disconnect(suppressCallback: true);
+    final gen = ++_connectGen;
     _target = peer;
     _manualDisconnect = false;
     _reconnectAttempt = 0;
-    await _openOnce(peer);
+    await _openOnce(peer, gen);
   }
 
-  Future<void> _openOnce(PairedDeviceRecord peer) async {
-    if (_connecting || _manualDisconnect) return;
-    _connecting = true;
+  Future<void> _openOnce(PairedDeviceRecord peer, int gen) async {
+    if (_manualDisconnect || gen != _connectGen) return;
     Object? lastError;
-    try {
-      for (final host in peer.hosts) {
-        final httpClient = createPinnedHttpClient(peer.fingerprintSha256);
-        try {
-          final url = 'wss://${formatUrlHost(host)}:${peer.port}/ws';
-          final ws = await WebSocket.connect(
-            url,
-            headers: {
-              HttpHeaders.authorizationHeader: 'Bearer ${peer.token}',
-            },
-            customClient: httpClient,
-          ).timeout(const Duration(seconds: 6));
-          _socket = ws;
-          _activeHost = host;
-          _reconnectAttempt = 0;
-          diagnostics.add('I', 'client', 'Connected to ${peer.deviceName} ($host)');
-          onConnectionChanged?.call(true, peer);
-
-          ws.add(
-            ConnectMessage(
-              type: ConnectMessageType.hello,
-              id: nextId('hello'),
-              payload: {
-                'protocolVersion': ypmConnectProtocolVersion,
-                'capabilities': capabilities.map((c) => c.name).toList(),
-                'deviceId': deviceId,
-                'deviceName': deviceName,
-              },
-            ).encode(),
-          );
-          _startHeartbeat();
-
-          ws.listen(
-            (dynamic raw) async {
-              if (raw is! String) return;
-              final msg = ConnectMessage.tryDecode(raw);
-              if (msg == null) return;
-              if (msg.type == ConnectMessageType.helloAck) {
-                negotiated = negotiateSession(
-                  localVersion: ypmConnectProtocolVersion,
-                  localCapabilities: capabilities,
-                  remoteVersion:
-                      (msg.payload['protocolVersion'] as num?)?.toInt() ?? 1,
-                  remoteCapabilities:
-                      ((msg.payload['capabilities'] as List?) ?? const [])
-                          .whereType<String>(),
-                  peerDeviceId: peer.deviceId,
-                  peerDeviceName:
-                      (msg.payload['deviceName'] as String?) ?? peer.deviceName,
-                );
-              } else if (msg.type == ConnectMessageType.pong) {
-                final sent = (msg.payload['clientSentAtMs'] as num?)?.toInt() ?? 0;
-                if (sent > 0) {
-                  lastRttMs = PeerStateArbiter.estimateRttMs(
-                    sentAtMs: sent,
-                    receivedAtMs: DateTime.now().millisecondsSinceEpoch,
-                  );
-                  onRttUpdated?.call(lastRttMs);
-                }
-                return;
-              }
-              await onMessage?.call(msg);
-            },
-            onDone: () => _handleDrop(peer),
-            onError: (Object err) {
-              diagnostics.add('W', 'client', 'WS error: $err');
-              _handleDrop(peer);
-            },
-          );
-          return;
-        } catch (e) {
+    for (final host in peer.hosts) {
+      if (_manualDisconnect || gen != _connectGen) return;
+      final httpClient = createPinnedHttpClient(peer.fingerprintSha256);
+      try {
+        final url = 'wss://${formatUrlHost(host)}:${peer.port}/ws';
+        final ws = await WebSocket.connect(
+          url,
+          headers: {HttpHeaders.authorizationHeader: 'Bearer ${peer.token}'},
+          customClient: httpClient,
+        ).timeout(const Duration(seconds: 6));
+        if (_manualDisconnect || gen != _connectGen) {
+          await ws.close();
           httpClient.close(force: true);
-          lastError = e;
+          return;
         }
+        _socket = ws;
+        _activeHost = host;
+        _lastPongAtMs = DateTime.now().millisecondsSinceEpoch;
+        _reconnectAttempt = 0;
+        diagnostics.add(
+          'I',
+          'client',
+          'Connected to ${peer.deviceName} ($host)',
+        );
+        onConnectionChanged?.call(true, peer);
+
+        ws.add(
+          ConnectMessage(
+            type: ConnectMessageType.hello,
+            id: nextId('hello'),
+            payload: {
+              'protocolVersion': ypmConnectProtocolVersion,
+              'capabilities': capabilities.map((c) => c.name).toList(),
+              'deviceId': deviceId,
+              'deviceName': deviceName,
+            },
+          ).encode(),
+        );
+        _startHeartbeat(ws, peer);
+
+        ws.listen(
+          (dynamic raw) async {
+            if (!identical(_socket, ws)) return;
+            _lastPongAtMs = DateTime.now().millisecondsSinceEpoch;
+            if (raw is! String) return;
+            final msg = ConnectMessage.tryDecode(raw);
+            if (msg == null) return;
+            if (msg.type == ConnectMessageType.helloAck) {
+              negotiated = negotiateSession(
+                localVersion: ypmConnectProtocolVersion,
+                localCapabilities: capabilities,
+                remoteVersion:
+                    (msg.payload['protocolVersion'] as num?)?.toInt() ?? 1,
+                remoteCapabilities:
+                    ((msg.payload['capabilities'] as List?) ?? const [])
+                        .whereType<String>(),
+                peerDeviceId: peer.deviceId,
+                peerDeviceName:
+                    (msg.payload['deviceName'] as String?) ?? peer.deviceName,
+              );
+            } else if (msg.type == ConnectMessageType.pong) {
+              final sent =
+                  (msg.payload['clientSentAtMs'] as num?)?.toInt() ?? 0;
+              if (sent > 0) {
+                lastRttMs = PeerStateArbiter.estimateRttMs(
+                  sentAtMs: sent,
+                  receivedAtMs: DateTime.now().millisecondsSinceEpoch,
+                );
+                onRttUpdated?.call(lastRttMs);
+              }
+              return;
+            }
+            try {
+              await onMessage?.call(msg);
+            } catch (e) {
+              diagnostics.add('W', 'client', 'Message handler error: $e');
+            }
+          },
+          onDone: () => _handleDrop(peer, ws),
+          onError: (Object err) {
+            diagnostics.add('W', 'client', 'WS error: $err');
+            _handleDrop(peer, ws);
+          },
+        );
+        return;
+      } catch (e) {
+        httpClient.close(force: true);
+        lastError = e;
       }
-      diagnostics.add('W', 'client', 'Connect failed to ${peer.deviceName}: $lastError');
-      if (!_manualDisconnect) {
-        _scheduleReconnect(peer);
-      }
-      if (lastError != null && _reconnectAttempt == 0) {
-        throw lastError;
-      }
-    } finally {
-      _connecting = false;
+    }
+    if (_manualDisconnect || gen != _connectGen) return;
+    diagnostics.add(
+      'W',
+      'client',
+      'Connect failed to ${peer.deviceName}: $lastError',
+    );
+    _scheduleReconnect(peer, gen);
+    if (lastError != null && _reconnectAttempt == 1) {
+      throw lastError;
     }
   }
 
-  void _handleDrop(PairedDeviceRecord peer) {
+  void _handleDrop(PairedDeviceRecord peer, WebSocket ws) {
+    if (!identical(_socket, ws)) return;
     _stopHeartbeat();
-    final wasConnected = _socket != null;
     _socket = null;
-    if (wasConnected) {
-      onConnectionChanged?.call(false, peer);
-    }
+    onConnectionChanged?.call(false, peer);
     if (!_manualDisconnect) {
-      _scheduleReconnect(peer);
+      _scheduleReconnect(peer, _connectGen);
     }
   }
 
-  void _scheduleReconnect(PairedDeviceRecord peer) {
+  void _scheduleReconnect(PairedDeviceRecord peer, int gen) {
     _reconnectTimer?.cancel();
     const delays = [1, 2, 4, 8, 15];
-    final sec = delays[_reconnectAttempt < delays.length ? _reconnectAttempt : delays.length - 1];
+    final sec =
+        delays[_reconnectAttempt < delays.length
+            ? _reconnectAttempt
+            : delays.length - 1];
     _reconnectAttempt++;
-    diagnostics.add('I', 'client', 'Reconnecting to ${peer.deviceName} in ${sec}s');
+    diagnostics.add(
+      'I',
+      'client',
+      'Reconnecting to ${peer.deviceName} in ${sec}s',
+    );
     _reconnectTimer = Timer(Duration(seconds: sec), () {
-      if (!_manualDisconnect && _target != null) {
-        _openOnce(_target!);
+      if (!_manualDisconnect && gen == _connectGen && _target != null) {
+        unawaited(_openOnce(_target!, gen).catchError((_) {}));
       }
     });
   }
 
-  void _startHeartbeat() {
+  void _startHeartbeat(WebSocket ws, PairedDeviceRecord peer) {
     _stopHeartbeat();
+    _lastPongAtMs = DateTime.now().millisecondsSinceEpoch;
     _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!identical(_socket, ws)) return;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - _lastPongAtMs > 35000) {
+        diagnostics.add(
+          'W',
+          'client',
+          'Heartbeat timeout for ${peer.deviceName}',
+        );
+        unawaited(ws.close().catchError((_) {}));
+        _handleDrop(peer, ws);
+        return;
+      }
       send(
         ConnectMessage(
           type: ConnectMessageType.ping,
           id: nextId('ping'),
-          payload: {'sentAtMs': DateTime.now().millisecondsSinceEpoch},
+          payload: {'sentAtMs': now},
         ),
       );
     });
@@ -412,7 +451,8 @@ class ConnectClient {
     required int port,
     String? expectedFingerprintSha256,
   }) async {
-    final client = expectedFingerprintSha256 != null &&
+    final client =
+        expectedFingerprintSha256 != null &&
             expectedFingerprintSha256.length == 64
         ? createPinnedHttpClient(expectedFingerprintSha256)
         : HttpClient();
@@ -430,6 +470,7 @@ class ConnectClient {
   }
 
   Future<void> disconnect({bool suppressCallback = false}) async {
+    _connectGen++;
     _manualDisconnect = true;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -548,6 +589,8 @@ class LoopbackTlsProxy {
       client.close(force: true);
     }
   }
+
+  void clearRoutes() => _routes.clear();
 
   Future<void> stop() async {
     _routes.clear();

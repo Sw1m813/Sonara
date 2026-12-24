@@ -24,16 +24,14 @@ enum ThemeListDensity {
   compact,
   comfortable;
 
-  static ThemeListDensity fromWire(String? raw) =>
-      raw == 'compact' ? ThemeListDensity.compact : ThemeListDensity.comfortable;
+  static ThemeListDensity fromWire(String? raw) => raw == 'compact'
+      ? ThemeListDensity.compact
+      : ThemeListDensity.comfortable;
 }
 
 /// Multi-weight font declaration inside `theme.json`.
 class ThemeFontConfig {
-  const ThemeFontConfig({
-    required this.family,
-    this.weights = const {},
-  });
+  const ThemeFontConfig({required this.family, this.weights = const {}});
 
   final String family;
 
@@ -43,9 +41,7 @@ class ThemeFontConfig {
 
   Map<String, Object?> toJson() => {
     'family': family,
-    'weights': {
-      for (final e in weights.entries) e.key.toString(): e.value,
-    },
+    'weights': {for (final e in weights.entries) e.key.toString(): e.value},
   };
 
   factory ThemeFontConfig.fromJson(Map<String, Object?> json) {
@@ -60,7 +56,8 @@ class ThemeFontConfig {
           weights[w] = src;
         }
       }
-    } else if (json['source'] is String && (json['source'] as String).isNotEmpty) {
+    } else if (json['source'] is String &&
+        (json['source'] as String).isNotEmpty) {
       weights[400] = (json['source'] as String).trim();
     }
     return ThemeFontConfig(family: family, weights: weights);
@@ -157,8 +154,14 @@ class ThemePaletteTokens {
       textSecondary: textSecondary,
       textFaint: textFaint,
       accent: accent,
-      radiusMd: ((json['radiusMd'] as num?)?.toDouble() ?? 12.0).clamp(0.0, 32.0),
-      glassBlur: ((json['glassBlur'] as num?)?.toDouble() ?? 16.0).clamp(0.0, 24.0),
+      radiusMd: ((json['radiusMd'] as num?)?.toDouble() ?? 12.0).clamp(
+        0.0,
+        32.0,
+      ),
+      glassBlur: ((json['glassBlur'] as num?)?.toDouble() ?? 16.0).clamp(
+        0.0,
+        24.0,
+      ),
       glassOpacity: ((json['glassOpacity'] as num?)?.toDouble() ?? 0.72).clamp(
         0.15,
         1.0,
@@ -197,36 +200,31 @@ class NowPlayingThemeConfig {
     'paletteMixStrength': paletteMixStrength,
   };
 
-  factory NowPlayingThemeConfig.fromJson(Map<String, Object?> json) =>
-      NowPlayingThemeConfig(
-        lyricsAlign: ThemeLyricsAlign.fromWire(json['lyricsAlign'] as String?),
-        lyricsFontSize: ((json['lyricsFontSize'] as num?)?.toDouble() ?? 40.0)
-            .clamp(18.0, 56.0),
-        lyricsLineHeight:
-            ((json['lyricsLineHeight'] as num?)?.toDouble() ?? 1.28).clamp(
-              1.1,
-              2.4,
-            ),
-        translationScale:
-            ((json['translationScale'] as num?)?.toDouble() ?? 0.45).clamp(
-              0.4,
-              1.0,
-            ),
-        inactiveLyricsBlur:
-            ((json['inactiveLyricsBlur'] as num?)?.toDouble() ?? 0.0).clamp(
-              0.0,
-              4.0,
-            ),
-        coverRadius: ((json['coverRadius'] as num?)?.toDouble() ?? 24.0).clamp(
+  factory NowPlayingThemeConfig.fromJson(
+    Map<String, Object?> json,
+  ) => NowPlayingThemeConfig(
+    lyricsAlign: ThemeLyricsAlign.fromWire(json['lyricsAlign'] as String?),
+    lyricsFontSize: ((json['lyricsFontSize'] as num?)?.toDouble() ?? 40.0)
+        .clamp(18.0, 56.0),
+    lyricsLineHeight: ((json['lyricsLineHeight'] as num?)?.toDouble() ?? 1.28)
+        .clamp(1.1, 2.4),
+    translationScale: ((json['translationScale'] as num?)?.toDouble() ?? 0.45)
+        .clamp(0.4, 1.0),
+    inactiveLyricsBlur:
+        ((json['inactiveLyricsBlur'] as num?)?.toDouble() ?? 0.0).clamp(
           0.0,
-          48.0,
+          4.0,
         ),
-        paletteMixStrength:
-            ((json['paletteMixStrength'] as num?)?.toDouble() ?? 0.55).clamp(
-              0.0,
-              1.0,
-            ),
-      );
+    coverRadius: ((json['coverRadius'] as num?)?.toDouble() ?? 24.0).clamp(
+      0.0,
+      48.0,
+    ),
+    paletteMixStrength:
+        ((json['paletteMixStrength'] as num?)?.toDouble() ?? 0.55).clamp(
+          0.0,
+          1.0,
+        ),
+  );
 }
 
 /// P1 layout density and navigation visibility tokens.
@@ -368,7 +366,13 @@ class YpmThemeManifest {
     final name = ((json['name'] as String?) ?? '').trim();
     final version = ((json['version'] as String?) ?? '1.0.0').trim();
     if (id.isEmpty || name.isEmpty) {
-      throw const FormatException('Theme manifest requires non-empty id and name');
+      throw const FormatException(
+        'Theme manifest requires non-empty id and name',
+      );
+    }
+    if (id.contains('..') ||
+        !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$').hasMatch(id)) {
+      throw FormatException('Invalid theme id: $id');
     }
     final fontsRaw = json['fonts'];
     ThemeFontConfig? uiFont;

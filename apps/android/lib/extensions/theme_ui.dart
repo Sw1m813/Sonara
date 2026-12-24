@@ -546,12 +546,12 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                         label: s.inactiveLyricsBlurLabel,
                         value:
                             prefs.inactiveLyricsBlurOverride ??
-                            (activeTheme.isDefault && !_isDesktop
+                            (!activeTheme.hasPackage && !_isDesktop
                                 ? 3.5
                                 : activeTheme.inactiveLyricsBlur),
                         spec: ExtConfig.inactiveLyricsBlur,
                         valueText:
-                            '${(prefs.inactiveLyricsBlurOverride ?? (activeTheme.isDefault && !_isDesktop ? 3.5 : activeTheme.inactiveLyricsBlur)).toStringAsFixed(1)} px',
+                            '${(prefs.inactiveLyricsBlurOverride ?? (!activeTheme.hasPackage && !_isDesktop ? 3.5 : activeTheme.inactiveLyricsBlur)).toStringAsFixed(1)} px',
                         onChanged: (v) => controller.updatePrefs(
                           prefs.copyWith(inactiveLyricsBlurOverride: v),
                         ),

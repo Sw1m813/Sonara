@@ -20,7 +20,7 @@ import 'state.dart';
 import 'system.dart';
 
 const _repo = 'Sw1m813/Sonara';
-const forkReleaseTag = 'v1.0.1';
+const forkReleaseTag = 'v1.0.2';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
 
 /// Compares two semantic release tags (supports `v` prefix and `-rc.N` / `-beta.N` prereleases).
@@ -202,10 +202,7 @@ class Updater extends ChangeNotifier {
         if (item is! Map || item['draft'] == true) continue;
         final tag = '${item['tag_name'] ?? ''}';
         if (tag.isEmpty) continue;
-        return (
-          tag,
-          '${item['html_url'] ?? releasesPage}',
-        );
+        return (tag, '${item['html_url'] ?? releasesPage}');
       }
       return null;
     } finally {

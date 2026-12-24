@@ -74,10 +74,16 @@ class Palette {
 class ActiveThemeStyle {
   const ActiveThemeStyle({
     this.isDefault = true,
+    this.hasPackage = false,
+    this.hasBothThemeModes = false,
     this.isLight = false,
     this.themeId = '',
     this.customPalette,
+    this.customDarkPalette,
+    this.customLightPalette,
     this.customAccent,
+    this.customDarkAccent,
+    this.customLightAccent,
     this.userAccentColor,
     this.preferUserSwatch = false,
     this.backgroundImagePath,
@@ -99,13 +105,24 @@ class ActiveThemeStyle {
     this.showSidebar = true,
     this.reducedBlurMode = false,
     this.dynamicPaletteEnabled = false,
+    this.hasLyricsAlignOverride = false,
+    this.hasLyricsFontSizeOverride = false,
+    this.hasLyricsLineHeightOverride = false,
+    this.hasInactiveLyricsBlurOverride = false,
+    this.hasCoverRadiusOverride = false,
   });
 
   final bool isDefault;
+  final bool hasPackage;
+  final bool hasBothThemeModes;
   final bool isLight;
   final String themeId;
   final Palette? customPalette;
+  final Palette? customDarkPalette;
+  final Palette? customLightPalette;
   final Color? customAccent;
+  final Color? customDarkAccent;
+  final Color? customLightAccent;
   final Color? userAccentColor;
   final bool preferUserSwatch;
   final String? backgroundImagePath;
@@ -127,6 +144,11 @@ class ActiveThemeStyle {
   final bool showSidebar;
   final bool reducedBlurMode;
   final bool dynamicPaletteEnabled;
+  final bool hasLyricsAlignOverride;
+  final bool hasLyricsFontSizeOverride;
+  final bool hasLyricsLineHeightOverride;
+  final bool hasInactiveLyricsBlurOverride;
+  final bool hasCoverRadiusOverride;
 
   bool get hasBackgroundImage =>
       backgroundImagePath != null && backgroundImagePath!.isNotEmpty;
@@ -193,7 +215,12 @@ Color glass(Color solid) {
       ? a
       : (a * activeTheme.glassOpacity).clamp(0.12, 1.0);
   double ch(int i) => (gs[i] + (ts[i] - gs[i]) / a).clamp(0.0, 1.0);
-  return Color.from(alpha: effectiveAlpha, red: ch(0), green: ch(1), blue: ch(2));
+  return Color.from(
+    alpha: effectiveAlpha,
+    red: ch(0),
+    green: ch(1),
+    blue: ch(2),
+  );
 }
 
 Color wa(double a) => Color.fromRGBO(255, 255, 255, a);
@@ -276,8 +303,8 @@ TextStyle tsLyrics(
     fontFamily: activeTheme.lyricsFontFamily?.isNotEmpty == true
         ? activeTheme.lyricsFontFamily
         : (activeTheme.uiFontFamily?.isNotEmpty == true
-            ? activeTheme.uiFontFamily
-            : _families[f]),
+              ? activeTheme.uiFontFamily
+              : _families[f]),
     fontFamilyFallback: _fallback,
     fontSize: size,
     fontWeight: w,

@@ -34,7 +34,9 @@ class PeerStateArbiter {
 
   /// Allocates the next monotonic revision for a local mutation.
   int nextLocalRevision() {
-    final base = _current == null ? _localRevision : _max(_localRevision, _current!.revision);
+    final base = _current == null
+        ? _localRevision
+        : _max(_localRevision, _current!.revision);
     _localRevision = base + 1;
     return _localRevision;
   }
@@ -45,6 +47,19 @@ class PeerStateArbiter {
       _localRevision = snapshot.revision;
     }
     _current = snapshot;
+  }
+
+  /// Records a local read-only snapshot (e.g. `queueRequest` reply) without
+  /// overwriting a newer remote peer snapshot.
+  void recordLocalOutgoing(PlaybackSnapshot snapshot) {
+    if (snapshot.revision > _localRevision) {
+      _localRevision = snapshot.revision;
+    }
+    if (_current == null ||
+        _current!.originDeviceId == localDeviceId ||
+        snapshot.revision >= _current!.revision) {
+      _current = snapshot;
+    }
   }
 
   /// Accepts an authoritative initial snapshot from a peer (e.g. `helloAck`),
@@ -80,7 +95,8 @@ class PeerStateArbiter {
 
   /// Smoothly interpolates playback position locally without high-frequency packets.
   static int interpolatePositionMs(PlaybackSnapshot snapshot, int nowMs) {
-    if (!snapshot.playing) return snapshot.positionMs.clamp(0, _maxPos(snapshot));
+    if (!snapshot.playing)
+      return snapshot.positionMs.clamp(0, _maxPos(snapshot));
     final elapsed = nowMs - snapshot.positionCapturedAtMs;
     final raw = snapshot.positionMs + (elapsed > 0 ? elapsed : 0);
     return raw.clamp(0, _maxPos(snapshot));
@@ -130,7 +146,11 @@ class HandoffGuard {
 
   /// Marks an outgoing handoff as accepted and suppresses outgoing pause
   /// broadcasts briefly so pausing the origin device stays local.
-  bool consumeAccepted(String handoffId, {int nowMs = 0, int suppressMs = 1500}) {
+  bool consumeAccepted(
+    String handoffId, {
+    int nowMs = 0,
+    int suppressMs = 1500,
+  }) {
     final now = nowMs == 0 ? DateTime.now().millisecondsSinceEpoch : nowMs;
     _prune(now);
     final removed = _pending.remove(handoffId) != null;

@@ -100,6 +100,8 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
   late int _swatch = state.swatch;
   late int _themeRev = state.themeRevision;
   late String _lang = state.lang;
+  late int _accentArgb = accent.toARGB32();
+  late String _coverKey = state.track.cover;
   late final _keys = ShortcutHandler(state);
   late final _globalKeys = GlobalShortcutService(state);
   late final _media = MediaSession(state);
@@ -151,6 +153,7 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     state.addListener(_onState);
     state.themeEngine.addListener(_onThemeChanged);
+    CoverColors.instance.addListener(_onCoverColorsChanged);
     _keys.attach();
     _globalKeys.attach();
     _media.attach();
@@ -202,15 +205,43 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     _markTreeNeedsBuild();
   }
 
+  void _onCoverColorsChanged() {
+    if (!mounted || !activeTheme.dynamicPaletteEnabled) return;
+    state.applyTheme();
+    final nextAccent = accent.toARGB32();
+    if (nextAccent != _accentArgb) {
+      _accentArgb = nextAccent;
+      _markTreeNeedsBuild();
+    }
+  }
+
   void _onState() {
     final swatchChanged = state.swatch != _swatch;
     final themeChanged = state.themeRevision != _themeRev;
     final langChanged = state.lang != _lang;
-    if (!swatchChanged && !themeChanged && !langChanged) return;
+    final coverChanged = state.track.cover != _coverKey;
+    var accentChanged = false;
+    if (coverChanged && activeTheme.dynamicPaletteEnabled) {
+      _coverKey = state.track.cover;
+      state.applyTheme();
+      final nextAccent = accent.toARGB32();
+      if (nextAccent != _accentArgb) {
+        _accentArgb = nextAccent;
+        accentChanged = true;
+      }
+    } else if (coverChanged) {
+      _coverKey = state.track.cover;
+    }
+    if (!swatchChanged && !themeChanged && !langChanged && !accentChanged) {
+      return;
+    }
     _swatch = state.swatch;
     _themeRev = state.themeRevision;
     _lang = state.lang;
-    if (swatchChanged || themeChanged) state.applyTheme();
+    if (swatchChanged || themeChanged) {
+      state.applyTheme();
+      _accentArgb = accent.toARGB32();
+    }
     if (langChanged) setState(() {});
     _markTreeNeedsBuild();
   }
@@ -220,6 +251,7 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     state.removeListener(_onState);
     state.themeEngine.removeListener(_onThemeChanged);
+    CoverColors.instance.removeListener(_onCoverColorsChanged);
     _keys.detach();
     _globalKeys.detach();
     _media.detach();

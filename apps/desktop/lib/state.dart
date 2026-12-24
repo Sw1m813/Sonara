@@ -4,7 +4,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, MethodChannel;
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -2317,9 +2318,7 @@ class AppState extends ChangeNotifier {
           });
           if (stale()) return;
           final items =
-              (field == null
-                      ? v
-                      : (v is List ? v : (v as Map?)?[field]))
+              (field == null ? v : (v is List ? v : (v as Map?)?[field]))
                   as List? ??
               const [];
           all.addAll(items);
@@ -3123,7 +3122,9 @@ class AppState extends ChangeNotifier {
     final allowed = permission == 'state'
         ? policy.allowPlayerState
         : policy.allowPlayerLyrics;
-    if (pluginSafeMode || !plugin.manifest.player.contains(permission) || !allowed) {
+    if (pluginSafeMode ||
+        !plugin.manifest.player.contains(permission) ||
+        !allowed) {
       throw StateError('missing player permission "$permission"');
     }
     return permission == 'state'
@@ -3522,7 +3523,9 @@ class AppState extends ChangeNotifier {
     final playbackErr = reason != 'truncated' && playing;
     if (!expired && !prematureTrunc && !playbackErr) return false;
     _retriedStreamTrackKey = t.key;
-    debugPrint('stream-recovery: retrying ${t.title} at ${position.toStringAsFixed(1)}s ($reason)');
+    debugPrint(
+      'stream-recovery: retrying ${t.title} at ${position.toStringAsFixed(1)}s ($reason)',
+    );
     _loadedKey = null;
     _engineKey = null;
     _engineStream = null;
@@ -3948,7 +3951,9 @@ class AppState extends ChangeNotifier {
       return;
     }
     playing = true;
-    if (_engineOnTrack && _isCurrentStreamExpired() && _retriedStreamTrackKey != track.key) {
+    if (_engineOnTrack &&
+        _isCurrentStreamExpired() &&
+        _retriedStreamTrackKey != track.key) {
       _retriedStreamTrackKey = track.key;
       _loadedKey = null;
       _engineKey = null;
@@ -3997,6 +4002,10 @@ class AppState extends ChangeNotifier {
   void seek(double frac) => seekTo(frac.clamp(0.0, 1.0) * playbackDuration);
 
   void seekTo(double seconds) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteSeek(seconds);
+      return;
+    }
     _scrubbing = false;
     final total = playbackDuration;
     if (total <= 0) return;
@@ -4872,6 +4881,10 @@ class AppState extends ChangeNotifier {
   }
 
   void setLoopMode(LoopMode mode) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteSetRepeatMode(mode);
+      return;
+    }
     if (repeatMode == mode) return;
     repeatMode = mode;
     _playerStructureChanged();
@@ -5012,6 +5025,10 @@ class AppState extends ChangeNotifier {
   }
 
   void setVolume(double v) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteSetVolume(v);
+      return;
+    }
     volume = v.clamp(0.0, 1.0);
     muted = volume == 0;
     _engine?.setVolume(effectiveVolume);
@@ -5029,6 +5046,10 @@ class AppState extends ChangeNotifier {
   }
 
   void toggleMute() {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteToggleMute();
+      return;
+    }
     muted = !muted;
     _engine?.setVolume(effectiveVolume);
     _saveVolumeSoon();
@@ -5199,8 +5220,7 @@ class AppState extends ChangeNotifier {
 
   List<Source> get lyricsCapablePlugins => sources.all
       .where(
-        (s) =>
-            s.id != 'local' && (s.can(Op.lookupLyrics) || s.can(Op.lyrics)),
+        (s) => s.id != 'local' && (s.can(Op.lookupLyrics) || s.can(Op.lyrics)),
       )
       .toList();
 
@@ -5537,11 +5557,14 @@ class AppState extends ChangeNotifier {
   bool get isDark => activeTheme.isDefault ? true : !activeTheme.isLight;
 
   void applyTheme() {
+    final pkgPalette = isDark
+        ? (activeTheme.customDarkPalette ?? activeTheme.customPalette)
+        : (activeTheme.customLightPalette ?? activeTheme.customPalette);
     final basePalette =
-        activeTheme.customPalette ??
-        (isDark ? Palette.darkPalette : Palette.lightPalette);
+        pkgPalette ?? (isDark ? Palette.darkPalette : Palette.lightPalette);
     P = basePalette;
-    final coverSeed = activeTheme.dynamicPaletteEnabled && track.cover.isNotEmpty
+    final coverSeed =
+        activeTheme.dynamicPaletteEnabled && track.cover.isNotEmpty
         ? CoverColors.instance.peek(track.cover)?.dominant
         : null;
     final dynamicAcc = themeEngine.resolveDynamicAccent(
@@ -5549,13 +5572,16 @@ class AppState extends ChangeNotifier {
       dark: P.dark,
       bg: P.ground,
     );
+    final pkgAccent = isDark
+        ? (activeTheme.customDarkAccent ?? activeTheme.customAccent)
+        : (activeTheme.customLightAccent ?? activeTheme.customAccent);
     final swatchColor = (isDark ? swatchesDark : swatchesLight)[swatch];
     accent =
         dynamicAcc ??
         activeTheme.userAccentColor ??
         (activeTheme.preferUserSwatch
             ? swatchColor
-            : (activeTheme.customAccent ?? swatchColor));
+            : (pkgAccent ?? swatchColor));
   }
 
   void update(void Function() f) {

@@ -263,7 +263,9 @@ class MainActivity : FlutterActivity() {
                     val enabled = args?.get("enabled") as? Boolean ?: false
                     val volume = (args?.get("volume") as? Number)?.toInt() ?: 50
                     val maxVolume = (args?.get("maxVolume") as? Number)?.toInt() ?: 100
-                    ensureService()
+                    if (enabled && isActivityForeground) {
+                        ensureService()
+                    }
                     PlaybackService.setRemoteVolumeMode(enabled, volume, maxVolume)
                     result.success(null)
                 }
@@ -404,10 +406,14 @@ class MainActivity : FlutterActivity() {
 
     private fun ensureService() {
         val intent = Intent(this, PlaybackService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (_: Exception) {
+            // Android 12+ may disallow starting a foreground service while backgrounded.
         }
     }
 
@@ -445,12 +451,20 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    private var isActivityForeground = false
+
     /** Answers a pending [requestAllFiles] once the user comes back from the system screen. */
     override fun onResume() {
         super.onResume()
+        isActivityForeground = true
         val pendingResult = pendingAllFiles ?: return
         pendingAllFiles = null
         pendingResult.success(allFilesGranted())
+    }
+
+    override fun onPause() {
+        isActivityForeground = false
+        super.onPause()
     }
 
     /**
