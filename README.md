@@ -25,17 +25,17 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 
 ## 简体中文
 
-> **最新正式版**：[`v1.0.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0)（Sonara 首个正式版，解耦应用版本与 `pluginApiVersion = '3.2.0'`、补齐插件 API v3.2 关键接口、修复搜索重选同曲与进度条取消拖动）。  
+> **最新正式版**：[`ClickMe`](https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0)（Sonara 首个正式版，解耦应用版本与 `pluginApiVersion = '3.2.0'`、补齐插件 API v3.2 关键接口、修复搜索重选同曲与进度条取消拖动）。  
 > **AI 开发指南 / 主题与插件 Skill**：[`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
 
 ### 下载与安装
 
-前往 [GitHub Releases (`v1.0.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0) 下载：
+前往 [GitHub Releases (`ClickMe`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0) 下载：
 
-- **Windows (x64)**：`Sonara-1.0.0-windows-x64-setup.exe`
+- **Windows (x64)**：`Sonara-windows-x64-setup.exe`
   - 自动检测旧版安装并原地升级，保留设置、已配对 Connect 设备与主题。
   - 自动配置并卸载清理 Windows 防火墙入站规则（`profile=any`：TCP `37421`、UDP `37422`、UDP `5353`）。
-- **Android (arm64-v8a)**：`Sonara-1.0.0-android-arm64.apk`
+- **Android (arm64-v8a)**：`Sonara-android-arm64.apk`
   - 应用标识为 `com.sw1m813.sonara`，可与原版 JMusic 并存安装。
 - 建议下载后对照附件 `SHA256SUMS.txt` 校验文件完整性。
 - *注：macOS 与 Linux 构建暂不随 `v1.0.0` 发布。*
