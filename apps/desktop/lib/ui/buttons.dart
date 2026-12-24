@@ -34,14 +34,27 @@ enum BtnKind { primary, secondary, danger }
 }) {
   final darkSurface = onCover ? !onLightCover : P.dark;
   if (kind == BtnKind.danger) {
+    final d = P.danger;
     return (
-      bg: const Color(0xFFE5484D),
-      hover: const Color(0xFFEC5D62),
-      press: const Color(0xFFCE3F44),
+      bg: d,
+      hover: Color.lerp(d, white, 0.14) ?? d,
+      press: Color.lerp(d, black, 0.12) ?? d,
       fg: white,
     );
   }
   if (kind == BtnKind.primary) {
+    if (!activeTheme.isDefault &&
+        P.buttonPrimaryBg != null &&
+        P.buttonPrimaryFg != null &&
+        !onCover) {
+      final pbg = P.buttonPrimaryBg!;
+      return (
+        bg: pbg,
+        hover: Color.lerp(pbg, darkSurface ? white : black, 0.1) ?? pbg,
+        press: Color.lerp(pbg, darkSurface ? black : white, 0.12) ?? pbg,
+        fg: P.buttonPrimaryFg!,
+      );
+    }
     if (darkSurface) {
       return (
         bg: const Color(0xFFF7F7F8),
@@ -116,11 +129,11 @@ class Btn extends StatelessWidget {
         pressed: p && active,
         down: 0.95,
         child: AnimatedContainer(
-          duration: fast,
+          duration: themeDuration(fast),
           height: size.height,
           padding: EdgeInsets.symmetric(horizontal: size.padH),
           decoration: squircle(
-            size.height / 2,
+            resolveRadius(size.height / 2, isButton: true),
             color: active ? (p ? c.press : (h ? c.hover : c.bg)) : c.bg,
           ),
           child: Row(

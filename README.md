@@ -10,11 +10,12 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 >上游插件链接/Plugin Link [yesplaymusic-plugin](https://github.com/topics/yesplaymusic-plugin)
 
 <p align="center">
-  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0">Releases (v1.0.0)</a> · <a href="./skills/sonara-theme-and-plugin/SKILL.md">Theme & Plugin Skill</a> · <a href="./CHANGELOG.md">Changelog</a>
+  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/tag/v1.1.0">Releases (v1.1.0)</a> · <a href="./skills/sonara-theme-and-plugin/SKILL.md">Theme & Plugin Skill</a> · <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
-  <img alt="Release: v1.0.0" src="https://img.shields.io/badge/release-v1.0.0-brightgreen.svg" />
+  <img alt="Release: v1.1.0" src="https://img.shields.io/badge/release-v1.1.0-brightgreen.svg" />
+  <img alt="Theme Schema: v3" src="https://img.shields.io/badge/theme--schema-v3-ff7a59.svg" />
   <img alt="Plugin API: 3.2.0" src="https://img.shields.io/badge/plugin--api-3.2.0-8A2BE2.svg" />
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" />
   <img alt="Flutter 3.50.1" src="https://img.shields.io/badge/Flutter-3.50.1-02569B.svg?logo=flutter&logoColor=white" />
@@ -25,20 +26,20 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 
 ## 简体中文
 
-> **最新正式版**：[`ClickMe`](https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0)（Sonara 首个正式版，解耦应用版本与 `pluginApiVersion = '3.2.0'`、补齐插件 API v3.2 关键接口、修复搜索重选同曲与进度条取消拖动）。  
-> **AI 开发指南 / 主题与插件 Skill**：[`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
+> **最新正式版**：[`v1.1.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.1.0)（全域 Theme Engine v3 深度自定义、4 套内置示范主题、重构后的统一主题与插件 Skill）。  
+> **AI 开发指南 / 统一主题与插件 Skill**：[`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
 
 ### 下载与安装
 
-前往 [GitHub Releases (`ClickMe`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0) 下载：
+前往 [GitHub Releases (`v1.1.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.1.0) 下载：
 
-- **Windows (x64)**：`Sonara-windows-x64-setup.exe`
+- **Windows (x64)**：`Sonara-1.1.0-windows-x64-setup.exe`
   - 自动检测旧版安装并原地升级，保留设置、已配对 Connect 设备与主题。
   - 自动配置并卸载清理 Windows 防火墙入站规则（`profile=any`：TCP `37421`、UDP `37422`、UDP `5353`）。
-- **Android (arm64-v8a)**：`Sonara-android-arm64.apk`
+- **Android (arm64-v8a)**：`Sonara-1.1.0-android-arm64.apk`
   - 应用标识为 `com.sw1m813.sonara`，可与原版 JMusic 并存安装。
-- 建议下载后对照附件 `SHA256SUMS.txt` 校验文件完整性。
-- *注：macOS 与 Linux 构建暂不随 `v1.0.0` 发布。*
+- 建议下载后对照附件 `SHA256SUMS-v1.1.0.txt` 校验文件完整性。
+- *注：macOS 与 Linux 构建暂不随 `v1.1.0` 发布。*
 
 ### 核心特性
 
@@ -47,12 +48,13 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
   - 6 位 PIN 码一次性配对，双向记住设备并自动刷新 DHCP IP。
   - 自签 RSA-2048 TLS（`wss://` + `https://`）+ SHA-256 指纹钉扎 + Bearer Token 鉴权。
   - L1 同音源直调 / L2 跨源匹配 / L3 本地无损 HTTP `Range 206` 串流，支持 Android 物理音量键遥控对端音量。
-- **`.ypmtheme` 外观与主题引擎**
-  - 声明式 `.ypmtheme`（ZIP）包格式（Schema v2），后台安全解包校验（防路径穿越、Zip Bomb 限制、WCAG 对比度警告）。
-  - 独立 **UI 字体** 与 **歌词字体** 多字重动态加载，内置 **Minimal Glass** 与 **Warm Paper** 两套示范主题。
-  - 支持封面动态取色、毛玻璃模糊/透明度、圆角、歌词对齐/字号/行距/非当前行模糊与崩溃安全模式（`YPM_SAFE_THEME=1`）。
+- **`.ypmtheme` 全域外观与主题引擎（Schema v3）**
+  - 声明式 `.ypmtheme`（ZIP）包格式（Schema v3，向后兼容 v1/v2），支持内嵌 **字体**（`.ttf`/`.otf`）、**暗/亮双壁纸与预览图**（`.png`/`.jpg`/`.webp`）、**渐变与模拟颗粒背景**、以及 **60+ 图标覆写**（`.png`/`.svg`，含 SVG 安全校验）。
+  - 全局接管语义色、表面不透明度、边框宽度与阴影强度、圆角轮廓（超椭圆/圆角/锐利/胶囊）、排版缩放/字距/字重偏移与动效曲线速度。
+  - 支持桌面侧边栏形态（标准/悬浮/紧凑/隐藏）、迷你播放条（悬浮/贴底/紧凑）、手机底栏（贴底/悬浮胶囊）以及 4 套播放页布局（经典/居中/黑胶旋转/全幅沉浸）、3 种进度条与歌词高亮（标准/柔光/主题色）。
+  - 内置 4 套风格鲜明的 v3 示范主题：**Minimal Glass**、**Warm Paper**、**Vinyl Noir**、**Editorial Sharp**（双暗/亮模式）。
 - **QuickJS 插件生态 & API `3.2.0` 兼容**
-  - 应用版本（`1.0.0+9`）与插件 API 级别（`pluginApiVersion = '3.2.0'`）彻底解耦，正常兼容声明 `minAppVersion: "3.2.0"` 的上游插件。
+  - 应用版本（`1.1.0+12`）与插件 API 级别（`pluginApiVersion = '3.2.0'`）彻底解耦，正常兼容声明 `minAppVersion: "3.2.0"` 的上游插件。
   - 已实现 `playEnded`、`lookupLyrics`（支持 `text` / `lrc` / `elrc` / `ttml` / `yrc` / `qrc` 及旧版 `{lrc}`/`{lines}`）、`host.player.play()` / `host.player.pause()`、`AudioStream.expiresAt` 自动续期与 `images` 分级字段回退。
   - 内置静态权限风险审计（`PluginPermissionAudit`）、单插件运行时权限开关与一键「插件安全模式」。
 - **移动端与桌面端体验**
@@ -63,8 +65,11 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 
 请直接阅读本仓库内置的 Agent / 开发者 Skill 文档：
 
-- **[Sonara 主题与插件开发 Skill (`skills/sonara-theme-and-plugin/SKILL.md`)](./skills/sonara-theme-and-plugin/SKILL.md)**  
-  涵盖 `.ypmtheme` Schema v2 字段表与打包规范、QuickJS `plugin.json` 权限模型、Plugin API `3.2.0` 新接口说明（`lookupLyrics`、`playEnded`、`host.player.play/pause`）及已知差异与调试清单。
+- **[Sonara 统一主题与插件开发 Skill (`skills/sonara-theme-and-plugin/SKILL.md`)](./skills/sonara-theme-and-plugin/SKILL.md)**  
+  同目录包含：
+  - [`references/theme-v3-schema.md`](./skills/sonara-theme-and-plugin/references/theme-v3-schema.md)（Schema v3 全量字段表、60+ 图标名清单与安全限制）
+  - [`references/plugin-api-3.2.md`](./skills/sonara-theme-and-plugin/references/plugin-api-3.2.md)（Plugin API `3.2.0` 与权限/扩展接口完整说明）
+  - [`templates/`](./skills/sonara-theme-and-plugin/templates/)（`theme-v3` 与 `plugin-3.2` 最小起手模板）
 - 上游插件完整参考：[apps/desktop/docs/plugins.md](./apps/desktop/docs/plugins.md)
 
 ### 仓库结构
@@ -108,24 +113,24 @@ flutter build apk --release --target-platform android-arm64
 
 ## English
 
-> **Latest Release**: [`v1.0.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0) — first stable release of Sonara, decoupling app version from `pluginApiVersion = '3.2.0'`, adding key v3.2 plugin APIs, and fixing search reselect & scrubber cancel bugs.  
+> **Latest Release**: [`v1.1.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.1.0) — full-app Theme Engine v3 customization, 4 built-in v3 themes, and unified Theme & Plugin Skill.  
 > **Theme & Plugin Development Skill**: [`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
 
 ### Download & Install
 
-Get builds from [GitHub Releases (`v1.0.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0):
+Get builds from [GitHub Releases (`v1.1.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.1.0):
 
-- **Windows (x64)**: `Sonara-1.0.0-windows-x64-setup.exe` (smart in-place upgrade, automatic `profile=any` firewall rules)
-- **Android (arm64-v8a)**: `Sonara-1.0.0-android-arm64.apk` (`com.sw1m813.sonara`, installs alongside upstream JMusic)
-- Verify downloads against the attached `SHA256SUMS.txt`.
-- *Note: macOS and Linux builds are not included in `v1.0.0`.*
+- **Windows (x64)**: `Sonara-1.1.0-windows-x64-setup.exe` (smart in-place upgrade, automatic `profile=any` firewall rules)
+- **Android (arm64-v8a)**: `Sonara-1.1.0-android-arm64.apk` (`com.sw1m813.sonara`, installs alongside upstream JMusic)
+- Verify downloads against the attached `SHA256SUMS-v1.1.0.txt`.
+- *Note: macOS and Linux builds are not included in `v1.1.0`.*
 
 ### Highlights
 
 - **Cross-Device Connect**: Zero-config LAN discovery (UDP `37422` + mDNS `5353`), 6-digit PIN pairing, pinned RSA-2048 TLS (`wss://` + `https://`), L1/L2/L3 handoff & lossless HTTP `Range 206` streaming, and Android hardware volume-key control.
-- **`.ypmtheme` Theme Engine (Schema v2)**: Safe ZIP package validation (traversal/size limits, WCAG contrast warnings), separate multi-weight UI & lyrics fonts, dynamic cover accents, blur/glass controls, built-in **Minimal Glass** & **Warm Paper** themes, and crash safe mode (`YPM_SAFE_THEME=1`).
+- **`.ypmtheme` Theme Engine v3 (Full-App Customization)**: Schema v3 (backward-compatible with v1/v2) covering semantic colors, surface opacity/borders/shadows, contour shapes (`squircle`/`rounded`/`sharp`/`pill`), bundled dark/light wallpapers, gradients & analog grain, 60+ PNG/SVG icon overrides (with SVG safety validation), typography scaling, motion curves/speed, shell chrome (`rail`/`floating`/`compact`/`hidden` sidebar, `floating`/`docked`/`compact` mini player, `docked`/`floating` mobile nav), and 4 Now Playing layouts (`classic`/`centered`/`vinyl`/`immersive`). Includes 4 built-in themes: **Minimal Glass**, **Warm Paper**, **Vinyl Noir**, and **Editorial Sharp**.
 - **QuickJS Plugins & API `3.2.0` Compatibility**:
-  - `appVersion` (`1.0.0+9`) is decoupled from `pluginApiVersion` (`3.2.0`), so plugins declaring `minAppVersion: "3.2.0"` load cleanly on both desktop and Android.
+  - `appVersion` (`1.1.0+12`) is decoupled from `pluginApiVersion` (`3.2.0`), so plugins declaring `minAppVersion: "3.2.0"` load cleanly on both desktop and Android.
   - Supports `playEnded`, `lookupLyrics` (`text` / `lrc` / `elrc` / `ttml` / `yrc` / `qrc` and legacy `{lrc}`/`{lines}`), `host.player.play()` / `host.player.pause()`, `AudioStream.expiresAt`, and desktop `images` fallback.
   - Includes static risk auditing (`PluginPermissionAudit`), per-plugin runtime permission toggles, and one-click Plugin Safe Mode.
 - **Refined Playback UX**: Immersive phone lyrics (customizable alignment, size, line height, progressive inactive-line blur, and synced translation preview), local top-level folder playback, Windows single-instance tray wake, and auto-start.
@@ -135,7 +140,7 @@ Get builds from [GitHub Releases (`v1.0.0`)](https://github.com/Sw1m813/Sonara/r
 Jump straight into the bundled developer/agent skill guide:
 
 - **[Sonara Theme & Plugin Development Skill (`skills/sonara-theme-and-plugin/SKILL.md`)](./skills/sonara-theme-and-plugin/SKILL.md)**  
-  Covers `.ypmtheme` Schema v2 tokens & packaging limits, QuickJS `plugin.json` permissions, Plugin API `3.2.0` endpoints (`lookupLyrics`, `playEnded`, `host.player.play/pause`), known gaps, and testing checklists.
+  Unified directory containing [`references/theme-v3-schema.md`](./skills/sonara-theme-and-plugin/references/theme-v3-schema.md), [`references/plugin-api-3.2.md`](./skills/sonara-theme-and-plugin/references/plugin-api-3.2.md), and [`templates/`](./skills/sonara-theme-and-plugin/templates/).
 - Upstream plugin guide: [apps/desktop/docs/plugins.md](./apps/desktop/docs/plugins.md)
 
 ### Build Locally

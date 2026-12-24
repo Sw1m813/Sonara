@@ -146,6 +146,48 @@ class ExtConfig {
     defaultValue: 0.55,
     step: 0.05,
   );
+  static const RangeSpec surfaceOpacity = RangeSpec(
+    min: 0.2,
+    max: 1.0,
+    defaultValue: 1.0,
+    step: 0.05,
+  );
+  static const RangeSpec radiusScale = RangeSpec(
+    min: 0.0,
+    max: 2.0,
+    defaultValue: 1.0,
+    step: 0.1,
+  );
+  static const RangeSpec borderWidth = RangeSpec(
+    min: 0.0,
+    max: 3.0,
+    defaultValue: 0.0,
+    step: 0.5,
+  );
+  static const RangeSpec fontScale = RangeSpec(
+    min: 0.85,
+    max: 1.25,
+    defaultValue: 1.0,
+    step: 0.05,
+  );
+  static const RangeSpec motionSpeed = RangeSpec(
+    min: 0.0,
+    max: 2.0,
+    defaultValue: 1.0,
+    step: 0.25,
+  );
+  static const RangeSpec noiseOpacity = RangeSpec(
+    min: 0.0,
+    max: 0.25,
+    defaultValue: 0.0,
+    step: 0.02,
+  );
+  static const RangeSpec sidebarWidth = RangeSpec(
+    min: 56.0,
+    max: 108.0,
+    defaultValue: 72.0,
+    step: 4.0,
+  );
 
   // Accepted local asset extensions
   static const List<String> backgroundImageExtensions = [

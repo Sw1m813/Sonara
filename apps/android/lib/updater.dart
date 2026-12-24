@@ -21,7 +21,7 @@ import 'state.dart';
 import 'system.dart';
 
 const _repo = 'Sw1m813/Sonara';
-const forkReleaseTag = 'v1.0.2';
+const forkReleaseTag = 'v1.1.0';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
 const _androidWindowChannel = MethodChannel('yesplaymusic/window');
 

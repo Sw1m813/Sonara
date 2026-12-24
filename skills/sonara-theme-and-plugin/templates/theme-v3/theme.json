@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 3,
+  "id": "com.example.my-sonara-theme",
+  "name": "My Sonara Theme",
+  "version": "1.0.0",
+  "type": "theme",
+  "author": "Your Name",
+  "description": "Full-app Schema v3 starter theme with dual dark/light palettes.",
+  "fonts": {
+    "ui": {
+      "family": "MyUIFont",
+      "weights": {}
+    },
+    "lyrics": {
+      "family": "MyLyricsFont",
+      "weights": {}
+    }
+  },
+  "tokens": {
+    "dark": {
+      "background": "#FF0B0C10",
+      "surface": "#FF14161D",
+      "raised": "#FF1E212B",
+      "hover": "#FF282C38",
+      "line": "#1AFFFFFF",
+      "textPrimary": "#FFF5F7FA",
+      "textSecondary": "#FFA3AABB",
+      "textFaint": "#FF757D90",
+      "accent": "#FF7C9CFF",
+      "accentSecondary": "#FF5CE1E6",
+      "floating": "#FF14161D",
+      "thumb": "#FFF5F7FA",
+      "tip": "#FF282C38",
+      "heart": "#FFFF5C7A",
+      "danger": "#FFE5484D",
+      "warning": "#FFF6C453",
+      "success": "#FF22C55E",
+      "radiusMd": 14,
+      "glassBlur": 18,
+      "glassOpacity": 0.72,
+      "surfaceOpacity": 0.88,
+      "borderWidth": 0.5,
+      "borderColor": "#22FFFFFF",
+      "shadowStrength": 1.0
+    },
+    "light": {
+      "background": "#FFF7F8FA",
+      "surface": "#FFECEEF3",
+      "raised": "#FFE0E3EB",
+      "hover": "#FFD3D8E3",
+      "line": "#180E1118",
+      "textPrimary": "#FF0E1118",
+      "textSecondary": "#FF4E5566",
+      "textFaint": "#FF747C8F",
+      "accent": "#FF3B5BDB",
+      "accentSecondary": "#FF0CA678",
+      "floating": "#FFFFFFFF",
+      "thumb": "#FFFFFFFF",
+      "tip": "#FF1E222E",
+      "heart": "#FFE03131",
+      "danger": "#FFE03131",
+      "warning": "#FFD97706",
+      "success": "#FF15803D",
+      "radiusMd": 14,
+      "glassBlur": 14,
+      "glassOpacity": 0.85,
+      "surfaceOpacity": 0.94,
+      "borderWidth": 0.5,
+      "borderColor": "#1A0E1118",
+      "shadowStrength": 0.7
+    }
+  },
+  "shape": {
+    "style": "squircle",
+    "radiusScale": 1.0
+  },
+  "background": {
+    "gradientColors": ["#FF090B12", "#FF14192B", "#FF0B0E17"],
+    "lightGradientColors": ["#FFF9FAFC", "#FFEDF1F8", "#FFE6ECF5"],
+    "gradientAngleDeg": 135,
+    "blur": 0,
+    "dim": 0.25,
+    "noiseOpacity": 0.02
+  },
+  "typography": {
+    "fontScale": 1.0,
+    "letterSpacingOffset": 0.0,
+    "weightOffset": 0
+  },
+  "icons": {
+    "tintMode": "tint",
+    "scale": 1.0,
+    "overrides": {}
+  },
+  "motion": {
+    "speedScale": 1.0,
+    "curve": "spring"
+  },
+  "nowPlaying": {
+    "layoutStyle": "immersive",
+    "scrubberStyle": "pill",
+    "lyricHighlight": "glow",
+    "lyricsAlign": "left",
+    "lyricsFontSize": 40,
+    "lyricsLineHeight": 1.32,
+    "translationScale": 0.46,
+    "inactiveLyricsBlur": 1.8,
+    "coverRadius": 20,
+    "paletteMixStrength": 0.48
+  },
+  "layout": {
+    "trackListDensity": "comfortable",
+    "showSidebar": true,
+    "sidebarStyle": "floating",
+    "sidebarWidth": 72,
+    "miniPlayerStyle": "floating",
+    "mobileNavStyle": "floating",
+    "contentPaddingScale": 1.0
+  },
+  "dynamicPalette": {
+    "enabled": true,
+    "maxSaturation": 0.55,
+    "enforceMinContrast": 4.5
+  }
+}

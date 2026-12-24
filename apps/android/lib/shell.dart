@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'data.dart';
 import 'l10n/l10n.dart';
@@ -395,7 +396,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               Positioned.fill(child: NowPlayingHost(controller: _npController)),
               const Positioned.fill(child: PluginDialogLayer()),
               const Positioned.fill(child: SignInPromptLayer()),
-              Positioned.fill(child: ConnectPinPromptOverlay(connect: app.connect)),
+              Positioned.fill(
+                child: ConnectPinPromptOverlay(connect: app.connect),
+              ),
               Positioned(
                 left: 0,
                 right: 0,
@@ -1502,7 +1505,8 @@ class _LyricSegState extends State<_LyricSeg> {
           final prog = app.progress;
           final duration = app.playbackDuration;
           return Scrubber(
-            onChanged: app.scrub, onCancel: app.cancelScrub,
+            onChanged: app.scrub,
+            onCancel: app.cancelScrub,
             onCommit: app.seek,
             builder: (_, at, dragging) {
               final lyricIdx = app.lyricIndex;
@@ -1981,21 +1985,38 @@ class _MobileNavBarState extends State<MobileNavBar>
     }
     // The icon only turns light once the pill has arrived under it
     final landed = !_c.isAnimating;
+    final isNavFloating =
+        activeTheme.mobileNavStyle == ThemeMobileNavStyle.floating;
     final useBlur =
         !activeTheme.isDefault &&
         !activeTheme.reducedBlurMode &&
         !appRenderPaused &&
         activeTheme.glassBlur > 0.1;
     final barBg = useBlur
-        ? P.ground.withValues(alpha: activeTheme.glassOpacity.clamp(0.72, 1.0))
+        ? P.ground.withValues(alpha: activeTheme.glassOpacity.clamp(0.68, 1.0))
         : P.ground;
     final navBody = Container(
-      height: MobileNavBar.height + widget.bottomInset,
-      padding: EdgeInsets.only(bottom: widget.bottomInset),
-      decoration: BoxDecoration(
-        color: barBg,
-        border: Border(top: BorderSide(color: P.line)),
-      ),
+      height: isNavFloating
+          ? MobileNavBar.height
+          : MobileNavBar.height + widget.bottomInset,
+      padding: isNavFloating
+          ? EdgeInsets.zero
+          : EdgeInsets.only(bottom: widget.bottomInset),
+      decoration: isNavFloating
+          ? squircle(
+              24,
+              color: useBlur
+                  ? P.floating.withValues(
+                      alpha: activeTheme.glassOpacity.clamp(0.68, 1.0),
+                    )
+                  : P.floating,
+              side: BorderSide(color: P.border ?? P.line),
+              shadows: [_segShadow(P.dark)],
+            )
+          : BoxDecoration(
+              color: barBg,
+              border: Border(top: BorderSide(color: P.border ?? P.line)),
+            ),
       child: LayoutBuilder(
         builder: (context, c) {
           final slot = c.maxWidth / tabs.length;
@@ -2039,16 +2060,36 @@ class _MobileNavBarState extends State<MobileNavBar>
         },
       ),
     );
-    if (!useBlur) return navBody;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(
-          sigmaX: activeTheme.glassBlur,
-          sigmaY: activeTheme.glassBlur,
-        ),
-        child: navBody,
-      ),
-    );
+    Widget wrapped = navBody;
+    if (useBlur) {
+      wrapped = isNavFloating
+          ? ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(resolveRadius(24)),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(
+                  sigmaX: activeTheme.glassBlur,
+                  sigmaY: activeTheme.glassBlur,
+                ),
+                child: navBody,
+              ),
+            )
+          : ClipRect(
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(
+                  sigmaX: activeTheme.glassBlur,
+                  sigmaY: activeTheme.glassBlur,
+                ),
+                child: navBody,
+              ),
+            );
+    }
+    if (isNavFloating) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(14, 0, 14, widget.bottomInset + 8),
+        child: wrapped,
+      );
+    }
+    return wrapped;
   }
 
   Widget _tab(
@@ -2155,6 +2196,12 @@ class MobileMiniPlayer extends StatelessWidget {
             !activeTheme.reducedBlurMode &&
             !appRenderPaused &&
             activeTheme.glassBlur > 0.1;
+        final isMiniFloating =
+            activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.floating &&
+            !activeTheme.isDefault;
+        final isMiniCompact =
+            activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.compact;
+        final barH = isMiniCompact ? 52.0 : height;
         final barBg = useBlur
             ? P.floating.withValues(
                 alpha: activeTheme.glassOpacity.clamp(0.72, 1.0),
@@ -2162,13 +2209,20 @@ class MobileMiniPlayer extends StatelessWidget {
             : P.floating;
         final coverR = activeTheme.isDefault
             ? 12.0
-            : (activeTheme.radiusMd * 0.85).clamp(4.0, 16.0);
+            : resolveRadius(activeTheme.radiusMd * 0.85, isButton: false);
         final bar = Container(
-          height: height,
-          decoration: BoxDecoration(
-            color: barBg,
-            border: Border(top: BorderSide(color: P.line)),
-          ),
+          height: barH,
+          decoration: isMiniFloating
+              ? squircle(
+                  18,
+                  color: barBg,
+                  side: BorderSide(color: P.border ?? P.line),
+                  shadows: [_segShadow(P.dark)],
+                )
+              : BoxDecoration(
+                  color: barBg,
+                  border: Border(top: BorderSide(color: P.border ?? P.line)),
+                ),
           child: Stack(
             children: [
               // Played part of the current song, as a thin line along the top edge
@@ -2182,7 +2236,9 @@ class MobileMiniPlayer extends StatelessWidget {
                       ? LayoutBuilder(
                           builder: (context, box) => Stack(
                             children: [
-                              Positioned.fill(child: ColoredBox(color: P.hover)),
+                              Positioned.fill(
+                                child: ColoredBox(color: P.hover),
+                              ),
                               Positioned(
                                 left: 0,
                                 top: 0,
@@ -2306,16 +2362,36 @@ class MobileMiniPlayer extends StatelessWidget {
             ],
           ),
         );
-        if (!useBlur) return bar;
-        return ClipRect(
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(
-              sigmaX: activeTheme.glassBlur,
-              sigmaY: activeTheme.glassBlur,
-            ),
-            child: bar,
-          ),
-        );
+        Widget out = bar;
+        if (useBlur) {
+          out = isMiniFloating
+              ? ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(resolveRadius(18)),
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(
+                      sigmaX: activeTheme.glassBlur,
+                      sigmaY: activeTheme.glassBlur,
+                    ),
+                    child: bar,
+                  ),
+                )
+              : ClipRect(
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(
+                      sigmaX: activeTheme.glassBlur,
+                      sigmaY: activeTheme.glassBlur,
+                    ),
+                    child: bar,
+                  ),
+                );
+        }
+        if (isMiniFloating) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: out,
+          );
+        }
+        return out;
       },
     );
   }

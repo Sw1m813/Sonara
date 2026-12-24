@@ -3,8 +3,8 @@
 
 import 'theme_color_math.dart';
 
-/// Current declarative `.ypmtheme` schema version.
-const int ypmThemeSchemaVersion = 2;
+/// Current declarative `.ypmtheme` schema version (backward-compatible with v1 and v2).
+const int ypmThemeSchemaVersion = 3;
 
 /// Lyrics horizontal alignment supported by `theme_engine`.
 enum ThemeLyricsAlign {
@@ -27,6 +27,124 @@ enum ThemeListDensity {
   static ThemeListDensity fromWire(String? raw) => raw == 'compact'
       ? ThemeListDensity.compact
       : ThemeListDensity.comfortable;
+}
+
+/// Global corner contour style applied across cards, buttons, covers, and dialogs.
+enum ThemeShapeStyle {
+  squircle,
+  rounded,
+  sharp,
+  pill;
+
+  static ThemeShapeStyle fromWire(String? raw) => switch (raw) {
+    'rounded' => ThemeShapeStyle.rounded,
+    'sharp' => ThemeShapeStyle.sharp,
+    'pill' => ThemeShapeStyle.pill,
+    _ => ThemeShapeStyle.squircle,
+  };
+}
+
+/// Whether custom icon overrides inherit dynamic tinting or keep original colors.
+enum ThemeIconTintMode {
+  tint,
+  original;
+
+  static ThemeIconTintMode fromWire(String? raw) =>
+      raw == 'original' ? ThemeIconTintMode.original : ThemeIconTintMode.tint;
+}
+
+/// Desktop navigation sidebar presentation style.
+enum ThemeSidebarStyle {
+  rail,
+  floating,
+  compact,
+  hidden;
+
+  static ThemeSidebarStyle fromWire(String? raw) => switch (raw) {
+    'floating' => ThemeSidebarStyle.floating,
+    'compact' => ThemeSidebarStyle.compact,
+    'hidden' => ThemeSidebarStyle.hidden,
+    _ => ThemeSidebarStyle.rail,
+  };
+}
+
+/// Mini player bar presentation style on desktop and mobile.
+enum ThemeMiniPlayerStyle {
+  floating,
+  docked,
+  compact;
+
+  static ThemeMiniPlayerStyle fromWire(String? raw) => switch (raw) {
+    'docked' => ThemeMiniPlayerStyle.docked,
+    'compact' => ThemeMiniPlayerStyle.compact,
+    _ => ThemeMiniPlayerStyle.floating,
+  };
+}
+
+/// Android bottom navigation bar presentation style.
+enum ThemeMobileNavStyle {
+  docked,
+  floating;
+
+  static ThemeMobileNavStyle fromWire(String? raw) => raw == 'floating'
+      ? ThemeMobileNavStyle.floating
+      : ThemeMobileNavStyle.docked;
+}
+
+/// Now Playing page visual layout preset.
+enum ThemeNowPlayingLayout {
+  classic,
+  centered,
+  vinyl,
+  immersive;
+
+  static ThemeNowPlayingLayout fromWire(String? raw) => switch (raw) {
+    'centered' => ThemeNowPlayingLayout.centered,
+    'vinyl' => ThemeNowPlayingLayout.vinyl,
+    'immersive' => ThemeNowPlayingLayout.immersive,
+    _ => ThemeNowPlayingLayout.classic,
+  };
+}
+
+/// Progress scrubber visual style in Now Playing.
+enum ThemeScrubberStyle {
+  bar,
+  pill,
+  thin;
+
+  static ThemeScrubberStyle fromWire(String? raw) => switch (raw) {
+    'pill' => ThemeScrubberStyle.pill,
+    'thin' => ThemeScrubberStyle.thin,
+    _ => ThemeScrubberStyle.bar,
+  };
+}
+
+/// Active lyric line emphasis style.
+enum ThemeLyricHighlight {
+  standard,
+  glow,
+  accent;
+
+  static ThemeLyricHighlight fromWire(String? raw) => switch (raw) {
+    'glow' => ThemeLyricHighlight.glow,
+    'accent' => ThemeLyricHighlight.accent,
+    _ => ThemeLyricHighlight.standard,
+  };
+}
+
+/// Global animation easing curve preset.
+enum ThemeMotionCurve {
+  spring,
+  snappy,
+  smooth,
+  linear;
+
+  static ThemeMotionCurve fromWire(String? raw) => switch (raw) {
+    'snappy' => ThemeMotionCurve.snappy,
+    'smooth' => ThemeMotionCurve.smooth,
+    'linear' => ThemeMotionCurve.linear,
+    _ => ThemeMotionCurve.spring,
+  };
 }
 
 /// Multi-weight font declaration inside `theme.json`.
@@ -64,7 +182,7 @@ class ThemeFontConfig {
   }
 }
 
-/// P0 Design Tokens for a dark or light palette.
+/// Design Tokens for a dark or light palette (v1/v2 base + v3 semantic & surface tokens).
 class ThemePaletteTokens {
   const ThemePaletteTokens({
     required this.dark,
@@ -80,6 +198,21 @@ class ThemePaletteTokens {
     this.radiusMd = 12.0,
     this.glassBlur = 16.0,
     this.glassOpacity = 0.72,
+    this.accentSecondary,
+    this.floating,
+    this.thumb,
+    this.tip,
+    this.heart,
+    this.danger,
+    this.warning,
+    this.success,
+    this.buttonPrimaryBg,
+    this.buttonPrimaryFg,
+    this.borderColor,
+    this.shadowColor,
+    this.surfaceOpacity = 1.0,
+    this.borderWidth = 0.0,
+    this.shadowStrength = 1.0,
   });
 
   final bool dark;
@@ -96,6 +229,23 @@ class ThemePaletteTokens {
   final double glassBlur;
   final double glassOpacity;
 
+  // v3 optional semantic, component & surface tokens
+  final int? accentSecondary;
+  final int? floating;
+  final int? thumb;
+  final int? tip;
+  final int? heart;
+  final int? danger;
+  final int? warning;
+  final int? success;
+  final int? buttonPrimaryBg;
+  final int? buttonPrimaryFg;
+  final int? borderColor;
+  final int? shadowColor;
+  final double surfaceOpacity;
+  final double borderWidth;
+  final double shadowStrength;
+
   Map<String, Object?> toJson() => {
     'background': formatHexArgb(background),
     'surface': formatHexArgb(surface),
@@ -109,6 +259,24 @@ class ThemePaletteTokens {
     'radiusMd': radiusMd,
     'glassBlur': glassBlur,
     'glassOpacity': glassOpacity,
+    if (accentSecondary != null)
+      'accentSecondary': formatHexArgb(accentSecondary!),
+    if (floating != null) 'floating': formatHexArgb(floating!),
+    if (thumb != null) 'thumb': formatHexArgb(thumb!),
+    if (tip != null) 'tip': formatHexArgb(tip!),
+    if (heart != null) 'heart': formatHexArgb(heart!),
+    if (danger != null) 'danger': formatHexArgb(danger!),
+    if (warning != null) 'warning': formatHexArgb(warning!),
+    if (success != null) 'success': formatHexArgb(success!),
+    if (buttonPrimaryBg != null)
+      'buttonPrimaryBg': formatHexArgb(buttonPrimaryBg!),
+    if (buttonPrimaryFg != null)
+      'buttonPrimaryFg': formatHexArgb(buttonPrimaryFg!),
+    if (borderColor != null) 'borderColor': formatHexArgb(borderColor!),
+    if (shadowColor != null) 'shadowColor': formatHexArgb(shadowColor!),
+    if (surfaceOpacity != 1.0) 'surfaceOpacity': surfaceOpacity,
+    if (borderWidth != 0.0) 'borderWidth': borderWidth,
+    if (shadowStrength != 1.0) 'shadowStrength': shadowStrength,
   };
 
   factory ThemePaletteTokens.fromJson(
@@ -166,11 +334,235 @@ class ThemePaletteTokens {
         0.15,
         1.0,
       ),
+      accentSecondary: parseHexArgb(json['accentSecondary'] as String?),
+      floating: parseHexArgb(json['floating'] as String?),
+      thumb: parseHexArgb(json['thumb'] as String?),
+      tip: parseHexArgb(json['tip'] as String?),
+      heart: parseHexArgb(json['heart'] as String?),
+      danger: parseHexArgb(json['danger'] as String?),
+      warning: parseHexArgb(json['warning'] as String?),
+      success: parseHexArgb(json['success'] as String?),
+      buttonPrimaryBg: parseHexArgb(json['buttonPrimaryBg'] as String?),
+      buttonPrimaryFg: parseHexArgb(json['buttonPrimaryFg'] as String?),
+      borderColor: parseHexArgb(json['borderColor'] as String?),
+      shadowColor: parseHexArgb(json['shadowColor'] as String?),
+      surfaceOpacity: ((json['surfaceOpacity'] as num?)?.toDouble() ?? 1.0)
+          .clamp(0.2, 1.0),
+      borderWidth: ((json['borderWidth'] as num?)?.toDouble() ?? 0.0).clamp(
+        0.0,
+        3.0,
+      ),
+      shadowStrength: ((json['shadowStrength'] as num?)?.toDouble() ?? 1.0)
+          .clamp(0.0, 2.0),
     );
   }
 }
 
-/// P1 Now-Playing lyrics and artwork fine-tuning tokens.
+/// Global corner shape & radius scaling tokens (v3).
+class ShapeThemeConfig {
+  const ShapeThemeConfig({
+    this.style = ThemeShapeStyle.squircle,
+    this.radiusScale = 1.0,
+    this.cardRadius,
+    this.buttonRadius,
+  });
+
+  final ThemeShapeStyle style;
+  final double radiusScale;
+  final double? cardRadius;
+  final double? buttonRadius;
+
+  Map<String, Object?> toJson() => {
+    'style': style.name,
+    'radiusScale': radiusScale,
+    if (cardRadius != null) 'cardRadius': cardRadius,
+    if (buttonRadius != null) 'buttonRadius': buttonRadius,
+  };
+
+  factory ShapeThemeConfig.fromJson(Map<String, Object?> json) =>
+      ShapeThemeConfig(
+        style: ThemeShapeStyle.fromWire(json['style'] as String?),
+        radiusScale: ((json['radiusScale'] as num?)?.toDouble() ?? 1.0).clamp(
+          0.0,
+          2.0,
+        ),
+        cardRadius: (json['cardRadius'] as num?)?.toDouble().clamp(0.0, 36.0),
+        buttonRadius: (json['buttonRadius'] as num?)?.toDouble().clamp(
+          0.0,
+          32.0,
+        ),
+      );
+}
+
+/// Bundled wallpaper, gradient, and grain backdrop configuration (v3).
+class BackgroundThemeConfig {
+  const BackgroundThemeConfig({
+    this.darkImage,
+    this.lightImage,
+    this.gradientColors,
+    this.lightGradientColors,
+    this.gradientAngleDeg = 135.0,
+    this.blur = 0.0,
+    this.dim = 0.45,
+    this.noiseOpacity = 0.0,
+  });
+
+  final String? darkImage;
+  final String? lightImage;
+  final List<int>? gradientColors;
+  final List<int>? lightGradientColors;
+  final double gradientAngleDeg;
+  final double blur;
+  final double dim;
+  final double noiseOpacity;
+
+  Map<String, Object?> toJson() => {
+    if (darkImage != null && darkImage!.isNotEmpty) 'darkImage': darkImage,
+    if (lightImage != null && lightImage!.isNotEmpty) 'lightImage': lightImage,
+    if (gradientColors != null && gradientColors!.length >= 2)
+      'gradientColors': [for (final c in gradientColors!) formatHexArgb(c)],
+    if (lightGradientColors != null && lightGradientColors!.length >= 2)
+      'lightGradientColors': [
+        for (final c in lightGradientColors!) formatHexArgb(c),
+      ],
+    'gradientAngleDeg': gradientAngleDeg,
+    'blur': blur,
+    'dim': dim,
+    'noiseOpacity': noiseOpacity,
+  };
+
+  static List<int>? _parseColors(Object? raw) {
+    if (raw is! List) return null;
+    final out = <int>[];
+    for (final item in raw) {
+      final parsed = parseHexArgb(item?.toString());
+      if (parsed != null) out.add(parsed);
+    }
+    return out.length >= 2 ? out : null;
+  }
+
+  factory BackgroundThemeConfig.fromJson(Map<String, Object?> json) {
+    final dk = (json['darkImage'] as String?)?.trim();
+    final lt = (json['lightImage'] as String?)?.trim();
+    return BackgroundThemeConfig(
+      darkImage: (dk != null && dk.isNotEmpty) ? dk : null,
+      lightImage: (lt != null && lt.isNotEmpty) ? lt : null,
+      gradientColors: _parseColors(json['gradientColors']),
+      lightGradientColors: _parseColors(json['lightGradientColors']),
+      gradientAngleDeg: ((json['gradientAngleDeg'] as num?)?.toDouble() ?? 135)
+          .clamp(0.0, 360.0),
+      blur: ((json['blur'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 24.0),
+      dim: ((json['dim'] as num?)?.toDouble() ?? 0.45).clamp(0.0, 0.95),
+      noiseOpacity: ((json['noiseOpacity'] as num?)?.toDouble() ?? 0.0).clamp(
+        0.0,
+        0.25,
+      ),
+    );
+  }
+}
+
+/// Global typography scaling and weight offset tokens (v3).
+class TypographyThemeConfig {
+  const TypographyThemeConfig({
+    this.fontScale = 1.0,
+    this.letterSpacingOffset = 0.0,
+    this.weightOffset = 0,
+  });
+
+  final double fontScale;
+  final double letterSpacingOffset;
+  final int weightOffset;
+
+  Map<String, Object?> toJson() => {
+    'fontScale': fontScale,
+    'letterSpacingOffset': letterSpacingOffset,
+    'weightOffset': weightOffset,
+  };
+
+  factory TypographyThemeConfig.fromJson(Map<String, Object?> json) =>
+      TypographyThemeConfig(
+        fontScale: ((json['fontScale'] as num?)?.toDouble() ?? 1.0).clamp(
+          0.85,
+          1.25,
+        ),
+        letterSpacingOffset:
+            ((json['letterSpacingOffset'] as num?)?.toDouble() ?? 0.0).clamp(
+              -0.5,
+              2.0,
+            ),
+        weightOffset: ((json['weightOffset'] as num?)?.toInt() ?? 0).clamp(
+          -1,
+          1,
+        ),
+      );
+}
+
+/// Custom icon override & scaling configuration (v3).
+class ThemeIconsConfig {
+  const ThemeIconsConfig({
+    this.tintMode = ThemeIconTintMode.tint,
+    this.scale = 1.0,
+    this.overrides = const {},
+  });
+
+  final ThemeIconTintMode tintMode;
+  final double scale;
+
+  /// Map of Sonara icon name (e.g. `"play"`, `"heart"`) to archive-relative `.png`/`.svg`.
+  final Map<String, String> overrides;
+
+  Map<String, Object?> toJson() => {
+    'tintMode': tintMode.name,
+    'scale': scale,
+    if (overrides.isNotEmpty) 'overrides': overrides,
+  };
+
+  factory ThemeIconsConfig.fromJson(Map<String, Object?> json) {
+    final overrides = <String, String>{};
+    final raw = json['overrides'];
+    if (raw is Map) {
+      for (final e in raw.entries) {
+        final k = e.key.toString().trim();
+        final v = e.value?.toString().trim() ?? '';
+        if (k.isNotEmpty && v.isNotEmpty) {
+          overrides[k] = v;
+        }
+      }
+    }
+    return ThemeIconsConfig(
+      tintMode: ThemeIconTintMode.fromWire(json['tintMode'] as String?),
+      scale: ((json['scale'] as num?)?.toDouble() ?? 1.0).clamp(0.8, 1.25),
+      overrides: overrides,
+    );
+  }
+}
+
+/// Global animation timing and curve tokens (v3).
+class MotionThemeConfig {
+  const MotionThemeConfig({
+    this.speedScale = 1.0,
+    this.curve = ThemeMotionCurve.spring,
+  });
+
+  final double speedScale;
+  final ThemeMotionCurve curve;
+
+  Map<String, Object?> toJson() => {
+    'speedScale': speedScale,
+    'curve': curve.name,
+  };
+
+  factory MotionThemeConfig.fromJson(Map<String, Object?> json) =>
+      MotionThemeConfig(
+        speedScale: ((json['speedScale'] as num?)?.toDouble() ?? 1.0).clamp(
+          0.0,
+          2.0,
+        ),
+        curve: ThemeMotionCurve.fromWire(json['curve'] as String?),
+      );
+}
+
+/// Now-Playing lyrics, layout, scrubber, and artwork fine-tuning tokens.
 class NowPlayingThemeConfig {
   const NowPlayingThemeConfig({
     this.lyricsAlign = ThemeLyricsAlign.left,
@@ -180,6 +572,10 @@ class NowPlayingThemeConfig {
     this.inactiveLyricsBlur = 0.0,
     this.coverRadius = 24.0,
     this.paletteMixStrength = 0.55,
+    this.layoutStyle = ThemeNowPlayingLayout.classic,
+    this.scrubberStyle = ThemeScrubberStyle.bar,
+    this.lyricHighlight = ThemeLyricHighlight.standard,
+    this.spectrumColor,
   });
 
   final ThemeLyricsAlign lyricsAlign;
@@ -189,6 +585,10 @@ class NowPlayingThemeConfig {
   final double inactiveLyricsBlur;
   final double coverRadius;
   final double paletteMixStrength;
+  final ThemeNowPlayingLayout layoutStyle;
+  final ThemeScrubberStyle scrubberStyle;
+  final ThemeLyricHighlight lyricHighlight;
+  final int? spectrumColor;
 
   Map<String, Object?> toJson() => {
     'lyricsAlign': lyricsAlign.name,
@@ -198,6 +598,10 @@ class NowPlayingThemeConfig {
     'inactiveLyricsBlur': inactiveLyricsBlur,
     'coverRadius': coverRadius,
     'paletteMixStrength': paletteMixStrength,
+    'layoutStyle': layoutStyle.name,
+    'scrubberStyle': scrubberStyle.name,
+    'lyricHighlight': lyricHighlight.name,
+    if (spectrumColor != null) 'spectrumColor': formatHexArgb(spectrumColor!),
   };
 
   factory NowPlayingThemeConfig.fromJson(
@@ -224,22 +628,45 @@ class NowPlayingThemeConfig {
           0.0,
           1.0,
         ),
+    layoutStyle: ThemeNowPlayingLayout.fromWire(json['layoutStyle'] as String?),
+    scrubberStyle: ThemeScrubberStyle.fromWire(
+      json['scrubberStyle'] as String?,
+    ),
+    lyricHighlight: ThemeLyricHighlight.fromWire(
+      json['lyricHighlight'] as String?,
+    ),
+    spectrumColor: parseHexArgb(json['spectrumColor'] as String?),
   );
 }
 
-/// P1 layout density and navigation visibility tokens.
+/// Layout density, navigation chrome, and shell positioning tokens.
 class LayoutThemeConfig {
   const LayoutThemeConfig({
     this.trackListDensity = ThemeListDensity.comfortable,
     this.showSidebar = true,
+    this.sidebarStyle = ThemeSidebarStyle.rail,
+    this.sidebarWidth = 72.0,
+    this.miniPlayerStyle = ThemeMiniPlayerStyle.floating,
+    this.mobileNavStyle = ThemeMobileNavStyle.docked,
+    this.contentPaddingScale = 1.0,
   });
 
   final ThemeListDensity trackListDensity;
   final bool showSidebar;
+  final ThemeSidebarStyle sidebarStyle;
+  final double sidebarWidth;
+  final ThemeMiniPlayerStyle miniPlayerStyle;
+  final ThemeMobileNavStyle mobileNavStyle;
+  final double contentPaddingScale;
 
   Map<String, Object?> toJson() => {
     'trackListDensity': trackListDensity.name,
     'showSidebar': showSidebar,
+    'sidebarStyle': sidebarStyle.name,
+    'sidebarWidth': sidebarWidth,
+    'miniPlayerStyle': miniPlayerStyle.name,
+    'mobileNavStyle': mobileNavStyle.name,
+    'contentPaddingScale': contentPaddingScale,
   };
 
   factory LayoutThemeConfig.fromJson(Map<String, Object?> json) =>
@@ -248,10 +675,26 @@ class LayoutThemeConfig {
           json['trackListDensity'] as String?,
         ),
         showSidebar: (json['showSidebar'] as bool?) ?? true,
+        sidebarStyle: ThemeSidebarStyle.fromWire(
+          json['sidebarStyle'] as String?,
+        ),
+        sidebarWidth: ((json['sidebarWidth'] as num?)?.toDouble() ?? 72.0)
+            .clamp(56.0, 108.0),
+        miniPlayerStyle: ThemeMiniPlayerStyle.fromWire(
+          json['miniPlayerStyle'] as String?,
+        ),
+        mobileNavStyle: ThemeMobileNavStyle.fromWire(
+          json['mobileNavStyle'] as String?,
+        ),
+        contentPaddingScale:
+            ((json['contentPaddingScale'] as num?)?.toDouble() ?? 1.0).clamp(
+              0.75,
+              1.35,
+            ),
       );
 }
 
-/// P2 dynamic cover-art palette derivation configuration.
+/// Dynamic cover-art palette derivation configuration.
 class DynamicPaletteConfig {
   const DynamicPaletteConfig({
     this.enabled = true,
@@ -282,7 +725,7 @@ class DynamicPaletteConfig {
       );
 }
 
-/// Complete parsed `theme.json` manifest for a `.ypmtheme` package.
+/// Complete parsed `theme.json` manifest for a `.ypmtheme` package (v1–v3).
 class YpmThemeManifest {
   const YpmThemeManifest({
     required this.id,
@@ -291,10 +734,16 @@ class YpmThemeManifest {
     this.schemaVersion = ypmThemeSchemaVersion,
     this.author = '',
     this.description = '',
+    this.previewImage,
     this.uiFont,
     this.lyricsFont,
     this.darkTokens,
     this.lightTokens,
+    this.shape = const ShapeThemeConfig(),
+    this.background = const BackgroundThemeConfig(),
+    this.typography = const TypographyThemeConfig(),
+    this.icons = const ThemeIconsConfig(),
+    this.motion = const MotionThemeConfig(),
     this.nowPlaying = const NowPlayingThemeConfig(),
     this.layout = const LayoutThemeConfig(),
     this.dynamicPalette = const DynamicPaletteConfig(),
@@ -306,10 +755,16 @@ class YpmThemeManifest {
   final String version;
   final String author;
   final String description;
+  final String? previewImage;
   final ThemeFontConfig? uiFont;
   final ThemeFontConfig? lyricsFont;
   final ThemePaletteTokens? darkTokens;
   final ThemePaletteTokens? lightTokens;
+  final ShapeThemeConfig shape;
+  final BackgroundThemeConfig background;
+  final TypographyThemeConfig typography;
+  final ThemeIconsConfig icons;
+  final MotionThemeConfig motion;
   final NowPlayingThemeConfig nowPlaying;
   final LayoutThemeConfig layout;
   final DynamicPaletteConfig dynamicPalette;
@@ -341,6 +796,8 @@ class YpmThemeManifest {
     'type': 'theme',
     if (author.isNotEmpty) 'author': author,
     if (description.isNotEmpty) 'description': description,
+    if (previewImage != null && previewImage!.isNotEmpty)
+      'previewImage': previewImage,
     if (uiFont != null || lyricsFont != null)
       'fonts': {
         if (uiFont != null) 'ui': uiFont!.toJson(),
@@ -350,6 +807,11 @@ class YpmThemeManifest {
       if (darkTokens != null) 'dark': darkTokens!.toJson(),
       if (lightTokens != null) 'light': lightTokens!.toJson(),
     },
+    'shape': shape.toJson(),
+    'background': background.toJson(),
+    'typography': typography.toJson(),
+    'icons': icons.toJson(),
+    'motion': motion.toJson(),
     'nowPlaying': nowPlaying.toJson(),
     'layout': layout.toJson(),
     'dynamicPalette': dynamicPalette.toJson(),
@@ -406,6 +868,12 @@ class YpmThemeManifest {
         );
       }
     }
+    final previewRaw = (json['previewImage'] as String?)?.trim();
+    final shapeRaw = json['shape'];
+    final bgRaw = json['background'];
+    final typoRaw = json['typography'];
+    final iconsRaw = json['icons'];
+    final motionRaw = json['motion'];
     final npRaw = json['nowPlaying'];
     final layoutRaw = json['layout'];
     final dynRaw = json['dynamicPalette'];
@@ -417,10 +885,28 @@ class YpmThemeManifest {
       version: version,
       author: ((json['author'] as String?) ?? '').trim(),
       description: ((json['description'] as String?) ?? '').trim(),
+      previewImage: (previewRaw != null && previewRaw.isNotEmpty)
+          ? previewRaw
+          : null,
       uiFont: uiFont,
       lyricsFont: lyricsFont,
       darkTokens: darkTokens,
       lightTokens: lightTokens,
+      shape: shapeRaw is Map
+          ? ShapeThemeConfig.fromJson(shapeRaw.cast<String, Object?>())
+          : const ShapeThemeConfig(),
+      background: bgRaw is Map
+          ? BackgroundThemeConfig.fromJson(bgRaw.cast<String, Object?>())
+          : const BackgroundThemeConfig(),
+      typography: typoRaw is Map
+          ? TypographyThemeConfig.fromJson(typoRaw.cast<String, Object?>())
+          : const TypographyThemeConfig(),
+      icons: iconsRaw is Map
+          ? ThemeIconsConfig.fromJson(iconsRaw.cast<String, Object?>())
+          : const ThemeIconsConfig(),
+      motion: motionRaw is Map
+          ? MotionThemeConfig.fromJson(motionRaw.cast<String, Object?>())
+          : const MotionThemeConfig(),
       nowPlaying: npRaw is Map
           ? NowPlayingThemeConfig.fromJson(npRaw.cast<String, Object?>())
           : const NowPlayingThemeConfig(),

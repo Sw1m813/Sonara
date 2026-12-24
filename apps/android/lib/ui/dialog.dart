@@ -65,8 +65,8 @@ VoidCallback showDialogCard(
               Center(
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(begin: 0, end: 1),
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
+                  duration: themeDuration(const Duration(milliseconds: 180)),
+                  curve: themeCurve(Curves.easeOutCubic),
                   builder: (_, t, c) => Opacity(
                     opacity: t,
                     child: Transform.scale(scale: 0.96 + 0.04 * t, child: c),
@@ -77,8 +77,12 @@ VoidCallback showDialogCard(
                     padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),
                     decoration: squircle(
                       24,
-                      color: P.dark ? const Color(0xFF1C1C1F) : P.floating,
-                      side: BorderSide(color: P.dark ? wa(0.08) : ba(0.08)),
+                      color: activeTheme.isDefault && P.dark
+                          ? const Color(0xFF1C1C1F)
+                          : P.floating,
+                      side: BorderSide(
+                        color: P.border ?? (P.dark ? wa(0.08) : ba(0.08)),
+                      ),
                       shadows: [
                         BoxShadow(
                           color: ba(P.dark ? 0.6 : 0.2),

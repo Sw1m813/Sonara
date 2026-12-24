@@ -40,6 +40,19 @@ class ThemeEnginePrefs {
     this.coverRadiusOverride,
     this.compactTrackListOverride,
     this.showSidebarOverride,
+    // v3 quick overrides
+    this.shapeStyleOverride,
+    this.radiusScaleOverride,
+    this.surfaceOpacityOverride,
+    this.borderWidthOverride,
+    this.fontScaleOverride,
+    this.sidebarStyleOverride,
+    this.miniPlayerStyleOverride,
+    this.mobileNavStyleOverride,
+    this.nowPlayingLayoutOverride,
+    this.scrubberStyleOverride,
+    this.lyricHighlightOverride,
+    this.motionSpeedOverride,
   });
 
   final String activeThemeId;
@@ -64,6 +77,18 @@ class ThemeEnginePrefs {
   final double? coverRadiusOverride;
   final bool? compactTrackListOverride;
   final bool? showSidebarOverride;
+  final ThemeShapeStyle? shapeStyleOverride;
+  final double? radiusScaleOverride;
+  final double? surfaceOpacityOverride;
+  final double? borderWidthOverride;
+  final double? fontScaleOverride;
+  final ThemeSidebarStyle? sidebarStyleOverride;
+  final ThemeMiniPlayerStyle? miniPlayerStyleOverride;
+  final ThemeMobileNavStyle? mobileNavStyleOverride;
+  final ThemeNowPlayingLayout? nowPlayingLayoutOverride;
+  final ThemeScrubberStyle? scrubberStyleOverride;
+  final ThemeLyricHighlight? lyricHighlightOverride;
+  final double? motionSpeedOverride;
 
   bool get hasAnyEasyOverride =>
       preferUserSwatch ||
@@ -83,6 +108,18 @@ class ThemeEnginePrefs {
       coverRadiusOverride != null ||
       compactTrackListOverride != null ||
       showSidebarOverride != null ||
+      shapeStyleOverride != null ||
+      radiusScaleOverride != null ||
+      surfaceOpacityOverride != null ||
+      borderWidthOverride != null ||
+      fontScaleOverride != null ||
+      sidebarStyleOverride != null ||
+      miniPlayerStyleOverride != null ||
+      mobileNavStyleOverride != null ||
+      nowPlayingLayoutOverride != null ||
+      scrubberStyleOverride != null ||
+      lyricHighlightOverride != null ||
+      motionSpeedOverride != null ||
       reducedBlurMode ||
       dynamicPaletteOverride != null;
 
@@ -126,6 +163,30 @@ class ThemeEnginePrefs {
     bool clearCompactTrackList = false,
     bool? showSidebarOverride,
     bool clearShowSidebar = false,
+    ThemeShapeStyle? shapeStyleOverride,
+    bool clearShapeStyle = false,
+    double? radiusScaleOverride,
+    bool clearRadiusScale = false,
+    double? surfaceOpacityOverride,
+    bool clearSurfaceOpacity = false,
+    double? borderWidthOverride,
+    bool clearBorderWidth = false,
+    double? fontScaleOverride,
+    bool clearFontScale = false,
+    ThemeSidebarStyle? sidebarStyleOverride,
+    bool clearSidebarStyle = false,
+    ThemeMiniPlayerStyle? miniPlayerStyleOverride,
+    bool clearMiniPlayerStyle = false,
+    ThemeMobileNavStyle? mobileNavStyleOverride,
+    bool clearMobileNavStyle = false,
+    ThemeNowPlayingLayout? nowPlayingLayoutOverride,
+    bool clearNowPlayingLayout = false,
+    ThemeScrubberStyle? scrubberStyleOverride,
+    bool clearScrubberStyle = false,
+    ThemeLyricHighlight? lyricHighlightOverride,
+    bool clearLyricHighlight = false,
+    double? motionSpeedOverride,
+    bool clearMotionSpeed = false,
   }) => ThemeEnginePrefs(
     activeThemeId: activeThemeId ?? this.activeThemeId,
     reducedBlurMode: reducedBlurMode ?? this.reducedBlurMode,
@@ -201,6 +262,52 @@ class ThemeEnginePrefs {
     showSidebarOverride: clearShowSidebar
         ? null
         : (showSidebarOverride ?? this.showSidebarOverride),
+    shapeStyleOverride: clearShapeStyle
+        ? null
+        : (shapeStyleOverride ?? this.shapeStyleOverride),
+    radiusScaleOverride: clearRadiusScale
+        ? null
+        : (radiusScaleOverride == null
+              ? this.radiusScaleOverride
+              : ExtConfig.radiusScale.clamp(radiusScaleOverride)),
+    surfaceOpacityOverride: clearSurfaceOpacity
+        ? null
+        : (surfaceOpacityOverride == null
+              ? this.surfaceOpacityOverride
+              : ExtConfig.surfaceOpacity.clamp(surfaceOpacityOverride)),
+    borderWidthOverride: clearBorderWidth
+        ? null
+        : (borderWidthOverride == null
+              ? this.borderWidthOverride
+              : ExtConfig.borderWidth.clamp(borderWidthOverride)),
+    fontScaleOverride: clearFontScale
+        ? null
+        : (fontScaleOverride == null
+              ? this.fontScaleOverride
+              : ExtConfig.fontScale.clamp(fontScaleOverride)),
+    sidebarStyleOverride: clearSidebarStyle
+        ? null
+        : (sidebarStyleOverride ?? this.sidebarStyleOverride),
+    miniPlayerStyleOverride: clearMiniPlayerStyle
+        ? null
+        : (miniPlayerStyleOverride ?? this.miniPlayerStyleOverride),
+    mobileNavStyleOverride: clearMobileNavStyle
+        ? null
+        : (mobileNavStyleOverride ?? this.mobileNavStyleOverride),
+    nowPlayingLayoutOverride: clearNowPlayingLayout
+        ? null
+        : (nowPlayingLayoutOverride ?? this.nowPlayingLayoutOverride),
+    scrubberStyleOverride: clearScrubberStyle
+        ? null
+        : (scrubberStyleOverride ?? this.scrubberStyleOverride),
+    lyricHighlightOverride: clearLyricHighlight
+        ? null
+        : (lyricHighlightOverride ?? this.lyricHighlightOverride),
+    motionSpeedOverride: clearMotionSpeed
+        ? null
+        : (motionSpeedOverride == null
+              ? this.motionSpeedOverride
+              : ExtConfig.motionSpeed.clamp(motionSpeedOverride)),
   );
 
   Map<String, Object?> toJson() => {
@@ -236,71 +343,141 @@ class ThemeEnginePrefs {
     if (compactTrackListOverride != null)
       'compactTrackListOverride': compactTrackListOverride,
     if (showSidebarOverride != null) 'showSidebarOverride': showSidebarOverride,
+    if (shapeStyleOverride != null)
+      'shapeStyleOverride': shapeStyleOverride!.name,
+    if (radiusScaleOverride != null) 'radiusScaleOverride': radiusScaleOverride,
+    if (surfaceOpacityOverride != null)
+      'surfaceOpacityOverride': surfaceOpacityOverride,
+    if (borderWidthOverride != null) 'borderWidthOverride': borderWidthOverride,
+    if (fontScaleOverride != null) 'fontScaleOverride': fontScaleOverride,
+    if (sidebarStyleOverride != null)
+      'sidebarStyleOverride': sidebarStyleOverride!.name,
+    if (miniPlayerStyleOverride != null)
+      'miniPlayerStyleOverride': miniPlayerStyleOverride!.name,
+    if (mobileNavStyleOverride != null)
+      'mobileNavStyleOverride': mobileNavStyleOverride!.name,
+    if (nowPlayingLayoutOverride != null)
+      'nowPlayingLayoutOverride': nowPlayingLayoutOverride!.name,
+    if (scrubberStyleOverride != null)
+      'scrubberStyleOverride': scrubberStyleOverride!.name,
+    if (lyricHighlightOverride != null)
+      'lyricHighlightOverride': lyricHighlightOverride!.name,
+    if (motionSpeedOverride != null) 'motionSpeedOverride': motionSpeedOverride,
   };
 
-  factory ThemeEnginePrefs.fromJson(Map<String, Object?> json) =>
-      ThemeEnginePrefs(
-        activeThemeId: (json['activeThemeId'] as String?) ?? '',
-        reducedBlurMode: (json['reducedBlurMode'] as bool?) ?? false,
-        dynamicPaletteOverride: json['dynamicPaletteOverride'] as bool?,
-        preferUserSwatch: (json['preferUserSwatch'] as bool?) ?? false,
-        userAccentColorValue: (json['userAccentColorValue'] as num?)?.toInt(),
-        backgroundImagePath: json['backgroundImagePath'] as String?,
-        backgroundBlur: ExtConfig.backgroundBlur.clamp(
-          (json['backgroundBlur'] as num?)?.toDouble() ??
-              ExtConfig.backgroundBlur.defaultValue,
-        ),
-        backgroundDim: ExtConfig.backgroundDim.clamp(
-          (json['backgroundDim'] as num?)?.toDouble() ??
-              ExtConfig.backgroundDim.defaultValue,
-        ),
-        glassBlurOverride: (json['glassBlurOverride'] as num?) == null
-            ? null
-            : ExtConfig.glassBlur.clamp(
-                (json['glassBlurOverride'] as num).toDouble(),
-              ),
-        glassOpacityOverride: (json['glassOpacityOverride'] as num?) == null
-            ? null
-            : ExtConfig.glassOpacity.clamp(
-                (json['glassOpacityOverride'] as num).toDouble(),
-              ),
-        radiusMdOverride: (json['radiusMdOverride'] as num?) == null
-            ? null
-            : ExtConfig.radiusMd.clamp(
-                (json['radiusMdOverride'] as num).toDouble(),
-              ),
-        customUiFontFamily: json['customUiFontFamily'] as String?,
-        customUiFontPath: json['customUiFontPath'] as String?,
-        customLyricsFontFamily: json['customLyricsFontFamily'] as String?,
-        customLyricsFontPath: json['customLyricsFontPath'] as String?,
-        lyricsAlignOverride: json['lyricsAlignOverride'] is String
-            ? ThemeLyricsAlign.fromWire(json['lyricsAlignOverride'] as String)
-            : null,
-        lyricsFontSizeOverride: (json['lyricsFontSizeOverride'] as num?) == null
-            ? null
-            : ExtConfig.lyricsFontSize.clamp(
-                (json['lyricsFontSizeOverride'] as num).toDouble(),
-              ),
-        lyricsLineHeightOverride:
-            (json['lyricsLineHeightOverride'] as num?) == null
-            ? null
-            : ExtConfig.lyricsLineHeight.clamp(
-                (json['lyricsLineHeightOverride'] as num).toDouble(),
-              ),
-        inactiveLyricsBlurOverride:
-            (json['inactiveLyricsBlurOverride'] as num?) == null
-            ? null
-            : ExtConfig.inactiveLyricsBlur.clamp(
-                (json['inactiveLyricsBlurOverride'] as num).toDouble(),
-              ),
-        coverRadiusOverride: (json['coverRadiusOverride'] as num?) == null
-            ? null
-            : ExtConfig.coverRadius.clamp(
-                (json['coverRadiusOverride'] as num).toDouble(),
-              ),
-        compactTrackListOverride: json['compactTrackListOverride'] as bool?,
-        showSidebarOverride: json['showSidebarOverride'] as bool?,
-      );
+  factory ThemeEnginePrefs.fromJson(
+    Map<String, Object?> json,
+  ) => ThemeEnginePrefs(
+    activeThemeId: (json['activeThemeId'] as String?) ?? '',
+    reducedBlurMode: (json['reducedBlurMode'] as bool?) ?? false,
+    dynamicPaletteOverride: json['dynamicPaletteOverride'] as bool?,
+    preferUserSwatch: (json['preferUserSwatch'] as bool?) ?? false,
+    userAccentColorValue: (json['userAccentColorValue'] as num?)?.toInt(),
+    backgroundImagePath: json['backgroundImagePath'] as String?,
+    backgroundBlur: ExtConfig.backgroundBlur.clamp(
+      (json['backgroundBlur'] as num?)?.toDouble() ??
+          ExtConfig.backgroundBlur.defaultValue,
+    ),
+    backgroundDim: ExtConfig.backgroundDim.clamp(
+      (json['backgroundDim'] as num?)?.toDouble() ??
+          ExtConfig.backgroundDim.defaultValue,
+    ),
+    glassBlurOverride: (json['glassBlurOverride'] as num?) == null
+        ? null
+        : ExtConfig.glassBlur.clamp(
+            (json['glassBlurOverride'] as num).toDouble(),
+          ),
+    glassOpacityOverride: (json['glassOpacityOverride'] as num?) == null
+        ? null
+        : ExtConfig.glassOpacity.clamp(
+            (json['glassOpacityOverride'] as num).toDouble(),
+          ),
+    radiusMdOverride: (json['radiusMdOverride'] as num?) == null
+        ? null
+        : ExtConfig.radiusMd.clamp(
+            (json['radiusMdOverride'] as num).toDouble(),
+          ),
+    customUiFontFamily: json['customUiFontFamily'] as String?,
+    customUiFontPath: json['customUiFontPath'] as String?,
+    customLyricsFontFamily: json['customLyricsFontFamily'] as String?,
+    customLyricsFontPath: json['customLyricsFontPath'] as String?,
+    lyricsAlignOverride: json['lyricsAlignOverride'] is String
+        ? ThemeLyricsAlign.fromWire(json['lyricsAlignOverride'] as String)
+        : null,
+    lyricsFontSizeOverride: (json['lyricsFontSizeOverride'] as num?) == null
+        ? null
+        : ExtConfig.lyricsFontSize.clamp(
+            (json['lyricsFontSizeOverride'] as num).toDouble(),
+          ),
+    lyricsLineHeightOverride: (json['lyricsLineHeightOverride'] as num?) == null
+        ? null
+        : ExtConfig.lyricsLineHeight.clamp(
+            (json['lyricsLineHeightOverride'] as num).toDouble(),
+          ),
+    inactiveLyricsBlurOverride:
+        (json['inactiveLyricsBlurOverride'] as num?) == null
+        ? null
+        : ExtConfig.inactiveLyricsBlur.clamp(
+            (json['inactiveLyricsBlurOverride'] as num).toDouble(),
+          ),
+    coverRadiusOverride: (json['coverRadiusOverride'] as num?) == null
+        ? null
+        : ExtConfig.coverRadius.clamp(
+            (json['coverRadiusOverride'] as num).toDouble(),
+          ),
+    compactTrackListOverride: json['compactTrackListOverride'] as bool?,
+    showSidebarOverride: json['showSidebarOverride'] as bool?,
+    shapeStyleOverride: json['shapeStyleOverride'] is String
+        ? ThemeShapeStyle.fromWire(json['shapeStyleOverride'] as String)
+        : null,
+    radiusScaleOverride: (json['radiusScaleOverride'] as num?) == null
+        ? null
+        : ExtConfig.radiusScale.clamp(
+            (json['radiusScaleOverride'] as num).toDouble(),
+          ),
+    surfaceOpacityOverride: (json['surfaceOpacityOverride'] as num?) == null
+        ? null
+        : ExtConfig.surfaceOpacity.clamp(
+            (json['surfaceOpacityOverride'] as num).toDouble(),
+          ),
+    borderWidthOverride: (json['borderWidthOverride'] as num?) == null
+        ? null
+        : ExtConfig.borderWidth.clamp(
+            (json['borderWidthOverride'] as num).toDouble(),
+          ),
+    fontScaleOverride: (json['fontScaleOverride'] as num?) == null
+        ? null
+        : ExtConfig.fontScale.clamp(
+            (json['fontScaleOverride'] as num).toDouble(),
+          ),
+    sidebarStyleOverride: json['sidebarStyleOverride'] is String
+        ? ThemeSidebarStyle.fromWire(json['sidebarStyleOverride'] as String)
+        : null,
+    miniPlayerStyleOverride: json['miniPlayerStyleOverride'] is String
+        ? ThemeMiniPlayerStyle.fromWire(
+            json['miniPlayerStyleOverride'] as String,
+          )
+        : null,
+    mobileNavStyleOverride: json['mobileNavStyleOverride'] is String
+        ? ThemeMobileNavStyle.fromWire(json['mobileNavStyleOverride'] as String)
+        : null,
+    nowPlayingLayoutOverride: json['nowPlayingLayoutOverride'] is String
+        ? ThemeNowPlayingLayout.fromWire(
+            json['nowPlayingLayoutOverride'] as String,
+          )
+        : null,
+    scrubberStyleOverride: json['scrubberStyleOverride'] is String
+        ? ThemeScrubberStyle.fromWire(json['scrubberStyleOverride'] as String)
+        : null,
+    lyricHighlightOverride: json['lyricHighlightOverride'] is String
+        ? ThemeLyricHighlight.fromWire(json['lyricHighlightOverride'] as String)
+        : null,
+    motionSpeedOverride: (json['motionSpeedOverride'] as num?) == null
+        ? null
+        : ExtConfig.motionSpeed.clamp(
+            (json['motionSpeedOverride'] as num).toDouble(),
+          ),
+  );
 }
 
 /// Manages `.ypmtheme` package loading (in background Isolate), multi-weight
@@ -314,6 +491,18 @@ class ThemeController extends ChangeNotifier {
       'assets/themes/minimal_glass.ypmtheme';
   static const String builtinWarmPaperAsset =
       'assets/themes/warm_paper.ypmtheme';
+  static const String builtinVinylNoirAsset =
+      'assets/themes/vinyl_noir.ypmtheme';
+  static const String builtinEditorialSharpAsset =
+      'assets/themes/editorial_sharp.ypmtheme';
+
+  static String? builtinAssetFor(String id) => switch (id) {
+    BuiltinThemes.minimalGlassId => builtinMinimalGlassAsset,
+    BuiltinThemes.warmPaperId => builtinWarmPaperAsset,
+    BuiltinThemes.vinylNoirId => builtinVinylNoirAsset,
+    BuiltinThemes.editorialSharpId => builtinEditorialSharpAsset,
+    _ => null,
+  };
 
   final AppState app;
 
@@ -327,6 +516,9 @@ class ThemeController extends ChangeNotifier {
 
   final Set<String> _loadedFontFamilies = {};
   Map<String, Uint8List> _activeFontBytes = const {};
+  Map<String, Uint8List> _activeImageBytes = const {};
+  Map<String, Uint8List> _activeIconBytes = const {};
+  final Map<String, Uint8List> previewCache = {};
   String? _loadedUserUiFontFamily;
   String? _loadedUserLyricsFontFamily;
   final Map<String, int> _dynamicAccentCache = {};
@@ -496,9 +688,9 @@ class ThemeController extends ChangeNotifier {
         if (useLock && serial == _applySerial) await _clearLock();
         return false;
       }
-      final isBuiltinId =
-          loaded.manifest.id == BuiltinThemes.minimalGlassId ||
-          loaded.manifest.id == BuiltinThemes.warmPaperId;
+      final isBuiltinId = BuiltinThemes.allBuiltinIds.contains(
+        loaded.manifest.id,
+      );
       if (saveToLibrary && isBuiltinId) {
         throw const ThemePackageException(
           'Cannot overwrite a built-in theme ID',
@@ -511,6 +703,18 @@ class ThemeController extends ChangeNotifier {
       }
       activeManifest = loaded.manifest;
       _activeFontBytes = Map<String, Uint8List>.unmodifiable(loaded.fontBytes);
+      _activeImageBytes = Map<String, Uint8List>.unmodifiable(
+        loaded.imageBytes,
+      );
+      _activeIconBytes = Map<String, Uint8List>.unmodifiable(loaded.iconBytes);
+      final prevPath = loaded.manifest.previewImage == null
+          ? null
+          : YpmThemePackageLoader.normalizeArchivePath(
+              loaded.manifest.previewImage!,
+            );
+      if (prevPath != null && loaded.imageBytes[prevPath] != null) {
+        previewCache[loaded.manifest.id] = loaded.imageBytes[prevPath]!;
+      }
       activeWarnings = loaded.warnings;
       safeModeTriggered = false;
       _dynamicAccentCache.clear();
@@ -562,11 +766,9 @@ class ThemeController extends ChangeNotifier {
     }
     try {
       Uint8List? bytes;
-      if (id == BuiltinThemes.minimalGlassId) {
-        final bd = await rootBundle.load(builtinMinimalGlassAsset);
-        bytes = bd.buffer.asUint8List(bd.offsetInBytes, bd.lengthInBytes);
-      } else if (id == BuiltinThemes.warmPaperId) {
-        final bd = await rootBundle.load(builtinWarmPaperAsset);
+      final builtinAsset = builtinAssetFor(id);
+      if (builtinAsset != null) {
+        final bd = await rootBundle.load(builtinAsset);
         bytes = bd.buffer.asUint8List(bd.offsetInBytes, bd.lengthInBytes);
       } else {
         final f = _themeFile(id);
@@ -579,8 +781,7 @@ class ThemeController extends ChangeNotifier {
         _notify();
         return false;
       }
-      final isBuiltin =
-          id == BuiltinThemes.minimalGlassId || id == BuiltinThemes.warmPaperId;
+      final isBuiltin = builtinAsset != null;
       return await applyPackageBytes(
         bytes,
         saveToLibrary: !isBuiltin,
@@ -815,6 +1016,42 @@ class ThemeController extends ChangeNotifier {
       lyricsFontCfg = copyInheritedFont(activeManifest?.lyricsFont);
     }
 
+    // Copy bundled images & icons from active manifest when present
+    String? darkBgAsset = activeManifest?.background.darkImage;
+    String? lightBgAsset = activeManifest?.background.lightImage;
+    String? previewAsset = activeManifest?.previewImage;
+    for (final e in _activeImageBytes.entries) {
+      assets[e.key] = e.value;
+    }
+    final userBgPath = prefs.backgroundImagePath;
+    if (userBgPath != null &&
+        userBgPath.isNotEmpty &&
+        await File(userBgPath).exists()) {
+      final bgBytes = await File(userBgPath).readAsBytes();
+      final ext = p.extension(userBgPath).toLowerCase();
+      final safeExt = (ext == '.jpg' || ext == '.jpeg' || ext == '.webp')
+          ? ext
+          : '.png';
+      final bgKey = 'assets/wallpaper$safeExt';
+      assets[bgKey] = bgBytes;
+      if (P.dark) {
+        darkBgAsset = bgKey;
+      } else {
+        lightBgAsset = bgKey;
+      }
+    }
+    final iconOverrides = <String, String>{};
+    if (activeManifest != null) {
+      for (final e in activeManifest!.icons.overrides.entries) {
+        final norm = YpmThemePackageLoader.normalizeArchivePath(e.value);
+        if (norm == null) continue;
+        final b = _activeIconBytes[norm];
+        if (b == null) continue;
+        assets[norm] = b;
+        iconOverrides[e.key] = norm;
+      }
+    }
+
     final tokens = ThemePaletteTokens(
       dark: P.dark,
       accent: accent.toARGB32(),
@@ -829,20 +1066,71 @@ class ThemeController extends ChangeNotifier {
       radiusMd: activeTheme.radiusMd,
       glassBlur: activeTheme.glassBlur,
       glassOpacity: activeTheme.glassOpacity,
+      accentSecondary: P.accentSecondary?.toARGB32(),
+      floating: P.floating.toARGB32(),
+      thumb: P.thumb.toARGB32(),
+      tip: P.tip.toARGB32(),
+      heart: P.heart.toARGB32(),
+      danger: P.danger.toARGB32(),
+      warning: P.warning.toARGB32(),
+      success: P.success.toARGB32(),
+      buttonPrimaryBg: P.buttonPrimaryBg?.toARGB32(),
+      buttonPrimaryFg: P.buttonPrimaryFg?.toARGB32(),
+      borderColor: P.border?.toARGB32(),
+      shadowColor: P.shadow?.toARGB32(),
+      surfaceOpacity: activeTheme.surfaceOpacity,
+      borderWidth: activeTheme.borderWidth,
+      shadowStrength: activeTheme.shadowStrength,
     );
 
     final idSlug =
         'custom_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
     final manifest = YpmThemeManifest(
+      schemaVersion: ypmThemeSchemaVersion,
       id: idSlug,
       name: name.trim().isEmpty ? 'Custom Theme' : name.trim(),
       author: author,
       version: '1.0.0',
       description: 'Exported from Sonara',
+      previewImage: previewAsset,
       darkTokens: P.dark ? tokens : activeManifest?.darkTokens,
       lightTokens: P.dark ? activeManifest?.lightTokens : tokens,
       uiFont: uiFontCfg,
       lyricsFont: lyricsFontCfg,
+      shape: ShapeThemeConfig(
+        style: activeTheme.shapeStyle,
+        radiusScale: activeTheme.radiusScale,
+        cardRadius: activeTheme.cardRadius,
+        buttonRadius: activeTheme.buttonRadius,
+      ),
+      background: BackgroundThemeConfig(
+        darkImage: darkBgAsset,
+        lightImage: lightBgAsset,
+        gradientColors: activeTheme.backgroundGradient
+            ?.map((c) => c.toARGB32())
+            .toList(),
+        lightGradientColors: activeTheme.lightBackgroundGradient
+            ?.map((c) => c.toARGB32())
+            .toList(),
+        gradientAngleDeg: activeTheme.gradientAngleDeg,
+        blur: activeTheme.backgroundBlur,
+        dim: activeTheme.backgroundDim,
+        noiseOpacity: activeTheme.noiseOpacity,
+      ),
+      typography: TypographyThemeConfig(
+        fontScale: activeTheme.fontScale,
+        letterSpacingOffset: activeTheme.letterSpacingOffset,
+        weightOffset: activeTheme.weightOffset,
+      ),
+      icons: ThemeIconsConfig(
+        tintMode: activeTheme.iconTintMode,
+        scale: activeTheme.iconScale,
+        overrides: iconOverrides,
+      ),
+      motion: MotionThemeConfig(
+        speedScale: activeTheme.motionSpeed,
+        curve: activeTheme.motionCurve,
+      ),
       nowPlaying: NowPlayingThemeConfig(
         lyricsAlign:
             prefs.lyricsAlignOverride ??
@@ -854,12 +1142,21 @@ class ThemeController extends ChangeNotifier {
         inactiveLyricsBlur: activeTheme.inactiveLyricsBlur,
         coverRadius: activeTheme.coverRadius,
         paletteMixStrength: activeTheme.paletteMixStrength,
+        layoutStyle: activeTheme.nowPlayingLayout,
+        scrubberStyle: activeTheme.scrubberStyle,
+        lyricHighlight: activeTheme.lyricHighlightStyle,
+        spectrumColor: activeTheme.spectrumColor?.toARGB32(),
       ),
       layout: LayoutThemeConfig(
         trackListDensity: activeTheme.compactTrackList
             ? ThemeListDensity.compact
             : ThemeListDensity.comfortable,
         showSidebar: activeTheme.showSidebar,
+        sidebarStyle: activeTheme.sidebarStyle,
+        sidebarWidth: activeTheme.sidebarWidth,
+        miniPlayerStyle: activeTheme.miniPlayerStyle,
+        mobileNavStyle: activeTheme.mobileNavStyle,
+        contentPaddingScale: activeTheme.contentPaddingScale,
       ),
       dynamicPalette: DynamicPaletteConfig(
         enabled: activeTheme.dynamicPaletteEnabled,
@@ -944,6 +1241,8 @@ class ThemeController extends ChangeNotifier {
     await _clearLock();
     activeManifest = null;
     _activeFontBytes = const {};
+    _activeImageBytes = const {};
+    _activeIconBytes = const {};
     activeWarnings = const [];
     safeModeTriggered = false;
     _loadedUserUiFontFamily = null;
@@ -1025,9 +1324,38 @@ class ThemeController extends ChangeNotifier {
     ink: Color(tokens.textPrimary),
     muted: Color(tokens.textSecondary),
     faint: Color(tokens.textFaint),
-    thumb: tokens.dark ? const Color(0xFFF7F7F8) : const Color(0xFFFFFFFF),
-    floating: Color(tokens.surface),
-    tip: tokens.dark ? const Color(0xFF2E2E33) : const Color(0xFF1F1B16),
+    thumb: tokens.thumb != null
+        ? Color(tokens.thumb!)
+        : (tokens.dark ? const Color(0xFFF7F7F8) : const Color(0xFFFFFFFF)),
+    floating: tokens.floating != null
+        ? Color(tokens.floating!)
+        : Color(tokens.surface),
+    tip: tokens.tip != null
+        ? Color(tokens.tip!)
+        : (tokens.dark ? const Color(0xFF2E2E33) : const Color(0xFF1F1B16)),
+    accentSecondary: tokens.accentSecondary != null
+        ? Color(tokens.accentSecondary!)
+        : null,
+    heart: tokens.heart != null
+        ? Color(tokens.heart!)
+        : const Color(0xFFFF5C7A),
+    danger: tokens.danger != null
+        ? Color(tokens.danger!)
+        : const Color(0xFFE5484D),
+    warning: tokens.warning != null
+        ? Color(tokens.warning!)
+        : const Color(0xFFF6C453),
+    success: tokens.success != null
+        ? Color(tokens.success!)
+        : const Color(0xFF22C55E),
+    buttonPrimaryBg: tokens.buttonPrimaryBg != null
+        ? Color(tokens.buttonPrimaryBg!)
+        : null,
+    buttonPrimaryFg: tokens.buttonPrimaryFg != null
+        ? Color(tokens.buttonPrimaryFg!)
+        : null,
+    border: tokens.borderColor != null ? Color(tokens.borderColor!) : null,
+    shadow: tokens.shadowColor != null ? Color(tokens.shadowColor!) : null,
   );
 
   void _applyActiveStyle() {
@@ -1085,8 +1413,16 @@ class ThemeController extends ChangeNotifier {
       backgroundImagePath: prefs.backgroundImagePath,
       backgroundBlur: prefs.reducedBlurMode
           ? 0.0
-          : ExtConfig.backgroundBlur.clamp(prefs.backgroundBlur),
-      backgroundDim: ExtConfig.backgroundDim.clamp(prefs.backgroundDim),
+          : ExtConfig.backgroundBlur.clamp(
+              (prefs.backgroundImagePath?.isNotEmpty == true)
+                  ? prefs.backgroundBlur
+                  : (m?.background.blur ?? prefs.backgroundBlur),
+            ),
+      backgroundDim: ExtConfig.backgroundDim.clamp(
+        (prefs.backgroundImagePath?.isNotEmpty == true)
+            ? prefs.backgroundDim
+            : (m?.background.dim ?? prefs.backgroundDim),
+      ),
       uiFontFamily: resolvedUiFont,
       lyricsFontFamily: resolvedLyricsFont,
       radiusMd: ExtConfig.radiusMd.clamp(
@@ -1141,6 +1477,79 @@ class ThemeController extends ChangeNotifier {
       hasLyricsLineHeightOverride: prefs.lyricsLineHeightOverride != null,
       hasInactiveLyricsBlurOverride: prefs.inactiveLyricsBlurOverride != null,
       hasCoverRadiusOverride: prefs.coverRadiusOverride != null,
+      // v3 resolved fields
+      surfaceOpacity: ExtConfig.surfaceOpacity.clamp(
+        prefs.surfaceOpacityOverride ?? (tokens?.surfaceOpacity ?? 1.0),
+      ),
+      borderWidth: ExtConfig.borderWidth.clamp(
+        prefs.borderWidthOverride ?? (tokens?.borderWidth ?? 0.0),
+      ),
+      shadowStrength: (tokens?.shadowStrength ?? 1.0).clamp(0.0, 2.0),
+      shapeStyle:
+          prefs.shapeStyleOverride ??
+          (m?.shape.style ?? ThemeShapeStyle.squircle),
+      radiusScale: ExtConfig.radiusScale.clamp(
+        prefs.radiusScaleOverride ?? (m?.shape.radiusScale ?? 1.0),
+      ),
+      cardRadius: m?.shape.cardRadius,
+      buttonRadius: m?.shape.buttonRadius,
+      darkBackgroundImageBytes: m?.background.darkImage == null
+          ? null
+          : _activeImageBytes[YpmThemePackageLoader.normalizeArchivePath(
+              m!.background.darkImage!,
+            )],
+      lightBackgroundImageBytes: m?.background.lightImage == null
+          ? null
+          : _activeImageBytes[YpmThemePackageLoader.normalizeArchivePath(
+              m!.background.lightImage!,
+            )],
+      backgroundGradient: m?.background.gradientColors
+          ?.map(Color.new)
+          .toList(growable: false),
+      lightBackgroundGradient: m?.background.lightGradientColors
+          ?.map(Color.new)
+          .toList(growable: false),
+      gradientAngleDeg: m?.background.gradientAngleDeg ?? 135.0,
+      noiseOpacity: ExtConfig.noiseOpacity.clamp(
+        m?.background.noiseOpacity ?? 0.0,
+      ),
+      fontScale: ExtConfig.fontScale.clamp(
+        prefs.fontScaleOverride ?? (m?.typography.fontScale ?? 1.0),
+      ),
+      letterSpacingOffset: m?.typography.letterSpacingOffset ?? 0.0,
+      weightOffset: m?.typography.weightOffset ?? 0,
+      iconTintMode: m?.icons.tintMode ?? ThemeIconTintMode.tint,
+      iconScale: m?.icons.scale ?? 1.0,
+      iconOverrides: {
+        if (m != null)
+          for (final e in m.icons.overrides.entries)
+            if (_activeIconBytes[YpmThemePackageLoader.normalizeArchivePath(
+                  e.value,
+                )] !=
+                null)
+              e.key:
+                  _activeIconBytes[YpmThemePackageLoader.normalizeArchivePath(
+                    e.value,
+                  )]!,
+      },
+      iconOverrideIsSvg: {
+        if (m != null)
+          for (final e in m.icons.overrides.entries)
+            e.key: e.value.toLowerCase().endsWith('.svg'),
+      },
+      sidebarStyle: prefs.sidebarStyleOverride ?? layout.sidebarStyle,
+      sidebarWidth: ExtConfig.sidebarWidth.clamp(layout.sidebarWidth),
+      miniPlayerStyle: prefs.miniPlayerStyleOverride ?? layout.miniPlayerStyle,
+      mobileNavStyle: prefs.mobileNavStyleOverride ?? layout.mobileNavStyle,
+      contentPaddingScale: layout.contentPaddingScale,
+      nowPlayingLayout: prefs.nowPlayingLayoutOverride ?? np.layoutStyle,
+      scrubberStyle: prefs.scrubberStyleOverride ?? np.scrubberStyle,
+      lyricHighlightStyle: prefs.lyricHighlightOverride ?? np.lyricHighlight,
+      spectrumColor: np.spectrumColor != null ? Color(np.spectrumColor!) : null,
+      motionSpeed: ExtConfig.motionSpeed.clamp(
+        prefs.motionSpeedOverride ?? (m?.motion.speedScale ?? 1.0),
+      ),
+      motionCurve: m?.motion.curve ?? ThemeMotionCurve.spring,
     );
   }
 

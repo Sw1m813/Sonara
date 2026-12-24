@@ -1,0 +1,17 @@
+{
+  "id": "com.example.lyrics-provider",
+  "name": "Example Lyrics Provider",
+  "version": "1.0.0",
+  "minAppVersion": "3.2.0",
+  "main": "index.js",
+  "description": "Minimal Sonara Plugin API 3.2.0 starter (independent lyrics & playEnded hook).",
+  "author": "Your Name",
+  "permissions": {
+    "network": ["api.example.com"],
+    "player": ["state", "lyrics"],
+    "theme": ["read"]
+  },
+  "settings": [
+    { "key": "apiBase", "label": "API Base URL", "type": "text" }
+  ]
+}

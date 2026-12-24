@@ -184,7 +184,15 @@ class NowPlayingPage extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, box) => Stack(
                   children: [
-                    // Tilted cover / MV on the right (scales with the window, stays out of the lyrics area on the left, vertically centered)
+                    if (activeTheme.nowPlayingLayout ==
+                            ThemeNowPlayingLayout.immersive &&
+                        t.cover.isNotEmpty)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: _ImmersiveBackdrop(coverId: t.cover),
+                        ),
+                      ),
+                    // Tilted cover / MV / Vinyl disc on the right
                     _Art(
                       track: t,
                       playing: isRemote ? c.remotePlaying : app.playing,
@@ -276,6 +284,8 @@ class _Art extends StatelessWidget {
         ? activeTheme.coverRadius.clamp(0.0, 48.0)
         : (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
 
+    final isVinyl =
+        !mv && activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.vinyl;
     final Widget art = mv
         ? Tap(
             key: ValueKey('mv-${track.key}'),
@@ -344,24 +354,26 @@ class _Art extends StatelessWidget {
             key: ValueKey('cover-${track.cover}'),
             cursor: MouseCursor.defer,
             onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
-            builder: (_, _, _) => Container(
-              width: artW,
-              height: artH,
-              decoration: ShapeDecoration(
-                shape: RoundedSuperellipseBorder(
-                  borderRadius: BorderRadius.circular(radius),
-                ),
-                shadows: [
-                  BoxShadow(
-                    color: ba(0.5),
-                    blurRadius: 60,
-                    offset: const Offset(0, 30),
-                    spreadRadius: -10,
+            builder: (_, _, _) => isVinyl
+                ? _VinylDisc(coverId: track.cover, size: artW, playing: playing)
+                : Container(
+                    width: artW,
+                    height: artH,
+                    decoration: ShapeDecoration(
+                      shape: RoundedSuperellipseBorder(
+                        borderRadius: BorderRadius.circular(radius),
+                      ),
+                      shadows: [
+                        BoxShadow(
+                          color: ba(0.5),
+                          blurRadius: 60,
+                          offset: const Offset(0, 30),
+                          spreadRadius: -10,
+                        ),
+                      ],
+                    ),
+                    child: Cover(track.cover, w: artW, h: artH, r: radius),
                   ),
-                ],
-              ),
-              child: Cover(track.cover, w: artW, h: artH, r: radius),
-            ),
           );
 
     return Positioned(
@@ -996,7 +1008,12 @@ class _LyricRow extends StatelessWidget {
             final ks = subSmall + (1 - subSmall) * k;
             final align =
                 activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
-                ? activeTheme.lyricsAlign
+                ? (activeTheme.hasLyricsAlignOverride
+                      ? activeTheme.lyricsAlign
+                      : (activeTheme.nowPlayingLayout ==
+                                ThemeNowPlayingLayout.centered
+                            ? TextAlign.center
+                            : activeTheme.lyricsAlign))
                 : null;
             final lineHeight =
                 activeTheme.hasPackage ||
@@ -1008,6 +1025,18 @@ class _LyricRow extends StatelessWidget {
               TextAlign.right => Alignment.topRight,
               _ => Alignment.topLeft,
             };
+            final hl = activeTheme.lyricHighlightStyle;
+            final lyricColor = (current && hl == ThemeLyricHighlight.accent)
+                ? accent
+                : white;
+            final lyricShadows = (current && hl == ThemeLyricHighlight.glow)
+                ? [
+                    Shadow(
+                      color: accent.withValues(alpha: 0.72),
+                      blurRadius: 18,
+                    ),
+                  ]
+                : null;
             final lyric = SizedBox(
               width: double.infinity,
               child: _crispScale(
@@ -1020,9 +1049,9 @@ class _LyricRow extends StatelessWidget {
                     size,
                     w: w900,
                     f: F.wide,
-                    c: white,
+                    c: lyricColor,
                     h: lineHeight,
-                  ),
+                  ).copyWith(shadows: lyricShadows),
                 ),
               ),
             );
@@ -1657,13 +1686,49 @@ class _Progress extends StatelessWidget {
                       color: ba(0.22),
                       child: Stack(
                         children: [
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            bottom: 0,
-                            width: w * prog,
-                            child: Container(color: white),
-                          ),
+                          if (activeTheme.scrubberStyle ==
+                              ThemeScrubberStyle.thin) ...[
+                            Positioned(
+                              left: 16,
+                              right: 16,
+                              bottom: 10,
+                              height: 2,
+                              child: Container(color: wa(0.22)),
+                            ),
+                            Positioned(
+                              left: 16,
+                              bottom: 10,
+                              height: 2,
+                              width: math.max(0.0, (w - 32) * prog),
+                              child: Container(color: accent),
+                            ),
+                          ] else if (activeTheme.scrubberStyle ==
+                              ThemeScrubberStyle.pill) ...[
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: w * prog,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      accent.withValues(alpha: 0.78),
+                                      accent,
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ] else ...[
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: w * prog,
+                              child: Container(color: white),
+                            ),
+                          ],
                           if (at != null && !dragging && at > prog)
                             Positioned(
                               left: w * prog,
@@ -1693,20 +1758,22 @@ class _Progress extends StatelessWidget {
                           // Time is drawn in two layers: white text underneath; black text is shown only where the white progress bar
                           // covers it. When the progress edge falls in the middle of a digit, the digit is half black, half white.
                           Positioned.fill(child: labels(white)),
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            bottom: 0,
-                            width: w * prog,
-                            child: ClipRect(
-                              child: OverflowBox(
-                                alignment: Alignment.centerLeft,
-                                minWidth: w,
-                                maxWidth: w,
-                                child: labels(darkInk),
+                          if (activeTheme.scrubberStyle ==
+                              ThemeScrubberStyle.bar)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: w * prog,
+                              child: ClipRect(
+                                child: OverflowBox(
+                                  alignment: Alignment.centerLeft,
+                                  minWidth: w,
+                                  maxWidth: w,
+                                  child: labels(darkInk),
+                                ),
                               ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -1716,6 +1783,151 @@ class _Progress extends StatelessWidget {
             },
           );
         },
+      ),
+    );
+  }
+}
+
+class _ImmersiveBackdrop extends StatelessWidget {
+  const _ImmersiveBackdrop({required this.coverId});
+  final String coverId;
+
+  @override
+  Widget build(BuildContext context) {
+    final blur = !activeTheme.reducedBlurMode && !appRenderPaused;
+    Widget img = Image(
+      image: coverImage(coverId),
+      fit: BoxFit.cover,
+      filterQuality: FilterQuality.low,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+    if (blur) {
+      img = ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: 44, sigmaY: 44),
+        child: img,
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Opacity(opacity: 0.42, child: img),
+        ColoredBox(
+          color: P.ground.withValues(
+            alpha: (1.0 - activeTheme.paletteMixStrength * 0.4).clamp(
+              0.3,
+              0.72,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _VinylDisc extends StatefulWidget {
+  const _VinylDisc({
+    required this.coverId,
+    required this.size,
+    required this.playing,
+  });
+  final String coverId;
+  final double size;
+  final bool playing;
+
+  @override
+  State<_VinylDisc> createState() => _VinylDiscState();
+}
+
+class _VinylDiscState extends State<_VinylDisc>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 22),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _syncSpin();
+  }
+
+  @override
+  void didUpdateWidget(covariant _VinylDisc old) {
+    super.didUpdateWidget(old);
+    _syncSpin();
+  }
+
+  void _syncSpin() {
+    if (widget.playing && !appRenderPaused) {
+      if (!_spin.isAnimating) _spin.repeat();
+    } else {
+      if (_spin.isAnimating) _spin.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.size;
+    final label = s * 0.44;
+    return RotationTransition(
+      turns: _spin,
+      child: Container(
+        width: s,
+        height: s,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: const RadialGradient(
+            colors: [
+              Color(0xFF22201E),
+              Color(0xFF100F0E),
+              Color(0xFF1F1C19),
+              Color(0xFF0A0908),
+            ],
+            stops: [0.0, 0.45, 0.72, 1.0],
+          ),
+          border: Border.all(color: wa(0.12), width: 2),
+          boxShadow: [
+            BoxShadow(
+              color: ba(0.55),
+              blurRadius: 56,
+              offset: const Offset(0, 24),
+              spreadRadius: -8,
+            ),
+          ],
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            for (final frac in const [0.88, 0.76, 0.64, 0.54])
+              Container(
+                width: s * frac,
+                height: s * frac,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: wa(0.055), width: 1),
+                ),
+              ),
+            ClipOval(
+              child: Cover(widget.coverId, w: label, h: label, r: label / 2),
+            ),
+            Container(
+              width: s * 0.055,
+              height: s * 0.055,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFF0D0C0B),
+                border: Border.all(color: wa(0.28), width: 1.5),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

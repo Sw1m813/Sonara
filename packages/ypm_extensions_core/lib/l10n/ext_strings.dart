@@ -18,7 +18,8 @@ class ExtStrings {
   String _t(String z, String e) => isZh ? z : e;
 
   // ───── Common Actions & Shell ─────
-  String get showSidebarTooltip => _t('显示侧边栏 / 外观设置', 'Show sidebar / Appearance');
+  String get showSidebarTooltip =>
+      _t('显示侧边栏 / 外观设置', 'Show sidebar / Appearance');
   String get actionPickFile => _t('选择文件', 'Choose file');
   String get actionClear => _t('清除', 'Clear');
   String get actionReset => _t('重置', 'Reset');
@@ -40,12 +41,14 @@ class ExtStrings {
     '登录 Windows 后自动启动 Sonara（无需管理员权限）',
     'Automatically start Sonara when signing into Windows',
   );
-  String get autoStartMinimizedTitle => _t('启动时静默到托盘', 'Start Minimized to Tray');
+  String get autoStartMinimizedTitle =>
+      _t('启动时静默到托盘', 'Start Minimized to Tray');
   String get autoStartMinimizedHint => _t(
     '开机自启动时不弹出主窗口，仅常驻系统托盘',
     'Keep the window hidden in the system tray when launched at login',
   );
-  String get autoStartFailed => _t('无法更新开机自启动设置', 'Failed to update launch at login');
+  String get autoStartFailed =>
+      _t('无法更新开机自启动设置', 'Failed to update launch at login');
 
   // ───── Appearance — Tier 1 (Quick & Easy) ─────
   String get appearanceTitle => _t('外观与个性化', 'Appearance & Personalization');
@@ -54,7 +57,8 @@ class ExtStrings {
     'Customize background image, fonts, and accent color directly. Use advanced theme packages below for full styling.',
   );
   String get appearanceQuickHeader => _t('基础外观', 'Quick Appearance');
-  String get appearanceAdvancedHeader => _t('进阶主题包（.ypmtheme）', 'Advanced Theme Packages (.ypmtheme)');
+  String get appearanceAdvancedHeader =>
+      _t('进阶主题包（.ypmtheme）', 'Advanced Theme Packages (.ypmtheme)');
 
   String get cardBackgroundTitle => _t('背景与质感', 'Background & Surface');
   String get backgroundImageLabel => _t('主页与界面背景图', 'App Background Image');
@@ -95,8 +99,10 @@ class ExtStrings {
   String get lyricsFontLabel => _t('歌词字体', 'Lyrics Font');
   String get pickFontFile => _t('导入本地字体', 'Load .ttf/.otf');
   String get resetFont => _t('恢复默认', 'Reset');
-  String get fontLoadFailed => _t('字体加载失败，请确认文件为有效的 .ttf 或 .otf', 'Failed to load font (.ttf/.otf)');
-  String fontLoadedToast(String name) => _t('已加载字体：$name', 'Loaded font: $name');
+  String get fontLoadFailed =>
+      _t('字体加载失败，请确认文件为有效的 .ttf 或 .otf', 'Failed to load font (.ttf/.otf)');
+  String fontLoadedToast(String name) =>
+      _t('已加载字体：$name', 'Loaded font: $name');
   String get fontPresetCustom => _t('自定义字体', 'Custom Font');
 
   String get cardLyricsTitle => _t('歌词与排版', 'Lyrics & Layout');
@@ -109,6 +115,44 @@ class ExtStrings {
   String get inactiveLyricsBlurLabel => _t('非当前行模糊', 'Inactive Lyrics Blur');
   String get compactTrackListLabel => _t('紧凑歌单行距', 'Compact Track List');
   String get showSidebarLabel => _t('显示左侧导航栏', 'Show Sidebar');
+  String get cardShapeLayoutTitle => _t('形状与布局', 'Shape & Layout');
+  String get shapeStyleLabel => _t('圆角轮廓风格', 'Corner Shape Style');
+  String get shapeSquircle => _t('超椭圆', 'Squircle');
+  String get shapeRounded => _t('标准圆角', 'Rounded');
+  String get shapeSharp => _t('锐利直角', 'Sharp');
+  String get shapePill => _t('胶囊圆润', 'Pill');
+  String get radiusScaleLabel => _t('全局圆角缩放', 'Radius Scale');
+  String get surfaceOpacityLabel => _t('全局表面不透明度', 'Global Surface Opacity');
+  String get borderWidthLabel => _t('全局边框宽度', 'Border Width');
+  String get sidebarStyleLabel => _t('侧边栏样式', 'Sidebar Style');
+  String get sidebarRail => _t('标准边栏', 'Rail');
+  String get sidebarFloating => _t('悬浮胶囊', 'Floating');
+  String get sidebarCompact => _t('紧凑窄栏', 'Compact');
+  String get sidebarHidden => _t('隐藏', 'Hidden');
+  String get miniPlayerStyleLabel => _t('迷你播放条样式', 'Mini Player Style');
+  String get miniPlayerFloating => _t('悬浮', 'Floating');
+  String get miniPlayerDocked => _t('贴底通栏', 'Docked');
+  String get miniPlayerCompact => _t('紧凑', 'Compact');
+  String get mobileNavStyleLabel => _t('手机底栏样式', 'Mobile Nav Style');
+  String get mobileNavDocked => _t('贴底', 'Docked');
+  String get mobileNavFloating => _t('悬浮胶囊', 'Floating');
+  String get nowPlayingLayoutLabel => _t('播放页布局', 'Now Playing Layout');
+  String get npLayoutClassic => _t('经典', 'Classic');
+  String get npLayoutCentered => _t('居中', 'Centered');
+  String get npLayoutVinyl => _t('黑胶', 'Vinyl');
+  String get npLayoutImmersive => _t('沉浸', 'Immersive');
+  String get scrubberStyleLabel => _t('进度条样式', 'Scrubber Style');
+  String get scrubberBar => _t('经典条', 'Bar');
+  String get scrubberPill => _t('发光胶囊', 'Pill');
+  String get scrubberThin => _t('极细线', 'Thin');
+  String get lyricHighlightLabel => _t('当前歌词高亮', 'Lyric Highlight');
+  String get lyricHighlightStandard => _t('标准', 'Standard');
+  String get lyricHighlightGlow => _t('柔光', 'Glow');
+  String get lyricHighlightAccent => _t('主题色', 'Accent');
+  String get fontScaleLabel => _t('全局字号缩放', 'Global Font Scale');
+  String get motionSpeedLabel => _t('动画速度', 'Motion Speed');
+  String get cardTypographyMotionTitle => _t('排版与动效', 'Typography & Motion');
+  String get themeSchemaV3Badge => _t('v3 全域主题', 'v3 Full Theme');
 
   // ───── Appearance — Tier 2 (Advanced Theme Packages) ─────
   String get safeModeBanner => _t(
@@ -119,13 +163,18 @@ class ExtStrings {
       _t('对比度警告：$detail', 'Contrast warning: $detail');
   String get builtinPresetsLabel => _t('内置主题预设', 'Built-in Presets');
   String get importThemePackage => _t('导入 .ypmtheme 主题包', 'Import .ypmtheme');
-  String get exportCurrentTheme => _t('导出当前外观为 .ypmtheme', 'Export as .ypmtheme');
+  String get exportCurrentTheme =>
+      _t('导出当前外观为 .ypmtheme', 'Export as .ypmtheme');
   String get resetAllAppearance => _t('恢复全部默认外观', 'Reset All Defaults');
   String get themePackageActive => _t('当前使用', 'Active');
-  String themeImportSuccess(String name) => _t('已导入主题：$name', 'Imported theme: $name');
-  String themeImportFailed(String err) => _t('主题导入失败：$err', 'Theme import failed: $err');
-  String themeExportSuccess(String path) => _t('已导出主题包：$path', 'Exported theme to: $path');
-  String themeExportFailed(String err) => _t('主题导出失败：$err', 'Theme export failed: $err');
+  String themeImportSuccess(String name) =>
+      _t('已导入主题：$name', 'Imported theme: $name');
+  String themeImportFailed(String err) =>
+      _t('主题导入失败：$err', 'Theme import failed: $err');
+  String themeExportSuccess(String path) =>
+      _t('已导出主题包：$path', 'Exported theme to: $path');
+  String themeExportFailed(String err) =>
+      _t('主题导出失败：$err', 'Theme export failed: $err');
   String get exportThemeDialogTitle => _t('导出主题包', 'Export Theme Package');
   String get exportThemeDefaultName => _t('我的自定义外观', 'My Custom Look');
 
@@ -136,7 +185,8 @@ class ExtStrings {
     'LAN auto-discovery and Spotify Connect-style handoff. Pair once with a 6-digit PIN to remember devices.',
   );
   String get connectStatusCardTitle => _t('服务与本机信息', 'Service & This Device');
-  String get connectEnableLabel => _t('启用 Connect 接力服务', 'Enable Connect Service');
+  String get connectEnableLabel =>
+      _t('启用 Connect 接力服务', 'Enable Connect Service');
   String get connectEnableHint => _t(
     '允许同局域网已配对设备控制与接力播放',
     'Allow paired devices on the same LAN to control and hand off playback',
@@ -160,7 +210,8 @@ class ExtStrings {
     '当路由器隔离 mDNS/UDP 广播时，可输入对方的 IP 地址与端口直接配对。',
     'If your router blocks LAN broadcast, enter the peer IP and port directly.',
   );
-  String get connectManualHostPlaceholder => _t('IP 或主机名，例如 192.168.1.20', 'IP or host, e.g. 192.168.1.20');
+  String get connectManualHostPlaceholder =>
+      _t('IP 或主机名，例如 192.168.1.20', 'IP or host, e.g. 192.168.1.20');
   String get connectManualPortPlaceholder => _t('端口', 'Port');
   String get connectManualConnectBtn => _t('发起配对', 'Pair Device');
   String get connectPinTitle => _t('Connect 配对确认', 'Connect Pairing Request');
@@ -168,8 +219,10 @@ class ExtStrings {
     '设备「$peerName」请求配对，请在对方设备上输入此 6 位 PIN 码：',
     'Device "$peerName" wants to pair. Enter this 6-digit PIN on the other device:',
   );
-  String get connectInputPinPlaceholder => _t('输入 6 位数字 PIN', 'Enter 6-digit PIN');
-  String connectConnectingTo(String name) => _t('连接到「$name」', 'Connect to "$name"');
+  String get connectInputPinPlaceholder =>
+      _t('输入 6 位数字 PIN', 'Enter 6-digit PIN');
+  String connectConnectingTo(String name) =>
+      _t('连接到「$name」', 'Connect to "$name"');
   String get connectSwitchOutput => _t('切换至此设备播放', 'Transfer playback here');
   String get connectStopRemote => _t('切回本机播放', 'Play on this device');
   String connectActiveOn(String name) => _t('正在 $name 播放', 'Playing on $name');
@@ -181,26 +234,34 @@ class ExtStrings {
   String get connectModalTitle => _t('Connect 设备', 'Connect Devices');
   String get connectRemoteFallback => _t('远端设备', 'Remote device');
   String get connectThisDeviceShort => _t('本机', 'This device');
-  String connectConnectedTo(String name) => _t('已连接至「$name」', 'Connected to "$name"');
+  String connectConnectedTo(String name) =>
+      _t('已连接至「$name」', 'Connected to "$name"');
   String get connectSwitchBackShort => _t('切回本机', 'Switch back');
   String get connectSwitchOutputTooltip => _t('切换输出设备', 'Switch output device');
-  String get connectButtonTooltip => _t('Connect 设备接力与遥控', 'Connect device handoff & remote');
+  String get connectButtonTooltip =>
+      _t('Connect 设备接力与遥控', 'Connect device handoff & remote');
   String get connectSyncingQueue => _t('正在同步远端队列…', 'Syncing remote queue…');
   String get connectPinRefresh => _t('刷新 PIN', 'Refresh PIN');
   String get connectPinReject => _t('拒绝', 'Reject');
-  String get connectPinSending => _t('正在向对方屏幕发送配对请求…', 'Sending pairing request…');
+  String get connectPinSending =>
+      _t('正在向对方屏幕发送配对请求…', 'Sending pairing request…');
   String get connectPinGuide => _t(
     '请在对方屏幕上查看弹出的 6 位 PIN 码并输入（只需配对一次，以后自动记住）：',
     'Enter the 6-digit PIN shown on the other device (pair once, remembered forever):',
   );
-  String connectPinTriggerFailed(String err) => _t('无法触发对方弹窗：$err', 'Failed to prompt peer: $err');
-  String get connectPinInvalid => _t('PIN 码无效或已过期，请核对后重试', 'Invalid or expired PIN. Check and retry.');
+  String connectPinTriggerFailed(String err) =>
+      _t('无法触发对方弹窗：$err', 'Failed to prompt peer: $err');
+  String get connectPinInvalid =>
+      _t('PIN 码无效或已过期，请核对后重试', 'Invalid or expired PIN. Check and retry.');
   String get connectPairingProgress => _t('配对中…', 'Pairing…');
   String get connectResendPrompt => _t('重新发送弹窗', 'Resend prompt');
   String get connectBackToList => _t('返回设备列表', 'Back to devices');
-  String connectThisDeviceRow(String name) => _t('本机 · $name', 'This device · $name');
-  String get connectTapToSwitchBack => _t('点击将播放切回本机', 'Tap to play on this device');
-  String get connectCurrentPlayingHere => _t('当前输出 · 正在本机播放', 'Active output · Playing here');
+  String connectThisDeviceRow(String name) =>
+      _t('本机 · $name', 'This device · $name');
+  String get connectTapToSwitchBack =>
+      _t('点击将播放切回本机', 'Tap to play on this device');
+  String get connectCurrentPlayingHere =>
+      _t('当前输出 · 正在本机播放', 'Active output · Playing here');
   String get connectCurrentReady => _t('当前输出 · 就绪', 'Active output · Ready');
   String get connectEnableBtn => _t('开启', 'Enable');
   String get connectL3Notice => _t(
@@ -213,8 +274,10 @@ class ExtStrings {
   String get connectPlayLabel => _t('播放', 'Play');
   String get connectPauseLabel => _t('暂停', 'Pause');
   String get connectCurrentOutputDevice => _t('当前输出设备', 'Active output device');
-  String get connectConnectedTapSwitch => _t('已连接 · 点击切换到此设备播放', 'Connected · Tap to transfer playback');
-  String get connectOnlineTapSwitch => _t('局域网在线 · 点击一键切换', 'Online on LAN · Tap to switch');
+  String get connectConnectedTapSwitch =>
+      _t('已连接 · 点击切换到此设备播放', 'Connected · Tap to transfer playback');
+  String get connectOnlineTapSwitch =>
+      _t('局域网在线 · 点击一键切换', 'Online on LAN · Tap to switch');
   String get connectOffline => _t('离线', 'Offline');
   String get connectDisconnect => _t('断开', 'Disconnect');
   String get connectForgetShort => _t('忘记', 'Forget');
@@ -234,11 +297,13 @@ class ExtStrings {
     '跨网 / Tailscale / 二维码与网络诊断请前往「设置 → Connect」',
     'For remote IP / Tailscale / QR / diagnostics, open Settings → Connect',
   );
-  String connectRememberedToast(String name) => _t('已记住设备 $name', 'Remembered device $name');
+  String connectRememberedToast(String name) =>
+      _t('已记住设备 $name', 'Remembered device $name');
   String get defaultThemeLabel => _t('默认主题', 'Default');
   String get folderActionPlay => _t('播放', 'Play');
   String get folderActionShuffle => _t('随机', 'Shuffle');
-  String get connectQrHint => _t('对准桌面端 Connect 二维码', 'Align with desktop Connect QR code');
+  String get connectQrHint =>
+      _t('对准桌面端 Connect 二维码', 'Align with desktop Connect QR code');
 
   // ───── Folder Library ─────
   String get folderLibraryTitle => _t('本地文件夹音乐', 'Local Folder Music');
@@ -250,7 +315,8 @@ class ExtStrings {
   );
   String folderLibraryTrackCount(int n) => _t('共 $n 首曲目', '$n tracks');
   String get folderLibraryPlayAll => _t('播放全部', 'Play All');
-  String get folderLibrarySearchHint => _t('筛选本地曲目...', 'Filter local tracks...');
+  String get folderLibrarySearchHint =>
+      _t('筛选本地曲目...', 'Filter local tracks...');
   String get folderLibraryNoMatch => _t('没有匹配的曲目', 'No matching tracks');
 
   // ───── Plugin Safety & Extended Permissions ─────

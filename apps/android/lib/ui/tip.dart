@@ -105,8 +105,8 @@ class TipPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOut,
+      duration: themeDuration(const Duration(milliseconds: 140)),
+      curve: themeCurve(Curves.easeOut),
       builder: (_, t, child) => Opacity(
         opacity: t,
         child: Transform.translate(

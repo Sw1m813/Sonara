@@ -1112,7 +1112,12 @@ class _LyricRow extends StatelessWidget {
           final ks = subSmall + (1 - subSmall) * k;
           final effAlign =
               activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
-              ? activeTheme.lyricsAlign
+              ? (activeTheme.hasLyricsAlignOverride
+                    ? activeTheme.lyricsAlign
+                    : (activeTheme.nowPlayingLayout ==
+                              ThemeNowPlayingLayout.centered
+                          ? TextAlign.center
+                          : activeTheme.lyricsAlign))
               : align;
           final effOrigin = switch (effAlign) {
             TextAlign.center => Alignment.topCenter,
@@ -1123,6 +1128,13 @@ class _LyricRow extends StatelessWidget {
               activeTheme.hasPackage || activeTheme.hasLyricsLineHeightOverride
               ? activeTheme.lyricsLineHeight
               : 1.15;
+          final hl = activeTheme.lyricHighlightStyle;
+          final lyricColor = (current && hl == ThemeLyricHighlight.accent)
+              ? accent
+              : white;
+          final lyricShadows = (current && hl == ThemeLyricHighlight.glow)
+              ? [Shadow(color: accent.withValues(alpha: 0.72), blurRadius: 18)]
+              : null;
           final lyric = SizedBox(
             width: double.infinity,
             child: _crispScale(
@@ -1135,9 +1147,9 @@ class _LyricRow extends StatelessWidget {
                   size,
                   w: w900,
                   f: F.wide,
-                  c: white,
+                  c: lyricColor,
                   h: lineHeight,
-                ),
+                ).copyWith(shadows: lyricShadows),
               ),
             ),
           );
@@ -1876,23 +1888,34 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
                         activeTheme.paletteMixStrength,
                       ) ??
                       pal.deep),
-            child: SafeArea(
-              child: Column(
-                children: [
-                  _PhoneHeader(page: page, count: pages.length),
-                  Expanded(
-                    child: PageView(
-                      // The page count changes when lyrics arrive (or the next song
-                      // has none), so rebuild the view instead of keeping a
-                      // controller that may point past the end.
-                      key: ValueKey('np-pages-${pages.length}'),
-                      onPageChanged: (i) => setState(() => _page = i),
-                      children: pages,
-                    ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (activeTheme.nowPlayingLayout ==
+                        ThemeNowPlayingLayout.immersive &&
+                    coverId.isNotEmpty)
+                  IgnorePointer(
+                    child: _PhoneImmersiveBackdrop(coverId: coverId),
                   ),
-                  const _PhoneControls(),
-                ],
-              ),
+                SafeArea(
+                  child: Column(
+                    children: [
+                      _PhoneHeader(page: page, count: pages.length),
+                      Expanded(
+                        child: PageView(
+                          // The page count changes when lyrics arrive (or the next song
+                          // has none), so rebuild the view instead of keeping a
+                          // controller that may point past the end.
+                          key: ValueKey('np-pages-${pages.length}'),
+                          onPageChanged: (i) => setState(() => _page = i),
+                          children: pages,
+                        ),
+                      ),
+                      const _PhoneControls(),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -2105,23 +2128,32 @@ class _PhoneBigInfo extends StatelessWidget {
             activeTheme.hasPackage || activeTheme.hasCoverRadiusOverride
             ? activeTheme.coverRadius.clamp(0.0, 48.0)
             : art * 0.055;
+        final isVinyl =
+            activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.vinyl;
+        final isPlaying = isRemote ? c.remotePlaying : app.playing;
         return Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              decoration: squircle(
-                radius,
-                shadows: [
-                  BoxShadow(
-                    color: ba(0.5),
-                    blurRadius: 48,
-                    offset: const Offset(0, 20),
-                    spreadRadius: -8,
+            isVinyl
+                ? _PhoneVinylDisc(
+                    coverId: coverId,
+                    size: art,
+                    playing: isPlaying,
+                  )
+                : Container(
+                    decoration: squircle(
+                      radius,
+                      shadows: [
+                        BoxShadow(
+                          color: ba(0.5),
+                          blurRadius: 48,
+                          offset: const Offset(0, 20),
+                          spreadRadius: -8,
+                        ),
+                      ],
+                    ),
+                    child: Cover(coverId, w: art, h: art, r: radius),
                   ),
-                ],
-              ),
-              child: Cover(coverId, w: art, h: art, r: radius),
-            ),
             const SizedBox(height: 26),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -2468,7 +2500,11 @@ class _PhoneBeatBarsState extends State<_PhoneBeatBars> {
           height: _height,
           width: double.infinity,
           child: CustomPaint(
-            painter: _BeatBarsPainter(_levels, wa(0.85), _paint),
+            painter: _BeatBarsPainter(
+              _levels,
+              activeTheme.spectrumColor ?? wa(0.85),
+              _paint,
+            ),
           ),
         ),
       ),
@@ -3006,13 +3042,34 @@ class _PhoneProgress extends StatelessWidget {
                         alignment: Alignment.centerLeft,
                         children: [
                           Container(
-                            height: 4,
-                            decoration: squircle(2, color: wa(0.25)),
+                            height:
+                                activeTheme.scrubberStyle ==
+                                    ThemeScrubberStyle.thin
+                                ? 2
+                                : (activeTheme.scrubberStyle ==
+                                          ThemeScrubberStyle.pill
+                                      ? 6
+                                      : 4),
+                            decoration: squircle(3, color: wa(0.25)),
                           ),
                           Container(
-                            height: 4,
+                            height:
+                                activeTheme.scrubberStyle ==
+                                    ThemeScrubberStyle.thin
+                                ? 2
+                                : (activeTheme.scrubberStyle ==
+                                          ThemeScrubberStyle.pill
+                                      ? 6
+                                      : 4),
                             width: w * prog,
-                            decoration: squircle(2, color: white),
+                            decoration: squircle(
+                              3,
+                              color:
+                                  activeTheme.scrubberStyle ==
+                                      ThemeScrubberStyle.pill
+                                  ? accent
+                                  : white,
+                            ),
                           ),
                           Positioned(
                             left: (w * prog - 6).clamp(
@@ -3095,6 +3152,151 @@ class _PhoneIcon extends StatelessWidget {
             down: 0.86,
             child: Ico(icon, size: size, color: color ?? white),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PhoneImmersiveBackdrop extends StatelessWidget {
+  const _PhoneImmersiveBackdrop({required this.coverId});
+  final String coverId;
+
+  @override
+  Widget build(BuildContext context) {
+    final blur = !activeTheme.reducedBlurMode && !appRenderPaused;
+    Widget img = Image(
+      image: coverImage(coverId),
+      fit: BoxFit.cover,
+      filterQuality: FilterQuality.low,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+    if (blur) {
+      img = ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+        child: img,
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Opacity(opacity: 0.45, child: img),
+        ColoredBox(
+          color: P.ground.withValues(
+            alpha: (1.0 - activeTheme.paletteMixStrength * 0.4).clamp(
+              0.3,
+              0.72,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PhoneVinylDisc extends StatefulWidget {
+  const _PhoneVinylDisc({
+    required this.coverId,
+    required this.size,
+    required this.playing,
+  });
+  final String coverId;
+  final double size;
+  final bool playing;
+
+  @override
+  State<_PhoneVinylDisc> createState() => _PhoneVinylDiscState();
+}
+
+class _PhoneVinylDiscState extends State<_PhoneVinylDisc>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 22),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _syncSpin();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PhoneVinylDisc old) {
+    super.didUpdateWidget(old);
+    _syncSpin();
+  }
+
+  void _syncSpin() {
+    if (widget.playing && !appRenderPaused) {
+      if (!_spin.isAnimating) _spin.repeat();
+    } else {
+      if (_spin.isAnimating) _spin.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.size;
+    final label = s * 0.44;
+    return RotationTransition(
+      turns: _spin,
+      child: Container(
+        width: s,
+        height: s,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: const RadialGradient(
+            colors: [
+              Color(0xFF22201E),
+              Color(0xFF100F0E),
+              Color(0xFF1F1C19),
+              Color(0xFF0A0908),
+            ],
+            stops: [0.0, 0.45, 0.72, 1.0],
+          ),
+          border: Border.all(color: wa(0.12), width: 2),
+          boxShadow: [
+            BoxShadow(
+              color: ba(0.55),
+              blurRadius: 48,
+              offset: const Offset(0, 20),
+              spreadRadius: -8,
+            ),
+          ],
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            for (final frac in const [0.88, 0.76, 0.64, 0.54])
+              Container(
+                width: s * frac,
+                height: s * frac,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: wa(0.055), width: 1),
+                ),
+              ),
+            ClipOval(
+              child: Cover(widget.coverId, w: label, h: label, r: label / 2),
+            ),
+            Container(
+              width: s * 0.055,
+              height: s * 0.055,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFF0D0C0B),
+                border: Border.all(color: wa(0.28), width: 1.5),
+              ),
+            ),
+          ],
         ),
       ),
     );

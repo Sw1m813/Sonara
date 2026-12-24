@@ -2,6 +2,22 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.1.0] — 2026-12-24（全域 Theme Engine v3 深度自定义与统一开发 Skill）
+
+### 新增与重构（Added & Redesigned）
+1. **`.ypmtheme` Schema v3 全域主题引擎**（向后兼容 v1 / v2）：
+   - 扩展语义色与表面令牌：`accentSecondary`、`floating`、`thumb`、`tip`、`heart`、`danger`、`warning`、`success`、`buttonPrimaryBg/Fg`、`borderColor`、`shadowColor`、`surfaceOpacity`、`borderWidth`、`shadowStrength`。
+   - 新增全域配置块：`shape`（`squircle`/`rounded`/`sharp`/`pill` + 全局缩放与卡片/按钮圆角）、`background`（暗/亮双壁纸、多段渐变、角度、模糊、压暗与颗粒质感）、`typography`（字号缩放、字距与字重偏移）、`icons`（60+ 图标 PNG/SVG 覆写，含 SVG 安全校验）、`motion`（全局动画速度与曲线）。
+   - 壳层与正在播放页深度定制：桌面侧边栏形态（`rail`/`floating`/`compact`/`hidden`）、迷你播放条（`floating`/`docked`/`compact`）、手机底栏（`docked`/`floating`）；播放页 4 套布局（`classic`/`centered`/`vinyl` 旋转黑胶/`immersive` 全幅模糊封面）、3 种进度条（`bar`/`pill`/`thin`）、3 种当前歌词高亮（`standard`/`glow`/`accent`）及频谱着色。
+2. **4 套内置示范 v3 主题**：升级 `Minimal Glass`、`Warm Paper` 至 v3，新增 **`Vinyl Noir`** 与双暗/亮模式 **`Editorial Sharp`**。
+3. **升级双端外观设置界面**：新增「形状与布局」「排版与动效」卡片、表面不透明度/边框宽度调节及播放页/进度条/歌词高亮快速切换。
+4. **重构统一开发 Skill**：在 `skills/sonara-theme-and-plugin/` 集中维护主题与插件开发文档（`SKILL.md`、`references/theme-v3-schema.md`、`references/plugin-api-3.2.md` 及 `templates/` 脚手架），并同步更新 `README.md`。
+
+### 版本号
+- `1.1.0+12`（发行 Tag：`v1.1.0`），保持 `pluginApiVersion = '3.2.0'`。
+
+---
+
 ## [v1.0.2] — 2026-12-24（修复 Theme 与 Connect 12 项高危 Bug 及关键中危体验问题）
 
 ### 主题引擎修复（Theme）

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../data.dart';
 import '../theme.dart';
@@ -33,11 +34,35 @@ class Ico extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = color ?? P.ink;
+    final override = activeTheme.iconOverrides[name];
+    final effSize = activeTheme.isDefault ? size : size * activeTheme.iconScale;
+    final useTint = activeTheme.iconTintMode == ThemeIconTintMode.tint;
+    if (override != null && override.isNotEmpty) {
+      if (activeTheme.iconOverrideIsSvg[name] == true) {
+        return SvgPicture.memory(
+          override,
+          width: effSize,
+          height: effSize,
+          colorFilter: useTint ? ColorFilter.mode(c, BlendMode.srcIn) : null,
+          excludeFromSemantics: true,
+        );
+      }
+      return Image.memory(
+        override,
+        width: effSize,
+        height: effSize,
+        color: useTint ? c : null,
+        colorBlendMode: useTint ? BlendMode.srcIn : null,
+        filterQuality: FilterQuality.medium,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+      );
+    }
     if (size == 16 || size == 20 || size == 24) {
       return Image.asset(
         'assets/icons/png/${size.toInt()}/$name.png',
-        width: size,
-        height: size,
+        width: effSize,
+        height: effSize,
         color: c,
         colorBlendMode: BlendMode.srcIn,
         filterQuality: FilterQuality.medium,
@@ -51,8 +76,8 @@ class Ico extends StatelessWidget {
           : size <= 20
           ? 'assets/icons/20/$name.svg'
           : 'assets/icons/$name.svg',
-      width: size,
-      height: size,
+      width: effSize,
+      height: effSize,
       colorFilter: ColorFilter.mode(c, BlendMode.srcIn),
       // Icons are decorative: button names come from the tooltip or nearby text
       excludeFromSemantics: true,
@@ -88,8 +113,16 @@ class Cover extends StatelessWidget {
     );
     if (scale != 1) img = Transform.scale(scale: scale, child: img);
     final child = SizedBox(width: w, height: h, child: img);
+    final effR = resolveRadius(r);
+    final useRect =
+        !activeTheme.isDefault &&
+        (activeTheme.shapeStyle == ThemeShapeStyle.sharp ||
+            activeTheme.shapeStyle == ThemeShapeStyle.rounded);
+    if (useRect) {
+      return ClipRRect(borderRadius: BorderRadius.circular(effR), child: child);
+    }
     return ClipRSuperellipse(
-      borderRadius: BorderRadius.circular(r),
+      borderRadius: BorderRadius.circular(effR),
       child: child,
     );
   }

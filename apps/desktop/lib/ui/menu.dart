@@ -550,8 +550,10 @@ class _MenuPanelState extends State<_MenuPanel> {
           padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: squircle(
             14,
-            color: P.dark ? const Color(0xFF17171A) : white,
-            side: BorderSide(color: P.dark ? wa(0.08) : ba(0.08)),
+            color: activeTheme.isDefault && P.dark
+                ? const Color(0xFF17171A)
+                : P.floating,
+            side: BorderSide(color: P.border ?? (P.dark ? wa(0.08) : ba(0.08))),
             shadows: [
               BoxShadow(
                 color: ba(P.dark ? 0.5 : 0.18),
@@ -597,8 +599,8 @@ class _MenuRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = item.enabled;
-    final col = !enabled ? P.faint : (item.danger ? heart : P.ink);
-    final icol = !enabled ? P.faint : (item.danger ? heart : P.muted);
+    final col = !enabled ? P.faint : (item.danger ? P.danger : P.ink);
+    final icol = !enabled ? P.faint : (item.danger ? P.danger : P.muted);
     Widget row = Tap(
       onTap: !enabled || item.hasSub
           ? null

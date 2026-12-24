@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'l10n/l10n.dart';
 
@@ -23,6 +24,15 @@ class Palette {
     required this.thumb,
     required this.floating,
     required this.tip,
+    this.accentSecondary,
+    this.heart = const Color(0xFFFF5C7A),
+    this.danger = const Color(0xFFE5484D),
+    this.warning = const Color(0xFFF6C453),
+    this.success = const Color(0xFF22C55E),
+    this.buttonPrimaryBg,
+    this.buttonPrimaryFg,
+    this.border,
+    this.shadow,
   });
 
   final bool dark;
@@ -37,6 +47,15 @@ class Palette {
   final Color thumb; // segment selection / switch knob
   final Color floating; // mini player bar
   final Color tip; // tooltip pill
+  final Color? accentSecondary;
+  final Color heart;
+  final Color danger;
+  final Color warning;
+  final Color success;
+  final Color? buttonPrimaryBg;
+  final Color? buttonPrimaryFg;
+  final Color? border;
+  final Color? shadow;
 
   static const darkPalette = Palette(
     dark: true,
@@ -110,6 +129,38 @@ class ActiveThemeStyle {
     this.hasLyricsLineHeightOverride = false,
     this.hasInactiveLyricsBlurOverride = false,
     this.hasCoverRadiusOverride = false,
+    // v3 full-app theme fields
+    this.surfaceOpacity = 1.0,
+    this.borderWidth = 0.0,
+    this.shadowStrength = 1.0,
+    this.shapeStyle = ThemeShapeStyle.squircle,
+    this.radiusScale = 1.0,
+    this.cardRadius,
+    this.buttonRadius,
+    this.darkBackgroundImageBytes,
+    this.lightBackgroundImageBytes,
+    this.backgroundGradient,
+    this.lightBackgroundGradient,
+    this.gradientAngleDeg = 135.0,
+    this.noiseOpacity = 0.0,
+    this.fontScale = 1.0,
+    this.letterSpacingOffset = 0.0,
+    this.weightOffset = 0,
+    this.iconTintMode = ThemeIconTintMode.tint,
+    this.iconScale = 1.0,
+    this.iconOverrides = const {},
+    this.iconOverrideIsSvg = const {},
+    this.sidebarStyle = ThemeSidebarStyle.rail,
+    this.sidebarWidth = 72.0,
+    this.miniPlayerStyle = ThemeMiniPlayerStyle.floating,
+    this.mobileNavStyle = ThemeMobileNavStyle.docked,
+    this.contentPaddingScale = 1.0,
+    this.nowPlayingLayout = ThemeNowPlayingLayout.classic,
+    this.scrubberStyle = ThemeScrubberStyle.bar,
+    this.lyricHighlightStyle = ThemeLyricHighlight.standard,
+    this.spectrumColor,
+    this.motionSpeed = 1.0,
+    this.motionCurve = ThemeMotionCurve.spring,
   });
 
   final bool isDefault;
@@ -150,8 +201,57 @@ class ActiveThemeStyle {
   final bool hasInactiveLyricsBlurOverride;
   final bool hasCoverRadiusOverride;
 
+  // v3 full-app theme fields
+  final double surfaceOpacity;
+  final double borderWidth;
+  final double shadowStrength;
+  final ThemeShapeStyle shapeStyle;
+  final double radiusScale;
+  final double? cardRadius;
+  final double? buttonRadius;
+  final Uint8List? darkBackgroundImageBytes;
+  final Uint8List? lightBackgroundImageBytes;
+  final List<Color>? backgroundGradient;
+  final List<Color>? lightBackgroundGradient;
+  final double gradientAngleDeg;
+  final double noiseOpacity;
+  final double fontScale;
+  final double letterSpacingOffset;
+  final int weightOffset;
+  final ThemeIconTintMode iconTintMode;
+  final double iconScale;
+  final Map<String, Uint8List> iconOverrides;
+  final Map<String, bool> iconOverrideIsSvg;
+  final ThemeSidebarStyle sidebarStyle;
+  final double sidebarWidth;
+  final ThemeMiniPlayerStyle miniPlayerStyle;
+  final ThemeMobileNavStyle mobileNavStyle;
+  final double contentPaddingScale;
+  final ThemeNowPlayingLayout nowPlayingLayout;
+  final ThemeScrubberStyle scrubberStyle;
+  final ThemeLyricHighlight lyricHighlightStyle;
+  final Color? spectrumColor;
+  final double motionSpeed;
+  final ThemeMotionCurve motionCurve;
+
   bool get hasBackgroundImage =>
       backgroundImagePath != null && backgroundImagePath!.isNotEmpty;
+
+  bool get hasPackageBackgroundImage =>
+      (darkBackgroundImageBytes != null &&
+          darkBackgroundImageBytes!.isNotEmpty) ||
+      (lightBackgroundImageBytes != null &&
+          lightBackgroundImageBytes!.isNotEmpty);
+
+  bool get hasBackgroundGradient =>
+      (backgroundGradient != null && backgroundGradient!.length >= 2) ||
+      (lightBackgroundGradient != null && lightBackgroundGradient!.length >= 2);
+
+  bool get hasBackdrop =>
+      hasBackgroundImage ||
+      hasPackageBackgroundImage ||
+      hasBackgroundGradient ||
+      noiseOpacity > 0.005;
 }
 
 /// Global resolved theme extension style (rebuilt in place when changed).
@@ -226,7 +326,69 @@ Color glass(Color solid) {
 Color wa(double a) => Color.fromRGBO(255, 255, 255, a);
 Color ba(double a) => Color.fromRGBO(0, 0, 0, a);
 
-/// Continuous-corner (superellipse) decoration, used everywhere instead of a rounded [BoxDecoration].
+/// Resolves a component radius under the active v3 shape & scale tokens.
+double resolveRadius(
+  double base, {
+  bool isButton = false,
+  bool isCard = false,
+}) {
+  if (activeTheme.isDefault || base <= 0) return base;
+  double r = base;
+  if (isButton && activeTheme.buttonRadius != null) {
+    r = activeTheme.buttonRadius!;
+  } else if (isCard && activeTheme.cardRadius != null) {
+    r = activeTheme.cardRadius!;
+  } else {
+    r = switch (activeTheme.shapeStyle) {
+      ThemeShapeStyle.sharp => (base * 0.12).clamp(0.0, 4.0),
+      ThemeShapeStyle.pill => base * 1.35,
+      _ => base,
+    };
+    r = (r * activeTheme.radiusScale).clamp(0.0, 64.0);
+  }
+  return r;
+}
+
+/// Scales an animation [Duration] by [ActiveThemeStyle.motionSpeed].
+Duration themeDuration(Duration base) {
+  if (activeTheme.isDefault) return base;
+  final speed = activeTheme.motionSpeed;
+  if (speed <= 0.01) return Duration.zero;
+  return Duration(
+    milliseconds: (base.inMilliseconds * speed).round().clamp(16, 1500),
+  );
+}
+
+/// Resolves an animation [Curve] under [ActiveThemeStyle.motionCurve].
+Curve themeCurve(Curve fallback) {
+  if (activeTheme.isDefault) return fallback;
+  return switch (activeTheme.motionCurve) {
+    ThemeMotionCurve.linear => Curves.linear,
+    ThemeMotionCurve.snappy => Curves.easeOutCubic,
+    ThemeMotionCurve.smooth => Curves.easeOutQuart,
+    ThemeMotionCurve.spring => fallback,
+  };
+}
+
+FontWeight _shiftFontWeight(FontWeight w, int offset) {
+  if (offset == 0) return w;
+  const order = [
+    FontWeight.w100,
+    FontWeight.w200,
+    FontWeight.w300,
+    FontWeight.w400,
+    FontWeight.w500,
+    FontWeight.w600,
+    FontWeight.w700,
+    FontWeight.w800,
+    FontWeight.w900,
+  ];
+  final idx = order.indexOf(w);
+  if (idx < 0) return w;
+  return order[(idx + offset).clamp(0, order.length - 1)];
+}
+
+/// Continuous-corner (superellipse) or theme-resolved decoration used across the app.
 ShapeDecoration squircle(
   double radius, {
   Color? color,
@@ -235,15 +397,74 @@ ShapeDecoration squircle(
   BorderSide? side,
   List<BoxShadow>? shadows,
 }) {
+  final effR = resolveRadius(radius, isCard: radius >= 14);
+  Color? effColor = color;
+  if (!activeTheme.isDefault &&
+      effColor != null &&
+      activeTheme.surfaceOpacity < 0.999) {
+    final argb = effColor.toARGB32();
+    final isSurfaceTone =
+        argb == P.surface.toARGB32() ||
+        argb == P.raised.toARGB32() ||
+        argb == P.floating.toARGB32() ||
+        argb == P.hover.toARGB32();
+    if (isSurfaceTone) {
+      effColor = effColor.withValues(
+        alpha: (effColor.a * activeTheme.surfaceOpacity).clamp(0.2, 1.0),
+      );
+    }
+  }
+  final effSide =
+      side ??
+      (!activeTheme.isDefault &&
+              activeTheme.borderWidth > 0.05 &&
+              effColor != null &&
+              effColor.a > 0.05 &&
+              radius >= 8
+          ? BorderSide(
+              color: P.border ?? P.line,
+              width: activeTheme.borderWidth,
+            )
+          : BorderSide.none);
+  List<BoxShadow>? effShadows = shadows;
+  if (!activeTheme.isDefault &&
+      effShadows != null &&
+      (activeTheme.shadowStrength - 1.0).abs() > 0.01) {
+    final s = activeTheme.shadowStrength.clamp(0.0, 2.0);
+    if (s <= 0.01) {
+      effShadows = null;
+    } else {
+      effShadows = [
+        for (final sh in effShadows)
+          BoxShadow(
+            color: (P.shadow ?? sh.color).withValues(
+              alpha: (sh.color.a * s).clamp(0.0, 1.0),
+            ),
+            blurRadius: sh.blurRadius * s,
+            spreadRadius: sh.spreadRadius * s,
+            offset: sh.offset,
+          ),
+      ];
+    }
+  }
+  final useRect =
+      !activeTheme.isDefault &&
+      (activeTheme.shapeStyle == ThemeShapeStyle.sharp ||
+          activeTheme.shapeStyle == ThemeShapeStyle.rounded);
   return ShapeDecoration(
-    color: color,
+    color: effColor,
     gradient: gradient,
     image: image,
-    shadows: shadows,
-    shape: RoundedSuperellipseBorder(
-      borderRadius: BorderRadius.circular(radius),
-      side: side ?? BorderSide.none,
-    ),
+    shadows: effShadows,
+    shape: useRect
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(effR),
+            side: effSide,
+          )
+        : RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(effR),
+            side: effSide,
+          ),
   );
 }
 
@@ -280,11 +501,16 @@ TextStyle ts(
         ? activeTheme.uiFontFamily
         : _families[f],
     fontFamilyFallback: _fallback,
-    fontSize: size,
-    fontWeight: w,
+    fontSize: activeTheme.isDefault ? size : size * activeTheme.fontScale,
+    fontWeight: activeTheme.isDefault
+        ? w
+        : _shiftFontWeight(w, activeTheme.weightOffset),
     color: c ?? P.ink,
     height: h,
-    letterSpacing: ls,
+    letterSpacing:
+        (!activeTheme.isDefault && activeTheme.letterSpacingOffset != 0.0)
+        ? (ls ?? 0.0) + activeTheme.letterSpacingOffset
+        : ls,
     fontFeatures: tnum ? const [FontFeature.tabularFigures()] : null,
     decoration: TextDecoration.none,
   );
@@ -306,11 +532,16 @@ TextStyle tsLyrics(
               ? activeTheme.uiFontFamily
               : _families[f]),
     fontFamilyFallback: _fallback,
-    fontSize: size,
-    fontWeight: w,
+    fontSize: activeTheme.isDefault ? size : size * activeTheme.fontScale,
+    fontWeight: activeTheme.isDefault
+        ? w
+        : _shiftFontWeight(w, activeTheme.weightOffset),
     color: c ?? P.ink,
     height: h,
-    letterSpacing: ls,
+    letterSpacing:
+        (!activeTheme.isDefault && activeTheme.letterSpacingOffset != 0.0)
+        ? (ls ?? 0.0) + activeTheme.letterSpacingOffset
+        : ls,
     decoration: TextDecoration.none,
   );
 }

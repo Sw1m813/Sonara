@@ -18,11 +18,13 @@ class ThemePackageException implements Exception {
   String toString() => 'ThemePackageException: $message';
 }
 
-/// Loaded and validated `.ypmtheme` package ready for Flutter font loading.
+/// Loaded and validated `.ypmtheme` package ready for Flutter font, image, and icon loading.
 class LoadedThemePackage {
   const LoadedThemePackage({
     required this.manifest,
     required this.fontBytes,
+    this.imageBytes = const {},
+    this.iconBytes = const {},
     this.warnings = const [],
   });
 
@@ -31,17 +33,35 @@ class LoadedThemePackage {
   /// Normalized archive-relative font asset paths mapped to raw `.ttf`/`.otf` bytes.
   final Map<String, Uint8List> fontBytes;
 
+  /// Normalized archive-relative wallpaper/preview paths mapped to raw image bytes.
+  final Map<String, Uint8List> imageBytes;
+
+  /// Normalized archive-relative icon override paths mapped to raw `.png`/`.svg` bytes.
+  final Map<String, Uint8List> iconBytes;
+
   /// Non-fatal quality warnings (e.g., low WCAG contrast ratio).
   final List<String> warnings;
 }
 
-/// Loads and validates `.ypmtheme` ZIP archives with strict traversal & size limits.
+/// Loads and validates `.ypmtheme` ZIP archives with strict traversal, size, and SVG safety limits.
 class YpmThemePackageLoader {
   const YpmThemePackageLoader._();
 
-  static const int maxTotalUncompressedBytes = 30 * 1024 * 1024;
+  static const int maxTotalUncompressedBytes = 40 * 1024 * 1024;
   static const int maxSingleFileBytes = 12 * 1024 * 1024;
-  static const int maxEntries = 128;
+  static const int maxEntries = 256;
+
+  static final RegExp _iconNameRe = RegExp(r'^[a-zA-Z0-9._-]{1,64}$');
+  static final RegExp _svgUnsafeRe = RegExp(
+    r'<!doctype|<!entity|<script|javascript:|on[a-z]+\s*=',
+    caseSensitive: false,
+  );
+
+  static bool _isAllowedImageExt(String lower) =>
+      lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg') ||
+      lower.endsWith('.webp');
 
   static LoadedThemePackage loadFromBytes(Uint8List zipBytes) {
     Archive archive;
@@ -80,7 +100,7 @@ class YpmThemePackageLoader {
       totalBytes += data.length;
       if (totalBytes > maxTotalUncompressedBytes) {
         throw const ThemePackageException(
-          'Theme package exceeds maximum uncompressed size limit (30 MB)',
+          'Theme package exceeds maximum uncompressed size limit (40 MB)',
         );
       }
       files[normalized] = data;
@@ -127,6 +147,60 @@ class YpmThemePackageLoader {
     validateFont(manifest.uiFont);
     validateFont(manifest.lyricsFont);
 
+    final imageBytes = <String, Uint8List>{};
+    void validateImage(String? rawPath, String fieldName) {
+      if (rawPath == null || rawPath.trim().isEmpty) return;
+      final norm = normalizeArchivePath(rawPath);
+      if (norm == null) {
+        throw ThemePackageException('Unsafe $fieldName path: $rawPath');
+      }
+      final lower = norm.toLowerCase();
+      if (!_isAllowedImageExt(lower)) {
+        throw ThemePackageException(
+          'Unsupported $fieldName extension (png/jpg/webp only): $norm',
+        );
+      }
+      final bytes = files[norm];
+      if (bytes == null) {
+        throw ThemePackageException('Referenced $fieldName missing: $norm');
+      }
+      imageBytes[norm] = bytes;
+    }
+
+    validateImage(manifest.previewImage, 'previewImage');
+    validateImage(manifest.background.darkImage, 'background.darkImage');
+    validateImage(manifest.background.lightImage, 'background.lightImage');
+
+    final iconBytes = <String, Uint8List>{};
+    for (final entry in manifest.icons.overrides.entries) {
+      if (!_iconNameRe.hasMatch(entry.key)) {
+        throw ThemePackageException('Invalid icon override name: ${entry.key}');
+      }
+      final norm = normalizeArchivePath(entry.value);
+      if (norm == null) {
+        throw ThemePackageException('Unsafe icon path: ${entry.value}');
+      }
+      final lower = norm.toLowerCase();
+      if (!lower.endsWith('.png') && !lower.endsWith('.svg')) {
+        throw ThemePackageException(
+          'Unsupported icon extension (png/svg only): $norm',
+        );
+      }
+      final bytes = files[norm];
+      if (bytes == null) {
+        throw ThemePackageException('Referenced icon file missing: $norm');
+      }
+      if (lower.endsWith('.svg')) {
+        final text = utf8.decode(bytes, allowMalformed: false);
+        if (_svgUnsafeRe.hasMatch(text)) {
+          throw ThemePackageException(
+            'Unsafe SVG content rejected in icon: $norm',
+          );
+        }
+      }
+      iconBytes[norm] = bytes;
+    }
+
     final warnings = <String>[];
     void checkContrast(String mode, ThemePaletteTokens? tokens) {
       if (tokens == null) return;
@@ -144,6 +218,8 @@ class YpmThemePackageLoader {
     return LoadedThemePackage(
       manifest: manifest,
       fontBytes: fontBytes,
+      imageBytes: imageBytes,
+      iconBytes: iconBytes,
       warnings: warnings,
     );
   }

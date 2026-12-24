@@ -194,6 +194,32 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                       ),
                       const ExtDivider(),
                       ExtRangeStepper(
+                        label: s.surfaceOpacityLabel,
+                        value:
+                            prefs.surfaceOpacityOverride ??
+                            activeTheme.surfaceOpacity,
+                        spec: ExtConfig.surfaceOpacity,
+                        valueText:
+                            '${((prefs.surfaceOpacityOverride ?? activeTheme.surfaceOpacity) * 100).round()}%',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(surfaceOpacityOverride: v),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.borderWidthLabel,
+                        value:
+                            prefs.borderWidthOverride ??
+                            activeTheme.borderWidth,
+                        spec: ExtConfig.borderWidth,
+                        valueText:
+                            '${(prefs.borderWidthOverride ?? activeTheme.borderWidth).toStringAsFixed(1)} px',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(borderWidthOverride: v),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtRangeStepper(
                         label: s.coverRadiusLabel,
                         value:
                             prefs.coverRadiusOverride ??
@@ -330,6 +356,166 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                         ],
                       ),
                       const SizedBox(height: 12),
+                    ],
+                  ),
+                ),
+                ExtSectionCard(
+                  title: s.cardShapeLayoutTitle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExtSettingRow(
+                        label: s.shapeStyleLabel,
+                        trailing: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final item in [
+                              (ThemeShapeStyle.squircle, s.shapeSquircle),
+                              (ThemeShapeStyle.rounded, s.shapeRounded),
+                              (ThemeShapeStyle.sharp, s.shapeSharp),
+                              (ThemeShapeStyle.pill, s.shapePill),
+                            ])
+                              ExtActionChip(
+                                label: item.$2,
+                                active: activeTheme.shapeStyle == item.$1,
+                                onTap: () => controller.updatePrefs(
+                                  prefs.copyWith(shapeStyleOverride: item.$1),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.radiusScaleLabel,
+                        value:
+                            prefs.radiusScaleOverride ??
+                            activeTheme.radiusScale,
+                        spec: ExtConfig.radiusScale,
+                        valueText:
+                            '${(prefs.radiusScaleOverride ?? activeTheme.radiusScale).toStringAsFixed(1)}×',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(radiusScaleOverride: v),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      if (_isDesktop) ...[
+                        ExtSettingRow(
+                          label: s.sidebarStyleLabel,
+                          trailing: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final item in [
+                                (ThemeSidebarStyle.rail, s.sidebarRail),
+                                (ThemeSidebarStyle.floating, s.sidebarFloating),
+                                (ThemeSidebarStyle.compact, s.sidebarCompact),
+                                (ThemeSidebarStyle.hidden, s.sidebarHidden),
+                              ])
+                                ExtActionChip(
+                                  label: item.$2,
+                                  active: activeTheme.sidebarStyle == item.$1,
+                                  onTap: () => controller.updatePrefs(
+                                    prefs.copyWith(
+                                      sidebarStyleOverride: item.$1,
+                                      showSidebarOverride:
+                                          item.$1 != ThemeSidebarStyle.hidden,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const ExtDivider(),
+                      ] else ...[
+                        ExtSettingRow(
+                          label: s.mobileNavStyleLabel,
+                          trailing: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final item in [
+                                (ThemeMobileNavStyle.docked, s.mobileNavDocked),
+                                (
+                                  ThemeMobileNavStyle.floating,
+                                  s.mobileNavFloating,
+                                ),
+                              ])
+                                ExtActionChip(
+                                  label: item.$2,
+                                  active: activeTheme.mobileNavStyle == item.$1,
+                                  onTap: () => controller.updatePrefs(
+                                    prefs.copyWith(
+                                      mobileNavStyleOverride: item.$1,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const ExtDivider(),
+                      ],
+                      ExtSettingRow(
+                        label: s.miniPlayerStyleLabel,
+                        trailing: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final item in [
+                              (
+                                ThemeMiniPlayerStyle.floating,
+                                s.miniPlayerFloating,
+                              ),
+                              (ThemeMiniPlayerStyle.docked, s.miniPlayerDocked),
+                              (
+                                ThemeMiniPlayerStyle.compact,
+                                s.miniPlayerCompact,
+                              ),
+                            ])
+                              ExtActionChip(
+                                label: item.$2,
+                                active: activeTheme.miniPlayerStyle == item.$1,
+                                onTap: () => controller.updatePrefs(
+                                  prefs.copyWith(
+                                    miniPlayerStyleOverride: item.$1,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ExtSectionCard(
+                  title: s.cardTypographyMotionTitle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExtRangeStepper(
+                        label: s.fontScaleLabel,
+                        value: prefs.fontScaleOverride ?? activeTheme.fontScale,
+                        spec: ExtConfig.fontScale,
+                        valueText:
+                            '${((prefs.fontScaleOverride ?? activeTheme.fontScale) * 100).round()}%',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(fontScaleOverride: v),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtRangeStepper(
+                        label: s.motionSpeedLabel,
+                        value:
+                            prefs.motionSpeedOverride ??
+                            activeTheme.motionSpeed,
+                        spec: ExtConfig.motionSpeed,
+                        valueText:
+                            '${(prefs.motionSpeedOverride ?? activeTheme.motionSpeed).toStringAsFixed(2)}×',
+                        onChanged: (v) => controller.updatePrefs(
+                          prefs.copyWith(motionSpeedOverride: v),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -479,6 +665,95 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       ExtSettingRow(
+                        label: s.nowPlayingLayoutLabel,
+                        trailing: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final item in [
+                              (
+                                ThemeNowPlayingLayout.classic,
+                                s.npLayoutClassic,
+                              ),
+                              (
+                                ThemeNowPlayingLayout.centered,
+                                s.npLayoutCentered,
+                              ),
+                              (ThemeNowPlayingLayout.vinyl, s.npLayoutVinyl),
+                              (
+                                ThemeNowPlayingLayout.immersive,
+                                s.npLayoutImmersive,
+                              ),
+                            ])
+                              ExtActionChip(
+                                label: item.$2,
+                                active: activeTheme.nowPlayingLayout == item.$1,
+                                onTap: () => controller.updatePrefs(
+                                  prefs.copyWith(
+                                    nowPlayingLayoutOverride: item.$1,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtSettingRow(
+                        label: s.scrubberStyleLabel,
+                        trailing: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final item in [
+                              (ThemeScrubberStyle.bar, s.scrubberBar),
+                              (ThemeScrubberStyle.pill, s.scrubberPill),
+                              (ThemeScrubberStyle.thin, s.scrubberThin),
+                            ])
+                              ExtActionChip(
+                                label: item.$2,
+                                active: activeTheme.scrubberStyle == item.$1,
+                                onTap: () => controller.updatePrefs(
+                                  prefs.copyWith(
+                                    scrubberStyleOverride: item.$1,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtSettingRow(
+                        label: s.lyricHighlightLabel,
+                        trailing: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final item in [
+                              (
+                                ThemeLyricHighlight.standard,
+                                s.lyricHighlightStandard,
+                              ),
+                              (ThemeLyricHighlight.glow, s.lyricHighlightGlow),
+                              (
+                                ThemeLyricHighlight.accent,
+                                s.lyricHighlightAccent,
+                              ),
+                            ])
+                              ExtActionChip(
+                                label: item.$2,
+                                active:
+                                    activeTheme.lyricHighlightStyle == item.$1,
+                                onTap: () => controller.updatePrefs(
+                                  prefs.copyWith(
+                                    lyricHighlightOverride: item.$1,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtSettingRow(
                         label: s.lyricsAlignLabel,
                         trailing: Wrap(
                           spacing: 6,
@@ -620,6 +895,20 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                           active: activeId == BuiltinThemes.warmPaperId,
                           onTap: () => controller.applyThemeById(
                             BuiltinThemes.warmPaperId,
+                          ),
+                        ),
+                        ExtActionChip(
+                          label: 'Vinyl Noir',
+                          active: activeId == BuiltinThemes.vinylNoirId,
+                          onTap: () => controller.applyThemeById(
+                            BuiltinThemes.vinylNoirId,
+                          ),
+                        ),
+                        ExtActionChip(
+                          label: 'Editorial Sharp',
+                          active: activeId == BuiltinThemes.editorialSharpId,
+                          onTap: () => controller.applyThemeById(
+                            BuiltinThemes.editorialSharpId,
                           ),
                         ),
                         for (final id in controller.installedIds)

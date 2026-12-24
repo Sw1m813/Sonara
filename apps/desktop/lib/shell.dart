@@ -232,6 +232,19 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     final app = context.app;
     _syncWindowPrefs(app.keepRunning, context.l10n);
     final full = app.path.startsWith('/coverflow');
+    final showNav =
+        activeTheme.showSidebar &&
+        activeTheme.sidebarStyle != ThemeSidebarStyle.hidden;
+    final railW = !showNav
+        ? 0.0
+        : (activeTheme.sidebarStyle == ThemeSidebarStyle.compact
+              ? 56.0
+              : activeTheme.sidebarWidth);
+    final contentLeft = !showNav
+        ? 0.0
+        : (activeTheme.sidebarStyle == ThemeSidebarStyle.floating
+              ? railW + 16.0
+              : railW);
     final underlay = Stack(
       children: [
         if (full) ...[
@@ -252,7 +265,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           // Don't clip the left side of the page: cover shadows etc. can extend under the sidebar instead of being cut at x72.
           // The sidebar is painted above the page, so icons are unaffected.
           Positioned(
-            left: activeTheme.showSidebar ? 72 : 0,
+            left: contentLeft,
             top: 0,
             right: 0,
             bottom: 0,
@@ -261,13 +274,19 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               child: RepaintBoundary(child: PageHost()),
             ),
           ),
-          if (activeTheme.showSidebar)
-            const Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: 72,
-              child: RepaintBoundary(child: Rail()),
+          if (showNav)
+            Positioned(
+              left: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
+                  ? 10
+                  : 0,
+              top: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
+                  ? 12
+                  : 0,
+              bottom: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
+                  ? 12
+                  : 0,
+              width: railW,
+              child: const RepaintBoundary(child: Rail()),
             )
           else
             Positioned(
@@ -276,7 +295,10 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               child: Tap(
                 tip: ExtStrings.of(context.l10n.localeName).showSidebarTooltip,
                 onTap: () => app.themeEngine.updatePrefs(
-                  app.themeEngine.prefs.copyWith(showSidebarOverride: true),
+                  app.themeEngine.prefs.copyWith(
+                    showSidebarOverride: true,
+                    sidebarStyleOverride: ThemeSidebarStyle.rail,
+                  ),
                 ),
                 builder: (_, h, p) => Container(
                   width: 36,
@@ -300,7 +322,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             child: DragWindow(),
           ),
           Positioned(
-            left: activeTheme.showSidebar ? 72 : 0,
+            left: contentLeft,
             right: 0,
             bottom: 0,
             child: const TipScope(child: RepaintBoundary(child: MiniPlayer())),
@@ -790,33 +812,42 @@ class Rail extends StatelessWidget {
     final app = context.app;
     final path = app.path;
     bool on(String p) => path.startsWith(p);
-    // No fill: the background comes from Shell's P.ground, letting the album page's cover-color background show through.
-    return SizedBox(
-      width: 72,
+    final isFloating = activeTheme.sidebarStyle == ThemeSidebarStyle.floating;
+    final isCompact = activeTheme.sidebarStyle == ThemeSidebarStyle.compact;
+    final railW = isCompact ? 56.0 : activeTheme.sidebarWidth;
+    final useBlur =
+        isFloating &&
+        !activeTheme.reducedBlurMode &&
+        !appRenderPaused &&
+        activeTheme.glassBlur > 0.1;
+    Widget content = SizedBox(
+      width: railW,
       child: Stack(
         children: [
           const Positioned.fill(child: DragWindow()),
           Positioned.fill(
             child: Column(
               children: [
-                const SizedBox(height: 92),
+                SizedBox(height: isFloating ? 24 : 92),
                 Container(
-                  width: 40,
-                  height: 40,
+                  width: isCompact ? 34 : 40,
+                  height: isCompact ? 34 : 40,
                   alignment: Alignment.center,
                   decoration: squircle(14, color: P.ink),
-                  child: Image.asset(
-                    'assets/icons/png/24/logo.png',
-                    width: 22,
-                    height: 22,
-                    color: P.ground,
-                    colorBlendMode: BlendMode.srcIn,
-                    filterQuality: FilterQuality.medium,
-                    gaplessPlayback: true,
-                    excludeFromSemantics: true,
-                  ),
+                  child: activeTheme.iconOverrides.containsKey('logo')
+                      ? Ico('logo', size: isCompact ? 18 : 22, color: P.ground)
+                      : Image.asset(
+                          'assets/icons/png/24/logo.png',
+                          width: isCompact ? 18 : 22,
+                          height: isCompact ? 18 : 22,
+                          color: P.ground,
+                          colorBlendMode: BlendMode.srcIn,
+                          filterQuality: FilterQuality.medium,
+                          gaplessPlayback: true,
+                          excludeFromSemantics: true,
+                        ),
                 ),
-                const SizedBox(height: 36),
+                SizedBox(height: isFloating ? 24 : 36),
                 // Hidden when the current source provides no home or Discover (local mode has neither)
                 if (app.hasHome) ...[
                   _NavBtn(
@@ -858,13 +889,42 @@ class Rail extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 const _Avatar(),
-                const SizedBox(height: 24),
+                SizedBox(height: isFloating ? 16 : 24),
               ],
             ),
           ),
         ],
       ),
     );
+    if (isFloating) {
+      final rad = resolveRadius(20, isCard: true);
+      content = DecoratedBox(
+        decoration: squircle(
+          20,
+          color: useBlur
+              ? P.floating.withValues(
+                  alpha: activeTheme.glassOpacity.clamp(0.45, 0.96),
+                )
+              : P.floating,
+          side: BorderSide(color: P.border ?? P.line),
+          shadows: [_segShadow(P.dark)],
+        ),
+        child: content,
+      );
+      if (useBlur) {
+        content = ClipRSuperellipse(
+          borderRadius: BorderRadius.circular(rad),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(
+              sigmaX: activeTheme.glassBlur,
+              sigmaY: activeTheme.glassBlur,
+            ),
+            child: content,
+          ),
+        );
+      }
+    }
+    return content;
   }
 }
 
@@ -997,6 +1057,11 @@ class _MiniPlayerState extends State<MiniPlayer> {
       onDark: onDark,
       onTap: app.back,
     );
+    final isDocked =
+        !widget.collapse &&
+        !onDark &&
+        activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.docked;
+    final fadeAlpha = (!onDark && activeTheme.hasBackdrop) ? 0.55 : 1.0;
     return ListenableBuilder(
       listenable: app.connect,
       builder: (context, _) {
@@ -1007,144 +1072,163 @@ class _MiniPlayerState extends State<MiniPlayer> {
         final effRepeat = isRemote ? c.remoteRepeatMode : app.repeatMode;
         // Hidden when the queue is empty (final · empty state); Coverflow keeps the collapse button
         if (!showBar && !widget.collapse) return const SizedBox();
-        return SizedBox(
-          height: 260,
-          child: Stack(
-            children: [
-              // Bottom gradient so content fades as it slides under the player bar
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: MiniPlayer.bottomInset,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          fade.withValues(alpha: 0),
-                          fade.withValues(alpha: 0.9),
-                          fade,
-                        ],
-                        stops: const [0, 0.45, 1],
+        final barRow = Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (!showBar)
+              collapseSeg
+            else ...[
+              if (widget.collapse) ...[collapseSeg, const SizedBox(width: 6)],
+              _NowSeg(onDark: onDark),
+              const SizedBox(width: 6),
+              // Progress repaints stay inside this section
+              RepaintBoundary(child: _LyricSeg(onDark: onDark)),
+              const SizedBox(width: 6),
+              _IconSeg(
+                icon: 'shuffle',
+                tip: effShuffle
+                    ? context.l10n.miniShuffleOn
+                    : context.l10n.actionShuffle,
+                color: effShuffle ? accent : pal.muted,
+                dot: effShuffle,
+                onDark: onDark,
+                onTap: isRemote ? c.remoteToggleShuffle : app.toggleShuffle,
+              ),
+              const SizedBox(width: 6),
+              _ControlsSeg(onDark: onDark),
+              const SizedBox(width: 6),
+              _IconSeg(
+                icon: effRepeat == LoopMode.one ? 'repeat-one' : 'repeat',
+                tip: switch (effRepeat) {
+                  LoopMode.all => context.l10n.miniRepeatOn,
+                  LoopMode.one => context.l10n.miniRepeatOne,
+                  LoopMode.off => context.l10n.miniRepeatOff,
+                },
+                color: effRepeat != LoopMode.off ? accent : pal.muted,
+                dot: effRepeat != LoopMode.off,
+                onDark: onDark,
+                onTap: isRemote ? c.remoteToggleRepeat : app.toggleRepeat,
+              ),
+              const SizedBox(width: 6),
+              VolumeSeg(
+                width: 52,
+                base: 64,
+                radius: resolveRadius(22, isButton: true),
+                bg: pal.floating,
+                fill: pal.dark ? wa(0.18) : ba(0.1),
+                shadow: !isDocked,
+                forceDark: onDark,
+              ),
+              const SizedBox(width: 6),
+              _IconSeg(
+                icon: 'queue',
+                tip: context.l10n.miniQueue,
+                color: pal.ink,
+                onDark: onDark,
+                onTap: () => app.openNowPlaying(NpTab.queue),
+              ),
+              const SizedBox(width: 6),
+              Tap(
+                tip: 'Connect 设备接力与遥控',
+                onTap: () => showConnectModal(context, app),
+                builder: (_, h, p) => _Seg(
+                  width: 52,
+                  hover: h,
+                  onDark: onDark,
+                  child: Center(
+                    child: PressScale(
+                      pressed: p,
+                      down: 0.86,
+                      child: ConnectGlyph(
+                        size: 20,
+                        color: c.isControllingRemote
+                            ? accent
+                            : (c.isAnyPeerConnected
+                                  ? accent.withValues(alpha: 0.65)
+                                  : pal.muted),
                       ),
                     ),
                   ),
                 ),
               ),
+            ],
+          ],
+        );
+        return SizedBox(
+          height: 260,
+          child: Stack(
+            children: [
+              // Bottom gradient so content fades as it slides under the player bar
+              if (!isDocked)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: MiniPlayer.bottomInset,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            fade.withValues(alpha: 0),
+                            fade.withValues(alpha: 0.85 * fadeAlpha),
+                            fade.withValues(alpha: fadeAlpha),
+                          ],
+                          stops: const [0, 0.45, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (c.isControllingRemote)
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: 88,
+                  bottom: isDocked ? 76 : 88,
                   child: Center(
                     child: ConnectActiveBanner(app: app, floating: true),
                   ),
                 ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 16,
-                height: 240,
-                // Align to the bottom: the expanded volume bar (160) is shorter than this area, so centering would lift the whole player bar.
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      if (!showBar)
-                        collapseSeg
-                      else ...[
-                        if (widget.collapse) ...[
-                          collapseSeg,
-                          const SizedBox(width: 6),
-                        ],
-                        _NowSeg(onDark: onDark),
-                        const SizedBox(width: 6),
-                        // Progress repaints stay inside this section
-                        RepaintBoundary(child: _LyricSeg(onDark: onDark)),
-                        const SizedBox(width: 6),
-                        _IconSeg(
-                          icon: 'shuffle',
-                          tip: effShuffle
-                              ? context.l10n.miniShuffleOn
-                              : context.l10n.actionShuffle,
-                          color: effShuffle ? accent : pal.muted,
-                          dot: effShuffle,
-                          onDark: onDark,
-                          onTap: isRemote
-                              ? c.remoteToggleShuffle
-                              : app.toggleShuffle,
+              if (isDocked)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: P.floating.withValues(
+                        alpha: activeTheme.glassOpacity.clamp(0.75, 1.0),
+                      ),
+                      border: Border(
+                        top: BorderSide(
+                          color: P.border ?? P.line,
+                          width: activeTheme.borderWidth > 0
+                              ? activeTheme.borderWidth
+                              : 1.0,
                         ),
-                        const SizedBox(width: 6),
-                        _ControlsSeg(onDark: onDark),
-                        const SizedBox(width: 6),
-                        _IconSeg(
-                          icon: effRepeat == LoopMode.one
-                              ? 'repeat-one'
-                              : 'repeat',
-                          tip: switch (effRepeat) {
-                            LoopMode.all => context.l10n.miniRepeatOn,
-                            LoopMode.one => context.l10n.miniRepeatOne,
-                            LoopMode.off => context.l10n.miniRepeatOff,
-                          },
-                          color: effRepeat != LoopMode.off ? accent : pal.muted,
-                          dot: effRepeat != LoopMode.off,
-                          onDark: onDark,
-                          onTap: isRemote
-                              ? c.remoteToggleRepeat
-                              : app.toggleRepeat,
-                        ),
-                        const SizedBox(width: 6),
-                        VolumeSeg(
-                          width: 52,
-                          base: 64,
-                          radius: 22,
-                          bg: pal.floating,
-                          fill: pal.dark ? wa(0.18) : ba(0.1),
-                          shadow: true,
-                          forceDark: onDark,
-                        ),
-                        const SizedBox(width: 6),
-                        _IconSeg(
-                          icon: 'queue',
-                          tip: context.l10n.miniQueue,
-                          color: pal.ink,
-                          onDark: onDark,
-                          onTap: () => app.openNowPlaying(NpTab.queue),
-                        ),
-                        const SizedBox(width: 6),
-                        Tap(
-                          tip: 'Connect 设备接力与遥控',
-                          onTap: () => showConnectModal(context, app),
-                          builder: (_, h, p) => _Seg(
-                            width: 52,
-                            hover: h,
-                            onDark: onDark,
-                            child: Center(
-                              child: PressScale(
-                                pressed: p,
-                                down: 0.86,
-                                child: ConnectGlyph(
-                                  size: 20,
-                                  color: c.isControllingRemote
-                                      ? accent
-                                      : (c.isAnyPeerConnected
-                                            ? accent.withValues(alpha: 0.65)
-                                            : pal.muted),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Center(child: barRow),
+                    ),
+                  ),
+                )
+              else
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 16,
+                  height: 240,
+                  // Align to the bottom: the expanded volume bar (160) is shorter than this area, so centering would lift the whole player bar.
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: barRow,
                   ),
                 ),
-              ),
             ],
           ),
         );

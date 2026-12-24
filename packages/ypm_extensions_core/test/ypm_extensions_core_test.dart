@@ -8,7 +8,7 @@ void main() {
   test('exposes baseline protocol and theme schema versions', () {
     expect(ypmConnectProtocolVersion, 1);
     expect(ypmConnectMdnsServiceType, '_ypmconnect._tcp');
-    expect(ypmThemeSchemaVersion, 2);
+    expect(ypmThemeSchemaVersion, 3);
     expect(ConnectCapability.values, contains(ConnectCapability.l3Stream));
   });
 }
