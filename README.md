@@ -7,7 +7,7 @@
 
 跨设备 **Connect 无感接力** + **`.ypmtheme` 外观主题引擎** + **Plugin API v3.2 兼容** 的跨平台音乐播放器（Flutter 同构 Monorepo，GPL-3.0）。  
 A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-compatible** music player monorepo built on Flutter (GPL-3.0).
->上游插件链接/Plugin Link[yesplaymusic-plugin](https://github.com/topics/yesplaymusic-plugin)
+>上游插件链接/Plugin Link [yesplaymusic-plugin](https://github.com/topics/yesplaymusic-plugin)
 
 <p align="center">
   <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/tag/v1.0.0">Releases (v1.0.0)</a> · <a href="./skills/sonara-theme-and-plugin/SKILL.md">Theme & Plugin Skill</a> · <a href="./CHANGELOG.md">Changelog</a>
