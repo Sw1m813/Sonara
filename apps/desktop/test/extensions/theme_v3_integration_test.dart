@@ -13,7 +13,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'All 4 built-in v3 themes load and apply distinct full-app tokens',
+    'All 6 built-in v3 themes load and apply distinct full-app tokens',
     () async {
       final app = AppState();
       try {
@@ -21,7 +21,15 @@ void main() {
           final ok = await app.themeEngine.applyThemeById(id, persist: false);
           expect(ok, isTrue, reason: 'Failed to apply built-in theme $id');
           expect(activeTheme.hasPackage, isTrue);
-          expect(activeTheme.themeId, id);
+          if (BuiltinThemes.builtinLyricsIds.contains(id)) {
+            expect(activeTheme.hasLyricsPackage, isTrue);
+            expect(activeTheme.lyricsThemeId, id);
+          } else {
+            expect(activeTheme.hasUiPackage, isTrue);
+            expect(activeTheme.uiThemeId, id);
+            expect(activeTheme.lyricsThemeId, id);
+            expect(activeTheme.themeId, id);
+          }
         }
         // Verify Vinyl Noir settings
         await app.themeEngine.applyThemeById(
@@ -126,4 +134,107 @@ void main() {
       app.dispose();
     }
   });
+
+  testWidgets(
+    'Dual-slot isolation, CJK fallback, and scoped export round-trip',
+    (tester) async {
+      final app = AppState();
+      try {
+        await tester.runAsync(() async {
+          await app.themeEngine.updatePrefs(
+            app.themeEngine.prefs.copyWith(reducedBlurMode: false),
+          );
+          await app.themeEngine.resetToDefault();
+          app.applyTheme();
+          final baseGround = P.ground;
+          final baseAccent = accent;
+
+          // 1. Apply standalone Lyrics theme -> main UI slot untouched
+          final okLy = await app.themeEngine.applyThemeById(
+            BuiltinThemes.lyricsVinylStageId,
+            persist: true,
+          );
+          expect(okLy, isTrue);
+          app.applyTheme();
+          expect(activeTheme.hasUiPackage, isFalse);
+          expect(activeTheme.hasLyricsPackage, isTrue);
+          expect(activeTheme.lyricsThemeId, BuiltinThemes.lyricsVinylStageId);
+          expect(P.ground, baseGround);
+          expect(accent, baseAccent);
+
+          // 2. Apply UI theme into UI slot -> Lyrics slot untouched
+          final okUi = await app.themeEngine.applyThemeById(
+            BuiltinThemes.editorialSharpId,
+            targetScope: ThemeScope.ui,
+            persist: true,
+          );
+          expect(okUi, isTrue);
+          expect(activeTheme.hasUiPackage, isTrue);
+          expect(activeTheme.uiThemeId, BuiltinThemes.editorialSharpId);
+          expect(activeTheme.lyricsThemeId, BuiltinThemes.lyricsVinylStageId);
+          expect(activeTheme.nowPlayingLayout, ThemeNowPlayingLayout.vinyl);
+
+          // 3. CJK fallback slots resolve independently ahead of defaults
+          await app.themeEngine.setCustomFont(
+            forLyrics: false,
+            forCjk: true,
+            family: 'Microsoft YaHei UI',
+          );
+          await app.themeEngine.setCustomFont(
+            forLyrics: true,
+            forCjk: true,
+            family: 'Noto Serif CJK SC',
+          );
+          expect(
+            activeTheme.resolvedUiFontFallback.first,
+            'Microsoft YaHei UI',
+          );
+          expect(
+            activeTheme.resolvedLyricsFontFallback.first,
+            'Noto Serif CJK SC',
+          );
+
+          // 4. Scoped exports round-trip cleanly
+          final fullZip = await app.themeEngine.buildCurrentThemeBytes(
+            name: 'Full Export',
+            scope: ThemeScope.full,
+          );
+          final uiZip = await app.themeEngine.buildCurrentThemeBytes(
+            name: 'UI Export',
+            scope: ThemeScope.ui,
+          );
+          final lyZip = await app.themeEngine.buildCurrentThemeBytes(
+            name: 'Lyrics Export',
+            scope: ThemeScope.lyrics,
+          );
+          final fullM = YpmThemePackageLoader.loadFromBytes(fullZip).manifest;
+          final uiM = YpmThemePackageLoader.loadFromBytes(uiZip).manifest;
+          final lyM = YpmThemePackageLoader.loadFromBytes(lyZip).manifest;
+          expect(fullM.scope, ThemeScope.full);
+          expect(uiM.scope, ThemeScope.ui);
+          expect(uiM.darkTokens != null || uiM.lightTokens != null, isTrue);
+          expect(uiM.lyricsFont, isNull);
+          expect(lyM.scope, ThemeScope.lyrics);
+          expect(lyM.darkTokens, isNull);
+          expect(lyM.lightTokens, isNull);
+          expect(lyM.lyricsFont?.cjkFamily, 'Noto Serif CJK SC');
+
+          // 5. Resetting UI slot leaves Lyrics slot intact
+          await app.themeEngine.resetUiTheme();
+          expect(activeTheme.hasUiPackage, isFalse);
+          expect(activeTheme.hasLyricsPackage, isTrue);
+          expect(activeTheme.lyricsThemeId, BuiltinThemes.lyricsVinylStageId);
+
+          // 6. Resetting Lyrics slot clears lyrics slot
+          await app.themeEngine.resetLyricsTheme();
+          expect(activeTheme.hasLyricsPackage, isFalse);
+
+          await app.themeEngine.resetToDefault();
+          expect(activeTheme.isDefault, isTrue);
+        });
+      } finally {
+        app.dispose();
+      }
+    },
+  );
 }

@@ -2,6 +2,25 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.2.0] — 2026-12-24（界面与歌词主题双槽解耦、中英文全字符集字体替换与 `.ttc` 支持）
+
+### 新增与改进（Added & Improved）
+1. **界面主题与歌词界面主题彻底分离（Dual-Slot Theme Engine）**：
+   - `.ypmtheme` Schema v3 新增 `scope` 字段（`"full"` / `"ui"` / `"lyrics"`）。导入 `"full"` 总主题时同时填入界面槽与歌词槽，此后可独立替换、重置或导出任一槽位（总主题 / 仅界面主题 / 仅歌词主题）。
+   - 歌词界面主题独立控制专属背景（`backgroundColor` / `backgroundImage` / `backgroundGradient` / `backgroundGradientAngleDeg` / `backgroundBlur` / `backgroundDim` / `backgroundNoiseOpacity`）、歌词文字/次要文字/强调色（`textColor` / `secondaryTextColor` / `accentColor`）、布局、进度条、歌词高亮与频谱着色，不干扰主界面配色 `P`、主题色 `accent` 与 Android 浅深模式。
+   - 新增 2 套独立歌词内置主题：**Vinyl Stage**（`theme-lyrics-vinyl-stage`）与 **Neon Immersive**（`theme-lyrics-neon-immersive`），连同 4 套总主题共 6 套内置示范主题。
+   - 清除 `now_playing.dart` 中残留的 `.hasPackage` 串扰（统一改用 `.hasLyricsPackage` / `.hasUiPackage`），并同步更新双端外观设置面板。
+2. **中英文全字符集字体替换**：
+   - `ThemeFontConfig` 扩展 `cjkFamily`、`cjkWeights`、`fallback`，`.ypmtheme` 包加载与本地导入统一支持 `.ttf` / `.otf` / `.ttc`（TrueType Collection）。
+   - 界面与歌词均提供主字体 + 独立中文/CJK 回落字体槽位，并扩展 10+ 常见中文系统字体预设（微软雅黑/等线/黑体/宋体/楷体/仿宋/思源黑体/思源宋体/更纱黑体/苹方）。
+   - 修复字体绕过问题：译文统一使用 `tsLyrics()` 与 `resolvedLyricsFontFallback`、`LyricsGeometrySpec` 纳入 `fontFamilyFallback` 缓存键、移除 `settings.dart` 中硬编码的 `'ArchivoWide'` `StrutStyle`。
+3. **更新统一开发 Skill 与模板**：更新 `skills/sonara-theme-and-plugin/` 并新增 `theme-ui.json` 与 `theme-lyrics.json` 起手模板，同步更新 `README.md`。
+
+### 版本号
+- `1.2.0+13`（发行 Tag：`v1.2.0`），保持 `pluginApiVersion = '3.2.0'`。
+
+---
+
 ## [v1.1.0] — 2026-12-24（全域 Theme Engine v3 深度自定义与统一开发 Skill）
 
 ### 新增与重构（Added & Redesigned）

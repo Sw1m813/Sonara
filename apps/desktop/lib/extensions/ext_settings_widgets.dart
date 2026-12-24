@@ -372,6 +372,108 @@ class ThemeBackdropLayer extends StatelessWidget {
   }
 }
 
+/// Independent backdrop layer for Now Playing / Lyrics (overrides gradient, image, blur, dim, and grain).
+class LyricsThemeBackdropLayer extends StatelessWidget {
+  const LyricsThemeBackdropLayer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final gradColors = activeTheme.lyricsBackgroundGradient;
+    final hasGradient = gradColors != null && gradColors.length >= 2;
+
+    Widget? imageWidget;
+    final path = activeTheme.lyricsBackgroundImagePath;
+    if (path != null && path.isNotEmpty) {
+      final file = File(path);
+      if (file.existsSync()) {
+        imageWidget = Image.file(
+          file,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        );
+      }
+    }
+    if (imageWidget == null) {
+      final mem = activeTheme.lyricsBackgroundImageBytes;
+      if (mem != null && mem.isNotEmpty) {
+        imageWidget = Image.memory(
+          mem,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        );
+      }
+    }
+
+    final noise = activeTheme.lyricsBackgroundNoiseOpacity.clamp(0.0, 0.25);
+    if (!hasGradient && imageWidget == null && noise <= 0.005) {
+      return const SizedBox.shrink();
+    }
+
+    if (imageWidget != null) {
+      final blur =
+          !activeTheme.reducedBlurMode &&
+              !appRenderPaused &&
+              activeTheme.lyricsBackgroundBlur > 0.1
+          ? ExtConfig.backgroundBlur.clamp(activeTheme.lyricsBackgroundBlur)
+          : 0.0;
+      if (blur > 0.1) {
+        imageWidget = ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+          child: imageWidget,
+        );
+      }
+    }
+
+    Alignment angleAlign(double deg) {
+      final rad = deg * math.pi / 180.0;
+      return Alignment(math.cos(rad), math.sin(rad));
+    }
+
+    final start = angleAlign(
+      activeTheme.lyricsBackgroundGradientAngleDeg + 180,
+    );
+    final end = angleAlign(activeTheme.lyricsBackgroundGradientAngleDeg);
+    final scrimBase = activeTheme.lyricsBackgroundColor ?? P.ground;
+
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (hasGradient)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: start,
+                    end: end,
+                    colors: gradColors,
+                  ),
+                ),
+              ),
+            ?imageWidget,
+            if (imageWidget != null)
+              ColoredBox(
+                color: scrimBase.withValues(
+                  alpha: ExtConfig.backgroundDim.clamp(
+                    activeTheme.lyricsBackgroundDim,
+                  ),
+                ),
+              ),
+            if (noise > 0.005)
+              CustomPaint(
+                painter: _BackdropNoisePainter(opacity: noise, light: false),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _BackdropNoisePainter extends CustomPainter {
   const _BackdropNoisePainter({required this.opacity, required this.light});
   final double opacity;

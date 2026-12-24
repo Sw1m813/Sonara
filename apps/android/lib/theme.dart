@@ -94,9 +94,13 @@ class ActiveThemeStyle {
   const ActiveThemeStyle({
     this.isDefault = true,
     this.hasPackage = false,
+    this.hasUiPackage = false,
+    this.hasLyricsPackage = false,
     this.hasBothThemeModes = false,
     this.isLight = false,
     this.themeId = '',
+    this.uiThemeId = '',
+    this.lyricsThemeId = '',
     this.customPalette,
     this.customDarkPalette,
     this.customLightPalette,
@@ -161,13 +165,32 @@ class ActiveThemeStyle {
     this.spectrumColor,
     this.motionSpeed = 1.0,
     this.motionCurve = ThemeMotionCurve.spring,
+    this.uiCjkFontFamily,
+    this.uiFontFallback = const [],
+    this.lyricsCjkFontFamily,
+    this.lyricsFontFallback = const [],
+    this.lyricsBackgroundColor,
+    this.lyricsBackgroundImageBytes,
+    this.lyricsBackgroundImagePath,
+    this.lyricsBackgroundGradient,
+    this.lyricsBackgroundGradientAngleDeg = 135.0,
+    this.lyricsBackgroundBlur = 0.0,
+    this.lyricsBackgroundDim = 0.45,
+    this.lyricsBackgroundNoiseOpacity = 0.0,
+    this.lyricsTextColor,
+    this.lyricsSecondaryTextColor,
+    this.lyricsAccentColor,
   });
 
   final bool isDefault;
   final bool hasPackage;
+  final bool hasUiPackage;
+  final bool hasLyricsPackage;
   final bool hasBothThemeModes;
   final bool isLight;
   final String themeId;
+  final String uiThemeId;
+  final String lyricsThemeId;
   final Palette? customPalette;
   final Palette? customDarkPalette;
   final Palette? customLightPalette;
@@ -233,6 +256,62 @@ class ActiveThemeStyle {
   final Color? spectrumColor;
   final double motionSpeed;
   final ThemeMotionCurve motionCurve;
+  final String? uiCjkFontFamily;
+  final List<String> uiFontFallback;
+  final String? lyricsCjkFontFamily;
+  final List<String> lyricsFontFallback;
+  final Color? lyricsBackgroundColor;
+  final Uint8List? lyricsBackgroundImageBytes;
+  final String? lyricsBackgroundImagePath;
+  final List<Color>? lyricsBackgroundGradient;
+  final double lyricsBackgroundGradientAngleDeg;
+  final double lyricsBackgroundBlur;
+  final double lyricsBackgroundDim;
+  final double lyricsBackgroundNoiseOpacity;
+  final Color? lyricsTextColor;
+  final Color? lyricsSecondaryTextColor;
+  final Color? lyricsAccentColor;
+
+  List<String> _mergeFallback(
+    String? cjkFamily,
+    List<String> custom,
+    List<String> base,
+  ) {
+    final hasCjk = cjkFamily != null && cjkFamily.isNotEmpty;
+    if (!hasCjk && custom.isEmpty) return base;
+    final seen = <String>{};
+    final out = <String>[];
+    void add(String s) {
+      if (s.isNotEmpty && seen.add(s)) out.add(s);
+    }
+
+    if (hasCjk) add(cjkFamily);
+    for (final s in custom) {
+      add(s);
+    }
+    for (final s in base) {
+      add(s);
+    }
+    return out;
+  }
+
+  List<String> get resolvedUiFontFallback =>
+      _mergeFallback(uiCjkFontFamily, uiFontFallback, _fallback);
+
+  List<String> get resolvedLyricsFontFallback => _mergeFallback(
+    lyricsCjkFontFamily ?? uiCjkFontFamily,
+    lyricsFontFallback.isNotEmpty ? lyricsFontFallback : uiFontFallback,
+    _fallback,
+  );
+
+  bool get hasLyricsBackdrop =>
+      (lyricsBackgroundImagePath != null &&
+          lyricsBackgroundImagePath!.isNotEmpty) ||
+      (lyricsBackgroundImageBytes != null &&
+          lyricsBackgroundImageBytes!.isNotEmpty) ||
+      (lyricsBackgroundGradient != null &&
+          lyricsBackgroundGradient!.length >= 2) ||
+      lyricsBackgroundNoiseOpacity > 0.005;
 
   bool get hasBackgroundImage =>
       backgroundImagePath != null && backgroundImagePath!.isNotEmpty;
@@ -500,7 +579,7 @@ TextStyle ts(
     fontFamily: activeTheme.uiFontFamily?.isNotEmpty == true
         ? activeTheme.uiFontFamily
         : _families[f],
-    fontFamilyFallback: _fallback,
+    fontFamilyFallback: activeTheme.resolvedUiFontFallback,
     fontSize: activeTheme.isDefault ? size : size * activeTheme.fontScale,
     fontWeight: activeTheme.isDefault
         ? w
@@ -531,7 +610,7 @@ TextStyle tsLyrics(
         : (activeTheme.uiFontFamily?.isNotEmpty == true
               ? activeTheme.uiFontFamily
               : _families[f]),
-    fontFamilyFallback: _fallback,
+    fontFamilyFallback: activeTheme.resolvedLyricsFontFallback,
     fontSize: activeTheme.isDefault ? size : size * activeTheme.fontScale,
     fontWeight: activeTheme.isDefault
         ? w

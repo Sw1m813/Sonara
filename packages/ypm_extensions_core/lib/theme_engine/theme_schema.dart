@@ -147,38 +147,94 @@ enum ThemeMotionCurve {
   };
 }
 
-/// Multi-weight font declaration inside `theme.json`.
+/// Target visual domain for a `.ypmtheme` package.
+enum ThemeScope {
+  full,
+  ui,
+  lyrics;
+
+  static ThemeScope fromWire(String? raw) => switch (raw) {
+    'ui' => ThemeScope.ui,
+    'lyrics' => ThemeScope.lyrics,
+    _ => ThemeScope.full,
+  };
+}
+
+/// Multi-weight font declaration inside `theme.json` (primary + optional CJK fallback).
 class ThemeFontConfig {
-  const ThemeFontConfig({required this.family, this.weights = const {}});
+  const ThemeFontConfig({
+    required this.family,
+    this.weights = const {},
+    this.cjkFamily,
+    this.cjkWeights = const {},
+    this.fallback = const [],
+  });
 
   final String family;
 
   /// Map of numeric CSS font weight (`400`, `500`, `600`, `700`, ...) to
-  /// archive-relative `.ttf` / `.otf` path.
+  /// archive-relative `.ttf` / `.otf` / `.ttc` path.
   final Map<int, String> weights;
+
+  /// Optional dedicated Chinese/CJK family name (overrides system CJK fallback).
+  final String? cjkFamily;
+
+  /// Optional bundled `.ttf` / `.otf` / `.ttc` assets for [cjkFamily].
+  final Map<int, String> cjkWeights;
+
+  /// Additional ordered font fallback family names.
+  final List<String> fallback;
 
   Map<String, Object?> toJson() => {
     'family': family,
     'weights': {for (final e in weights.entries) e.key.toString(): e.value},
+    if (cjkFamily != null && cjkFamily!.isNotEmpty) 'cjkFamily': cjkFamily,
+    if (cjkWeights.isNotEmpty)
+      'cjkWeights': {
+        for (final e in cjkWeights.entries) e.key.toString(): e.value,
+      },
+    if (fallback.isNotEmpty) 'fallback': fallback,
   };
 
-  factory ThemeFontConfig.fromJson(Map<String, Object?> json) {
-    final family = ((json['family'] as String?) ?? '').trim();
-    final weights = <int, String>{};
-    final weightsRaw = json['weights'];
-    if (weightsRaw is Map) {
-      for (final entry in weightsRaw.entries) {
+  static Map<int, String> _parseWeights(Object? raw) {
+    final out = <int, String>{};
+    if (raw is Map) {
+      for (final entry in raw.entries) {
         final w = int.tryParse(entry.key.toString());
         final src = entry.value?.toString().trim() ?? '';
         if (w != null && w >= 100 && w <= 900 && src.isNotEmpty) {
-          weights[w] = src;
+          out[w] = src;
         }
       }
-    } else if (json['source'] is String &&
+    }
+    return out;
+  }
+
+  factory ThemeFontConfig.fromJson(Map<String, Object?> json) {
+    final family = ((json['family'] as String?) ?? '').trim();
+    final weights = _parseWeights(json['weights']);
+    if (weights.isEmpty &&
+        json['source'] is String &&
         (json['source'] as String).isNotEmpty) {
       weights[400] = (json['source'] as String).trim();
     }
-    return ThemeFontConfig(family: family, weights: weights);
+    final cjkFam = (json['cjkFamily'] as String?)?.trim();
+    final cjkWeights = _parseWeights(json['cjkWeights']);
+    final fallback = <String>[];
+    final fbRaw = json['fallback'];
+    if (fbRaw is List) {
+      for (final item in fbRaw) {
+        final s = item?.toString().trim() ?? '';
+        if (s.isNotEmpty) fallback.add(s);
+      }
+    }
+    return ThemeFontConfig(
+      family: family,
+      weights: weights,
+      cjkFamily: (cjkFam != null && cjkFam.isNotEmpty) ? cjkFam : null,
+      cjkWeights: cjkWeights,
+      fallback: fallback,
+    );
   }
 }
 
@@ -576,6 +632,17 @@ class NowPlayingThemeConfig {
     this.scrubberStyle = ThemeScrubberStyle.bar,
     this.lyricHighlight = ThemeLyricHighlight.standard,
     this.spectrumColor,
+    // Independent lyrics visual domain fields
+    this.backgroundColor,
+    this.backgroundImage,
+    this.backgroundGradient,
+    this.backgroundGradientAngleDeg,
+    this.backgroundBlur,
+    this.backgroundDim,
+    this.backgroundNoiseOpacity,
+    this.textColor,
+    this.secondaryTextColor,
+    this.accentColor,
   });
 
   final ThemeLyricsAlign lyricsAlign;
@@ -589,6 +656,16 @@ class NowPlayingThemeConfig {
   final ThemeScrubberStyle scrubberStyle;
   final ThemeLyricHighlight lyricHighlight;
   final int? spectrumColor;
+  final int? backgroundColor;
+  final String? backgroundImage;
+  final List<int>? backgroundGradient;
+  final double? backgroundGradientAngleDeg;
+  final double? backgroundBlur;
+  final double? backgroundDim;
+  final double? backgroundNoiseOpacity;
+  final int? textColor;
+  final int? secondaryTextColor;
+  final int? accentColor;
 
   Map<String, Object?> toJson() => {
     'lyricsAlign': lyricsAlign.name,
@@ -602,6 +679,24 @@ class NowPlayingThemeConfig {
     'scrubberStyle': scrubberStyle.name,
     'lyricHighlight': lyricHighlight.name,
     if (spectrumColor != null) 'spectrumColor': formatHexArgb(spectrumColor!),
+    if (backgroundColor != null)
+      'backgroundColor': formatHexArgb(backgroundColor!),
+    if (backgroundImage != null && backgroundImage!.isNotEmpty)
+      'backgroundImage': backgroundImage,
+    if (backgroundGradient != null && backgroundGradient!.length >= 2)
+      'backgroundGradient': [
+        for (final c in backgroundGradient!) formatHexArgb(c),
+      ],
+    if (backgroundGradientAngleDeg != null)
+      'backgroundGradientAngleDeg': backgroundGradientAngleDeg,
+    if (backgroundBlur != null) 'backgroundBlur': backgroundBlur,
+    if (backgroundDim != null) 'backgroundDim': backgroundDim,
+    if (backgroundNoiseOpacity != null)
+      'backgroundNoiseOpacity': backgroundNoiseOpacity,
+    if (textColor != null) 'textColor': formatHexArgb(textColor!),
+    if (secondaryTextColor != null)
+      'secondaryTextColor': formatHexArgb(secondaryTextColor!),
+    if (accentColor != null) 'accentColor': formatHexArgb(accentColor!),
   };
 
   factory NowPlayingThemeConfig.fromJson(
@@ -636,6 +731,28 @@ class NowPlayingThemeConfig {
       json['lyricHighlight'] as String?,
     ),
     spectrumColor: parseHexArgb(json['spectrumColor'] as String?),
+    backgroundColor: parseHexArgb(json['backgroundColor'] as String?),
+    backgroundImage:
+        ((json['backgroundImage'] as String?)?.trim().isNotEmpty == true)
+        ? (json['backgroundImage'] as String).trim()
+        : null,
+    backgroundGradient: BackgroundThemeConfig._parseColors(
+      json['backgroundGradient'],
+    ),
+    backgroundGradientAngleDeg: (json['backgroundGradientAngleDeg'] as num?)
+        ?.toDouble()
+        .clamp(0.0, 360.0),
+    backgroundBlur: (json['backgroundBlur'] as num?)?.toDouble().clamp(
+      0.0,
+      24.0,
+    ),
+    backgroundDim: (json['backgroundDim'] as num?)?.toDouble().clamp(0.0, 0.95),
+    backgroundNoiseOpacity: (json['backgroundNoiseOpacity'] as num?)
+        ?.toDouble()
+        .clamp(0.0, 0.25),
+    textColor: parseHexArgb(json['textColor'] as String?),
+    secondaryTextColor: parseHexArgb(json['secondaryTextColor'] as String?),
+    accentColor: parseHexArgb(json['accentColor'] as String?),
   );
 }
 
@@ -732,6 +849,7 @@ class YpmThemeManifest {
     required this.name,
     required this.version,
     this.schemaVersion = ypmThemeSchemaVersion,
+    this.scope = ThemeScope.full,
     this.author = '',
     this.description = '',
     this.previewImage,
@@ -750,6 +868,7 @@ class YpmThemeManifest {
   });
 
   final int schemaVersion;
+  final ThemeScope scope;
   final String id;
   final String name;
   final String version;
@@ -790,6 +909,7 @@ class YpmThemeManifest {
 
   Map<String, Object?> toJson() => {
     'schemaVersion': schemaVersion,
+    'scope': scope.name,
     'id': id,
     'name': name,
     'version': version,
@@ -880,6 +1000,7 @@ class YpmThemeManifest {
 
     return YpmThemeManifest(
       schemaVersion: schemaVersion,
+      scope: ThemeScope.fromWire(json['scope'] as String?),
       id: id,
       name: name,
       version: version,

@@ -85,16 +85,26 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
       builder: (context, _) {
         final app = controller.app;
         final prefs = controller.prefs;
-        final activeId = prefs.activeThemeId;
+        final uiActiveId = prefs.activeUiThemeId;
+        final lyricsActiveId = prefs.activeLyricsThemeId;
+        final bothActiveId =
+            uiActiveId.isNotEmpty && uiActiveId == lyricsActiveId
+            ? uiActiveId
+            : '';
         final isDark = app.isDark;
         final bgPath = prefs.backgroundImagePath;
         final hasBg = bgPath != null && bgPath.isNotEmpty;
+        final lyricsBgPath = prefs.lyricsBackgroundImagePath;
+        final hasLyricsBg = lyricsBgPath != null && lyricsBgPath.isNotEmpty;
         final uiFontChoices = ExtConfig.systemFonts
+            .where((f) => _isDesktop || !f.desktopOnly)
+            .toList();
+        final cjkFontChoices = ExtConfig.cjkSystemFonts
             .where((f) => _isDesktop || !f.desktopOnly)
             .toList();
         final currentAlign =
             prefs.lyricsAlignOverride ??
-            controller.activeManifest?.nowPlaying.lyricsAlign ??
+            controller.activeLyricsManifest?.nowPlaying.lyricsAlign ??
             ThemeLyricsAlign.left;
         final swatches = isDark ? swatchesDark : swatchesLight;
         final hasThemeAccent =
@@ -240,120 +250,58 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: tx(s.uiFontLabel, 15, w: w700, c: P.ink),
-                          ),
-                          ExtActionChip(
-                            label: s.pickFontFile,
-                            onTap: () async {
-                              final name = await controller.pickCustomFont(
-                                forLyrics: false,
-                              );
-                              if (name != null) {
-                                _flash(s.fontLoadedToast(name));
-                              }
-                            },
-                          ),
-                          if (prefs.customUiFontFamily != null ||
-                              prefs.customUiFontPath != null) ...[
-                            const SizedBox(width: 6),
-                            ExtActionChip(
-                              label: s.resetFont,
-                              danger: true,
-                              onTap: () =>
-                                  controller.setCustomFont(forLyrics: false),
-                            ),
-                          ],
-                        ],
-                      ),
-                      if (prefs.customUiFontPath != null) ...[
-                        const SizedBox(height: 4),
-                        tx(
-                          '${s.fontPresetCustom}: ${p.basename(prefs.customUiFontPath!)}',
-                          12,
-                          w: w500,
-                          c: accent,
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final preset in uiFontChoices)
-                            ExtActionChip(
-                              label: preset.label(lang),
-                              active:
-                                  prefs.customUiFontPath == null &&
-                                  (prefs.customUiFontFamily ?? '') ==
-                                      (preset.family ?? ''),
-                              onTap: () => controller.setCustomFont(
-                                forLyrics: false,
-                                family: preset.family,
-                              ),
-                            ),
-                        ],
+                      _buildFontGroup(
+                        title: s.uiFontLabel,
+                        presets: uiFontChoices,
+                        lang: lang,
+                        s: s,
+                        forLyrics: false,
+                        forCjk: false,
+                        customPath: prefs.customUiFontPath,
+                        customFamily: prefs.customUiFontFamily,
+                        controller: controller,
                       ),
                       const SizedBox(height: 14),
                       const ExtDivider(),
                       const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: tx(s.lyricsFontLabel, 15, w: w700, c: P.ink),
-                          ),
-                          ExtActionChip(
-                            label: s.pickFontFile,
-                            onTap: () async {
-                              final name = await controller.pickCustomFont(
-                                forLyrics: true,
-                              );
-                              if (name != null) {
-                                _flash(s.fontLoadedToast(name));
-                              }
-                            },
-                          ),
-                          if (prefs.customLyricsFontFamily != null ||
-                              prefs.customLyricsFontPath != null) ...[
-                            const SizedBox(width: 6),
-                            ExtActionChip(
-                              label: s.resetFont,
-                              danger: true,
-                              onTap: () =>
-                                  controller.setCustomFont(forLyrics: true),
-                            ),
-                          ],
-                        ],
+                      _buildFontGroup(
+                        title: s.uiCjkFontLabel,
+                        presets: cjkFontChoices,
+                        lang: lang,
+                        s: s,
+                        forLyrics: false,
+                        forCjk: true,
+                        customPath: prefs.customUiCjkFontPath,
+                        customFamily: prefs.customUiCjkFontFamily,
+                        controller: controller,
                       ),
-                      if (prefs.customLyricsFontPath != null) ...[
-                        const SizedBox(height: 4),
-                        tx(
-                          '${s.fontPresetCustom}: ${p.basename(prefs.customLyricsFontPath!)}',
-                          12,
-                          w: w500,
-                          c: accent,
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final preset in uiFontChoices)
-                            ExtActionChip(
-                              label: preset.label(lang),
-                              active:
-                                  prefs.customLyricsFontPath == null &&
-                                  (prefs.customLyricsFontFamily ?? '') ==
-                                      (preset.family ?? ''),
-                              onTap: () => controller.setCustomFont(
-                                forLyrics: true,
-                                family: preset.family,
-                              ),
-                            ),
-                        ],
+                      const SizedBox(height: 14),
+                      const ExtDivider(),
+                      const SizedBox(height: 14),
+                      _buildFontGroup(
+                        title: s.lyricsFontLabel,
+                        presets: uiFontChoices,
+                        lang: lang,
+                        s: s,
+                        forLyrics: true,
+                        forCjk: false,
+                        customPath: prefs.customLyricsFontPath,
+                        customFamily: prefs.customLyricsFontFamily,
+                        controller: controller,
+                      ),
+                      const SizedBox(height: 14),
+                      const ExtDivider(),
+                      const SizedBox(height: 14),
+                      _buildFontGroup(
+                        title: s.lyricsCjkFontLabel,
+                        presets: cjkFontChoices,
+                        lang: lang,
+                        s: s,
+                        forLyrics: true,
+                        forCjk: true,
+                        customPath: prefs.customLyricsCjkFontPath,
+                        customFamily: prefs.customLyricsCjkFontFamily,
+                        controller: controller,
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -665,6 +613,31 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       ExtSettingRow(
+                        label: s.lyricsBackgroundLabel,
+                        hint: hasLyricsBg
+                            ? p.basename(lyricsBgPath)
+                            : s.lyricsBackgroundHint,
+                        trailing: Wrap(
+                          spacing: 8,
+                          children: [
+                            ExtActionChip(
+                              label: s.pickBackgroundImage,
+                              active: !hasLyricsBg,
+                              onTap: () =>
+                                  controller.pickLyricsBackgroundImage(),
+                            ),
+                            if (hasLyricsBg)
+                              ExtActionChip(
+                                label: s.clearBackgroundImage,
+                                danger: true,
+                                onTap: () =>
+                                    controller.setLyricsBackgroundImage(null),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const ExtDivider(),
+                      ExtSettingRow(
                         label: s.nowPlayingLayoutLabel,
                         trailing: Wrap(
                           spacing: 6,
@@ -870,7 +843,7 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: 12),
-                    tx(s.builtinPresetsLabel, 13, w: w600, c: P.muted),
+                    tx(s.themeFullPresetsLabel, 13, w: w700, c: P.ink),
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
@@ -878,44 +851,22 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                       children: [
                         ExtActionChip(
                           label: s.defaultThemeLabel,
-                          active: activeId.isEmpty,
+                          active: uiActiveId.isEmpty && lyricsActiveId.isEmpty,
                           onTap: () => controller.applyThemeById(''),
                         ),
-                        ExtActionChip(
-                          label: 'Minimal Glass',
-                          active: activeId == BuiltinThemes.minimalGlassId,
-                          onTap: () => controller.applyThemeById(
-                            BuiltinThemes.minimalGlassId,
+                        for (final entry in _fullBuiltinPresets)
+                          ExtActionChip(
+                            label: entry.$2,
+                            active: bothActiveId == entry.$1,
+                            onTap: () => controller.applyThemeById(entry.$1),
                           ),
-                        ),
-                        ExtActionChip(
-                          label: 'Warm Paper',
-                          active: activeId == BuiltinThemes.warmPaperId,
-                          onTap: () => controller.applyThemeById(
-                            BuiltinThemes.warmPaperId,
-                          ),
-                        ),
-                        ExtActionChip(
-                          label: 'Vinyl Noir',
-                          active: activeId == BuiltinThemes.vinylNoirId,
-                          onTap: () => controller.applyThemeById(
-                            BuiltinThemes.vinylNoirId,
-                          ),
-                        ),
-                        ExtActionChip(
-                          label: 'Editorial Sharp',
-                          active: activeId == BuiltinThemes.editorialSharpId,
-                          onTap: () => controller.applyThemeById(
-                            BuiltinThemes.editorialSharpId,
-                          ),
-                        ),
                         for (final id in controller.installedIds)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               ExtActionChip(
                                 label: id,
-                                active: activeId == id,
+                                active: bothActiveId == id,
                                 onTap: () => controller.applyThemeById(id),
                               ),
                               const SizedBox(width: 4),
@@ -926,6 +877,139 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                     controller.removeInstalledTheme(id),
                               ),
                             ],
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const ExtDivider(),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              tx(s.themeUiSlotLabel, 13, w: w700, c: P.ink),
+                              const SizedBox(height: 2),
+                              tx(
+                                s.themeUiSlotHint,
+                                12,
+                                w: w500,
+                                c: P.muted,
+                                lines: 2,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ExtActionChip(
+                          label: s.resetUiTheme,
+                          danger: uiActiveId.isNotEmpty,
+                          onTap: () => controller.resetUiTheme(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ExtActionChip(
+                          label: s.defaultThemeLabel,
+                          active: uiActiveId.isEmpty,
+                          onTap: () => controller.applyThemeById(
+                            '',
+                            targetScope: ThemeScope.ui,
+                          ),
+                        ),
+                        for (final entry in _fullBuiltinPresets)
+                          ExtActionChip(
+                            label: entry.$2,
+                            active: uiActiveId == entry.$1,
+                            onTap: () => controller.applyThemeById(
+                              entry.$1,
+                              targetScope: ThemeScope.ui,
+                            ),
+                          ),
+                        for (final id in controller.installedIds)
+                          ExtActionChip(
+                            label: id,
+                            active: uiActiveId == id,
+                            onTap: () => controller.applyThemeById(
+                              id,
+                              targetScope: ThemeScope.ui,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const ExtDivider(),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              tx(s.themeLyricsSlotLabel, 13, w: w700, c: P.ink),
+                              const SizedBox(height: 2),
+                              tx(
+                                s.themeLyricsSlotHint,
+                                12,
+                                w: w500,
+                                c: P.muted,
+                                lines: 2,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ExtActionChip(
+                          label: s.resetLyricsTheme,
+                          danger: lyricsActiveId.isNotEmpty,
+                          onTap: () => controller.resetLyricsTheme(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ExtActionChip(
+                          label: s.defaultThemeLabel,
+                          active: lyricsActiveId.isEmpty,
+                          onTap: () => controller.applyThemeById(
+                            '',
+                            targetScope: ThemeScope.lyrics,
+                          ),
+                        ),
+                        for (final entry in _lyricsBuiltinPresets)
+                          ExtActionChip(
+                            label: entry.$2,
+                            active: lyricsActiveId == entry.$1,
+                            onTap: () => controller.applyThemeById(
+                              entry.$1,
+                              targetScope: ThemeScope.lyrics,
+                            ),
+                          ),
+                        for (final entry in _fullBuiltinPresets)
+                          ExtActionChip(
+                            label: entry.$2,
+                            active: lyricsActiveId == entry.$1,
+                            onTap: () => controller.applyThemeById(
+                              entry.$1,
+                              targetScope: ThemeScope.lyrics,
+                            ),
+                          ),
+                        for (final id in controller.installedIds)
+                          ExtActionChip(
+                            label: id,
+                            active: lyricsActiveId == id,
+                            onTap: () => controller.applyThemeById(
+                              id,
+                              targetScope: ThemeScope.lyrics,
+                            ),
                           ),
                       ],
                     ),
@@ -951,19 +1035,25 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                           },
                         ),
                         ExtActionChip(
-                          label: s.exportCurrentTheme,
-                          onTap: () async {
-                            try {
-                              final out = await controller.exportCurrentTheme(
-                                name: s.exportThemeDefaultName,
-                              );
-                              if (out != null) {
-                                _flash(s.themeExportSuccess(out));
-                              }
-                            } catch (e) {
-                              _flash(s.themeExportFailed('$e'));
-                            }
-                          },
+                          label: s.exportFullTheme,
+                          onTap: () => _exportTheme(
+                            controller,
+                            s,
+                            scope: ThemeScope.full,
+                          ),
+                        ),
+                        ExtActionChip(
+                          label: s.exportUiTheme,
+                          onTap: () =>
+                              _exportTheme(controller, s, scope: ThemeScope.ui),
+                        ),
+                        ExtActionChip(
+                          label: s.exportLyricsTheme,
+                          onTap: () => _exportTheme(
+                            controller,
+                            s,
+                            scope: ThemeScope.lyrics,
+                          ),
                         ),
                         ExtActionChip(
                           label: s.resetAllAppearance,
@@ -980,6 +1070,112 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
           ],
         );
       },
+    );
+  }
+
+  static const List<(String, String)> _fullBuiltinPresets = [
+    (BuiltinThemes.minimalGlassId, 'Minimal Glass'),
+    (BuiltinThemes.warmPaperId, 'Warm Paper'),
+    (BuiltinThemes.vinylNoirId, 'Vinyl Noir'),
+    (BuiltinThemes.editorialSharpId, 'Editorial Sharp'),
+  ];
+
+  static const List<(String, String)> _lyricsBuiltinPresets = [
+    (BuiltinThemes.lyricsVinylStageId, 'Vinyl Stage'),
+    (BuiltinThemes.lyricsNeonImmersiveId, 'Neon Immersive'),
+  ];
+
+  Future<void> _exportTheme(
+    ThemeController controller,
+    ExtStrings s, {
+    required ThemeScope scope,
+  }) async {
+    try {
+      final out = await controller.exportCurrentTheme(
+        name: s.exportThemeDefaultName,
+        scope: scope,
+      );
+      if (out != null) {
+        _flash(s.themeExportSuccess(out));
+      }
+    } catch (e) {
+      _flash(s.themeExportFailed('$e'));
+    }
+  }
+
+  Widget _buildFontGroup({
+    required String title,
+    required List<SystemFontPreset> presets,
+    required String lang,
+    required ExtStrings s,
+    required bool forLyrics,
+    required bool forCjk,
+    required String? customPath,
+    required String? customFamily,
+    required ThemeController controller,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: tx(title, 15, w: w700, c: P.ink),
+            ),
+            ExtActionChip(
+              label: s.pickFontFile,
+              onTap: () async {
+                final name = await controller.pickCustomFont(
+                  forLyrics: forLyrics,
+                  forCjk: forCjk,
+                );
+                if (name != null) {
+                  _flash(s.fontLoadedToast(name));
+                }
+              },
+            ),
+            if (customFamily != null || customPath != null) ...[
+              const SizedBox(width: 6),
+              ExtActionChip(
+                label: s.resetFont,
+                danger: true,
+                onTap: () => controller.setCustomFont(
+                  forLyrics: forLyrics,
+                  forCjk: forCjk,
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (customPath != null) ...[
+          const SizedBox(height: 4),
+          tx(
+            '${s.fontPresetCustom}: ${p.basename(customPath)}',
+            12,
+            w: w500,
+            c: accent,
+          ),
+        ],
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final preset in presets)
+              ExtActionChip(
+                label: preset.label(lang),
+                active:
+                    customPath == null &&
+                    (customFamily ?? '') == (preset.family ?? ''),
+                onTap: () => controller.setCustomFont(
+                  forLyrics: forLyrics,
+                  forCjk: forCjk,
+                  family: preset.family,
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -7,32 +7,38 @@ description: Unified guide for building, validating, packaging, and debugging So
 
 Unified developer & agent skill for **Sonara** (`Sw1m813/Sonara`, GPL-3.0). Both **theme packages** and **QuickJS plugins** live under this single directory:
 
-- **App release version**: `1.1.0+12` (`v1.1.0`)
-- **Theme Engine**: `.ypmtheme` **Schema v3** (full-app declarative styling; backward-compatible with v1 & v2)
+- **App release version**: `1.2.0+13` (`v1.2.0`)
+- **Theme Engine**: `.ypmtheme` **Schema v3** (dual-slot `full` / `ui` / `lyrics` declarative styling + full Latin & CJK font replacement; backward-compatible with v1 & v2)
 - **Plugin API level**: `pluginApiVersion = '3.2.0'` (checked against `minAppVersion` on both desktop and Android, independent of `appVersion`)
 
 ## Directory Map
 
-- [references/theme-v3-schema.md](references/theme-v3-schema.md) — Complete `.ypmtheme` Schema v3 specification: palette & semantic colors, `shape`, `background` (wallpapers/gradients/grain), `typography`, `icons` (60 overridable icon names + `logo` + SVG safety rules), `motion`, `nowPlaying`, `layout`, `dynamicPalette`, clamped ranges, and packaging rules.
+- [references/theme-v3-schema.md](references/theme-v3-schema.md) — Complete `.ypmtheme` Schema v3 specification: `scope` (`full`/`ui`/`lyrics`), palette & semantic colors, `shape`, `background` (wallpapers/gradients/grain), `typography` + CJK font slots (`.ttf`/`.otf`/`.ttc`), `icons` (60 overridable icon names + `logo` + SVG safety rules), `motion`, independent `nowPlaying` domain, `layout`, `dynamicPalette`, clamped ranges, and packaging rules.
 - [references/plugin-api-3.2.md](references/plugin-api-3.2.md) — Complete QuickJS Plugin API 3.2.0 + Sonara extensions: `plugin.json`, permissions & `PluginPermissionAudit`, exported ops, `lookupLyrics` (6 formats & limits), `playEnded`, `AudioStream.expiresAt`, `host.*`, UI slots, and theme override APIs.
-- [templates/theme-v3/theme.json](templates/theme-v3/theme.json) — Ready-to-edit Schema v3 starter manifest.
+- [templates/theme-v3/theme.json](templates/theme-v3/theme.json) — Full-app (`scope: "full"`) starter manifest.
+- [templates/theme-v3/theme-ui.json](templates/theme-v3/theme-ui.json) — UI-only (`scope: "ui"`) starter manifest (buttons, cards, chrome, palette, UI fonts).
+- [templates/theme-v3/theme-lyrics.json](templates/theme-v3/theme-lyrics.json) — Lyrics-only (`scope: "lyrics"`) starter manifest (Now Playing backdrop, colors, layout, scrubber, lyrics fonts).
 - [templates/plugin-3.2/plugin.json](templates/plugin-3.2/plugin.json) & [templates/plugin-3.2/index.js](templates/plugin-3.2/index.js) — Minimal Plugin API 3.2.0 starter.
 
 ---
 
-## Quick Start: Full-App Theme (`.ypmtheme` Schema v3)
+## Quick Start: Dual-Slot Theme (`.ypmtheme` Schema v3)
 
-1. Copy `templates/theme-v3/theme.json` into a clean theme folder.
-2. Set a unique `id` matching `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$` (no `..`, `/`, `\`, `:`, and do NOT reuse built-in IDs: `theme-minimal-glass`, `theme-warm-paper`, `theme-vinyl-noir`, `theme-editorial-sharp`).
+1. Choose a template matching your scope:
+   - `templates/theme-v3/theme.json` (`"scope": "full"` — fills **both** UI and Lyrics slots on import; users can swap either slot independently afterward)
+   - `templates/theme-v3/theme-ui.json` (`"scope": "ui"` — modifies **only** the main UI slot without touching Lyrics/Now Playing)
+   - `templates/theme-v3/theme-lyrics.json` (`"scope": "lyrics"` — modifies **only** the Lyrics/Now Playing slot without touching main UI palette `P`, accent, or Android light/dark mode)
+2. Set a unique `id` matching `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$` (no `..`, `/`, `\`, `:`, and do NOT reuse built-in IDs: `theme-minimal-glass`, `theme-warm-paper`, `theme-vinyl-noir`, `theme-editorial-sharp`, `theme-lyrics-vinyl-stage`, `theme-lyrics-neon-immersive`).
 3. Customize any subset of v3 sections (everything omitted falls back cleanly to defaults):
-   - `tokens.dark` / `tokens.light` (provide **both** for automatic light/dark switching!)
+   - `scope`: `"full"` (default when omitted) | `"ui"` | `"lyrics"`
+   - `tokens.dark` / `tokens.light` (provide **both** for automatic light/dark switching; optional for `scope: "lyrics"`)
    - `shape` (`squircle` | `rounded` | `sharp` | `pill`, `radiusScale`, `cardRadius`, `buttonRadius`)
-   - `background` (dark/light wallpapers, multi-stop gradients, angle, blur, dim, analog grain `noiseOpacity`)
-   - `typography` (`fontScale`, `letterSpacingOffset`, `weightOffset`) + `fonts.ui` / `fonts.lyrics` (`.ttf`/`.otf`)
+   - `background` (main UI dark/light wallpapers, multi-stop gradients, angle, blur, dim, analog grain `noiseOpacity`)
+   - `typography` (`fontScale`, `letterSpacingOffset`, `weightOffset`) + `fonts.ui` / `fonts.lyrics` (`.ttf`/`.otf`/`.ttc`, plus dedicated `cjkFamily`, `cjkWeights`, and `fallback` for full Latin + Chinese/CJK replacement)
    - `icons` (`tintMode`: `tint`/`original`, `scale`, `overrides`: map icon name -> `.png`/`.svg`)
    - `motion` (`speedScale`, `curve`: `spring`/`snappy`/`smooth`/`linear`)
    - `layout` (`trackListDensity`, `showSidebar`, `sidebarStyle`: `rail`/`floating`/`compact`/`hidden`, `sidebarWidth`, `miniPlayerStyle`: `floating`/`docked`/`compact`, `mobileNavStyle`: `docked`/`floating`)
-   - `nowPlaying` (`layoutStyle`: `classic`/`centered`/`vinyl`/`immersive`, `scrubberStyle`: `bar`/`pill`/`thin`, `lyricHighlight`: `standard`/`glow`/`accent`, `spectrumColor`, lyrics sizing/blur/align)
+   - `nowPlaying` (`layoutStyle`: `classic`/`centered`/`vinyl`/`immersive`, `scrubberStyle`: `bar`/`pill`/`thin`, `lyricHighlight`: `standard`/`glow`/`accent`, `spectrumColor`, `backgroundColor`, `backgroundImage`, `backgroundGradient`, `backgroundGradientAngleDeg`, `backgroundBlur`, `backgroundDim`, `backgroundNoiseOpacity`, `textColor`, `secondaryTextColor`, `accentColor`, lyrics sizing/blur/align)
    - `previewImage` (optional PNG/JPG/WebP thumbnail shown in theme picker)
 4. Package with `theme.json` at the **ZIP root** (never inside a nested subfolder):
    ```powershell
@@ -67,7 +73,7 @@ Unified developer & agent skill for **Sonara** (`Sw1m813/Sonara`, GPL-3.0). Both
 | Area | Limits & Rules |
 | :--- | :--- |
 | `.ypmtheme` ZIP | Max `256` entries, `12 MB`/file, `40 MB` total uncompressed; relative paths only |
-| Theme Fonts | `.ttf`, `.otf` only |
+| Theme Fonts | `.ttf`, `.otf`, `.ttc` (both primary `weights` and `cjkWeights`) |
 | Theme Images | `.png`, `.jpg`, `.jpeg`, `.webp` only |
 | Theme Icons | `.png`, `.svg` only; key `^[a-zA-Z0-9._-]{1,64}$`; SVGs reject `<!DOCTYPE`, `<!ENTITY`, `<script`, `javascript:`, `on*=` |
 | `lookupLyrics` | `<= 256 KiB`, `<= 2048` lines, `<= 1024` words/line; TTML `DOCTYPE`/`ENTITY` rejected |

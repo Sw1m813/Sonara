@@ -1,19 +1,26 @@
 {
   "schemaVersion": 3,
+  "scope": "full",
   "id": "com.example.my-sonara-theme",
   "name": "My Sonara Theme",
   "version": "1.0.0",
   "type": "theme",
   "author": "Your Name",
-  "description": "Full-app Schema v3 starter theme with dual dark/light palettes.",
+  "description": "Full-app Schema v3 starter theme with dual dark/light palettes and CJK font fallback.",
   "fonts": {
     "ui": {
       "family": "MyUIFont",
-      "weights": {}
+      "weights": {},
+      "cjkFamily": "Noto Sans CJK SC",
+      "cjkWeights": {},
+      "fallback": ["Microsoft YaHei UI", "PingFang SC"]
     },
     "lyrics": {
       "family": "MyLyricsFont",
-      "weights": {}
+      "weights": {},
+      "cjkFamily": "Noto Serif CJK SC",
+      "cjkWeights": {},
+      "fallback": ["Microsoft YaHei UI", "PingFang SC"]
     }
   },
   "tokens": {
@@ -106,7 +113,16 @@
     "translationScale": 0.46,
     "inactiveLyricsBlur": 1.8,
     "coverRadius": 20,
-    "paletteMixStrength": 0.48
+    "paletteMixStrength": 0.48,
+    "backgroundColor": "#FF0B0C10",
+    "backgroundGradient": ["#FF0A0D18", "#FF18152B", "#FF090B12"],
+    "backgroundGradientAngleDeg": 135,
+    "backgroundBlur": 0,
+    "backgroundDim": 0.45,
+    "backgroundNoiseOpacity": 0.02,
+    "textColor": "#FFF5F7FA",
+    "secondaryTextColor": "#FFA3AABB",
+    "accentColor": "#FF7C9CFF"
   },
   "layout": {
     "trackListDensity": "comfortable",

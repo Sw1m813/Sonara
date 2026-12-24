@@ -28,12 +28,12 @@ my-theme.ypmtheme (ZIP)
 | Max archive entries | `256` |
 | Max single file size | `12 MB` (`12,582,912` bytes) |
 | Max total uncompressed size | `40 MB` (`41,943,040` bytes) |
-| Font extensions | `.ttf`, `.otf` |
-| Image extensions (`previewImage`, `background.*Image`) | `.png`, `.jpg`, `.jpeg`, `.webp` |
+| Font extensions | `.ttf`, `.otf`, `.ttc` (primary `weights` + `cjkWeights`) |
+| Image extensions (`previewImage`, `background.*Image`, `nowPlaying.backgroundImage`) | `.png`, `.jpg`, `.jpeg`, `.webp` |
 | Icon extensions (`icons.overrides.*`) | `.png`, `.svg` |
 | Path safety | Relative paths only; no `..`, leading `/`, or drive letters (`:`) |
 | `id` pattern | `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$` (cannot contain `..`) |
-| Reserved built-in IDs | `theme-minimal-glass`, `theme-warm-paper`, `theme-vinyl-noir`, `theme-editorial-sharp` |
+| Reserved built-in IDs | `theme-minimal-glass`, `theme-warm-paper`, `theme-vinyl-noir`, `theme-editorial-sharp`, `theme-lyrics-vinyl-stage`, `theme-lyrics-neon-immersive` |
 
 ### SVG Icon Safety Filter
 Every `.svg` icon is decoded as strict UTF-8 and rejected if it matches (case-insensitive):
@@ -50,6 +50,7 @@ Every `.svg` icon is decoded as strict UTF-8 and rejected if it matches (case-in
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `schemaVersion` | `int` | No (default `1`) | Use `3` for full v3 features (`1..3` accepted) |
+| `scope` | `string` | No (default `"full"`) | Target slot(s): `"full"` (fills UI & Lyrics), `"ui"` (main UI only), `"lyrics"` (Now Playing / Lyrics only) |
 | `id` | `string` | **Yes** | Unique identifier matching `id` pattern |
 | `name` | `string` | **Yes** | Display name |
 | `version` | `string` | No (default `"1.0.0"`) | SemVer string |
@@ -141,8 +142,20 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 
 ```json
 "fonts": {
-  "ui": { "family": "MyUIFont", "weights": { "400": "assets/ui-400.ttf", "700": "assets/ui-700.ttf" } },
-  "lyrics": { "family": "MyLyricsFont", "weights": { "600": "assets/lyrics-600.ttf" } }
+  "ui": {
+    "family": "MyUIFont",
+    "weights": { "400": "assets/ui-400.ttf", "700": "assets/ui-700.ttf" },
+    "cjkFamily": "MyUICjkFont",
+    "cjkWeights": { "400": "assets/ui-cjk.ttc" },
+    "fallback": ["Noto Sans CJK SC", "Microsoft YaHei UI"]
+  },
+  "lyrics": {
+    "family": "MyLyricsFont",
+    "weights": { "600": "assets/lyrics-600.ttf" },
+    "cjkFamily": "Noto Serif CJK SC",
+    "cjkWeights": {},
+    "fallback": ["PingFang SC"]
+  }
 },
 "typography": {
   "fontScale": 1.0,
@@ -150,6 +163,8 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
   "weightOffset": 0
 }
 ```
+- Font files accept `.ttf`, `.otf`, and `.ttc` (TrueType Collections).
+- `cjkFamily` + `cjkWeights` + `fallback` are merged ahead of platform defaults (`resolvedUiFontFallback` / `resolvedLyricsFontFallback`) so both Latin and Chinese/CJK glyphs replace consistently (including lyric translations).
 - `fontScale`: `0.85 – 1.25`
 - `letterSpacingOffset`: `-0.5 – 2.0`
 - `weightOffset`: `-1`, `0`, or `1` (shifts `FontWeight` by one step globally)
@@ -203,6 +218,16 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 | `inactiveLyricsBlur` | `0.0 – 4.0` | `0.0` (mobile default theme uses `3.5`) |
 | `coverRadius` | `0.0 – 48.0` | `24.0` |
 | `paletteMixStrength` | `0.0 – 1.0` | `0.55` |
+| `backgroundColor` | hex (optional) | `null` (independent lyrics backdrop base color blended with cover palette) |
+| `backgroundImage` | `string` (optional) | `null` (archive-relative `.png`/`.jpg`/`.jpeg`/`.webp` exclusive to Now Playing / Lyrics) |
+| `backgroundGradient` | `hex[]` (`>= 2`, optional) | `null` (independent multi-stop gradient for Now Playing / Lyrics) |
+| `backgroundGradientAngleDeg` | `0.0 – 360.0` | `135.0` |
+| `backgroundBlur` | `0.0 – 24.0` | `0.0` |
+| `backgroundDim` | `0.0 – 0.95` | `0.45` |
+| `backgroundNoiseOpacity` | `0.0 – 0.25` | `0.0` |
+| `textColor` | hex (optional) | `null` (primary lyric text color) |
+| `secondaryTextColor` | hex (optional) | `null` (inactive/translation lyric text color) |
+| `accentColor` | hex (optional) | `null` (lyric highlight accent without affecting main UI `accent`) |
 
 ---
 
@@ -230,9 +255,14 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 
 ---
 
-## 12. Built-in v3 Reference Themes
+## 12. Built-in v3 Reference Themes (6 Total)
 
+### Full Themes (`scope: "full"`)
 1. **`theme-minimal-glass`** — Dark obsidian glassmorphic, gradient backdrop, `immersive` Now Playing.
 2. **`theme-warm-paper`** — Sunlit paper light theme, `rounded` corners, `centered` Now Playing, `docked` mini player, subtle grain.
 3. **`theme-vinyl-noir`** — Obsidian & warm amber, `pill` contour, `floating` desktop rail & mobile nav, spinning `vinyl` disc, `glow` lyrics, `pill` scrubber.
 4. **`theme-editorial-sharp`** — Dual dark/light Swiss-editorial theme, `sharp` corners, `1 px` hairline borders, zero shadows, `compact` rail, `docked` mini player, `thin` scrubber.
+
+### Standalone Lyrics Themes (`scope: "lyrics"`)
+5. **`theme-lyrics-vinyl-stage`** (**Vinyl Stage**) — Warm stage spotlight gradient, subtle grain, spinning `vinyl` cover, `glow` amber highlight, `pill` scrubber, leaves main UI untouched.
+6. **`theme-lyrics-neon-immersive`** (**Neon Immersive**) — Deep violet-indigo `immersive` gradient backdrop, cyan/lilac accent lyrics & spectrum, leaves main UI untouched.

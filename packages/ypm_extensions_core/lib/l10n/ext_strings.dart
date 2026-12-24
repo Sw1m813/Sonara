@@ -94,13 +94,42 @@ class ExtStrings {
     'Disable real-time Gaussian blur to lower GPU usage',
   );
 
-  String get cardFontsTitle => _t('字体设置', 'Fonts');
-  String get uiFontLabel => _t('界面字体', 'UI Font');
-  String get lyricsFontLabel => _t('歌词字体', 'Lyrics Font');
-  String get pickFontFile => _t('导入本地字体', 'Load .ttf/.otf');
+  String get cardFontsTitle => _t('字体设置（支持中英文全替换）', 'Fonts (Full Latin & CJK)');
+  String get uiFontLabel => _t('界面主字体', 'UI Primary Font');
+  String get uiCjkFontLabel => _t('界面中文字体（CJK 回落）', 'UI Chinese / CJK Font');
+  String get lyricsFontLabel => _t('歌词主字体', 'Lyrics Primary Font');
+  String get lyricsCjkFontLabel =>
+      _t('歌词中文字体（CJK 回落）', 'Lyrics Chinese / CJK Font');
+  String get pickFontFile => _t('导入 .ttf/.otf/.ttc', 'Load .ttf/.otf/.ttc');
   String get resetFont => _t('恢复默认', 'Reset');
-  String get fontLoadFailed =>
-      _t('字体加载失败，请确认文件为有效的 .ttf 或 .otf', 'Failed to load font (.ttf/.otf)');
+  String get fontLoadFailed => _t(
+    '字体加载失败，请确认文件为有效的 .ttf / .otf / .ttc',
+    'Failed to load font (.ttf/.otf/.ttc)',
+  );
+  String get lyricsBackgroundLabel =>
+      _t('歌词界面专属背景图', 'Lyrics Screen Background');
+  String get lyricsBackgroundHint => _t(
+    '仅应用于正在播放页与歌词页，不影响主界面',
+    'Applies only to Now Playing & Lyrics without affecting the main UI',
+  );
+  String get themeFullPresetsLabel =>
+      _t('总主题预设（同时应用到界面与歌词）', 'Full Themes (Apply to UI & Lyrics)');
+  String get themeUiSlotLabel => _t('界面主题槽（仅覆盖主界面与控件）', 'UI Theme Slot');
+  String get themeUiSlotHint => _t(
+    '只修改按钮、卡片、导航栏、配色与界面字体，不影响歌词页',
+    'Only changes buttons, cards, navigation, palette, and UI fonts',
+  );
+  String get themeLyricsSlotLabel =>
+      _t('歌词界面主题槽（仅覆盖播放页与歌词）', 'Lyrics Theme Slot');
+  String get themeLyricsSlotHint => _t(
+    '独立控制播放页背景、配色、黑胶/沉浸布局、进度条与歌词字体',
+    'Independently controls Now Playing backdrop, colors, layout, scrubber, and lyrics fonts',
+  );
+  String get resetUiTheme => _t('重置界面主题', 'Reset UI');
+  String get resetLyricsTheme => _t('重置歌词主题', 'Reset Lyrics');
+  String get exportUiTheme => _t('仅导出界面主题', 'Export UI Only');
+  String get exportLyricsTheme => _t('仅导出歌词主题', 'Export Lyrics Only');
+  String get exportFullTheme => _t('导出总主题（全部）', 'Export Full Theme');
   String fontLoadedToast(String name) =>
       _t('已加载字体：$name', 'Loaded font: $name');
   String get fontPresetCustom => _t('自定义字体', 'Custom Font');

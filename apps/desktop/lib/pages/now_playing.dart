@@ -171,62 +171,71 @@ class NowPlayingPage extends StatelessWidget {
           // same cubic as CAMediaTimingFunction.easeInEaseOut)
           duration: const Duration(milliseconds: 1200),
           curve: Curves.easeInOut,
-          builder: (context, pal) => ColoredBox(
-            color: !activeTheme.hasPackage
-                ? pal.deep
-                : (Color.lerp(
-                        P.ground,
-                        pal.deep,
-                        activeTheme.paletteMixStrength,
-                      ) ??
-                      pal.deep),
-            child: ClipRect(
-              child: LayoutBuilder(
-                builder: (context, box) => Stack(
-                  children: [
-                    if (activeTheme.nowPlayingLayout ==
-                            ThemeNowPlayingLayout.immersive &&
-                        t.cover.isNotEmpty)
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: _ImmersiveBackdrop(coverId: t.cover),
+          builder: (context, pal) {
+            final baseBg =
+                activeTheme.lyricsBackgroundColor ??
+                (activeTheme.hasUiPackage ? P.ground : null);
+            return ColoredBox(
+              color: baseBg == null
+                  ? pal.deep
+                  : (Color.lerp(
+                          baseBg,
+                          pal.deep,
+                          activeTheme.paletteMixStrength,
+                        ) ??
+                        pal.deep),
+              child: ClipRect(
+                child: LayoutBuilder(
+                  builder: (context, box) => Stack(
+                    children: [
+                      if (activeTheme.hasLyricsBackdrop)
+                        const Positioned.fill(
+                          child: LyricsThemeBackdropLayer(),
                         ),
+                      if (activeTheme.nowPlayingLayout ==
+                              ThemeNowPlayingLayout.immersive &&
+                          t.cover.isNotEmpty)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: _ImmersiveBackdrop(coverId: t.cover),
+                          ),
+                        ),
+                      // Tilted cover / MV / Vinyl disc on the right
+                      _Art(
+                        track: t,
+                        playing: isRemote ? c.remotePlaying : app.playing,
+                        back: isRemote ? false : app.skippedBack,
+                        stageSize: box.biggest,
                       ),
-                    // Tilted cover / MV / Vinyl disc on the right
-                    _Art(
-                      track: t,
-                      playing: isRemote ? c.remotePlaying : app.playing,
-                      back: isRemote ? false : app.skippedBack,
-                      stageSize: box.biggest,
-                    ),
-                    // The title bar area at the top can drag the window (beneath _TopBar so buttons stay clickable)
-                    const Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 0,
-                      height: 80,
-                      child: DragWindow(),
-                    ),
-                    Positioned(
-                      left: 40,
-                      top: 0,
-                      bottom: 110,
-                      width: 780,
-                      child: left,
-                    ),
-                    const _TopBar(),
-                    const Positioned(
-                      left: 40,
-                      right: 40,
-                      bottom: 32,
-                      height: 240,
-                      child: TipScope(child: _BottomBar()),
-                    ),
-                  ],
+                      // The title bar area at the top can drag the window (beneath _TopBar so buttons stay clickable)
+                      const Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: 80,
+                        child: DragWindow(),
+                      ),
+                      Positioned(
+                        left: 40,
+                        top: 0,
+                        bottom: 110,
+                        width: 780,
+                        child: left,
+                      ),
+                      const _TopBar(),
+                      const Positioned(
+                        left: 40,
+                        right: 40,
+                        bottom: 32,
+                        height: 240,
+                        child: TipScope(child: _BottomBar()),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -280,7 +289,8 @@ class _Art extends StatelessWidget {
       right = -(artW * bleedRatio);
     }
     final top = centerY - artH / 2;
-    final radius = activeTheme.hasPackage || activeTheme.hasCoverRadiusOverride
+    final radius =
+        activeTheme.hasLyricsPackage || activeTheme.hasCoverRadiusOverride
         ? activeTheme.coverRadius.clamp(0.0, 48.0)
         : (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
 
@@ -829,21 +839,24 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           maxWidth: maxW,
           textScaler: MediaQuery.textScalerOf(context),
           locale: Localizations.maybeLocaleOf(context),
-          big: activeTheme.hasPackage || activeTheme.hasLyricsFontSizeOverride
+          big:
+              activeTheme.hasLyricsPackage ||
+                  activeTheme.hasLyricsFontSizeOverride
               ? activeTheme.lyricsFontSize
               : 40,
           subBig:
-              activeTheme.hasPackage || activeTheme.hasLyricsFontSizeOverride
+              activeTheme.hasLyricsPackage ||
+                  activeTheme.hasLyricsFontSizeOverride
               ? (activeTheme.lyricsFontSize * activeTheme.translationScale)
                     .clamp(12.0, 32.0)
               : 18,
           lineHeight:
-              activeTheme.hasPackage || activeTheme.hasLyricsLineHeightOverride
+              activeTheme.hasLyricsPackage ||
+                  activeTheme.hasLyricsLineHeightOverride
               ? activeTheme.lyricsLineHeight
               : 1.1,
-          fontFamily: activeTheme.hasPackage
-              ? activeTheme.lyricsFontFamily
-              : (activeTheme.lyricsFontFamily ?? activeTheme.uiFontFamily),
+          fontFamily: activeTheme.lyricsFontFamily ?? activeTheme.uiFontFamily,
+          fontFamilyFallback: activeTheme.resolvedLyricsFontFallback,
         );
         final geometry = lyricsGeometryFor(spec);
         final activeRow = _scrolling ? -1 : playing;
@@ -1007,7 +1020,8 @@ class _LyricRow extends StatelessWidget {
             final km = small + (1 - small) * k;
             final ks = subSmall + (1 - subSmall) * k;
             final align =
-                activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
+                activeTheme.hasLyricsPackage ||
+                    activeTheme.hasLyricsAlignOverride
                 ? (activeTheme.hasLyricsAlignOverride
                       ? activeTheme.lyricsAlign
                       : (activeTheme.nowPlayingLayout ==
@@ -1016,7 +1030,7 @@ class _LyricRow extends StatelessWidget {
                             : activeTheme.lyricsAlign))
                 : null;
             final lineHeight =
-                activeTheme.hasPackage ||
+                activeTheme.hasLyricsPackage ||
                     activeTheme.hasLyricsLineHeightOverride
                 ? activeTheme.lyricsLineHeight
                 : 1.1;
@@ -1025,14 +1039,16 @@ class _LyricRow extends StatelessWidget {
               TextAlign.right => Alignment.topRight,
               _ => Alignment.topLeft,
             };
+            final effLyricsAccent = activeTheme.lyricsAccentColor ?? accent;
+            final baseLyricText = activeTheme.lyricsTextColor ?? white;
             final hl = activeTheme.lyricHighlightStyle;
             final lyricColor = (current && hl == ThemeLyricHighlight.accent)
-                ? accent
-                : white;
+                ? effLyricsAccent
+                : baseLyricText;
             final lyricShadows = (current && hl == ThemeLyricHighlight.glow)
                 ? [
                     Shadow(
-                      color: accent.withValues(alpha: 0.72),
+                      color: effLyricsAccent.withValues(alpha: 0.72),
                       blurRadius: 18,
                     ),
                   ]
@@ -1080,7 +1096,14 @@ class _LyricRow extends StatelessWidget {
                           child: CjkText(
                             s,
                             textAlign: align,
-                            style: ts(subSize, w: w700, c: wa(0.85), h: 1.3),
+                            style: tsLyrics(
+                              subSize,
+                              w: w700,
+                              c:
+                                  activeTheme.lyricsSecondaryTextColor ??
+                                  wa(0.85),
+                              h: 1.3,
+                            ),
                           ),
                         ),
                       ),

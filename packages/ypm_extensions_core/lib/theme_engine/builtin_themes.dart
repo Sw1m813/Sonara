@@ -11,12 +11,24 @@ class BuiltinThemes {
   static const String warmPaperId = 'theme-warm-paper';
   static const String vinylNoirId = 'theme-vinyl-noir';
   static const String editorialSharpId = 'theme-editorial-sharp';
+  static const String lyricsVinylStageId = 'theme-lyrics-vinyl-stage';
+  static const String lyricsNeonImmersiveId = 'theme-lyrics-neon-immersive';
 
-  static const List<String> allBuiltinIds = [
+  static const List<String> builtinFullIds = [
     minimalGlassId,
     warmPaperId,
     vinylNoirId,
     editorialSharpId,
+  ];
+
+  static const List<String> builtinLyricsIds = [
+    lyricsVinylStageId,
+    lyricsNeonImmersiveId,
+  ];
+
+  static const List<String> allBuiltinIds = [
+    ...builtinFullIds,
+    ...builtinLyricsIds,
   ];
 
   static YpmThemeManifest minimalGlassManifest({
@@ -399,6 +411,89 @@ class BuiltinThemes {
       enabled: false,
       maxSaturation: 0.45,
       enforceMinContrast: 4.5,
+    ),
+  );
+
+  static YpmThemeManifest lyricsVinylStageManifest({
+    bool includeBundledFonts = true,
+  }) => YpmThemeManifest(
+    schemaVersion: ypmThemeSchemaVersion,
+    scope: ThemeScope.lyrics,
+    id: lyricsVinylStageId,
+    name: 'Vinyl Stage',
+    version: '1.0.0',
+    author: 'Sw1m813',
+    description: 'Standalone lyrics-only obsidian & warm gold stage theme with spinning vinyl disc and glowing lyrics.',
+    lyricsFont: includeBundledFonts
+        ? const ThemeFontConfig(
+            family: 'VinylStageLyrics',
+            weights: {
+              600: './assets/Archivo-600.ttf',
+              700: './assets/Archivo-700.ttf',
+            },
+          )
+        : null,
+    nowPlaying: const NowPlayingThemeConfig(
+      lyricsAlign: ThemeLyricsAlign.left,
+      lyricsFontSize: 42,
+      lyricsLineHeight: 1.32,
+      translationScale: 0.48,
+      inactiveLyricsBlur: 2.2,
+      coverRadius: 28,
+      paletteMixStrength: 0.32,
+      layoutStyle: ThemeNowPlayingLayout.vinyl,
+      scrubberStyle: ThemeScrubberStyle.pill,
+      lyricHighlight: ThemeLyricHighlight.glow,
+      spectrumColor: 0xFFF2B84B,
+      backgroundColor: 0xFF0B0908,
+      backgroundGradient: [0xFF0A0806, 0xFF1F160C, 0xFF0B0908],
+      backgroundGradientAngleDeg: 145,
+      backgroundDim: 0.25,
+      backgroundNoiseOpacity: 0.04,
+      textColor: 0xFFFFF8EC,
+      secondaryTextColor: 0xFFD9C7A6,
+      accentColor: 0xFFF2B84B,
+    ),
+  );
+
+  static YpmThemeManifest lyricsNeonImmersiveManifest({
+    bool includeBundledFonts = true,
+  }) => YpmThemeManifest(
+    schemaVersion: ypmThemeSchemaVersion,
+    scope: ThemeScope.lyrics,
+    id: lyricsNeonImmersiveId,
+    name: 'Neon Immersive',
+    version: '1.0.0',
+    author: 'Sw1m813',
+    description: 'Standalone lyrics-only indigo-cyan immersive stage theme with centered lyrics and hairline scrubber.',
+    lyricsFont: includeBundledFonts
+        ? const ThemeFontConfig(
+            family: 'NeonImmersiveLyrics',
+            weights: {
+              600: './assets/Archivo-600.ttf',
+              700: './assets/Archivo-700.ttf',
+            },
+          )
+        : null,
+    nowPlaying: const NowPlayingThemeConfig(
+      lyricsAlign: ThemeLyricsAlign.center,
+      lyricsFontSize: 40,
+      lyricsLineHeight: 1.36,
+      translationScale: 0.48,
+      inactiveLyricsBlur: 3.0,
+      coverRadius: 24,
+      paletteMixStrength: 0.62,
+      layoutStyle: ThemeNowPlayingLayout.immersive,
+      scrubberStyle: ThemeScrubberStyle.thin,
+      lyricHighlight: ThemeLyricHighlight.accent,
+      spectrumColor: 0xFF67E8F9,
+      backgroundColor: 0xFF070815,
+      backgroundGradient: [0xFF070815, 0xFF150E2E, 0xFF07131E],
+      backgroundGradientAngleDeg: 130,
+      backgroundDim: 0.3,
+      textColor: 0xFFF5FAFF,
+      secondaryTextColor: 0xB8C7E2F0,
+      accentColor: 0xFF67E8F9,
     ),
   );
 }

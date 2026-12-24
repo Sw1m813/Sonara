@@ -5672,7 +5672,7 @@ class AppState extends ChangeNotifier {
       Brightness.dark;
 
   bool get isDark {
-    if (!activeTheme.hasPackage || activeTheme.hasBothThemeModes) {
+    if (!activeTheme.hasUiPackage || activeTheme.hasBothThemeModes) {
       return _themeMode == 'dark' || (_themeMode == 'system' && _systemDark);
     }
     return !activeTheme.isLight;

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../data.dart';
@@ -26,6 +27,7 @@ class LyricsGeometrySpec {
     this.subGap = 8,
     this.lineHeight = 1.1,
     this.fontFamily,
+    this.fontFamilyFallback,
   });
 
   final List<LyricLine> lines;
@@ -42,9 +44,10 @@ class LyricsGeometrySpec {
   /// Vertical gap between rows and between the lyrics and translation inside a row.
   final double gap, subGap;
 
-  /// Active line-height multiplier and optional custom lyrics font family.
+  /// Active line-height multiplier and optional custom lyrics font family / fallback.
   final double lineHeight;
   final String? fontFamily;
+  final List<String>? fontFamilyFallback;
 
   String mainText(int row) =>
       mode == LyricMode.trans && lines[row].trans.isNotEmpty
@@ -71,7 +74,8 @@ class LyricsGeometrySpec {
       gap == other.gap &&
       subGap == other.subGap &&
       lineHeight == other.lineHeight &&
-      fontFamily == other.fontFamily;
+      fontFamily == other.fontFamily &&
+      listEquals(fontFamilyFallback, other.fontFamilyFallback);
 
   @override
   int get hashCode => Object.hash(
@@ -88,6 +92,7 @@ class LyricsGeometrySpec {
     subGap,
     lineHeight,
     fontFamily,
+    fontFamilyFallback == null ? null : Object.hashAll(fontFamilyFallback!),
   );
 }
 
@@ -140,7 +145,9 @@ class LyricsGeometry {
       final tp = TextPainter(
         text: cjkSpan(
           s,
-          lyrics ? tsLyrics(size, w: w, f: f, h: h) : ts(size, w: w, f: f, h: h),
+          lyrics
+              ? tsLyrics(size, w: w, f: f, h: h)
+              : ts(size, w: w, f: f, h: h),
         ),
         textDirection: TextDirection.ltr,
         textScaler: spec.textScaler,
@@ -173,7 +180,7 @@ class LyricsGeometry {
       final sub = spec.subText(i);
       final subHeight = sub == null
           ? 0.0
-          : measure(sub, spec.subBig, w700, F.body, 1.3);
+          : measure(sub, spec.subBig, w700, F.body, 1.3, lyrics: true);
       final browse =
           mainHeight * spec.small +
           (sub == null ? 0.0 : spec.subGap + subHeight * spec.subSmall);

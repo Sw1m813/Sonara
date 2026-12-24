@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 3,
+  "scope": "ui",
+  "id": "com.example.my-ui-theme",
+  "name": "My UI-Only Theme",
+  "version": "1.0.0",
+  "type": "theme",
+  "author": "Your Name",
+  "description": "Overrides main UI palette, shape, layout, icons, and UI fonts without touching the Lyrics screen.",
+  "fonts": {
+    "ui": {
+      "family": "MyUIFont",
+      "weights": {},
+      "cjkFamily": "Noto Sans CJK SC",
+      "cjkWeights": {},
+      "fallback": ["Microsoft YaHei UI", "PingFang SC"]
+    }
+  },
+  "tokens": {
+    "dark": {
+      "background": "#FF0F1117",
+      "surface": "#FF181B24",
+      "raised": "#FF222633",
+      "hover": "#FF2D3344",
+      "line": "#1EFFFFFF",
+      "textPrimary": "#FFF4F6FB",
+      "textSecondary": "#FFA0A8B8",
+      "textFaint": "#FF727A8C",
+      "accent": "#FF7C9CFF",
+      "radiusMd": 14,
+      "glassBlur": 18,
+      "glassOpacity": 0.72,
+      "surfaceOpacity": 0.88,
+      "borderWidth": 0.5,
+      "borderColor": "#24FFFFFF",
+      "shadowStrength": 1.0
+    },
+    "light": {
+      "background": "#FFF7F8FA",
+      "surface": "#FFECEEF3",
+      "raised": "#FFE0E3EB",
+      "hover": "#FFD3D8E3",
+      "line": "#180E1118",
+      "textPrimary": "#FF0E1118",
+      "textSecondary": "#FF4E5566",
+      "textFaint": "#FF747C8F",
+      "accent": "#FF3B5BDB",
+      "radiusMd": 14,
+      "glassBlur": 14,
+      "glassOpacity": 0.85,
+      "surfaceOpacity": 0.94,
+      "borderWidth": 0.5,
+      "borderColor": "#1A0E1118",
+      "shadowStrength": 0.7
+    }
+  },
+  "shape": {
+    "style": "squircle",
+    "radiusScale": 1.0
+  },
+  "background": {
+    "gradientColors": ["#FF0B0E16", "#FF161B2E", "#FF0C0F18"],
+    "gradientAngleDeg": 135,
+    "blur": 0,
+    "dim": 0.25,
+    "noiseOpacity": 0.02
+  },
+  "typography": {
+    "fontScale": 1.0,
+    "letterSpacingOffset": 0.0,
+    "weightOffset": 0
+  },
+  "icons": {
+    "tintMode": "tint",
+    "scale": 1.0,
+    "overrides": {}
+  },
+  "motion": {
+    "speedScale": 1.0,
+    "curve": "spring"
+  },
+  "layout": {
+    "trackListDensity": "comfortable",
+    "showSidebar": true,
+    "sidebarStyle": "floating",
+    "sidebarWidth": 72,
+    "miniPlayerStyle": "floating",
+    "mobileNavStyle": "floating",
+    "contentPaddingScale": 1.0
+  },
+  "dynamicPalette": {
+    "enabled": true,
+    "maxSaturation": 0.55,
+    "enforceMinContrast": 4.5
+  }
+}

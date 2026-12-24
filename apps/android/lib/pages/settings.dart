@@ -33,7 +33,15 @@ import 'plugin_settings.dart';
 import 'plugin_ui.dart';
 
 /// Category tabs on the Settings page.
-enum SettingsTab { general, appearance, connect, shortcuts, plugins, mcp, about }
+enum SettingsTab {
+  general,
+  appearance,
+  connect,
+  shortcuts,
+  plugins,
+  mcp,
+  about,
+}
 
 // Changing the theme rebuilds the whole tree, so the selected category lives outside
 final _nav = ValueNotifier(SettingsTab.general);
@@ -172,10 +180,14 @@ class _SettingsPageState extends State<SettingsPage> {
                           child: Row(
                             children: [
                               switch (tab) {
-                                SettingsTab.connect =>
-                                  ConnectGlyph(size: 16, color: fg),
-                                SettingsTab.appearance =>
-                                  ThemeGlyph(size: 16, color: fg),
+                                SettingsTab.connect => ConnectGlyph(
+                                  size: 16,
+                                  color: fg,
+                                ),
+                                SettingsTab.appearance => ThemeGlyph(
+                                  size: 16,
+                                  color: fg,
+                                ),
                                 _ => Ico(icon, size: 16, color: fg),
                               },
                               const SizedBox(width: 8),
@@ -211,9 +223,12 @@ class _SettingsPageState extends State<SettingsPage> {
             maxLines: 1,
             softWrap: false,
             style: ts(44, w: w800, f: F.wide),
-            strutStyle: const StrutStyle(
-              fontFamily: 'ArchivoWide',
-              fontSize: 44,
+            strutStyle: StrutStyle(
+              fontFamily: activeTheme.uiFontFamily?.isNotEmpty == true
+                  ? activeTheme.uiFontFamily
+                  : 'ArchivoWide',
+              fontFamilyFallback: activeTheme.resolvedUiFontFallback,
+              fontSize: activeTheme.isDefault ? 44 : 44 * activeTheme.fontScale,
               forceStrutHeight: true,
             ),
           ),
@@ -251,10 +266,14 @@ class _SettingsPageState extends State<SettingsPage> {
                               height: 20,
                               child: Center(
                                 child: switch (tab) {
-                                  SettingsTab.connect =>
-                                    ConnectGlyph(size: 18, color: fg),
-                                  SettingsTab.appearance =>
-                                    ThemeGlyph(size: 18, color: fg),
+                                  SettingsTab.connect => ConnectGlyph(
+                                    size: 18,
+                                    color: fg,
+                                  ),
+                                  SettingsTab.appearance => ThemeGlyph(
+                                    size: 18,
+                                    color: fg,
+                                  ),
                                   _ => Ico(icon, size: 20, color: fg),
                                 },
                               ),
@@ -1594,7 +1613,9 @@ class _PluginSafeModeCard extends StatelessWidget {
       decoration: squircle(
         24,
         color: active ? const Color(0x28F6C453) : P.surface,
-        side: active ? const BorderSide(color: Color(0x66F6C453)) : BorderSide.none,
+        side: active
+            ? const BorderSide(color: Color(0x66F6C453))
+            : BorderSide.none,
       ),
       child: Row(
         children: [
@@ -1614,7 +1635,12 @@ class _PluginSafeModeCard extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: squircle(8, color: const Color(0x38F6C453)),
-                        child: tx(s.pluginSafeModeActiveBadge, 11, w: w700, c: P.ink),
+                        child: tx(
+                          s.pluginSafeModeActiveBadge,
+                          11,
+                          w: w700,
+                          c: P.ink,
+                        ),
                       ),
                   ],
                 ),
@@ -1624,10 +1650,7 @@ class _PluginSafeModeCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 14),
-          Toggle(
-            value: active,
-            onChanged: (v) => app.setPluginSafeMode(v),
-          ),
+          Toggle(value: active, onChanged: (v) => app.setPluginSafeMode(v)),
         ],
       ),
     );

@@ -125,23 +125,30 @@ class YpmThemePackageLoader {
     }
 
     final fontBytes = <String, Uint8List>{};
-    void validateFont(ThemeFontConfig? cfg) {
-      if (cfg == null) return;
-      for (final entry in cfg.weights.entries) {
+    void validateWeightMap(Map<int, String> weights, String label) {
+      for (final entry in weights.entries) {
         final norm = normalizeArchivePath(entry.value);
         if (norm == null) {
-          throw ThemePackageException('Unsafe font path: ${entry.value}');
+          throw ThemePackageException('Unsafe $label path: ${entry.value}');
         }
         final lower = norm.toLowerCase();
-        if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) {
-          throw ThemePackageException('Unsupported font extension: $norm');
+        if (!lower.endsWith('.ttf') &&
+            !lower.endsWith('.otf') &&
+            !lower.endsWith('.ttc')) {
+          throw ThemePackageException('Unsupported $label extension: $norm');
         }
         final bytes = files[norm];
         if (bytes == null) {
-          throw ThemePackageException('Referenced font file missing: $norm');
+          throw ThemePackageException('Referenced $label file missing: $norm');
         }
         fontBytes[norm] = bytes;
       }
+    }
+
+    void validateFont(ThemeFontConfig? cfg) {
+      if (cfg == null) return;
+      validateWeightMap(cfg.weights, 'font');
+      validateWeightMap(cfg.cjkWeights, 'cjk font');
     }
 
     validateFont(manifest.uiFont);
@@ -170,6 +177,10 @@ class YpmThemePackageLoader {
     validateImage(manifest.previewImage, 'previewImage');
     validateImage(manifest.background.darkImage, 'background.darkImage');
     validateImage(manifest.background.lightImage, 'background.lightImage');
+    validateImage(
+      manifest.nowPlaying.backgroundImage,
+      'nowPlaying.backgroundImage',
+    );
 
     final iconBytes = <String, Uint8List>{};
     for (final entry in manifest.icons.overrides.entries) {

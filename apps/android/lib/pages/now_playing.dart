@@ -129,50 +129,57 @@ class NowPlayingPage extends StatelessWidget {
       // same cubic as CAMediaTimingFunction.easeInEaseOut)
       duration: const Duration(milliseconds: 1200),
       curve: Curves.easeInOut,
-      builder: (context, pal) => ColoredBox(
-        color: !activeTheme.hasPackage
-            ? pal.deep
-            : (Color.lerp(P.ground, pal.deep, activeTheme.paletteMixStrength) ??
-                  pal.deep),
-        child: ClipRect(
-          child: LayoutBuilder(
-            builder: (context, box) => Stack(
-              children: [
-                // Tilted cover / MV on the right (scales with the window, stays out of the lyrics area on the left, vertically centered)
-                _Art(
-                  track: t,
-                  playing: app.playing,
-                  back: app.skippedBack,
-                  stageSize: box.biggest,
-                ),
-                // The title bar area at the top can drag the window (beneath _TopBar so buttons stay clickable)
-                const Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: 80,
-                  child: DragWindow(),
-                ),
-                Positioned(
-                  left: 40,
-                  top: 0,
-                  bottom: 110,
-                  width: 780,
-                  child: left,
-                ),
-                const _TopBar(),
-                const Positioned(
-                  left: 40,
-                  right: 40,
-                  bottom: 32,
-                  height: 240,
-                  child: TipScope(child: _BottomBar()),
-                ),
-              ],
+      builder: (context, pal) {
+        final baseBg =
+            activeTheme.lyricsBackgroundColor ??
+            (activeTheme.hasUiPackage ? P.ground : null);
+        return ColoredBox(
+          color: baseBg == null
+              ? pal.deep
+              : (Color.lerp(baseBg, pal.deep, activeTheme.paletteMixStrength) ??
+                    pal.deep),
+          child: ClipRect(
+            child: LayoutBuilder(
+              builder: (context, box) => Stack(
+                children: [
+                  if (activeTheme.hasLyricsBackdrop)
+                    const Positioned.fill(child: LyricsThemeBackdropLayer()),
+                  // Tilted cover / MV on the right (scales with the window, stays out of the lyrics area on the left, vertically centered)
+                  _Art(
+                    track: t,
+                    playing: app.playing,
+                    back: app.skippedBack,
+                    stageSize: box.biggest,
+                  ),
+                  // The title bar area at the top can drag the window (beneath _TopBar so buttons stay clickable)
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: 80,
+                    child: DragWindow(),
+                  ),
+                  Positioned(
+                    left: 40,
+                    top: 0,
+                    bottom: 110,
+                    width: 780,
+                    child: left,
+                  ),
+                  const _TopBar(),
+                  const Positioned(
+                    left: 40,
+                    right: 40,
+                    bottom: 32,
+                    height: 240,
+                    child: TipScope(child: _BottomBar()),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -224,7 +231,8 @@ class _Art extends StatelessWidget {
       right = -(artW * bleedRatio);
     }
     final top = centerY - artH / 2;
-    final radius = activeTheme.hasPackage || activeTheme.hasCoverRadiusOverride
+    final radius =
+        activeTheme.hasLyricsPackage || activeTheme.hasCoverRadiusOverride
         ? activeTheme.coverRadius.clamp(0.0, 48.0)
         : (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
 
@@ -835,9 +843,11 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
         final maxW = math.min(760.0, box.maxWidth);
         final fontScale = mobileLayout ? 0.72 : 1.0;
         final useCustomFontSize =
-            activeTheme.hasPackage || activeTheme.hasLyricsFontSizeOverride;
+            activeTheme.hasLyricsPackage ||
+            activeTheme.hasLyricsFontSizeOverride;
         final useCustomLineHeight =
-            activeTheme.hasPackage || activeTheme.hasLyricsLineHeightOverride;
+            activeTheme.hasLyricsPackage ||
+            activeTheme.hasLyricsLineHeightOverride;
         final effBig = useCustomFontSize
             ? (activeTheme.lyricsFontSize * fontScale).clamp(18.0, 56.0)
             : widget.big;
@@ -852,9 +862,8 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
               ? (effBig * activeTheme.translationScale).clamp(12.0, 32.0)
               : widget.subBig,
           lineHeight: useCustomLineHeight ? activeTheme.lyricsLineHeight : 1.1,
-          fontFamily: activeTheme.hasPackage
-              ? activeTheme.lyricsFontFamily
-              : (activeTheme.lyricsFontFamily ?? activeTheme.uiFontFamily),
+          fontFamily: activeTheme.lyricsFontFamily ?? activeTheme.uiFontFamily,
+          fontFamilyFallback: activeTheme.resolvedLyricsFontFallback,
           gap: useCustomLineHeight
               ? (widget.gap * (activeTheme.lyricsLineHeight / 1.28)).clamp(
                   12.0,
@@ -1111,7 +1120,7 @@ class _LyricRow extends StatelessWidget {
           final km = small + (1 - small) * k;
           final ks = subSmall + (1 - subSmall) * k;
           final effAlign =
-              activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
+              activeTheme.hasLyricsPackage || activeTheme.hasLyricsAlignOverride
               ? (activeTheme.hasLyricsAlignOverride
                     ? activeTheme.lyricsAlign
                     : (activeTheme.nowPlayingLayout ==
@@ -1125,15 +1134,23 @@ class _LyricRow extends StatelessWidget {
             _ => origin,
           };
           final lineHeight =
-              activeTheme.hasPackage || activeTheme.hasLyricsLineHeightOverride
+              activeTheme.hasLyricsPackage ||
+                  activeTheme.hasLyricsLineHeightOverride
               ? activeTheme.lyricsLineHeight
               : 1.15;
+          final effLyricsAccent = activeTheme.lyricsAccentColor ?? accent;
+          final baseLyricText = activeTheme.lyricsTextColor ?? white;
           final hl = activeTheme.lyricHighlightStyle;
           final lyricColor = (current && hl == ThemeLyricHighlight.accent)
-              ? accent
-              : white;
+              ? effLyricsAccent
+              : baseLyricText;
           final lyricShadows = (current && hl == ThemeLyricHighlight.glow)
-              ? [Shadow(color: accent.withValues(alpha: 0.72), blurRadius: 18)]
+              ? [
+                  Shadow(
+                    color: effLyricsAccent.withValues(alpha: 0.72),
+                    blurRadius: 18,
+                  ),
+                ]
               : null;
           final lyric = SizedBox(
             width: double.infinity,
@@ -1154,7 +1171,7 @@ class _LyricRow extends StatelessWidget {
             ),
           );
           final maxBlur =
-              activeTheme.hasPackage ||
+              activeTheme.hasLyricsPackage ||
                   activeTheme.hasInactiveLyricsBlurOverride
               ? activeTheme.inactiveLyricsBlur
               : (mobileLayout ? 3.5 : 0.0);
@@ -1183,7 +1200,12 @@ class _LyricRow extends StatelessWidget {
                         child: CjkText(
                           s,
                           textAlign: effAlign,
-                          style: ts(subSize, w: w700, c: wa(0.85), h: 1.3),
+                          style: tsLyrics(
+                            subSize,
+                            w: w700,
+                            c: activeTheme.lyricsSecondaryTextColor ?? wa(0.85),
+                            h: 1.3,
+                          ),
                         ),
                       ),
                     ),
@@ -1879,45 +1901,52 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
           coverId: coverId,
           duration: const Duration(milliseconds: 1200),
           curve: Curves.easeInOut,
-          builder: (context, pal) => ColoredBox(
-            color: !activeTheme.hasPackage
-                ? pal.deep
-                : (Color.lerp(
-                        P.ground,
-                        pal.deep,
-                        activeTheme.paletteMixStrength,
-                      ) ??
-                      pal.deep),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (activeTheme.nowPlayingLayout ==
-                        ThemeNowPlayingLayout.immersive &&
-                    coverId.isNotEmpty)
-                  IgnorePointer(
-                    child: _PhoneImmersiveBackdrop(coverId: coverId),
-                  ),
-                SafeArea(
-                  child: Column(
-                    children: [
-                      _PhoneHeader(page: page, count: pages.length),
-                      Expanded(
-                        child: PageView(
-                          // The page count changes when lyrics arrive (or the next song
-                          // has none), so rebuild the view instead of keeping a
-                          // controller that may point past the end.
-                          key: ValueKey('np-pages-${pages.length}'),
-                          onPageChanged: (i) => setState(() => _page = i),
-                          children: pages,
+          builder: (context, pal) {
+            final baseBg =
+                activeTheme.lyricsBackgroundColor ??
+                (activeTheme.hasUiPackage ? P.ground : null);
+            return ColoredBox(
+              color: baseBg == null
+                  ? pal.deep
+                  : (Color.lerp(
+                          baseBg,
+                          pal.deep,
+                          activeTheme.paletteMixStrength,
+                        ) ??
+                        pal.deep),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (activeTheme.hasLyricsBackdrop)
+                    const Positioned.fill(child: LyricsThemeBackdropLayer()),
+                  if (activeTheme.nowPlayingLayout ==
+                          ThemeNowPlayingLayout.immersive &&
+                      coverId.isNotEmpty)
+                    IgnorePointer(
+                      child: _PhoneImmersiveBackdrop(coverId: coverId),
+                    ),
+                  SafeArea(
+                    child: Column(
+                      children: [
+                        _PhoneHeader(page: page, count: pages.length),
+                        Expanded(
+                          child: PageView(
+                            // The page count changes when lyrics arrive (or the next song
+                            // has none), so rebuild the view instead of keeping a
+                            // controller that may point past the end.
+                            key: ValueKey('np-pages-${pages.length}'),
+                            onPageChanged: (i) => setState(() => _page = i),
+                            children: pages,
+                          ),
                         ),
-                      ),
-                      const _PhoneControls(),
-                    ],
+                        const _PhoneControls(),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          },
         );
       },
     );
@@ -2125,7 +2154,7 @@ class _PhoneBigInfo extends StatelessWidget {
                 .min(box.maxWidth - 80, math.max(120.0, box.maxHeight - 170))
                 .clamp(120.0, 300.0);
         final radius =
-            activeTheme.hasPackage || activeTheme.hasCoverRadiusOverride
+            activeTheme.hasLyricsPackage || activeTheme.hasCoverRadiusOverride
             ? activeTheme.coverRadius.clamp(0.0, 48.0)
             : art * 0.055;
         final isVinyl =
@@ -2260,7 +2289,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
         : line.text;
     final secondary = mode == LyricMode.both && hasTrans ? line.trans : null;
     final effAlign =
-        activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
+        activeTheme.hasLyricsPackage || activeTheme.hasLyricsAlignOverride
         ? activeTheme.lyricsAlign
         : TextAlign.left;
     final scaleAlign = switch (effAlign) {
@@ -2313,7 +2342,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
         mode == LyricMode.both && lines.any((l) => l.trans.isNotEmpty);
     final rowH = showSub ? 40.0 : _rowHeight;
     final effAlign =
-        activeTheme.hasPackage || activeTheme.hasLyricsAlignOverride
+        activeTheme.hasLyricsPackage || activeTheme.hasLyricsAlignOverride
         ? activeTheme.lyricsAlign
         : TextAlign.left;
     final slotAlign = switch (effAlign) {
@@ -2502,7 +2531,9 @@ class _PhoneBeatBarsState extends State<_PhoneBeatBars> {
           child: CustomPaint(
             painter: _BeatBarsPainter(
               _levels,
-              activeTheme.spectrumColor ?? wa(0.85),
+              activeTheme.spectrumColor ??
+                  activeTheme.lyricsAccentColor ??
+                  wa(0.85),
               _paint,
             ),
           ),

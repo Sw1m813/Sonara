@@ -178,12 +178,14 @@ void main() {
       },
     );
 
-    test('All 4 built-in v3 manifests are valid with high contrast', () {
+    test('All 6 built-in v3 manifests are valid with high contrast', () {
       final list = [
         BuiltinThemes.minimalGlassManifest(includeBundledFonts: false),
         BuiltinThemes.warmPaperManifest(includeBundledFonts: false),
         BuiltinThemes.vinylNoirManifest(includeBundledFonts: false),
         BuiltinThemes.editorialSharpManifest(includeBundledFonts: false),
+        BuiltinThemes.lyricsVinylStageManifest(includeBundledFonts: false),
+        BuiltinThemes.lyricsNeonImmersiveManifest(includeBundledFonts: false),
       ];
       expect(list.length, BuiltinThemes.allBuiltinIds.length);
       for (final m in list) {
@@ -194,6 +196,66 @@ void main() {
       }
       expect(BuiltinThemes.editorialSharpManifest().darkTokens, isNotNull);
       expect(BuiltinThemes.editorialSharpManifest().lightTokens, isNotNull);
+      expect(BuiltinThemes.lyricsVinylStageManifest().scope, ThemeScope.lyrics);
+      expect(
+        BuiltinThemes.lyricsNeonImmersiveManifest().scope,
+        ThemeScope.lyrics,
+      );
+    });
+
+    test('Dual-slot scope, CJK font fallback, .ttc fonts, and independent lyrics domain round-trip', () {
+      final fakeTtc = Uint8List.fromList([0x74, 0x74, 0x63, 0x66, 0, 1, 0, 0]);
+      final m = YpmThemeManifest(
+        schemaVersion: 3,
+        scope: ThemeScope.lyrics,
+        id: 'com.example.lyrics-cjk',
+        name: 'Lyrics CJK Test',
+        version: '1.0.0',
+        lyricsFont: const ThemeFontConfig(
+          family: 'LyricsLatin',
+          weights: {},
+          cjkFamily: 'LyricsCJK',
+          cjkWeights: {400: 'fonts/lyrics-cjk.ttc'},
+          fallback: ['Noto Serif CJK SC', 'Microsoft YaHei UI'],
+        ),
+        nowPlaying: const NowPlayingThemeConfig(
+          layoutStyle: ThemeNowPlayingLayout.vinyl,
+          backgroundColor: 0xFF14110F,
+          backgroundImage: 'assets/lyrics-bg.png',
+          backgroundGradient: [0xFF1B1410, 0xFF0C0A09],
+          backgroundGradientAngleDeg: 145,
+          backgroundBlur: 8,
+          backgroundDim: 0.4,
+          backgroundNoiseOpacity: 0.04,
+          textColor: 0xFFFFF8EE,
+          secondaryTextColor: 0xFFD2C0AA,
+          accentColor: 0xFFF6C453,
+        ),
+      );
+      final zip = YpmThemePackageBuilder.build(
+        manifest: m,
+        assets: {
+          'fonts/lyrics-cjk.ttc': fakeTtc,
+          'assets/lyrics-bg.png': png1x1,
+        },
+      );
+      final loaded = YpmThemePackageLoader.loadFromBytes(zip);
+      expect(loaded.manifest.scope, ThemeScope.lyrics);
+      expect(loaded.manifest.lyricsFont?.cjkFamily, 'LyricsCJK');
+      expect(
+        loaded.manifest.lyricsFont?.cjkWeights[400],
+        'fonts/lyrics-cjk.ttc',
+      );
+      expect(loaded.manifest.lyricsFont?.fallback, [
+        'Noto Serif CJK SC',
+        'Microsoft YaHei UI',
+      ]);
+      expect(loaded.fontBytes.containsKey('fonts/lyrics-cjk.ttc'), isTrue);
+      expect(loaded.imageBytes.containsKey('assets/lyrics-bg.png'), isTrue);
+      expect(loaded.manifest.nowPlaying.backgroundColor, 0xFF14110F);
+      expect(loaded.manifest.nowPlaying.textColor, 0xFFFFF8EE);
+      expect(loaded.manifest.nowPlaying.secondaryTextColor, 0xFFD2C0AA);
+      expect(loaded.manifest.nowPlaying.accentColor, 0xFFF6C453);
     });
   });
 }

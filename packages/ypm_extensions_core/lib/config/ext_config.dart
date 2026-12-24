@@ -196,7 +196,7 @@ class ExtConfig {
     'jpeg',
     'webp',
   ];
-  static const List<String> fontExtensions = ['ttf', 'otf'];
+  static const List<String> fontExtensions = ['ttf', 'otf', 'ttc'];
   static const List<String> themePackageExtensions = ['ypmtheme', 'zip'];
 
   // Plugin declarative extension slot caps (prevents UI spam / memory abuse)
@@ -209,20 +209,13 @@ class ExtConfig {
   static const int maxActionIdChars = 64;
   static const int maxIconNameChars = 32;
 
-  // Curated cross-platform font presets
+  // Curated cross-platform font presets (Latin + Chinese/CJK capable)
   static const List<SystemFontPreset> systemFonts = [
     SystemFontPreset(
       id: 'default',
       family: null,
       labelZh: '默认字体',
       labelEn: 'Default',
-    ),
-    SystemFontPreset(
-      id: 'segoe_ui',
-      family: 'Segoe UI',
-      labelZh: 'Segoe UI',
-      labelEn: 'Segoe UI',
-      desktopOnly: true,
     ),
     SystemFontPreset(
       id: 'yahei',
@@ -232,16 +225,70 @@ class ExtConfig {
       desktopOnly: true,
     ),
     SystemFontPreset(
+      id: 'dengxian',
+      family: 'DengXian',
+      labelZh: '等线',
+      labelEn: 'DengXian',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'simhei',
+      family: 'SimHei',
+      labelZh: '黑体',
+      labelEn: 'SimHei',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'simsun',
+      family: 'SimSun',
+      labelZh: '宋体',
+      labelEn: 'SimSun',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'kaiti',
+      family: 'KaiTi',
+      labelZh: '楷体',
+      labelEn: 'KaiTi',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'fangsong',
+      family: 'FangSong',
+      labelZh: '仿宋',
+      labelEn: 'FangSong',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
       id: 'noto_sans',
       family: 'Noto Sans CJK SC',
       labelZh: '思源黑体',
       labelEn: 'Noto Sans CJK',
     ),
     SystemFontPreset(
+      id: 'noto_serif',
+      family: 'Noto Serif CJK SC',
+      labelZh: '思源宋体',
+      labelEn: 'Noto Serif CJK',
+    ),
+    SystemFontPreset(
       id: 'sarasa',
       family: 'Sarasa UI SC',
       labelZh: '更纱黑体',
       labelEn: 'Sarasa UI',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'pingfang',
+      family: 'PingFang SC',
+      labelZh: '苹方',
+      labelEn: 'PingFang SC',
+    ),
+    SystemFontPreset(
+      id: 'segoe_ui',
+      family: 'Segoe UI',
+      labelZh: 'Segoe UI',
+      labelEn: 'Segoe UI',
       desktopOnly: true,
     ),
     SystemFontPreset(
@@ -262,6 +309,83 @@ class ExtConfig {
       labelZh: 'Consolas 等宽',
       labelEn: 'Consolas Mono',
       desktopOnly: true,
+    ),
+  ];
+
+  // Curated Chinese/CJK fallback font presets
+  static const List<SystemFontPreset> cjkSystemFonts = [
+    SystemFontPreset(
+      id: 'default',
+      family: null,
+      labelZh: '默认中文',
+      labelEn: 'Default CJK',
+    ),
+    SystemFontPreset(
+      id: 'yahei',
+      family: 'Microsoft YaHei UI',
+      labelZh: '微软雅黑',
+      labelEn: 'Microsoft YaHei',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'dengxian',
+      family: 'DengXian',
+      labelZh: '等线',
+      labelEn: 'DengXian',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'simhei',
+      family: 'SimHei',
+      labelZh: '黑体',
+      labelEn: 'SimHei',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'simsun',
+      family: 'SimSun',
+      labelZh: '宋体',
+      labelEn: 'SimSun',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'kaiti',
+      family: 'KaiTi',
+      labelZh: '楷体',
+      labelEn: 'KaiTi',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'fangsong',
+      family: 'FangSong',
+      labelZh: '仿宋',
+      labelEn: 'FangSong',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'noto_sans',
+      family: 'Noto Sans CJK SC',
+      labelZh: '思源黑体',
+      labelEn: 'Noto Sans CJK',
+    ),
+    SystemFontPreset(
+      id: 'noto_serif',
+      family: 'Noto Serif CJK SC',
+      labelZh: '思源宋体',
+      labelEn: 'Noto Serif CJK',
+    ),
+    SystemFontPreset(
+      id: 'sarasa',
+      family: 'Sarasa UI SC',
+      labelZh: '更纱黑体',
+      labelEn: 'Sarasa UI',
+      desktopOnly: true,
+    ),
+    SystemFontPreset(
+      id: 'pingfang',
+      family: 'PingFang SC',
+      labelZh: '苹方',
+      labelEn: 'PingFang SC',
     ),
   ];
 

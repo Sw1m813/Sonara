@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 3,
+  "scope": "lyrics",
+  "id": "com.example.my-lyrics-theme",
+  "name": "My Lyrics-Only Theme",
+  "version": "1.0.0",
+  "type": "theme",
+  "author": "Your Name",
+  "description": "Independently customizes Now Playing & Lyrics backdrop, colors, layout, scrubber, and Latin+CJK fonts without affecting the main UI.",
+  "fonts": {
+    "lyrics": {
+      "family": "MyLyricsFont",
+      "weights": {},
+      "cjkFamily": "Noto Serif CJK SC",
+      "cjkWeights": {},
+      "fallback": ["Microsoft YaHei UI", "PingFang SC"]
+    }
+  },
+  "nowPlaying": {
+    "layoutStyle": "vinyl",
+    "scrubberStyle": "pill",
+    "lyricHighlight": "glow",
+    "spectrumColor": "#FFF6C453",
+    "lyricsAlign": "center",
+    "lyricsFontSize": 38,
+    "lyricsLineHeight": 1.38,
+    "translationScale": 0.48,
+    "inactiveLyricsBlur": 2.0,
+    "coverRadius": 28,
+    "paletteMixStrength": 0.35,
+    "backgroundColor": "#FF120F0E",
+    "backgroundGradient": ["#FF1C1410", "#FF0E0C0B", "#FF18120F"],
+    "backgroundGradientAngleDeg": 150,
+    "backgroundBlur": 0,
+    "backgroundDim": 0.4,
+    "backgroundNoiseOpacity": 0.03,
+    "textColor": "#FFFFF8EE",
+    "secondaryTextColor": "#FFD2C0AA",
+    "accentColor": "#FFF6C453"
+  }
+}
