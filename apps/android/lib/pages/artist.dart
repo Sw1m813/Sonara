@@ -384,7 +384,11 @@ class _ArtistPageState extends State<ArtistPage> {
                 offset: Offset(0, _sticky ? 0 : -12 / 80),
                 child: Container(
                   decoration: BoxDecoration(
-                    color: P.ground,
+                    color: activeTheme.hasBackdrop
+                        ? P.floating.withValues(
+                            alpha: activeTheme.glassOpacity.clamp(0.72, 0.94),
+                          )
+                        : P.ground,
                     border: Border(bottom: BorderSide(color: P.line)),
                   ),
                   child: Stack(

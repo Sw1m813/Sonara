@@ -731,71 +731,53 @@ class _AlbumsBodyState extends State<_AlbumsBody>
                             }
                           }
                         },
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: AnimatedBuilder(
-                                animation: _anim,
-                                builder: (_, _) {
-                                  final pos = _anim.value;
-                                  final still =
-                                      _drag == null && !_anim.isAnimating;
-                                  return ClipRect(
-                                    child: LayoutBuilder(
-                                      builder: (_, shelfBox) {
-                                        final frame = shelfGeometry.frame(
-                                          pos,
-                                          shelfBox.maxWidth,
-                                        );
-                                        final visible = frame.visibleIndexes();
-                                        return CustomMultiChildLayout(
-                                          delegate: _CenterShelf(frame: frame),
-                                          children: [
-                                            for (final i in visible)
-                                              _shelfChild(
-                                                list,
-                                                sel,
-                                                i,
-                                                _shelfOpen(i, pos),
-                                                still,
-                                                app,
-                                              ),
-                                          ],
-                                        );
-                                      },
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                            // Fade out on both edges
-                            for (final left in [true, false])
-                              Positioned(
-                                left: left ? 0 : null,
-                                right: left ? null : 0,
-                                top: 0,
-                                bottom: 0,
-                                width: 120,
-                                child: IgnorePointer(
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: left
-                                            ? Alignment.centerRight
-                                            : Alignment.centerLeft,
-                                        end: left
-                                            ? Alignment.centerLeft
-                                            : Alignment.centerRight,
-                                        colors: [
-                                          P.ground.withValues(alpha: 0),
-                                          P.ground,
-                                        ],
-                                      ),
-                                    ),
-                                  ),
+                        child: ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (bounds) {
+                            final edge = (120.0 / math.max(1.0, bounds.width))
+                                .clamp(0.0, 0.45);
+                            return LinearGradient(
+                              colors: const [
+                                Color(0x00FFFFFF),
+                                Color(0xFFFFFFFF),
+                                Color(0xFFFFFFFF),
+                                Color(0x00FFFFFF),
+                              ],
+                              stops: [0.0, edge, 1.0 - edge, 1.0],
+                            ).createShader(bounds);
+                          },
+                          child: AnimatedBuilder(
+                            animation: _anim,
+                            builder: (_, _) {
+                              final pos = _anim.value;
+                              final still = _drag == null && !_anim.isAnimating;
+                              return ClipRect(
+                                child: LayoutBuilder(
+                                  builder: (_, shelfBox) {
+                                    final frame = shelfGeometry.frame(
+                                      pos,
+                                      shelfBox.maxWidth,
+                                    );
+                                    final visible = frame.visibleIndexes();
+                                    return CustomMultiChildLayout(
+                                      delegate: _CenterShelf(frame: frame),
+                                      children: [
+                                        for (final i in visible)
+                                          _shelfChild(
+                                            list,
+                                            sel,
+                                            i,
+                                            _shelfOpen(i, pos),
+                                            still,
+                                            app,
+                                          ),
+                                      ],
+                                    );
+                                  },
                                 ),
-                              ),
-                          ],
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ),

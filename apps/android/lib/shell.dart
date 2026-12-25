@@ -484,12 +484,35 @@ class _Avatar extends StatelessWidget {
               ),
               if (img.isNotEmpty)
                 Positioned(
-                  right: -4,
-                  bottom: -4,
+                  right: -1,
+                  bottom: -1,
                   child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: squircle(7, color: P.ground),
-                    child: SourceIcon(id: id, name: name, size: 16),
+                    padding: const EdgeInsets.all(1.5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: P.dark
+                          ? const Color(0xD91A1A1E)
+                          : const Color(0xF2FFFFFF),
+                      border: Border.all(
+                        color: P.dark ? wa(0.18) : ba(0.12),
+                        width: 0.75,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: ba(0.28),
+                          blurRadius: 5,
+                          offset: const Offset(0, 1.5),
+                        ),
+                      ],
+                    ),
+                    child: ClipOval(
+                      child: SourceIcon(
+                        id: id,
+                        name: name,
+                        size: 14,
+                        round: true,
+                      ),
+                    ),
                   ),
                 ),
             ],

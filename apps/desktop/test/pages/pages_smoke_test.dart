@@ -259,25 +259,11 @@ void main() {
 
   testWidgets('General Settings switches fit the minimum window', (t) async {
     await boot(t);
-    app.open('/settings');
-    await _frames(t);
-    await t.tap(find.text(L.settingsGeneral));
+    openSettings(app, SettingsTab.general);
     await _frames(t);
     expect(t.takeException(), isNull);
 
-    final keepRunningRow = find
-        .ancestor(
-          of: find.text(L.settingsKeepRunning),
-          matching: find.byType(Row),
-        )
-        .first;
-    final equalizerSection = find
-        .ancestor(
-          of: find.text(L.settingsEqualizer),
-          matching: find.byType(Column),
-        )
-        .first;
-    for (final parent in [keepRunningRow, equalizerSection]) {
+    void expectToggleFits(Finder parent) {
       final toggle = find.descendant(of: parent, matching: find.byType(Toggle));
       expect(toggle, findsOneWidget);
       final scrollView = find
@@ -289,15 +275,33 @@ void main() {
       expect(bounds.intersect(viewport), bounds);
       expect(toggle.hitTestable(), findsOneWidget);
     }
+
+    final keepRunningRow = find
+        .ancestor(
+          of: find.text(L.settingsKeepRunning),
+          matching: find.byType(Row),
+        )
+        .first;
+    expectToggleFits(keepRunningRow);
+
+    openSettings(app, SettingsTab.audio);
+    await _frames(t);
+    expect(t.takeException(), isNull);
+
+    final equalizerSection = find
+        .ancestor(
+          of: find.text(L.settingsEqualizer),
+          matching: find.byType(Column),
+        )
+        .first;
+    expectToggleFits(equalizerSection);
   });
 
   testWidgets('Russian volume normalization info is tappable at 1280', (
     t,
   ) async {
     await boot(t, locale: const Locale('ru'));
-    app.open('/settings');
-    await _frames(t);
-    await t.tap(find.text(L.settingsGeneral));
+    openSettings(app, SettingsTab.audio);
     await _frames(t);
 
     final title = t.renderObject<RenderParagraph>(
@@ -317,8 +321,8 @@ void main() {
   });
 
   testWidgets('restores the selected accent color after restart', (t) async {
-    Future<void> openSettings(AppState state) async {
-      state.open('/settings');
+    Future<void> openSettingsTab(AppState state) async {
+      openSettings(state, SettingsTab.appearance);
       await _frames(t);
     }
 
@@ -332,7 +336,7 @@ void main() {
     });
 
     await boot(t, width: 1440);
-    await openSettings(app);
+    await openSettingsTab(app);
     expect(app.swatch, 0);
 
     final mint = find.byWidgetPredicate(
@@ -347,7 +351,7 @@ void main() {
     final restarted = AppState();
     try {
       await t.pumpWidget(appFor(restarted));
-      await openSettings(restarted);
+      await openSettingsTab(restarted);
       expect(restarted.swatch, 2);
       expect(accent, swatchesDark[2]);
     } finally {
@@ -373,7 +377,7 @@ void main() {
 
       app.eq = EqSettings(enabled: enabled);
       await boot(t, width: 1440);
-      app.open('/settings');
+      openSettings(app, SettingsTab.audio);
       await _frames(t);
 
       final band = find

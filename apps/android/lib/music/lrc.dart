@@ -97,7 +97,26 @@ List<LyricWord> _shift(List<LyricWord> ws, int d) => d == 0
 /// Normalises [Lyrics] into line-by-line lyrics: use lines if present; otherwise parse lrc and merge the translation.
 /// Empty lines (bare timestamps, used for interludes) are kept so the UI can show interlude markers.
 List<LyricLine> lyricLines(Lyrics l) {
-  if (l.lines.isNotEmpty) return l.lines;
+  if (l.lines.isNotEmpty) {
+    if (l.translation.isEmpty || l.lines.any((x) => x.translation.isNotEmpty)) {
+      return l.lines;
+    }
+    final trans = <int, String>{};
+    for (final t in parseLrc(l.translation)) {
+      if (t.text.isNotEmpty) trans[t.start] = t.text;
+    }
+    if (trans.isEmpty) return l.lines;
+    return [
+      for (final line in l.lines)
+        LyricLine(
+          start: line.start,
+          end: line.end,
+          text: line.text,
+          translation: trans[line.start] ?? _near(trans, line.start),
+          words: line.words,
+        ),
+    ];
+  }
   var lines = parseLrc(l.lrc);
 
   // The same timestamp twice: common in LRC files that put the translation on the line below the original.

@@ -27,7 +27,12 @@ class DesktopLyricsController extends ChangeNotifier {
   bool visible = false;
   bool locked = false;
   bool showTranslation = true;
+  bool showCover = true;
+  bool showProgress = true;
+  bool boldFont = true;
+  bool textStroke = true;
   double fontSize = 28.0;
+  double widthScale = 1.0;
 
   /// Null means "follow active theme's style (defaulting to card)".
   ThemeDesktopLyricsStyle? userStyleOverride;
@@ -35,8 +40,18 @@ class DesktopLyricsController extends ChangeNotifier {
   /// Null means "follow active theme's opacity".
   double? userOpacityOverride;
 
+  /// Null means "follow active theme's glow setting".
+  bool? glowOverride;
+
+  /// When true, custom ARGB colors below override the active theme colors.
+  bool customColorsEnabled = false;
+  int? customActiveColor;
+  int? customInactiveColor;
+  int? customBgColor;
+
   bool _attached = false;
   bool _disposed = false;
+  bool _prefsLoaded = false;
   String _lastPrimary = '';
   String _lastTranslation = '';
   String _lastSubtitle = '';
@@ -60,10 +75,80 @@ class DesktopLyricsController extends ChangeNotifier {
       (userOpacityOverride ??
               activeTheme.desktopLyricsTheme?.backgroundOpacity ??
               (activeTheme.isDefault ? 0.88 : activeTheme.glassOpacity))
-          .clamp(0.35, 1.0);
+          .clamp(0.0, 1.0);
+
+  bool get effectiveGlow =>
+      glowOverride ??
+      activeTheme.desktopLyricsTheme?.glow ??
+      (activeTheme.lyricHighlightStyle == ThemeLyricHighlight.glow);
+
+  void _loadPrefs() {
+    if (_prefsLoaded) return;
+    _prefsLoaded = true;
+    final raw = AppState.readExtPref('desktopLyrics');
+    if (raw is! Map) return;
+    if (raw['showTranslation'] is bool) {
+      showTranslation = raw['showTranslation'] as bool;
+    }
+    if (raw['showCover'] is bool) showCover = raw['showCover'] as bool;
+    if (raw['showProgress'] is bool) {
+      showProgress = raw['showProgress'] as bool;
+    }
+    if (raw['boldFont'] is bool) boldFont = raw['boldFont'] as bool;
+    if (raw['textStroke'] is bool) textStroke = raw['textStroke'] as bool;
+    if (raw['fontSize'] is num) {
+      fontSize = (raw['fontSize'] as num).toDouble().clamp(16.0, 56.0);
+    }
+    if (raw['widthScale'] is num) {
+      widthScale = (raw['widthScale'] as num).toDouble().clamp(0.75, 1.4);
+    }
+    if (raw['style'] is String) {
+      userStyleOverride = ThemeDesktopLyricsStyle.fromWire(
+        raw['style'] as String,
+      );
+    }
+    if (raw['opacity'] is num) {
+      userOpacityOverride = (raw['opacity'] as num).toDouble().clamp(0.0, 1.0);
+    }
+    if (raw['glow'] is bool) glowOverride = raw['glow'] as bool;
+    if (raw['customColorsEnabled'] is bool) {
+      customColorsEnabled = raw['customColorsEnabled'] as bool;
+    }
+    if (raw['customActiveColor'] is int) {
+      customActiveColor = raw['customActiveColor'] as int;
+    }
+    if (raw['customInactiveColor'] is int) {
+      customInactiveColor = raw['customInactiveColor'] as int;
+    }
+    if (raw['customBgColor'] is int) {
+      customBgColor = raw['customBgColor'] as int;
+    }
+  }
+
+  void _persistPrefs() {
+    AppState.saveExtPref('desktopLyrics', {
+      'showTranslation': showTranslation,
+      'showCover': showCover,
+      'showProgress': showProgress,
+      'boldFont': boldFont,
+      'textStroke': textStroke,
+      'fontSize': fontSize,
+      'widthScale': widthScale,
+      if (userStyleOverride != null) 'style': userStyleOverride!.name,
+      if (userOpacityOverride != null) 'opacity': userOpacityOverride,
+      if (glowOverride != null) 'glow': glowOverride,
+      'customColorsEnabled': customColorsEnabled,
+      if (customActiveColor != null) 'customActiveColor': customActiveColor,
+      if (customInactiveColor != null)
+        'customInactiveColor': customInactiveColor,
+      if (customBgColor != null) 'customBgColor': customBgColor,
+    });
+  }
 
   void attach() {
-    if (_attached || _disposed || !supported) return;
+    if (_attached || _disposed) return;
+    _loadPrefs();
+    if (!supported) return;
     _attached = true;
     _channel.setMethodCallHandler(_onNativeCall);
     app.addListener(_onAppChanged);
@@ -92,6 +177,7 @@ class DesktopLyricsController extends ChangeNotifier {
         }
         if (hasSavedStyle && nextStyle != null && nextStyle != effectiveStyle) {
           userStyleOverride = nextStyle;
+          _persistPrefs();
           changed = true;
         }
         if (changed) notifyListeners();
@@ -192,6 +278,7 @@ class DesktopLyricsController extends ChangeNotifier {
 
   Future<void> setStyle(ThemeDesktopLyricsStyle next) async {
     userStyleOverride = next;
+    _persistPrefs();
     notifyListeners();
     if (!supported) return;
     await _syncConfig();
@@ -202,22 +289,114 @@ class DesktopLyricsController extends ChangeNotifier {
   }
 
   Future<void> setOpacity(double value) async {
-    userOpacityOverride = value.clamp(0.35, 1.0);
+    userOpacityOverride = value.clamp(0.0, 1.0);
+    _persistPrefs();
     notifyListeners();
     await _syncConfig();
   }
 
   Future<void> setFontSize(double size) async {
     fontSize = size.clamp(16.0, 56.0);
+    _persistPrefs();
     notifyListeners();
     await _syncConfig();
   }
 
   Future<void> setShowTranslation(bool show) async {
     showTranslation = show;
+    _persistPrefs();
     notifyListeners();
     await _syncConfig();
     _pushCurrentLyrics(force: true);
+  }
+
+  Future<void> setShowCover(bool show) async {
+    showCover = show;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+    if (visible && show && effectiveStyle == ThemeDesktopLyricsStyle.card) {
+      unawaited(_syncCoverIfNeeded(force: true));
+    }
+  }
+
+  Future<void> setShowProgress(bool show) async {
+    showProgress = show;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+  }
+
+  Future<void> setBoldFont(bool bold) async {
+    boldFont = bold;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+  }
+
+  Future<void> setTextStroke(bool stroke) async {
+    textStroke = stroke;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+  }
+
+  Future<void> setGlow(bool? glow) async {
+    glowOverride = glow;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+  }
+
+  Future<void> setWidthScale(double scale) async {
+    widthScale = scale.clamp(0.75, 1.4);
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+  }
+
+  Future<void> setCustomColorsEnabled(bool enabled) async {
+    customColorsEnabled = enabled;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+  }
+
+  Future<void> setCustomActiveColor(int? argb) async {
+    customActiveColor = argb;
+    customColorsEnabled = true;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+  }
+
+  Future<void> setCustomInactiveColor(int? argb) async {
+    customInactiveColor = argb;
+    customColorsEnabled = true;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+  }
+
+  Future<void> setCustomBgColor(int? argb) async {
+    customBgColor = argb;
+    customColorsEnabled = true;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
+  }
+
+  Future<void> resetThemeOverrides() async {
+    userStyleOverride = null;
+    userOpacityOverride = null;
+    glowOverride = null;
+    customColorsEnabled = false;
+    customActiveColor = null;
+    customInactiveColor = null;
+    customBgColor = null;
+    _persistPrefs();
+    notifyListeners();
+    await _syncConfig();
   }
 
   Future<void> _syncConfig() async {
@@ -225,24 +404,38 @@ class DesktopLyricsController extends ChangeNotifier {
     _lastThemeRev = app.themeRevision;
     _lastDark = P.dark;
     final dl = activeTheme.desktopLyricsTheme;
-    final baseBg = dl?.backgroundColor != null
+    final themeBg = dl?.backgroundColor != null
         ? Color(dl!.backgroundColor!)
         : P.floating;
-    final baseBorder = dl?.borderColor != null
+    final themeBorder = dl?.borderColor != null
         ? Color(dl!.borderColor!)
         : (P.border ?? P.line);
-    final baseText = dl?.textColor != null
+    final themeText = dl?.textColor != null
         ? Color(dl!.textColor!)
         : (activeTheme.lyricsTextColor ?? P.ink);
-    final baseSecondary = dl?.secondaryTextColor != null
+    final themeSecondary = dl?.secondaryTextColor != null
         ? Color(dl!.secondaryTextColor!)
         : (activeTheme.lyricsSecondaryTextColor ?? P.muted);
-    final baseAccent = dl?.accentColor != null
+    final themeAccent = dl?.accentColor != null
         ? Color(dl!.accentColor!)
         : (activeTheme.lyricsAccentColor ?? accent);
-    final baseProgress = dl?.progressColor != null
+    final themeProgress = dl?.progressColor != null
         ? Color(dl!.progressColor!)
-        : baseAccent;
+        : themeAccent;
+
+    final baseBg = customColorsEnabled && customBgColor != null
+        ? Color(customBgColor!)
+        : themeBg;
+    final baseAccent = customColorsEnabled && customActiveColor != null
+        ? Color(customActiveColor!)
+        : themeAccent;
+    final baseProgress = customColorsEnabled && customActiveColor != null
+        ? Color(customActiveColor!)
+        : themeProgress;
+    final inactiveArgb = customColorsEnabled && customInactiveColor != null
+        ? customInactiveColor!
+        : 0;
+
     final cornerR =
         (dl?.cornerRadius ??
                 (activeTheme.isDefault ? 18.0 : activeTheme.radiusMd))
@@ -251,9 +444,6 @@ class DesktopLyricsController extends ChangeNotifier {
         (dl?.coverRadius ??
                 (activeTheme.isDefault ? 12.0 : activeTheme.coverRadius))
             .clamp(0.0, 28.0);
-    final glow =
-        dl?.glow ??
-        (activeTheme.lyricHighlightStyle == ThemeLyricHighlight.glow);
     final fontFamily = dl?.fontFamily ?? activeTheme.lyricsFontFamily ?? '';
 
     try {
@@ -261,17 +451,23 @@ class DesktopLyricsController extends ChangeNotifier {
         'style': effectiveStyle.name,
         'fontSize': fontSize,
         'showTranslation': showTranslation,
+        'showCover': showCover,
+        'showProgress': showProgress,
+        'boldFont': boldFont,
+        'textStroke': textStroke,
+        'widthScale': widthScale,
         'bgArgb': baseBg.toARGB32(),
         'bgOpacity': effectiveOpacity,
-        'borderArgb': baseBorder.toARGB32(),
-        'textArgb': baseText.toARGB32(),
-        'secondaryArgb': baseSecondary.toARGB32(),
+        'borderArgb': themeBorder.toARGB32(),
+        'textArgb': themeText.toARGB32(),
+        'inactiveArgb': inactiveArgb,
+        'secondaryArgb': themeSecondary.toARGB32(),
         'accentArgb': baseAccent.toARGB32(),
         'progressArgb': baseProgress.toARGB32(),
         'cornerRadius': cornerR,
         'coverRadius': coverR,
         'fontFamily': fontFamily,
-        'glow': glow,
+        'glow': effectiveGlow,
         'isDark': P.dark,
       });
     } catch (_) {}
@@ -280,6 +476,7 @@ class DesktopLyricsController extends ChangeNotifier {
   Future<void> _syncCoverIfNeeded({bool force = false}) async {
     if (!supported ||
         !visible ||
+        !showCover ||
         effectiveStyle != ThemeDesktopLyricsStyle.card) {
       return;
     }

@@ -647,4 +647,41 @@ class ExtStrings {
   String get eqQuickTitle => _t('10 段均衡器', '10-Band Equalizer');
   String get eqMenuLabel => _t('均衡器', 'Equalizer');
   String get eqCustomPresetsHeader => _t('我的预设', 'Saved Presets');
+
+  // Reorganized settings tabs & fine-grained desktop lyrics (v1.6.0)
+  String get settingsTabAppearance => _t('外观与主题', 'Appearance');
+  String get settingsTabAudio => _t('播放与音频', 'Audio & Playback');
+  String get settingsTabLyrics => _t('歌词与悬浮窗', 'Lyrics & Overlay');
+  String get settingsSystemSection => _t('系统与窗口', 'System & Window');
+  String get settingsColorScheme => _t('深浅外观', 'Appearance Mode');
+  String get settingsInAppLyrics => _t('页内歌词', 'In-App Lyrics');
+  String get connectTooltip =>
+      _t('Connect 设备接力与遥控', 'Connect & Remote Control');
+  String get desktopLyricsShowCover => _t('显示歌曲封面', 'Show Cover Art');
+  String get desktopLyricsShowProgress => _t('显示底部进度条', 'Show Progress Bar');
+  String get desktopLyricsBoldFont => _t('粗体文字', 'Bold Text');
+  String get desktopLyricsTextStroke => _t('文字描边（增强对比）', 'Text Outline');
+  String get desktopLyricsGlow => _t('逐字柔光效果', 'Karaoke Glow');
+  String get desktopLyricsWidth => _t('悬浮窗宽度', 'Window Width');
+  String get desktopLyricsWidthCompact => _t('紧凑', 'Compact');
+  String get desktopLyricsWidthStandard => _t('标准', 'Standard');
+  String get desktopLyricsWidthWide => _t('加宽', 'Wide');
+  String get desktopLyricsColorMode => _t('配色模式', 'Color Mode');
+  String get desktopLyricsFollowTheme => _t('跟随主题', 'Follow Theme');
+  String get desktopLyricsCustomColors => _t('自定义配色', 'Custom Colors');
+  String get desktopLyricsActiveColor => _t('已唱歌词色', 'Active Lyric Color');
+  String get desktopLyricsInactiveColor => _t('未唱歌词色', 'Inactive Lyric Color');
+  String get desktopLyricsBgColor => _t('背景底色', 'Background Color');
+  String get desktopLyricsResetTheme => _t('重置为跟随主题', 'Reset to Theme');
+  String get desktopLyricsTransparentHint =>
+      _t('设为 0% 时完全透明并自动隐藏底框与阴影', '0% = fully transparent background');
+  String get lyricsKaraokeAutoHint => _t(
+    '有真逐字时间戳时精确逐字推进；普通 LRC 自动按字词权重模拟扫字（支持多行折行）',
+    'Uses native word timings when available; simulates weighted sweep on line-timed LRC',
+  );
+  String get desktopLyricsOpenSettings =>
+      _t('更多悬浮窗设置…', 'More Overlay Settings…');
+  String get desktopLyricsElementsSection => _t('卡片元素', 'Card Elements');
+  String get desktopLyricsTypographySection =>
+      _t('字体与描边', 'Typography & Outline');
 }

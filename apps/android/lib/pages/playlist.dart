@@ -1552,8 +1552,12 @@ class _PhoneToolsHeader extends SliverPersistentHeaderDelegate {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  P.ground.withValues(alpha: 0.96),
-                  P.ground.withValues(alpha: 0.96),
+                  P.ground.withValues(
+                    alpha: activeTheme.hasBackdrop ? 0.78 : 0.96,
+                  ),
+                  P.ground.withValues(
+                    alpha: activeTheme.hasBackdrop ? 0.72 : 0.96,
+                  ),
                   P.ground.withValues(alpha: 0.0),
                 ],
                 stops: [

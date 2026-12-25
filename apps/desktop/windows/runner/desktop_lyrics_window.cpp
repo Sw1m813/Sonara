@@ -14,7 +14,6 @@ constexpr wchar_t kPrefsRegKey[] = L"Software\\Sw1m813\\Sonara";
 constexpr wchar_t kRegPosX[] = L"DesktopLyricsX";
 constexpr wchar_t kRegPosY[] = L"DesktopLyricsY";
 constexpr wchar_t kRegLocked[] = L"DesktopLyricsLocked";
-constexpr wchar_t kRegStyle[] = L"DesktopLyricsStyle";
 
 RECT ClampToWorkArea(int x, int y, int w, int h) {
   RECT probe{x, y, x + w, y + h};
@@ -221,6 +220,8 @@ void DesktopLyricsWindow::SetStyle(Style style) {
   SavePosition();
   if (visible_) Render();
   NotifyState();
+  // Reset transient flag so later show/hide notifications never overwrite Flutter prefs.
+  has_saved_style_ = false;
 }
 
 void DesktopLyricsWindow::UpdateLyrics(const std::wstring& primary,
@@ -257,9 +258,10 @@ void DesktopLyricsWindow::Configure(const Config& cfg) {
     tracking_client_mouse_ = false;
   }
   cfg_.font_size = std::clamp(cfg_.font_size, 16.0, 56.0);
-  cfg_.bg_opacity = std::clamp(cfg_.bg_opacity, 0.35, 1.0);
+  cfg_.bg_opacity = std::clamp(cfg_.bg_opacity, 0.0, 1.0);
   cfg_.corner_radius = std::clamp(cfg_.corner_radius, 0.0, 36.0);
   cfg_.cover_radius = std::clamp(cfg_.cover_radius, 0.0, 28.0);
+  cfg_.width_scale = std::clamp(cfg_.width_scale, 0.75, 1.4);
   if (visible_) Render();
 }
 
@@ -314,7 +316,7 @@ void DesktopLyricsWindow::LoadPosition() {
   }
   DWORD type = 0;
   DWORD size = sizeof(DWORD);
-  DWORD x = 0, y = 0, locked = 0, style = 1;
+  DWORD x = 0, y = 0, locked = 0;
   if (RegQueryValueExW(key, kRegPosX, nullptr, &type,
                        reinterpret_cast<BYTE*>(&x), &size) == ERROR_SUCCESS &&
       type == REG_DWORD) {
@@ -333,14 +335,6 @@ void DesktopLyricsWindow::LoadPosition() {
                        &size) == ERROR_SUCCESS &&
       type == REG_DWORD) {
     locked_ = locked != 0;
-  }
-  size = sizeof(DWORD);
-  if (RegQueryValueExW(key, kRegStyle, nullptr, &type,
-                       reinterpret_cast<BYTE*>(&style),
-                       &size) == ERROR_SUCCESS &&
-      type == REG_DWORD) {
-    cfg_.style = (style == 0) ? Style::kClassic : Style::kCard;
-    has_saved_style_ = true;
   }
   RegCloseKey(key);
 }
@@ -362,17 +356,12 @@ void DesktopLyricsWindow::SavePosition() {
   const DWORD x = static_cast<DWORD>(static_cast<LONG>(win_x_));
   const DWORD y = static_cast<DWORD>(static_cast<LONG>(win_y_));
   const DWORD lk = locked_ ? 1 : 0;
-  const DWORD st = cfg_.style == Style::kClassic ? 0 : 1;
   RegSetValueExW(key, kRegPosX, 0, REG_DWORD,
                  reinterpret_cast<const BYTE*>(&x), sizeof(x));
   RegSetValueExW(key, kRegPosY, 0, REG_DWORD,
                  reinterpret_cast<const BYTE*>(&y), sizeof(y));
   RegSetValueExW(key, kRegLocked, 0, REG_DWORD,
                  reinterpret_cast<const BYTE*>(&lk), sizeof(lk));
-  if (has_saved_style_) {
-    RegSetValueExW(key, kRegStyle, 0, REG_DWORD,
-                   reinterpret_cast<const BYTE*>(&st), sizeof(st));
-  }
   RegCloseKey(key);
 }
 
@@ -416,7 +405,20 @@ void DesktopLyricsWindow::DrawKaraokeText(
     }
   }
 
-  if (cfg_.is_dark) {
+  if (cfg_.text_stroke) {
+    const BYTE outline_alpha = cfg_.is_dark ? 210 : 185;
+    Gdiplus::SolidBrush outline_brush(
+        cfg_.is_dark ? Gdiplus::Color(outline_alpha, 0, 0, 0)
+                     : Gdiplus::Color(outline_alpha, 255, 255, 255));
+    const float d = std::max(0.85f, 1.05f * scale);
+    const float offsets[4][2] = {{-d, 0.0f}, {d, 0.0f}, {0.0f, -d}, {0.0f, d}};
+    for (const auto& off : offsets) {
+      Gdiplus::RectF orr = rect;
+      orr.X += off[0];
+      orr.Y += off[1];
+      g.DrawString(text.c_str(), -1, &font, orr, &fmt, &outline_brush);
+    }
+  } else if (cfg_.is_dark) {
     Gdiplus::SolidBrush shadow_brush(Gdiplus::Color(150, 0, 0, 0));
     Gdiplus::RectF sr = rect;
     sr.X += 1.0f * scale;
@@ -461,19 +463,29 @@ void DesktopLyricsWindow::RenderClassic(Gdiplus::Graphics& g, float scale) {
   const BYTE bg_alpha =
       static_cast<BYTE>(std::clamp(cfg_.bg_opacity, 0.0, 1.0) * 255.0);
 
+  const bool is_transparent = cfg_.bg_opacity <= 0.01;
   if (!locked_) {
     Gdiplus::GraphicsPath bg_path;
     const Gdiplus::RectF box(4.0f * scale, 4.0f * scale,
                              static_cast<float>(win_w_) - 8.0f * scale,
                              static_cast<float>(win_h_) - 8.0f * scale);
     AddRoundedRect(bg_path, box, static_cast<float>(cfg_.corner_radius) * scale);
-    Gdiplus::SolidBrush pill(
-        ToGdiColor(cfg_.bg_argb,
-                   hovered_ ? bg_alpha : static_cast<BYTE>(bg_alpha * 0.6f)));
-    g.FillPath(&pill, &bg_path);
-    Gdiplus::Pen border(
-        ToGdiColor(cfg_.border_argb, hovered_ ? 140 : 72), 1.0f * scale);
-    g.DrawPath(&border, &bg_path);
+    if (!is_transparent) {
+      Gdiplus::SolidBrush pill(
+          ToGdiColor(cfg_.bg_argb,
+                     hovered_ ? bg_alpha : static_cast<BYTE>(bg_alpha * 0.6f)));
+      g.FillPath(&pill, &bg_path);
+      Gdiplus::Pen border(
+          ToGdiColor(cfg_.border_argb, hovered_ ? 140 : 72), 1.0f * scale);
+      g.DrawPath(&border, &bg_path);
+    } else if (hovered_) {
+      Gdiplus::Pen guide(
+          cfg_.is_dark ? Gdiplus::Color(70, 255, 255, 255)
+                       : Gdiplus::Color(60, 0, 0, 0),
+          1.0f * scale);
+      guide.SetDashStyle(Gdiplus::DashStyleDash);
+      g.DrawPath(&guide, &bg_path);
+    }
   }
 
   Gdiplus::FontFamily custom_fam(cfg_.font_family.c_str());
@@ -487,8 +499,9 @@ void DesktopLyricsWindow::RenderClassic(Gdiplus::Graphics& g, float scale) {
 
   const float main_px = static_cast<float>(cfg_.font_size) * scale;
   const float sub_px = std::max(12.0f * scale, main_px * 0.56f);
-  Gdiplus::Font main_font(use_family, main_px, Gdiplus::FontStyleBold,
-                          Gdiplus::UnitPixel);
+  const auto main_style =
+      cfg_.bold_font ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular;
+  Gdiplus::Font main_font(use_family, main_px, main_style, Gdiplus::UnitPixel);
   Gdiplus::Font sub_font(use_family, sub_px, Gdiplus::FontStyleRegular,
                          Gdiplus::UnitPixel);
 
@@ -504,7 +517,9 @@ void DesktopLyricsWindow::RenderClassic(Gdiplus::Graphics& g, float scale) {
   Gdiplus::RectF main_rect(pad_x, main_y, win_w_ - pad_x * 2.0f, main_h);
 
   const uint32_t inactive_argb =
-      (cfg_.text_argb & 0x00FFFFFF) | (0x90u << 24);
+      cfg_.inactive_argb != 0
+          ? cfg_.inactive_argb
+          : ((cfg_.text_argb & 0x00FFFFFF) | (0x90u << 24));
   DrawKaraokeText(g, primary_, main_font, main_rect, fmt, cfg_.accent_argb,
                   inactive_argb, karaoke_progress_, cfg_.glow, scale);
 
@@ -533,62 +548,84 @@ void DesktopLyricsWindow::RenderCard(Gdiplus::Graphics& g, float scale) {
   const float corner_r = static_cast<float>(cfg_.corner_radius) * scale;
   const float cover_r = static_cast<float>(cfg_.cover_radius) * scale;
 
-  // Soft outer drop shadow.
-  Gdiplus::GraphicsPath shadow_path;
-  AddRoundedRect(shadow_path,
-                 Gdiplus::RectF(card_x, card_y + 2.0f * scale, card_w, card_h),
-                 corner_r);
-  Gdiplus::SolidBrush drop(Gdiplus::Color(cfg_.is_dark ? 70 : 32, 0, 0, 0));
-  g.FillPath(&drop, &shadow_path);
-
-  // Main card surface.
-  Gdiplus::GraphicsPath card_path;
+  const bool is_transparent = cfg_.bg_opacity <= 0.01;
   const Gdiplus::RectF card_rect(card_x, card_y, card_w, card_h);
+  Gdiplus::GraphicsPath card_path;
   AddRoundedRect(card_path, card_rect, corner_r);
-  const BYTE bg_alpha =
-      static_cast<BYTE>(std::clamp(cfg_.bg_opacity, 0.35, 1.0) * 255.0);
-  Gdiplus::SolidBrush bg_brush(ToGdiColor(cfg_.bg_argb, bg_alpha));
-  g.FillPath(&bg_brush, &card_path);
-  Gdiplus::Pen border_pen(ToGdiColor(cfg_.border_argb), 1.0f * scale);
-  g.DrawPath(&border_pen, &card_path);
 
-  // Left: rounded cover artwork (or subtle placeholder).
+  if (!is_transparent) {
+    // Soft outer drop shadow.
+    Gdiplus::GraphicsPath shadow_path;
+    AddRoundedRect(shadow_path,
+                   Gdiplus::RectF(card_x, card_y + 2.0f * scale, card_w, card_h),
+                   corner_r);
+    const BYTE drop_alpha = static_cast<BYTE>(
+        (cfg_.is_dark ? 70.0 : 32.0) * std::clamp(cfg_.bg_opacity, 0.0, 1.0));
+    Gdiplus::SolidBrush drop(Gdiplus::Color(drop_alpha, 0, 0, 0));
+    g.FillPath(&drop, &shadow_path);
+
+    // Main card surface.
+    const BYTE bg_alpha =
+        static_cast<BYTE>(std::clamp(cfg_.bg_opacity, 0.0, 1.0) * 255.0);
+    Gdiplus::SolidBrush bg_brush(ToGdiColor(cfg_.bg_argb, bg_alpha));
+    g.FillPath(&bg_brush, &card_path);
+    const BYTE border_alpha = static_cast<BYTE>(
+        static_cast<double>((cfg_.border_argb >> 24) & 0xFF) *
+        std::clamp(cfg_.bg_opacity, 0.0, 1.0));
+    Gdiplus::Pen border_pen(ToGdiColor(cfg_.border_argb, border_alpha),
+                            1.0f * scale);
+    g.DrawPath(&border_pen, &card_path);
+  } else if (!locked_ && hovered_) {
+    // Subtle hover guide so an invisible-background window remains easy to grab.
+    Gdiplus::Pen guide(
+        cfg_.is_dark ? Gdiplus::Color(70, 255, 255, 255)
+                     : Gdiplus::Color(60, 0, 0, 0),
+        1.0f * scale);
+    guide.SetDashStyle(Gdiplus::DashStyleDash);
+    g.DrawPath(&guide, &card_path);
+  }
+
+  // Left: optional rounded cover artwork (or subtle placeholder).
   const float cov_size = 66.0f * scale;
   const float cov_x = card_x + 14.0f * scale;
-  const float cov_y = card_y + 12.0f * scale;
-  const Gdiplus::RectF cov_rect(cov_x, cov_y, cov_size, cov_size);
-  Gdiplus::GraphicsPath cov_path;
-  AddRoundedRect(cov_path, cov_rect, cover_r);
-  {
-    Gdiplus::GraphicsState saved = g.Save();
-    g.SetClip(&cov_path);
-    if (cover_bitmap_) {
-      g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-      g.DrawImage(cover_bitmap_, cov_rect);
-    } else {
-      Gdiplus::SolidBrush ph_bg(
-          ToGdiColor(cfg_.accent_argb, cfg_.is_dark ? 52 : 36));
-      g.FillRectangle(&ph_bg, cov_rect);
-      Gdiplus::FontFamily sym_fam(L"Segoe UI Symbol");
-      const Gdiplus::FontFamily* sf =
-          sym_fam.IsAvailable() ? &sym_fam
-                                : Gdiplus::FontFamily::GenericSansSerif();
-      Gdiplus::Font note_font(sf, 24.0f * scale, Gdiplus::FontStyleRegular,
-                              Gdiplus::UnitPixel);
-      Gdiplus::StringFormat cfmt;
-      cfmt.SetAlignment(Gdiplus::StringAlignmentCenter);
-      cfmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-      Gdiplus::SolidBrush nb(ToGdiColor(cfg_.accent_argb, 220));
-      g.DrawString(L"\u266B", -1, &note_font, cov_rect, &cfmt, &nb);
+  const float cov_y =
+      cfg_.show_progress ? (card_y + 12.0f * scale) : (card_y + (card_h - cov_size) * 0.5f);
+  if (cfg_.show_cover) {
+    const Gdiplus::RectF cov_rect(cov_x, cov_y, cov_size, cov_size);
+    Gdiplus::GraphicsPath cov_path;
+    AddRoundedRect(cov_path, cov_rect, cover_r);
+    {
+      Gdiplus::GraphicsState saved = g.Save();
+      g.SetClip(&cov_path);
+      if (cover_bitmap_) {
+        g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        g.DrawImage(cover_bitmap_, cov_rect);
+      } else {
+        Gdiplus::SolidBrush ph_bg(
+            ToGdiColor(cfg_.accent_argb, cfg_.is_dark ? 52 : 36));
+        g.FillRectangle(&ph_bg, cov_rect);
+        Gdiplus::FontFamily sym_fam(L"Segoe UI Symbol");
+        const Gdiplus::FontFamily* sf =
+            sym_fam.IsAvailable() ? &sym_fam
+                                  : Gdiplus::FontFamily::GenericSansSerif();
+        Gdiplus::Font note_font(sf, 24.0f * scale, Gdiplus::FontStyleRegular,
+                                Gdiplus::UnitPixel);
+        Gdiplus::StringFormat cfmt;
+        cfmt.SetAlignment(Gdiplus::StringAlignmentCenter);
+        cfmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+        Gdiplus::SolidBrush nb(ToGdiColor(cfg_.accent_argb, 220));
+        g.DrawString(L"\u266B", -1, &note_font, cov_rect, &cfmt, &nb);
+      }
+      g.Restore(saved);
     }
-    g.Restore(saved);
+    Gdiplus::Pen cov_border(
+        Gdiplus::Color(cfg_.is_dark ? 40 : 28, 255, 255, 255), 0.75f * scale);
+    g.DrawPath(&cov_border, &cov_path);
   }
-  Gdiplus::Pen cov_border(
-      Gdiplus::Color(cfg_.is_dark ? 40 : 28, 255, 255, 255), 0.75f * scale);
-  g.DrawPath(&cov_border, &cov_path);
 
   // Right: primary lyric + secondary translation (or song subtitle).
-  const float text_x = cov_x + cov_size + 14.0f * scale;
+  const float text_x =
+      cfg_.show_cover ? (cov_x + cov_size + 14.0f * scale) : (card_x + 16.0f * scale);
   const float controls_reserve =
       (!locked_ && hovered_) ? (152.0f * scale) : (16.0f * scale);
   const float text_w = std::max(80.0f * scale, (card_x + card_w) - text_x - 16.0f * scale);
@@ -608,8 +645,9 @@ void DesktopLyricsWindow::RenderCard(Gdiplus::Graphics& g, float scale) {
                                    15.0f, 24.0f) *
                         scale;
   const float sub_px = std::max(11.5f * scale, main_px * 0.68f);
-  Gdiplus::Font main_font(use_family, main_px, Gdiplus::FontStyleBold,
-                          Gdiplus::UnitPixel);
+  const auto main_style =
+      cfg_.bold_font ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular;
+  Gdiplus::Font main_font(use_family, main_px, main_style, Gdiplus::UnitPixel);
   Gdiplus::Font sub_font(use_family, sub_px, Gdiplus::FontStyleRegular,
                          Gdiplus::UnitPixel);
 
@@ -628,7 +666,10 @@ void DesktopLyricsWindow::RenderCard(Gdiplus::Graphics& g, float scale) {
   const Gdiplus::RectF main_rect(text_x, main_y, top_line_w, main_h);
 
   const uint32_t inactive_argb =
-      (cfg_.text_argb & 0x00FFFFFF) | (cfg_.is_dark ? (0x88u << 24) : (0x66u << 24));
+      cfg_.inactive_argb != 0
+          ? cfg_.inactive_argb
+          : ((cfg_.text_argb & 0x00FFFFFF) |
+             (cfg_.is_dark ? (0x88u << 24) : (0x66u << 24)));
   DrawKaraokeText(g, primary_, main_font, main_rect, lfmt, cfg_.accent_argb,
                   inactive_argb, karaoke_progress_, cfg_.glow, scale);
 
@@ -639,31 +680,36 @@ void DesktopLyricsWindow::RenderCard(Gdiplus::Graphics& g, float scale) {
     g.DrawString(second_line.c_str(), -1, &sub_font, sub_rect, &lfmt, &sb);
   }
 
-  // Bottom: sleek progress bar (clickable to seek when unlocked).
-  const float bar_x = cov_x;
-  const float bar_w = card_w - 28.0f * scale;
-  const float bar_h = (!locked_ && hover_zone_ == HitZone::kProgress)
-                          ? 6.0f * scale
-                          : 4.0f * scale;
-  const float bar_y = card_y + card_h - 12.0f * scale - bar_h * 0.5f;
-  rc_progress_ = ToRectPx(bar_x, bar_y - 6.0f * scale, bar_w, bar_h + 12.0f * scale);
+  // Bottom: optional sleek progress bar (clickable to seek when unlocked).
+  if (cfg_.show_progress) {
+    const float bar_x = cov_x;
+    const float bar_w = card_w - 28.0f * scale;
+    const float bar_h = (!locked_ && hover_zone_ == HitZone::kProgress)
+                            ? 6.0f * scale
+                            : 4.0f * scale;
+    const float bar_y = card_y + card_h - 12.0f * scale - bar_h * 0.5f;
+    rc_progress_ =
+        ToRectPx(bar_x, bar_y - 6.0f * scale, bar_w, bar_h + 12.0f * scale);
 
-  Gdiplus::GraphicsPath track_path;
-  AddRoundedRect(track_path, Gdiplus::RectF(bar_x, bar_y, bar_w, bar_h),
-                 bar_h * 0.5f);
-  Gdiplus::SolidBrush track_brush(
-      cfg_.is_dark ? Gdiplus::Color(48, 255, 255, 255)
-                   : Gdiplus::Color(36, 0, 0, 0));
-  g.FillPath(&track_brush, &track_path);
-
-  const float fill_w =
-      bar_w * static_cast<float>(std::clamp(song_progress_, 0.0, 1.0));
-  if (fill_w > 1.0f) {
-    Gdiplus::GraphicsPath fill_path;
-    AddRoundedRect(fill_path, Gdiplus::RectF(bar_x, bar_y, fill_w, bar_h),
+    Gdiplus::GraphicsPath track_path;
+    AddRoundedRect(track_path, Gdiplus::RectF(bar_x, bar_y, bar_w, bar_h),
                    bar_h * 0.5f);
-    Gdiplus::SolidBrush fill_brush(ToGdiColor(cfg_.progress_argb, 245));
-    g.FillPath(&fill_brush, &fill_path);
+    Gdiplus::SolidBrush track_brush(
+        cfg_.is_dark ? Gdiplus::Color(48, 255, 255, 255)
+                     : Gdiplus::Color(36, 0, 0, 0));
+    g.FillPath(&track_brush, &track_path);
+
+    const float fill_w =
+        bar_w * static_cast<float>(std::clamp(song_progress_, 0.0, 1.0));
+    if (fill_w > 1.0f) {
+      Gdiplus::GraphicsPath fill_path;
+      AddRoundedRect(fill_path, Gdiplus::RectF(bar_x, bar_y, fill_w, bar_h),
+                     bar_h * 0.5f);
+      Gdiplus::SolidBrush fill_brush(ToGdiColor(cfg_.progress_argb, 245));
+      g.FillPath(&fill_brush, &fill_path);
+    }
+  } else {
+    rc_progress_ = RECT{};
   }
 
   // Compact hover controls (ONLY when unlocked & hovered).
@@ -752,11 +798,14 @@ void DesktopLyricsWindow::Render() {
   const float scale = dpi > 0 ? static_cast<float>(dpi) / 96.0f : 1.0f;
   int w = 0;
   int h = 0;
+  const double ws = std::clamp(cfg_.width_scale, 0.75, 1.4);
   if (cfg_.style == Style::kCard) {
-    w = std::max(380, static_cast<int>(std::round(540 * scale)));
-    h = std::max(96, static_cast<int>(std::round(108 * scale)));
+    w = std::max(340, static_cast<int>(std::round(540 * ws * scale)));
+    h = std::max(
+        82, static_cast<int>(
+                std::round((cfg_.show_progress ? 108 : 94) * scale)));
   } else {
-    w = std::max(360, static_cast<int>(std::round(760 * scale)));
+    w = std::max(340, static_cast<int>(std::round(760 * ws * scale)));
     const bool has_trans = cfg_.show_translation && !translation_.empty();
     const int base_h = has_trans ? 114 : 76;
     h = std::max(

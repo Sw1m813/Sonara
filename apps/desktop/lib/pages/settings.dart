@@ -39,6 +39,8 @@ import 'plugin_ui.dart';
 enum SettingsTab {
   general,
   appearance,
+  audio,
+  lyrics,
   connect,
   shortcuts,
   plugins,
@@ -109,9 +111,12 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final app = context.app;
     final l = context.l10n;
+    final es = ExtStrings.of(l.localeName);
     final nav = [
       (SettingsTab.general, 'gear', l.settingsGeneral),
-      (SettingsTab.appearance, 'theme', '外观主题'),
+      (SettingsTab.appearance, 'theme', es.settingsTabAppearance),
+      (SettingsTab.audio, 'headphones', es.settingsTabAudio),
+      (SettingsTab.lyrics, 'music', es.settingsTabLyrics),
       (SettingsTab.connect, 'connect', 'Connect'),
       (SettingsTab.shortcuts, 'keyboard', l.settingsShortcuts),
       (SettingsTab.plugins, 'plugin', l.settingsPlugins),
@@ -222,9 +227,17 @@ class _SettingsPageState extends State<SettingsPage> {
                     isWindows: widget.isWindows,
                     pickCacheDirectory: widget.pickCacheDirectory,
                   ),
-                  SettingsTab.appearance => ThemeSettingsSection(
+                  SettingsTab.appearance => _AppearanceTab(
                     key: const ValueKey('appearance'),
-                    controller: app.themeEngine,
+                    app: app,
+                  ),
+                  SettingsTab.audio => _AudioTab(
+                    key: const ValueKey('audio'),
+                    app: app,
+                  ),
+                  SettingsTab.lyrics => _LyricsTab(
+                    key: const ValueKey('lyrics'),
+                    app: app,
                   ),
                   SettingsTab.connect => ConnectSettingsSection(
                     key: const ValueKey('connect'),
@@ -270,21 +283,11 @@ class _GeneralTab extends StatelessWidget {
             child: Column(
               children: [
                 _Section(
-                  title: l.settingsAppearance,
-                  child: const _Appearance(),
+                  title: l.settingsGeneral,
+                  child: const _GeneralPrefs(),
                 ),
                 const SizedBox(height: 28),
-                _Section(title: l.settingsLyrics, child: const _LyricsCard()),
-                const SizedBox(height: 28),
-                _Section(
-                  title: l.settingsStorage,
-                  child: _Storage(
-                    isWindows: isWindows,
-                    pickCacheDirectory: pickCacheDirectory,
-                  ),
-                ),
-                const SizedBox(height: 28),
-                DesktopWindowToolsSection(app: app),
+                DesktopSystemWindowSection(app: app),
               ],
             ),
           ),
@@ -292,14 +295,92 @@ class _GeneralTab extends StatelessWidget {
           Expanded(
             child: Column(
               children: [
-                _Section(title: l.settingsPlayback, child: const _Playback()),
-                const SizedBox(height: 28),
-                _Section(title: l.settingsEqualizer, child: const _Equalizer()),
-                const SizedBox(height: 28),
-                ProAudioSettingsSection(app: app),
+                _Section(
+                  title: l.settingsStorage,
+                  child: _Storage(
+                    isWindows: isWindows,
+                    pickCacheDirectory: pickCacheDirectory,
+                  ),
+                ),
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppearanceTab extends StatelessWidget {
+  const _AppearanceTab({super.key, required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1048),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Section(title: l.settingsAppearance, child: const _Appearance()),
+          const SizedBox(height: 28),
+          ThemeSettingsSection(controller: app.themeEngine),
+        ],
+      ),
+    );
+  }
+}
+
+class _AudioTab extends StatelessWidget {
+  const _AudioTab({super.key, required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1048),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              children: [
+                _Section(title: l.settingsPlayback, child: const _Playback()),
+                const SizedBox(height: 28),
+                _Section(title: l.settingsEqualizer, child: const _Equalizer()),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          Expanded(child: ProAudioSettingsSection(app: app)),
+        ],
+      ),
+    );
+  }
+}
+
+class _LyricsTab extends StatelessWidget {
+  const _LyricsTab({super.key, required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final es = ExtStrings.of(context.l10n.localeName);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1048),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _Section(
+              title: es.settingsInAppLyrics,
+              child: const _LyricsCard(),
+            ),
+          ),
+          const SizedBox(width: 24),
+          Expanded(child: DesktopLyricsSettingsSection(app: app)),
         ],
       ),
     );
@@ -431,7 +512,6 @@ class _Appearance extends StatelessWidget {
     final app = context.app;
     final l = context.l10n;
     final swatchNames = swatchNamesOf(l);
-    final currentLang = AppLanguage.byCode(app.lang);
     return Column(
       children: [
         Padding(
@@ -481,7 +561,29 @@ class _Appearance extends StatelessWidget {
             ),
           ),
         ),
-        _rule(),
+        if (Platform.isMacOS) ...[
+          _rule(),
+          _row(
+            64,
+            l.settingsDockArt,
+            Toggle(value: app.dockArt, onChanged: app.setDockArt),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _GeneralPrefs extends StatelessWidget {
+  const _GeneralPrefs();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final l = context.l10n;
+    final currentLang = AppLanguage.byCode(app.lang);
+    return Column(
+      children: [
         _row(
           64,
           l.settingsLanguage,
@@ -548,6 +650,33 @@ class _Appearance extends StatelessWidget {
             ],
           ),
         ),
+        _rule(),
+        _row(
+          64,
+          l.settingsKeepRunning,
+          Toggle(
+            value: app.keepRunning,
+            onChanged: (v) => app.update(() => app.keepRunning = v),
+          ),
+        ),
+        _rule(),
+        _row(
+          64,
+          l.settingsTrackChangeNotification,
+          Toggle(
+            value: app.trackChangeNotification,
+            onChanged: app.setTrackChangeNotification,
+          ),
+        ),
+        if (Platform.isMacOS) ...[
+          _rule(),
+          _row(
+            64,
+            l.settingsDynamicIsland,
+            Toggle(value: app.island, onChanged: app.setIsland),
+            hint: l.settingsDynamicIslandHint,
+          ),
+        ],
         if (Platform.isWindows) ...[
           _rule(),
           _row(
@@ -600,25 +729,28 @@ class _LyricsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final es = ExtStrings.of(context.l10n.localeName);
     return Column(
       children: [
-        SizedBox(
-          height: 56,
-          child: Row(
-            children: [
-              Expanded(
-                child: tx(
-                  context.l10n.settingsMiniLyric,
-                  13,
-                  w: w600,
-                  c: P.muted,
-                ),
-              ),
-              Toggle(
-                value: app.miniLyric,
-                onChanged: (v) => app.update(() => app.miniLyric = v),
-              ),
-            ],
+        _row(
+          64,
+          context.l10n.settingsMiniLyric,
+          Toggle(
+            value: app.miniLyric,
+            onChanged: (v) => app.update(() => app.miniLyric = v),
+          ),
+        ),
+        _rule(),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: _row(
+            68,
+            es.lyricsSimulateKaraoke,
+            Toggle(
+              value: app.simulateKaraokeLrc,
+              onChanged: (v) => app.setSimulateKaraokeLrc(v),
+            ),
+            hint: es.lyricsKaraokeAutoHint,
           ),
         ),
       ],
@@ -635,37 +767,6 @@ class _Playback extends StatelessWidget {
     final l = context.l10n;
     return Column(
       children: [
-        // Audio quality is decided by each plugin in its own settings, so it's no longer here
-        _row(
-          66,
-          context.l10n.settingsKeepRunning,
-          Toggle(
-            value: app.keepRunning,
-            onChanged: (v) => app.update(() => app.keepRunning = v),
-          ),
-        ),
-        _row(
-          66,
-          l.settingsTrackChangeNotification,
-          Toggle(
-            value: app.trackChangeNotification,
-            onChanged: app.setTrackChangeNotification,
-          ),
-        ),
-        if (Platform.isMacOS)
-          _row(
-            66,
-            context.l10n.settingsDynamicIsland,
-            Toggle(value: app.island, onChanged: app.setIsland),
-            hint: context.l10n.settingsDynamicIslandHint,
-          ),
-        if (Platform.isMacOS)
-          _row(
-            66,
-            l.settingsDockArt,
-            Toggle(value: app.dockArt, onChanged: app.setDockArt),
-          ),
-        _rule(),
         _row(
           66,
           l.settingsReplayGain,

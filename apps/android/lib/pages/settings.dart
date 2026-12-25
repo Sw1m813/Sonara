@@ -38,6 +38,8 @@ import 'plugin_ui.dart';
 enum SettingsTab {
   general,
   appearance,
+  audio,
+  lyrics,
   connect,
   shortcuts,
   plugins,
@@ -108,10 +110,13 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final app = context.app;
     final l = context.l10n;
+    final es = ExtStrings.of(l.localeName);
     // Phones have no keyboard shortcuts and no MCP client apps to configure
     final nav = [
       (SettingsTab.general, 'gear', l.settingsGeneral),
-      (SettingsTab.appearance, 'theme', '外观主题'),
+      (SettingsTab.appearance, 'theme', es.settingsTabAppearance),
+      (SettingsTab.audio, 'headphones', es.settingsTabAudio),
+      (SettingsTab.lyrics, 'music', es.settingsTabLyrics),
       (SettingsTab.connect, 'connect', 'Connect'),
       if (!mobileLayout)
         (SettingsTab.shortcuts, 'keyboard', l.settingsShortcuts),
@@ -128,10 +133,12 @@ class _SettingsPageState extends State<SettingsPage> {
           isWindows: widget.isWindows,
           pickCacheDirectory: widget.pickCacheDirectory,
         ),
-        SettingsTab.appearance => ThemeSettingsSection(
+        SettingsTab.appearance => _AppearanceTab(
           key: const ValueKey('appearance'),
-          controller: app.themeEngine,
+          app: app,
         ),
+        SettingsTab.audio => _AudioTab(key: const ValueKey('audio'), app: app),
+        SettingsTab.lyrics => const _LyricsTab(key: ValueKey('lyrics')),
         SettingsTab.connect => ConnectSettingsSection(
           key: const ValueKey('connect'),
           connect: app.connect,
@@ -329,28 +336,16 @@ class _GeneralTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final app = context.appRead;
-    final left = Column(
-      children: [
-        _Section(title: l.settingsAppearance, child: const _Appearance()),
-        const SizedBox(height: 28),
-        _Section(
-          title: l.settingsStorage,
-          child: _Storage(
-            isWindows: isWindows,
-            pickCacheDirectory: pickCacheDirectory,
-          ),
-        ),
-        const SizedBox(height: 28),
-        _Section(title: l.settingsPlayback, child: const _Playback()),
-      ],
+    final left = _Section(
+      title: l.settingsGeneral,
+      child: const _GeneralPrefs(),
     );
-    final right = Column(
-      children: [
-        _Section(title: l.settingsEqualizer, child: const _Equalizer()),
-        const SizedBox(height: 28),
-        ProAudioSettingsSection(app: app),
-      ],
+    final right = _Section(
+      title: l.settingsStorage,
+      child: _Storage(
+        isWindows: isWindows,
+        pickCacheDirectory: pickCacheDirectory,
+      ),
     );
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1048),
@@ -365,6 +360,86 @@ class _GeneralTab extends StatelessWidget {
                 Expanded(child: right),
               ],
             ),
+    );
+  }
+}
+
+class _AppearanceTab extends StatelessWidget {
+  const _AppearanceTab({super.key, required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1048),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Section(title: l.settingsAppearance, child: const _Appearance()),
+          const SizedBox(height: 28),
+          ThemeSettingsSection(controller: app.themeEngine),
+        ],
+      ),
+    );
+  }
+}
+
+class _AudioTab extends StatelessWidget {
+  const _AudioTab({super.key, required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final left = Column(
+      children: [
+        _Section(title: l.settingsPlayback, child: const _Playback()),
+        const SizedBox(height: 28),
+        _Section(title: l.settingsEqualizer, child: const _Equalizer()),
+      ],
+    );
+    final right = ProAudioSettingsSection(app: app);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1048),
+      child: mobileLayout
+          ? Column(children: [left, const SizedBox(height: 28), right])
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: left),
+                const SizedBox(width: 24),
+                Expanded(child: right),
+              ],
+            ),
+    );
+  }
+}
+
+class _LyricsTab extends StatelessWidget {
+  const _LyricsTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final es = ExtStrings.of(context.l10n.localeName);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1048),
+      child: _Section(
+        title: es.settingsInAppLyrics,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: _row(
+            68,
+            es.lyricsSimulateKaraoke,
+            Toggle(
+              value: app.simulateKaraokeLrc,
+              onChanged: (v) => app.setSimulateKaraokeLrc(v),
+            ),
+            hint: es.lyricsKaraokeAutoHint,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -509,15 +584,6 @@ class _Playback extends StatelessWidget {
       children: [
         _row(
           66,
-          l.settingsTrackChangeNotification,
-          Toggle(
-            value: app.trackChangeNotification,
-            onChanged: app.setTrackChangeNotification,
-          ),
-        ),
-        _rule(),
-        _row(
-          66,
           l.settingsReplayGain,
           onInfo: () => _showGainInfo(context),
           _Pick(
@@ -545,6 +611,96 @@ String _gainModeName(AppLocalizations l, GainMode m) => switch (m) {
   GainMode.smart => l.gainModeSmart,
 };
 
+class _GeneralPrefs extends StatelessWidget {
+  const _GeneralPrefs();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final l = context.l10n;
+    final currentLang = AppLanguage.byCode(app.lang);
+    return Column(
+      children: [
+        _row(
+          64,
+          l.settingsLanguage,
+          Builder(
+            builder: (ctx) => Tap(
+              onTap: () => menuBelow(
+                ctx,
+                MenuSpec(
+                  groups: [
+                    [
+                      for (final lang in AppLanguage.values)
+                        MenuItem(
+                          '',
+                          lang.displayName(l),
+                          checked: currentLang.code == lang.code,
+                          onTap: () => app.setLang(lang.code),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+              builder: (_, h, _) => AnimatedContainer(
+                duration: fast,
+                width: 172,
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: squircle(
+                  20,
+                  color: P.dark
+                      ? (h ? wa(0.12) : wa(0.08))
+                      : (h ? ba(0.10) : ba(0.06)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: tx(
+                        currentLang.displayName(l),
+                        13,
+                        w: w700,
+                        f: F.semi,
+                      ),
+                    ),
+                    Ico('chevron-down', size: 16, color: P.muted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        _rule(),
+        _row(
+          64,
+          l.settingsLibraryDefaultPage,
+          _Pick(
+            label: _libraryDefaultTabName(l, app.libraryDefaultTab),
+            items: [
+              for (final tab in LibraryDefaultTab.values)
+                MenuItem(
+                  '',
+                  _libraryDefaultTabName(l, tab),
+                  checked: app.libraryDefaultTab == tab,
+                  onTap: () => app.setLibraryDefaultTab(tab),
+                ),
+            ],
+          ),
+        ),
+        _rule(),
+        _row(
+          64,
+          l.settingsTrackChangeNotification,
+          Toggle(
+            value: app.trackChangeNotification,
+            onChanged: app.setTrackChangeNotification,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _Appearance extends StatelessWidget {
   const _Appearance();
 
@@ -553,7 +709,6 @@ class _Appearance extends StatelessWidget {
     final app = context.app;
     final l = context.l10n;
     final swatchNames = swatchNamesOf(l);
-    final currentLang = AppLanguage.byCode(app.lang);
     return Column(
       children: [
         Padding(
@@ -632,73 +787,6 @@ class _Appearance extends StatelessWidget {
                 checked: app.themeMode == 'dark',
                 onTap: () => app.setThemeMode('dark'),
               ),
-            ],
-          ),
-        ),
-        _rule(),
-        _row(
-          64,
-          l.settingsLanguage,
-          Builder(
-            builder: (ctx) => Tap(
-              onTap: () => menuBelow(
-                ctx,
-                MenuSpec(
-                  groups: [
-                    [
-                      for (final lang in AppLanguage.values)
-                        MenuItem(
-                          '',
-                          lang.displayName(l),
-                          checked: currentLang.code == lang.code,
-                          onTap: () => app.setLang(lang.code),
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-              builder: (_, h, _) => AnimatedContainer(
-                duration: fast,
-                width: 172,
-                height: 40,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: squircle(
-                  20,
-                  color: P.dark
-                      ? (h ? wa(0.12) : wa(0.08))
-                      : (h ? ba(0.10) : ba(0.06)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: tx(
-                        currentLang.displayName(l),
-                        13,
-                        w: w700,
-                        f: F.semi,
-                      ),
-                    ),
-                    Ico('chevron-down', size: 16, color: P.muted),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        _rule(),
-        _row(
-          64,
-          l.settingsLibraryDefaultPage,
-          _Pick(
-            label: _libraryDefaultTabName(l, app.libraryDefaultTab),
-            items: [
-              for (final tab in LibraryDefaultTab.values)
-                MenuItem(
-                  '',
-                  _libraryDefaultTabName(l, tab),
-                  checked: app.libraryDefaultTab == tab,
-                  onTap: () => app.setLibraryDefaultTab(tab),
-                ),
             ],
           ),
         ),

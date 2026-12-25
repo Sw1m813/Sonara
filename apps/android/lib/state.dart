@@ -5454,7 +5454,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// Optional simulated smooth karaoke sweep for standard line-timed LRC.
-  bool simulateKaraokeLrc = _prefs()['simulateKaraokeLrc'] == true;
+  bool simulateKaraokeLrc = _prefs()['simulateKaraokeLrc'] != false;
 
   void setSimulateKaraokeLrc(bool on) {
     if (simulateKaraokeLrc == on) return;

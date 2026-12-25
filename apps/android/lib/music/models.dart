@@ -5,6 +5,7 @@
 // All times are in milliseconds. IDs are only meaningful within their own source.
 
 import 'images.dart';
+import 'lyric_formats.dart';
 
 export 'images.dart' show ImageSet;
 
@@ -829,11 +830,26 @@ class Lyrics {
 
   bool get isEmpty => lrc.isEmpty && lines.isEmpty;
 
-  factory Lyrics.fromJson(Json j) => Lyrics(
-    lrc: _s(j['lrc']),
-    translation: _s(j['translation']),
-    lines: _list(j['lines'], LyricLine.fromJson),
-  );
+  factory Lyrics.fromJson(Json j) {
+    var lines = _list(j['lines'], LyricLine.fromJson);
+    if (lines.isEmpty) {
+      final yrc = _s(j['yrc']);
+      final qrc = _s(j['qrc']);
+      final ttml = _s(j['ttml']);
+      if (yrc.isNotEmpty) {
+        lines = parseYrc(yrc);
+      } else if (qrc.isNotEmpty) {
+        lines = parseQrc(qrc);
+      } else if (ttml.isNotEmpty) {
+        lines = parseTtml(ttml);
+      }
+    }
+    return Lyrics(
+      lrc: _s(j['lrc']),
+      translation: _s(j['translation']),
+      lines: lines,
+    );
+  }
 }
 
 class LyricLine {

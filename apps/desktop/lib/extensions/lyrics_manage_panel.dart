@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
+import '../pages/settings.dart' show SettingsTab, openSettings;
 import '../state.dart';
 import '../theme.dart';
 import '../ui/dialog.dart';
@@ -371,6 +372,16 @@ class _LyricsManageBody extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 6),
+                tx(s.desktopLyricsTransparentHint, 11, w: w500, c: P.faint),
+                const SizedBox(height: 8),
+                ExtActionChip(
+                  label: s.desktopLyricsOpenSettings,
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    openSettings(app, SettingsTab.lyrics);
+                  },
                 ),
               ],
 

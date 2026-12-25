@@ -552,10 +552,24 @@ bool FlutterWindow::OnCreate() {
                 cfg.show_translation = *b;
               }
             }
+            if (const auto* cv = Lookup(*args, "showCover")) {
+              if (const auto* b = std::get_if<bool>(cv)) cfg.show_cover = *b;
+            }
+            if (const auto* pg = Lookup(*args, "showProgress")) {
+              if (const auto* b = std::get_if<bool>(pg)) cfg.show_progress = *b;
+            }
+            if (const auto* bf = Lookup(*args, "boldFont")) {
+              if (const auto* b = std::get_if<bool>(bf)) cfg.bold_font = *b;
+            }
+            if (const auto* ts = Lookup(*args, "textStroke")) {
+              if (const auto* b = std::get_if<bool>(ts)) cfg.text_stroke = *b;
+            }
+            cfg.width_scale = read_double(*args, "widthScale", 1.0);
             cfg.bg_argb = read_u32(*args, "bgArgb", 0xFF18181B);
             cfg.bg_opacity = read_double(*args, "bgOpacity", 0.88);
             cfg.border_argb = read_u32(*args, "borderArgb", 0x26FFFFFF);
             cfg.text_argb = read_u32(*args, "textArgb", 0xFFF7F7F8);
+            cfg.inactive_argb = read_u32(*args, "inactiveArgb", 0);
             cfg.secondary_argb = read_u32(*args, "secondaryArgb", 0xFFA1A1AA);
             cfg.accent_argb = read_u32(*args, "accentArgb", 0xFFD6B0FA);
             cfg.progress_argb = read_u32(*args, "progressArgb", cfg.accent_argb);

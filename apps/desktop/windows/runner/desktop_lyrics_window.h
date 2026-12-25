@@ -29,10 +29,16 @@ class DesktopLyricsWindow {
     Style style = Style::kCard;
     double font_size = 28.0;
     bool show_translation = true;
+    bool show_cover = true;
+    bool show_progress = true;
+    bool bold_font = true;
+    bool text_stroke = true;
+    double width_scale = 1.0;
     uint32_t bg_argb = 0xFF18181B;
     double bg_opacity = 0.88;
     uint32_t border_argb = 0x26FFFFFF;
     uint32_t text_argb = 0xFFF7F7F8;
+    uint32_t inactive_argb = 0;
     uint32_t secondary_argb = 0xFFA1A1AA;
     uint32_t accent_argb = 0xFFD6B0FA;
     uint32_t progress_argb = 0xFFD6B0FA;

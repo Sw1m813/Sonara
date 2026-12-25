@@ -304,11 +304,41 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             top: 0,
             right: 0,
             bottom: 0,
-            child: const ClipRect(
-              clipper: _BleedLeft(),
-              child: RepaintBoundary(child: PageHost()),
+            child: ClipRect(
+              clipper: _BleedLeft(contentLeft),
+              child: const RepaintBoundary(child: PageHost()),
             ),
           ),
+          // Full-width bottom fade below the sidebar so content dissolves
+          // seamlessly with zero vertical seam at the rail edge.
+          if (activeTheme.miniPlayerStyle != ThemeMiniPlayerStyle.docked &&
+              (app.hasQueue || app.connect.shouldShowRemotePlayer))
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: MiniPlayer.bottomInset,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        P.ground.withValues(alpha: 0),
+                        P.ground.withValues(
+                          alpha: activeTheme.hasBackdrop ? 0.16 : 0.85,
+                        ),
+                        P.ground.withValues(
+                          alpha: activeTheme.hasBackdrop ? 0.28 : 1.0,
+                        ),
+                      ],
+                      stops: const [0, 0.45, 1],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (showNav)
             Positioned(
               left: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
@@ -398,7 +428,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           // Toasts sit at the bottom, 12 above the player bar, centered in the page area like the player bar:
           // floating player bar bottom 16 + height 64; on Now Playing the bar's bottom is 32 + height 72.
           Positioned(
-            left: full || app.npOpen ? 0 : 72,
+            left: full || app.npOpen ? 0 : contentLeft,
             right: 0,
             bottom: app.npOpen ? 116 : (app.hasQueue ? 92 : 32),
             child: const ToastView(),
@@ -418,7 +448,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 /// - local music: the Music icon.
 /// Click (or right-click) opens the "Music source" menu, which also leads to the profile page.
 class _Avatar extends StatelessWidget {
-  const _Avatar();
+  const _Avatar({this.size = 40});
+
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -431,10 +463,11 @@ class _Avatar extends StatelessWidget {
         ? ''
         : app.accounts[id]?.imageUrl ?? '';
     final name = plugin == null ? l.sourceLocal : plugin.tr(plugin.info.name);
+    final r = size / 2;
     final content = pending
         ? SizedBox.square(
             key: const ValueKey('pending'),
-            dimension: 40,
+            dimension: size,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -445,13 +478,13 @@ class _Avatar extends StatelessWidget {
         : img.isNotEmpty
         ? KeyedSubtree(
             key: ValueKey('avatar:$id:$img'),
-            child: Cover(img, w: 40, h: 40, r: 20),
+            child: Cover(img, w: size, h: size, r: r),
           )
         : SourceIcon(
             key: ValueKey('icon:$id'),
             id: id,
             name: name,
-            size: 40,
+            size: size,
             round: true,
           );
     return Tap(
@@ -461,8 +494,8 @@ class _Avatar extends StatelessWidget {
       builder: (_, h, p) => PressScale(
         pressed: p,
         child: SizedBox(
-          width: 40,
-          height: 40,
+          width: size,
+          height: size,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -481,12 +514,35 @@ class _Avatar extends StatelessWidget {
               ),
               if (img.isNotEmpty)
                 Positioned(
-                  right: -4,
-                  bottom: -4,
+                  right: -1,
+                  bottom: -1,
                   child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: squircle(7, color: P.ground),
-                    child: SourceIcon(id: id, name: name, size: 16),
+                    padding: const EdgeInsets.all(1.5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: P.dark
+                          ? const Color(0xD91A1A1E)
+                          : const Color(0xF2FFFFFF),
+                      border: Border.all(
+                        color: P.dark ? wa(0.18) : ba(0.12),
+                        width: 0.75,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: ba(0.28),
+                          blurRadius: 5,
+                          offset: const Offset(0, 1.5),
+                        ),
+                      ],
+                    ),
+                    child: ClipOval(
+                      child: SourceIcon(
+                        id: id,
+                        name: name,
+                        size: 14,
+                        round: true,
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -497,13 +553,14 @@ class _Avatar extends StatelessWidget {
   }
 }
 
-/// Clips only the top, right and bottom; the left extends an extra 72 under the sidebar.
+/// Clips only the top, right and bottom; the left extends under the sidebar by [bleed].
 class _BleedLeft extends CustomClipper<Rect> {
-  const _BleedLeft();
+  const _BleedLeft(this.bleed);
+  final double bleed;
   @override
-  Rect getClip(Size size) => Rect.fromLTRB(-72, 0, size.width, size.height);
+  Rect getClip(Size size) => Rect.fromLTRB(-bleed, 0, size.width, size.height);
   @override
-  bool shouldReclip(_BleedLeft old) => false;
+  bool shouldReclip(_BleedLeft old) => old.bleed != bleed;
 }
 
 // ───────────── Page transitions ─────────────
@@ -923,7 +980,7 @@ class Rail extends StatelessWidget {
                   () => app.go('/settings'),
                 ),
                 const SizedBox(height: 12),
-                const _Avatar(),
+                _Avatar(size: isCompact ? 36 : 40),
                 SizedBox(height: isFloating ? 16 : 24),
               ],
             ),
@@ -1165,7 +1222,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
               ),
               const SizedBox(width: 6),
               Tap(
-                tip: 'Connect 设备接力与遥控',
+                tip: ExtStrings.of(context.l10n.localeName).connectTooltip,
                 onTap: () => showConnectModal(context, app),
                 builder: (_, h, p) => _Seg(
                   width: 52,
@@ -1194,8 +1251,8 @@ class _MiniPlayerState extends State<MiniPlayer> {
           height: 260,
           child: Stack(
             children: [
-              // Bottom gradient so content fades as it slides under the player bar
-              if (!isDocked)
+              // Full-width bottom fade lives in Shell so there is no vertical seam at the rail edge.
+              if (!isDocked && onDark)
                 Positioned(
                   left: 0,
                   right: 0,

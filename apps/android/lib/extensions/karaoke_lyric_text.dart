@@ -55,66 +55,69 @@ class KaraokeLyricText extends StatelessWidget {
       );
     }
 
+    final fallbackEnd = line.end > line.start
+        ? line.end
+        : (app.track.seconds > 0
+              ? app.track.seconds * 1000
+              : line.start + 4000);
+    final displayUnits = useWords
+        ? expandWordTimingsForDisplay([
+            for (final w in line.words)
+              (startMs: w.start, endMs: w.end, text: w.text),
+          ], fallbackEnd)
+        : buildSimulatedWordTimings(
+            text: text,
+            lineStartMs: line.start,
+            lineEndMs: fallbackEnd,
+          );
+
+    if (displayUnits.isEmpty) {
+      return CjkText(
+        text,
+        textAlign: textAlign,
+        maxLines: maxLines,
+        overflow: overflow,
+        style: style.copyWith(color: activeColor),
+      );
+    }
+
     return ValueListenableBuilder<double>(
       valueListenable: app.pos,
       builder: (_, _, _) {
         final nowMs = app.effectiveLyricPositionMs;
-        if (useWords) {
-          final spans = <InlineSpan>[];
-          for (final w in line.words) {
-            final frac = computeWordFillFraction(
-              currentMs: nowMs,
-              startMs: w.start,
-              endMs: w.end,
-            );
-            final color = frac >= 1.0
-                ? activeColor
-                : frac <= 0.0
-                ? inactiveColor
-                : (Color.lerp(inactiveColor, activeColor, frac) ?? activeColor);
-            spans.add(
-              TextSpan(
-                text: w.text,
-                style: style.copyWith(color: color),
-              ),
-            );
-          }
-          return CjkText.rich(
-            TextSpan(children: spans),
-            style: style,
-            textAlign: textAlign,
-            maxLines: maxLines,
-            overflow: overflow,
+        final spans = <InlineSpan>[];
+        for (final w in displayUnits) {
+          final frac = computeWordFillFraction(
+            currentMs: nowMs,
+            startMs: w.startMs,
+            endMs: w.endMs,
+          );
+          final color = frac >= 1.0
+              ? activeColor
+              : frac <= 0.0
+              ? inactiveColor
+              : (Color.lerp(inactiveColor, activeColor, frac) ?? activeColor);
+          final glow = frac > 0.08 && frac < 1.0
+              ? [
+                  Shadow(
+                    color: activeColor.withValues(alpha: 0.35 * frac),
+                    blurRadius: 8,
+                  ),
+                ]
+              : null;
+          spans.add(
+            TextSpan(
+              text: w.text,
+              style: style.copyWith(color: color, shadows: glow),
+            ),
           );
         }
-
-        final prog = app.karaokeProgressForLine(line);
-        if (prog < 0) {
-          return CjkText(
-            text,
-            textAlign: textAlign,
-            maxLines: maxLines,
-            overflow: overflow,
-            style: style.copyWith(color: activeColor),
-          );
-        }
-        final lead = (prog - 0.03).clamp(0.0, 1.0);
-        final trail = (prog + 0.03).clamp(0.0, 1.0);
-        return ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (bounds) => LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [activeColor, activeColor, inactiveColor, inactiveColor],
-            stops: [0.0, lead, trail, 1.0],
-          ).createShader(bounds),
-          child: CjkText(
-            text,
-            textAlign: textAlign,
-            maxLines: maxLines,
-            overflow: overflow,
-            style: style.copyWith(color: white),
-          ),
+        return CjkText.rich(
+          TextSpan(children: spans),
+          style: style,
+          textAlign: textAlign,
+          maxLines: maxLines,
+          overflow: overflow,
         );
       },
     );
