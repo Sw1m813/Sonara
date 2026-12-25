@@ -2,6 +2,8 @@
 
 Validated with Flutter 3.50.1 / Dart 3.14.0 and Xcode 27.3 on Apple Silicon.
 
+**Current system-slider result:** verified working in the published `a6c3771` build. The later stable-capture test below supersedes the earlier inconclusive slider observations. No rendering-code change was needed.
+
 - `flutter analyze`: passed.
 - Native glass and media-session regression tests: passed (9 tests).
 - Release ARM64 build: passed; SDK 27.3, deployment target macOS 12.0.
@@ -54,3 +56,19 @@ Final full-suite rerun: 924 passed, 3 skipped, 10 failed. Nine are the baseline 
 Latest full-suite rerun after the transparent-title-bar and image-boundary changes: **925 passed, 3 skipped, 9 failed**. The failing test names match the nine verified upstream baseline failures above; the earlier intermittent plugin-dialog failure did not recur. No tests were disabled.
 
 本轮最新全量测试：**925 通过、3 跳过、9 失败**；失败项与前述原始代码的 9 项基线一致，先前偶发的插件弹窗竞态本次未复现。没有禁用测试。
+
+
+## System Liquid Glass slider: verified published build
+
+The earlier inconclusive captures did not establish a defect. Repeated actual pointer drags in System Settings, with a stationary page, the same inactive-window state and settled frames, confirmed that the existing native material follows the system setting without restarting Sonara.
+
+- Tested 0, approximately 0.479, 1, and return to 0; restored the original value 0. System appearance remained Auto and Reduce Transparency remained off.
+- At 1, the sidebar, settings cards and player became visibly more opaque. At the middle position the material was intermediate; returning to 0 restored the more translucent appearance. All 12 icon previews and player controls stayed visible.
+- The mean absolute RGB differences between endpoints were approximately 13.2/255 for the app-icon card, 14.5/255 for the appearance card, 27.7/255 for the sidebar, and 23.8/255 for the player progress surface. An uncovered backdrop control region had exactly zero difference. These are screenshot pixel comparisons, not measurements of physical opacity.
+- Mounted the published DMG read-only and rechecked its deep/strict signature. The main executable and Dart app framework matched both the tested app and `/Applications/Sonara.app` byte-for-byte.
+- DMG SHA-256: `05b9c8ae047a74a1a202dbbe270be7f8478c78e2185eda48f2d3298b18ccf210`.
+- No rendering patch, tint workaround, private preference access, or replacement material was introduced for this verification. The existing public `NSGlassEffectView` implementation supplies the response.
+
+For future manual regression checks, use real slider interaction, keep the page, background and window activation state fixed, capture settled frames, and include an unchanged backdrop region as a control. Check at least both endpoints and return to the original setting; an accessibility value readback alone is insufficient visual evidence.
+
+系统 Liquid Glass 滑块复测已通过，覆盖左端、中间、右端及恢复原值。当前发布的 `a6c3771` 构建本身已能跟随系统设置：右端时侧栏、卡片、播放器更加不透明，图标保持完整。对照背景区域像素不变，玻璃区域有明显差异。已核对 DMG、测试程序和 Applications 中安装版本的核心二进制完全一致。本轮更正此前未能确认的验证结论，无需修改渲染代码；Release 正文不增加说明。
