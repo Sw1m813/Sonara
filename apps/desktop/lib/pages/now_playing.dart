@@ -21,6 +21,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
 import 'comments.dart';
+import 'common.dart' show askName;
 import 'links.dart';
 import 'lyrics_geometry.dart';
 
@@ -119,6 +120,7 @@ class NowPlayingPage extends StatelessWidget {
             ),
           );
         } else {
+          final es = ExtStrings.of(context.l10n.localeName);
           body = Padding(
             key: const ValueKey('queue'),
             padding: const EdgeInsets.only(top: 228),
@@ -128,6 +130,36 @@ class NowPlayingPage extends StatelessWidget {
               empty: context.l10n.npQueueEmpty,
               showDur: !mv,
               onTap: (i) => app.playQueueAt(app.index + 1 + i),
+              trailing: app.queue.isEmpty
+                  ? null
+                  : Tap(
+                      onTap: () async {
+                        final name = await askName(
+                          context,
+                          title: es.saveQueueAsPlaylistTitle,
+                          placeholder: es.newPlaylistPlaceholder,
+                          action: es.saveQueueAsPlaylist,
+                          icon: 'plus',
+                        );
+                        if (name != null && name.trim().isNotEmpty) {
+                          await app.saveQueueAsPlaylist(name);
+                        }
+                      },
+                      builder: (_, h, _) => Container(
+                        height: 28,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: squircle(14, color: h ? wa(0.2) : wa(0.1)),
+                        child: Center(
+                          widthFactor: 1,
+                          child: tx(
+                            es.saveQueueAsPlaylist,
+                            12,
+                            w: w600,
+                            c: wa(0.9),
+                          ),
+                        ),
+                      ),
+                    ),
             ),
           );
         }
@@ -1163,18 +1195,27 @@ class _NpList extends StatelessWidget {
     required this.empty,
     required this.showDur,
     required this.onTap,
+    this.trailing,
   });
   final String label, empty;
   final List<Track> items;
   final bool showDur;
   final ValueChanged<int> onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        tx(label, 13, w: w700, f: F.semi, c: wa(0.6)),
+        Row(
+          children: [
+            Expanded(
+              child: tx(label, 13, w: w700, f: F.semi, c: wa(0.6)),
+            ),
+            ?trailing,
+          ],
+        ),
         const SizedBox(height: 14),
         Expanded(
           child: items.isEmpty

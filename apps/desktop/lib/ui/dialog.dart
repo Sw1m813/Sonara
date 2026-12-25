@@ -1,5 +1,7 @@
 // Common widgets: text dialog.
 
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -38,88 +40,93 @@ VoidCallback showDialogCard(
 
   _dialogLease = lease;
   self = _dialogEntry = OverlayEntry(
-    builder: (_) => Shortcuts(
-      shortcuts: const {
-        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-      },
-      child: Actions(
-        actions: {
-          DismissIntent: CallbackAction<DismissIntent>(
-            onInvoke: (_) {
-              close();
-              return null;
-            },
-          ),
+    builder: (ctx) {
+      final sz = MediaQuery.sizeOf(ctx);
+      final cardW = math.min(width, math.max(240.0, sz.width - 32));
+      final cardMaxH = math.min(560.0, math.max(240.0, sz.height - 48));
+      return Shortcuts(
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
         },
-        child: Focus(
-          autofocus: true,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: close,
-                  child: ColoredBox(color: ba(0.65)),
-                ),
-              ),
-              Center(
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: 1),
-                  duration: themeDuration(const Duration(milliseconds: 180)),
-                  curve: themeCurve(Curves.easeOutCubic),
-                  builder: (_, t, c) => Opacity(
-                    opacity: t,
-                    child: Transform.scale(scale: 0.96 + 0.04 * t, child: c),
+        child: Actions(
+          actions: {
+            DismissIntent: CallbackAction<DismissIntent>(
+              onInvoke: (_) {
+                close();
+                return null;
+              },
+            ),
+          },
+          child: Focus(
+            autofocus: true,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: close,
+                    child: ColoredBox(color: ba(0.65)),
                   ),
-                  child: Container(
-                    width: width,
-                    constraints: const BoxConstraints(maxHeight: 560),
-                    padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),
-                    decoration: squircle(
-                      24,
-                      color: activeTheme.isDefault && P.dark
-                          ? const Color(0xFF1C1C1F)
-                          : P.floating,
-                      side: BorderSide(
-                        color: P.border ?? (P.dark ? wa(0.08) : ba(0.08)),
+                ),
+                Center(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: themeDuration(const Duration(milliseconds: 180)),
+                    curve: themeCurve(Curves.easeOutCubic),
+                    builder: (_, t, c) => Opacity(
+                      opacity: t,
+                      child: Transform.scale(scale: 0.96 + 0.04 * t, child: c),
+                    ),
+                    child: Container(
+                      width: cardW,
+                      constraints: BoxConstraints(maxHeight: cardMaxH),
+                      padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),
+                      decoration: squircle(
+                        24,
+                        color: activeTheme.isDefault && P.dark
+                            ? const Color(0xFF1C1C1F)
+                            : P.floating,
+                        side: BorderSide(
+                          color: P.border ?? (P.dark ? wa(0.08) : ba(0.08)),
+                        ),
+                        shadows: [
+                          BoxShadow(
+                            color: ba(P.dark ? 0.6 : 0.2),
+                            blurRadius: 48,
+                            offset: const Offset(0, 20),
+                          ),
+                        ],
                       ),
-                      shadows: [
-                        BoxShadow(
-                          color: ba(P.dark ? 0.6 : 0.2),
-                          blurRadius: 48,
-                          offset: const Offset(0, 20),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: tx(title, 20, w: w700, f: F.semi),
-                            ),
-                            IconBtn(
-                              'close',
-                              size: BtnSize.s,
-                              tip: context.l10n.actionClose,
-                              onTap: close,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        Flexible(child: body(close)),
-                      ],
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: tx(title, 20, w: w700, f: F.semi),
+                              ),
+                              IconBtn(
+                                'close',
+                                size: BtnSize.s,
+                                tip: context.l10n.actionClose,
+                                onTap: close,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Flexible(child: body(close)),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
   Overlay.of(context, rootOverlay: true).insert(self);
   return close;

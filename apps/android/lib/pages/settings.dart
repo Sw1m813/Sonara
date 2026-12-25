@@ -12,6 +12,7 @@ import '../l10n/l10n.dart';
 import '../mcp/config.dart';
 import '../media_session.dart';
 import '../music/eq.dart';
+import '../music/replay_gain.dart';
 import '../music/source.dart';
 import '../plugin/installer.dart';
 import '../plugin/manifest.dart';
@@ -340,6 +341,8 @@ class _GeneralTab extends StatelessWidget {
             pickCacheDirectory: pickCacheDirectory,
           ),
         ),
+        const SizedBox(height: 28),
+        _Section(title: l.settingsPlayback, child: const _Playback()),
       ],
     );
     final right = Column(
@@ -457,6 +460,92 @@ class _InfoDot extends StatelessWidget {
     builder: (_, h, _) => Ico('info', size: 16, color: h ? P.ink : P.faint),
   );
 }
+
+/// Explains the volume normalization modes.
+void _showGainInfo(BuildContext context) {
+  final l = context.l10n;
+  final rows = [
+    (GainMode.smart, l.gainModeSmartInfo),
+    (GainMode.track, l.gainModeTrackInfo),
+    (GainMode.album, l.gainModeAlbumInfo),
+    (GainMode.off, l.gainModeOffInfo),
+  ];
+  showDialogCard(
+    context,
+    title: l.settingsReplayGain,
+    body: (_) => ScrollEdgeFade(
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            tx(l.settingsReplayGainHint, 14, w: w500, c: P.muted),
+            for (final (m, info) in rows) ...[
+              const SizedBox(height: 18),
+              tx(_gainModeName(l, m), 14, w: w700),
+              const SizedBox(height: 4),
+              Text(
+                info,
+                style: ts(14, w: w500, c: P.muted, h: 22 / 14),
+              ),
+            ],
+            const SizedBox(height: 20),
+            Text(
+              l.gainModeNote,
+              style: ts(12, w: w500, c: P.faint, h: 18 / 12),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _Playback extends StatelessWidget {
+  const _Playback();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final l = context.l10n;
+    return Column(
+      children: [
+        _row(
+          66,
+          l.settingsTrackChangeNotification,
+          Toggle(
+            value: app.trackChangeNotification,
+            onChanged: app.setTrackChangeNotification,
+          ),
+        ),
+        _rule(),
+        _row(
+          66,
+          l.settingsReplayGain,
+          onInfo: () => _showGainInfo(context),
+          _Pick(
+            label: _gainModeName(l, app.gainMode),
+            items: [
+              for (final m in GainMode.values)
+                MenuItem(
+                  '',
+                  _gainModeName(l, m),
+                  checked: app.gainMode == m,
+                  onTap: () => app.setGainMode(m),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String _gainModeName(AppLocalizations l, GainMode m) => switch (m) {
+  GainMode.off => l.gainModeOff,
+  GainMode.track => l.gainModeTrack,
+  GainMode.album => l.gainModeAlbum,
+  GainMode.smart => l.gainModeSmart,
+};
 
 class _Appearance extends StatelessWidget {
   const _Appearance();

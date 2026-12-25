@@ -474,8 +474,11 @@ class AppState extends ChangeNotifier {
     if (local != null || musicFolders.isEmpty) return;
     final cached = loadLocalIndex(_localIndexPath());
     if (cached.isEmpty) return;
-    final src = LocalSource(folders: musicFolders, cacheDir: _cacheDir())
-      ..hydrate(cached);
+    final src = LocalSource(
+      folders: musicFolders,
+      cacheDir: _cacheDir(),
+      playlistsPath: p.join(supportDir(), 'local_playlists.json'),
+    )..hydrate(cached);
     if (src.trackCount == 0) return;
     local = src;
     sources.add(src);
@@ -601,7 +604,11 @@ class AppState extends ChangeNotifier {
         : (customFolders
               ? const <LocalEntry>[]
               : loadLocalIndex(_localIndexPath()));
-    final src = LocalSource(folders: targetFolders, cacheDir: _cacheDir());
+    final src = LocalSource(
+      folders: targetFolders,
+      cacheDir: _cacheDir(),
+      playlistsPath: p.join(supportDir(), 'local_playlists.json'),
+    );
     _scanSrc = src;
     final sinceNotify = Stopwatch()..start();
     await src.scan(
@@ -809,9 +816,8 @@ class AppState extends ChangeNotifier {
       'openURL' => () async {
         final url = args['url']?.toString() ?? '';
         if (url.isNotEmpty && Platform.isAndroid) {
-          await const MethodChannel(
-            'yesplaymusic/window',
-          ).invokeMethod<void>('openUrl', url);
+          await const MethodChannel('yesplaymusic/window')
+              .invokeMethod<void>('openUrl', url);
         }
         return null;
       }(),
@@ -3979,10 +3985,7 @@ class AppState extends ChangeNotifier {
           ? connect.resolveL3StreamUrl(ref.id)
           : null;
       final s = l3Url != null
-          ? m.AudioStream(
-              url: l3Url,
-              type: connect.resolveL3StreamType(ref.id),
-            )
+          ? m.AudioStream(url: l3Url, type: connect.resolveL3StreamType(ref.id))
           : (cached ?? preloaded ?? await sources.stream(ref));
       // Switched to another song while fetching the URL
       if (generation != _syncGeneration || _loadedKey != t.key) return;
@@ -4387,8 +4390,59 @@ class AppState extends ChangeNotifier {
     if (playing) _schedulePrefetch();
   }
 
+  void addNextMany(List<Track> tracks) {
+    if (tracks.isEmpty) return;
+    final seen = Set<Track>.identity()..addAll(queue);
+    final entries = <Track>[];
+    for (final t in tracks) {
+      final entry = seen.contains(t) ? t.copy() : t;
+      seen.add(entry);
+      entries.add(entry);
+    }
+    if (queue.isEmpty) {
+      queue.addAll(entries);
+    } else {
+      queue.insertAll(index + 1, entries);
+    }
+    _playerStructureChanged();
+    notifyListeners();
+    if (playing) _schedulePrefetch();
+  }
+
   void addToQueue(Track t) {
     queue.add(_newQueueEntry(t));
+    _playerStructureChanged();
+    notifyListeners();
+    if (playing) _schedulePrefetch();
+  }
+
+  void addToQueueMany(List<Track> tracks) {
+    if (tracks.isEmpty) return;
+    final seen = Set<Track>.identity()..addAll(queue);
+    for (final t in tracks) {
+      final entry = seen.contains(t) ? t.copy() : t;
+      seen.add(entry);
+      queue.add(entry);
+    }
+    _playerStructureChanged();
+    notifyListeners();
+    if (playing) _schedulePrefetch();
+  }
+
+  /// Moves a track within the active playback queue.
+  void moveQueueItem(int oldIndex, int newIndex) {
+    if (oldIndex < 0 ||
+        oldIndex >= queue.length ||
+        newIndex < 0 ||
+        newIndex >= queue.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    final currentTrack = queue[index];
+    final item = queue.removeAt(oldIndex);
+    queue.insert(newIndex, item);
+    index = math.max(0, queue.indexOf(currentTrack));
+    if (!shuffle) _unshuffled = null;
     _playerStructureChanged();
     notifyListeners();
     if (playing) _schedulePrefetch();
@@ -4634,6 +4688,126 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       showToast(_why(e, L.toastCreatePlaylistFailed));
+    }
+  }
+
+  /// Creates an empty playlist on [source] and refreshes library playlists.
+  Future<m.Playlist?> createEmptyPlaylist(String source, String name) async {
+    final s = sources[source];
+    final clean = name.trim();
+    if (s == null || !s.can(Op.createPlaylist) || clean.isEmpty) return null;
+    try {
+      final pl = await s.createPlaylist(clean);
+      _editable.remove(source);
+      if (_libraries[source] != null) {
+        await _refreshLibraryPlaylists(source);
+      }
+      showToast(L.toastPlaylistCreated(clean));
+      notifyListeners();
+      return pl;
+    } catch (e) {
+      showToast(_why(e, L.toastCreatePlaylistFailed));
+      return null;
+    }
+  }
+
+  /// Adds multiple tracks to [playlistId] on [source].
+  Future<bool> addTracksToPlaylist(
+    String source,
+    String playlistId,
+    String playlistName,
+    List<Track> tracks,
+  ) async {
+    final s = sources[source];
+    if (s == null || !s.can(Op.addToPlaylist)) return false;
+    final ids = [
+      for (final t in tracks)
+        if (t.ref != null && t.ref!.source == source) t.ref!.id,
+    ];
+    if (ids.isEmpty) return false;
+    try {
+      await s.addToPlaylist(playlistId, ids);
+      _playlistChanged(source, playlistId);
+      final es = ExtStrings.of(currentLocale.languageCode);
+      showToast(es.batchAddedToPlaylist(ids.length, playlistName));
+      return true;
+    } catch (e) {
+      showToast(_why(e, L.toastAddToPlaylistFailed(playlistName)));
+      return false;
+    }
+  }
+
+  /// Removes multiple tracks from [playlistId] on [source].
+  Future<bool> removeTracksFromPlaylist(
+    String source,
+    String playlistId,
+    List<Track> tracks,
+  ) async {
+    final s = sources[source];
+    if (s == null || !s.can(Op.removeFromPlaylist)) return false;
+    final ids = [
+      for (final t in tracks)
+        if (t.ref != null && t.ref!.source == source) t.ref!.id,
+    ];
+    if (ids.isEmpty) return false;
+    try {
+      await s.removeFromPlaylist(playlistId, ids);
+      _playlistChanged(source, playlistId);
+      final es = ExtStrings.of(currentLocale.languageCode);
+      showToast(es.batchRemovedFromPlaylist(ids.length));
+      return true;
+    } catch (e) {
+      showToast(_why(e, L.toastRemoveFromPlaylistFailed));
+      return false;
+    }
+  }
+
+  /// Saves the current playback queue as a new playlist on the primary editable source.
+  Future<bool> saveQueueAsPlaylist(String name) async {
+    final es = ExtStrings.of(currentLocale.languageCode);
+    final clean = name.trim();
+    if (clean.isEmpty) return false;
+    if (queue.isEmpty) {
+      showToast(es.queueEmptyCannotSave);
+      return false;
+    }
+    final counts = <String, int>{};
+    for (final t in queue) {
+      final srcId = t.ref?.source;
+      if (srcId == null) continue;
+      final src = sources[srcId];
+      if (src != null &&
+          src.can(Op.createPlaylist) &&
+          src.can(Op.addToPlaylist)) {
+        counts[srcId] = (counts[srcId] ?? 0) + 1;
+      }
+    }
+    if (counts.isEmpty) {
+      showToast(es.localPlaylistNoEditableSource);
+      return false;
+    }
+    final targetSource =
+        (counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value)))
+            .first
+            .key;
+    final s = sources[targetSource]!;
+    final ids = [
+      for (final t in queue)
+        if (t.ref != null && t.ref!.source == targetSource) t.ref!.id,
+    ];
+    try {
+      final pl = await s.createPlaylist(clean);
+      if (ids.isNotEmpty) {
+        await s.addToPlaylist(pl.id, ids);
+      }
+      _editable.remove(targetSource);
+      _playlistChanged(targetSource, pl.id);
+      showToast(es.queueSavedAsPlaylist(clean));
+      notifyListeners();
+      return true;
+    } catch (e) {
+      showToast(_why(e, L.toastCreatePlaylistFailed));
+      return false;
     }
   }
 
@@ -5270,20 +5444,105 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  // Per-track lyric timing offsets (ms, positive = show lyrics earlier).
+  static Map<String, int> _loadLyricOffsets() {
+    final raw = _prefs()['lyricOffsets'];
+    if (raw is! Map) return {};
+    final out = <String, int>{};
+    for (final e in raw.entries) {
+      final v = e.value;
+      if (e.key is String && v is num) {
+        final ms = v.round().clamp(-15000, 15000);
+        if (ms != 0) out[e.key as String] = ms;
+      }
+    }
+    return out;
+  }
+
+  final Map<String, int> _lyricOffsetsMs = _loadLyricOffsets();
+
+  int get lyricOffsetMs => hasQueue ? (_lyricOffsetsMs[track.key] ?? 0) : 0;
+
+  void setLyricOffset(int offsetMs) {
+    if (!hasQueue) return;
+    final clamped = offsetMs.clamp(-15000, 15000);
+    final key = track.key;
+    if (clamped == 0) {
+      _lyricOffsetsMs.remove(key);
+    } else {
+      _lyricOffsetsMs.remove(key);
+      _lyricOffsetsMs[key] = clamped;
+      while (_lyricOffsetsMs.length > 200) {
+        _lyricOffsetsMs.remove(_lyricOffsetsMs.keys.first);
+      }
+    }
+    _savePrefs({'lyricOffsets': _lyricOffsetsMs});
+    pos.value = position;
+    _broadcastLyricsChanged();
+    notifyListeners();
+  }
+
+  void adjustLyricOffset(int deltaMs) =>
+      setLyricOffset(lyricOffsetMs + deltaMs);
+
+  void resetLyricOffset() => setLyricOffset(0);
+
+  void setLyricMode(LyricMode mode) {
+    if (lyricMode == mode) return;
+    lyricMode = mode;
+    _broadcastLyricsChanged();
+    notifyListeners();
+  }
+
+  /// Clears cached lyrics for the active track and re-fetches from the selected source.
+  Future<void> reloadLyrics() async {
+    if (!hasQueue) return;
+    final t = track;
+    final ref = t.ref;
+    if (ref != null) {
+      dropData(DataReq.lyrics(ref.source, ref.id));
+    }
+    _lyricsKey = null;
+    _lyrics = const [];
+    _lyricsRaw = null;
+    notifyListeners();
+    await _loadLyrics(t);
+  }
+
+  /// Formats the current track's lyrics as plain text honoring [lyricMode].
+  String formatCurrentLyricsForCopy() {
+    final ls = lyricLines;
+    if (ls.isEmpty) return '';
+    final buf = StringBuffer();
+    for (final line in ls) {
+      final hasTrans = line.trans.trim().isNotEmpty;
+      if (lyricMode == LyricMode.trans && hasTrans) {
+        buf.writeln(line.trans.trim());
+      } else {
+        buf.writeln(line.text.trim());
+        if (lyricMode == LyricMode.both && hasTrans) {
+          buf.writeln(line.trans.trim());
+        }
+      }
+    }
+    return buf.toString().trimRight();
+  }
+
   /// The line being sung, or -1 when no line is active.
   /// Reads [position], so use it inside a [pos] listener.
   int get lyricIndex {
     final i = lyricAnchorIndex;
     if (i < 0) return -1;
     final clearAt = lyricLines[i].clearAt;
-    return clearAt != null && (position * 1000).round() >= clearAt ? -1 : i;
+    final ms = (position * 1000).round() + lyricOffsetMs;
+    return clearAt != null && ms >= clearAt ? -1 : i;
   }
 
   /// The last visible line reached, even during an interlude.
   int get lyricAnchorIndex {
     final ls = lyricLines;
     if (ls.isEmpty) return -1;
-    final ms = (position * 1000).round();
+    final ms = (position * 1000).round() + lyricOffsetMs;
     var lo = 0, hi = ls.length - 1, ans = -1;
     while (lo <= hi) {
       final mid = (lo + hi) >> 1;
@@ -5302,13 +5561,19 @@ class AppState extends ChangeNotifier {
     final ls = lyricLines;
     if (i < 0 || i >= ls.length) return;
     if (ls[i].start >= untimedLyricStart) return; // untimed text can't seek
-    seekTo(ls[i].start / 1000);
+    final target = (ls[i].start - lyricOffsetMs) / 1000;
+    final maxDur = track.seconds > 0
+        ? track.seconds.toDouble()
+        : double.infinity;
+    seekTo(target.clamp(0.0, maxDur));
   }
 
   Future<void> _loadLyrics(Track t) async {
     final ref = t.ref;
     if (ref == null || _lyricsKey == t.key) return;
-    if (_applyCachedLyrics(t)) {
+    final useProvider =
+        lyricsSourceId.isNotEmpty && lyricsSourceId != ref.source;
+    if (!useProvider && _applyCachedLyrics(t)) {
       notifyListeners();
       return;
     }
@@ -5330,8 +5595,6 @@ class AppState extends ChangeNotifier {
         }
         return;
       }
-      final useProvider =
-          lyricsSourceId.isNotEmpty && lyricsSourceId != ref.source;
       Future<m.Lyrics> own() async => src == null || !src.can(Op.lyrics)
           ? const m.Lyrics()
           : await getData(DataReq.lyrics(ref.source, ref.id));

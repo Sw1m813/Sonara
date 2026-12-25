@@ -24,3 +24,22 @@ class AppModalLease {
     appModalDepth.value--;
   }
 }
+
+/// LIFO registry for page-local overlays and modes (e.g. QR scanner, playlist
+/// batch multi-select) that should dismiss on Android Back before closing the
+/// queue sheet, Now Playing, or popping a page route.
+abstract final class BackDismissRegistry {
+  static final List<bool Function()> _handlers = [];
+
+  static VoidCallback register(bool Function() handler) {
+    _handlers.add(handler);
+    return () => _handlers.remove(handler);
+  }
+
+  static bool dismissTop() {
+    for (var i = _handlers.length - 1; i >= 0; i--) {
+      if (_handlers[i]()) return true;
+    }
+    return false;
+  }
+}

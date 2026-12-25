@@ -9,5 +9,6 @@ export 'config/ext_config.dart';
 export 'connect/connect.dart';
 export 'l10n/ext_strings.dart';
 export 'media/image_variants.dart';
+export 'net/updater_helpers.dart';
 export 'plugins/plugin_security.dart';
 export 'theme_engine/theme_engine.dart';

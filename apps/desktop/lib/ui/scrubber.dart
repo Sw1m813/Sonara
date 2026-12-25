@@ -41,6 +41,7 @@ class _ScrubberState extends State<Scrubber> {
 
   double _frac(Offset local) {
     final size = (context.findRenderObject() as RenderBox).size;
+    if (size.width <= 0 || size.height <= 0) return _last;
     if (widget.vertical) return (1 - local.dy / size.height).clamp(0.0, 1.0);
     return (local.dx / size.width).clamp(0.0, 1.0);
   }
@@ -63,7 +64,10 @@ class _ScrubberState extends State<Scrubber> {
 
   void _cancel() {
     if (!_drag) return;
-    _setDrag(false);
+    setState(() {
+      _drag = false;
+      _hover = null;
+    });
     widget.onCancel?.call();
   }
 

@@ -88,6 +88,13 @@ void closeMenu() {
   menuOwner.value = null;
 }
 
+/// Closes the currently open menu overlay, returning true if one was open.
+bool closeOpenMenu() {
+  if (_menuEntry == null) return false;
+  closeMenu();
+  return true;
+}
+
 /// [above]: open the menu above [global] (for buttons on the bottom player bar).
 /// On phones it becomes a sheet at the bottom of the screen instead.
 void showMenu(

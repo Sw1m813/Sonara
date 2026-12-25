@@ -14,6 +14,7 @@ import 'package:auto_updater/auto_updater.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/net/updater_helpers.dart';
 
 import 'l10n/l10n.dart';
 import 'net/proxy.dart';
@@ -21,7 +22,7 @@ import 'state.dart';
 import 'system.dart';
 
 const _repo = 'Sw1m813/Sonara';
-const forkReleaseTag = 'v1.3.0';
+const forkReleaseTag = 'v1.4.0';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
 const _androidWindowChannel = MethodChannel('yesplaymusic/window');
 
@@ -276,12 +277,62 @@ class Updater extends ChangeNotifier {
     ({String tag, String pageUrl, String? apkUrl, String? apkName})?
   >
   _latestRelease() async {
-    final proxy = systemProxy();
+    final proxy = systemProxy(refresh: true);
     final http = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
       ..userAgent = 'Sonara/$forkReleaseTag';
     if (proxy != null) http.findProxy = proxy.findProxy;
     try {
+      // Primary: HEAD /releases/latest (no REST API rate limit).
+      try {
+        final headReq = await http.headUrl(
+          Uri.parse('https://github.com/$_repo/releases/latest'),
+        );
+        headReq.followRedirects = false;
+        final headRes = await headReq.close().timeout(
+          const Duration(seconds: 15),
+        );
+        final location = headRes.headers.value(HttpHeaders.locationHeader);
+        await headRes.drain<void>().timeout(const Duration(seconds: 5));
+        if (headRes.statusCode >= 300 && headRes.statusCode < 400) {
+          final parsed = parseLatestReleaseRedirect(location, repo: _repo);
+          if (parsed != null) {
+            final expectedName = androidReleaseApkName(parsed.tag);
+            final expectedUrl = githubReleaseAssetUrl(
+              _repo,
+              parsed.tag,
+              expectedName,
+            );
+            String? apkUrl;
+            String? apkName;
+            try {
+              final assetReq = await http.headUrl(Uri.parse(expectedUrl));
+              assetReq.followRedirects = false;
+              final assetRes = await assetReq.close().timeout(
+                const Duration(seconds: 10),
+              );
+              await assetRes.drain<void>().timeout(const Duration(seconds: 5));
+              if (assetRes.statusCode == HttpStatus.ok ||
+                  (assetRes.statusCode >= 300 && assetRes.statusCode < 400)) {
+                apkUrl = expectedUrl;
+                apkName = expectedName;
+              }
+            } catch (_) {
+              // Asset probe failed; still return tag & page URL so user can open browser.
+            }
+            return (
+              tag: parsed.tag,
+              pageUrl: parsed.pageUrl,
+              apkUrl: apkUrl,
+              apkName: apkName,
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint('updater redirect check fallback: $e');
+      }
+
+      // Fallback: GitHub REST API.
       final req = await http.getUrl(
         Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=10'),
       );

@@ -156,12 +156,18 @@ class SwrStore {
   SwrStore({
     required this.dir,
     this.maxBytes = 200 << 20,
+    this.maxMemoryEntries = 256,
+    this.maxMemoryBytes = 32 << 20,
     this.version = 1,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
   String dir;
   int maxBytes;
+  final int maxMemoryEntries;
+  final int maxMemoryBytes;
+  static const int _maxDiskMisses = 1024;
+  int _memBytes = 0;
 
   /// Changes the cache directory and resets the cached size tally.
   void setDir(String newDir) {
@@ -205,7 +211,38 @@ class SwrStore {
   CacheEntry? _memoryHit(String key, CachePolicy policy) {
     final e = _mem[key];
     if (e == null || _now().difference(e.at) > policy.maxAge) return null;
+    // Touch LRU position.
+    _mem.remove(key);
+    _mem[key] = e;
     return e;
+  }
+
+  void _putMemory(String key, CacheEntry entry) {
+    final prev = _mem.remove(key);
+    if (prev != null) _memBytes -= prev.sizeHint;
+    _mem[key] = entry;
+    _memBytes += entry.sizeHint;
+    while (_mem.length > maxMemoryEntries ||
+        (_memBytes > maxMemoryBytes && _mem.length > 1)) {
+      final oldestKey = _mem.keys.first;
+      final oldest = _mem.remove(oldestKey);
+      if (oldest != null) _memBytes -= oldest.sizeHint;
+    }
+    if (_memBytes < 0) _memBytes = 0;
+  }
+
+  void _removeMemory(String key) {
+    final removed = _mem.remove(key);
+    if (removed != null) _memBytes -= removed.sizeHint;
+    if (_memBytes < 0) _memBytes = 0;
+  }
+
+  void _recordDiskMiss(String key) {
+    _diskMisses.remove(key);
+    _diskMisses.add(key);
+    while (_diskMisses.length > _maxDiskMisses) {
+      _diskMisses.remove(_diskMisses.first);
+    }
   }
 
   /// What's in memory now; a persistent disk miss is hydrated in the background and reported through [changes].
@@ -263,7 +300,7 @@ class SwrStore {
           final e = await _readDiskAsync(key);
           if (!current()) return;
           if (e == null || _now().difference(e.at) > policy.maxAge) {
-            _diskMisses.add(key);
+            _recordDiskMiss(key);
             return;
           }
           if (_mem.containsKey(key)) return;
@@ -275,7 +312,7 @@ class SwrStore {
           }
           if (!current() || _mem.containsKey(key)) return;
           _diskMisses.remove(key);
-          _mem[key] = e;
+          _putMemory(key, e);
           _changes.add(key);
         }().whenComplete(() {
           if (identical(_hydrating[key], h)) _hydrating.remove(key);
@@ -398,8 +435,9 @@ class SwrStore {
 
   void _put(String key, Object? data, CachePolicy policy) {
     _diskMisses.remove(key);
-    _mem[key] = CacheEntry(data, _now());
-    if (policy.persist) _writeDisk(key, _mem[key]!);
+    final entry = CacheEntry(data, _now());
+    _putMemory(key, entry);
+    if (policy.persist) _writeDisk(key, entry);
     _changes.add(key);
   }
 
@@ -430,7 +468,7 @@ class SwrStore {
     if (old == null) return null;
     final e = CacheEntry(update(old.data), old.at);
     _diskMisses.remove(key);
-    _mem[key] = e;
+    _putMemory(key, e);
     if (policy.persist) _writeDisk(key, e);
     _changes.add(key);
     return old.data;
@@ -460,7 +498,7 @@ class SwrStore {
     _backoff.removeWhere((k, _) => k.startsWith(prefix));
     final gone = _mem.keys.where((k) => k.startsWith(prefix)).toList();
     for (final k in gone) {
-      _mem.remove(k);
+      _removeMemory(k);
       _deleteDisk(k);
     }
     // On-disk entries never read into memory: delete the directory when removing a whole namespace; otherwise check each key
@@ -481,7 +519,7 @@ class SwrStore {
     _backoff.removeWhere((k, _) => test(k));
     final gone = _mem.keys.where(test).toList();
     for (final k in gone) {
-      _mem.remove(k);
+      _removeMemory(k);
       _deleteDisk(k);
     }
     unawaited(
@@ -518,7 +556,7 @@ class SwrStore {
           .where((k) => test(k) && _mem[k]!.at.isBefore(at))
           .toList();
       for (final k in resurrected) {
-        _mem.remove(k);
+        _removeMemory(k);
         _changes.add(k);
       }
       _bytes = null;
@@ -537,6 +575,7 @@ class SwrStore {
       _inflight.clear();
       _backoff.clear();
       _mem.clear();
+      _memBytes = 0;
       // Wait for queued disk writes to finish before deleting, or they'd bring the old data back.
       await _settleWrites();
       try {
@@ -782,6 +821,7 @@ class SwrStore {
   @visibleForTesting
   void dropMemory() {
     _mem.clear();
+    _memBytes = 0;
     _diskMisses.clear();
     _retireHydrations();
   }

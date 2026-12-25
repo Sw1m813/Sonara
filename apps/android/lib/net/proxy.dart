@@ -7,6 +7,8 @@
 
 import 'dart:io';
 
+import 'package:ypm_extensions_core/net/updater_helpers.dart';
+
 class HttpProxy {
   const HttpProxy(this.host, this.port, {this.exceptions = const []});
   final String host;
@@ -31,14 +33,21 @@ class HttpProxy {
     for (final e in exceptions) {
       final x = e.trim().toLowerCase();
       if (x.isEmpty) continue;
-      if (x.startsWith('*.')) {
+      if (x == '<local>') {
+        if (!host.contains('.')) return true;
+      } else if (x.startsWith('*.')) {
         if (host.endsWith(x.substring(1))) return true;
+      } else if (x.endsWith('.*')) {
+        final prefix = x.substring(0, x.length - 1);
+        if (host.startsWith(prefix)) return true;
       } else if (x.contains('/') && ip != null) {
-        final [net, bits] = x.split('/');
-        final n = _ipv4(net), b = int.tryParse(bits);
-        if (n != null && b != null && b >= 0 && b <= 32) {
-          final mask = b == 0 ? 0 : (0xFFFFFFFF << (32 - b)) & 0xFFFFFFFF;
-          if ((ip & mask) == (n & mask)) return true;
+        final parts = x.split('/');
+        if (parts.length == 2) {
+          final n = _ipv4(parts[0]), b = int.tryParse(parts[1]);
+          if (n != null && b != null && b >= 0 && b <= 32) {
+            final mask = b == 0 ? 0 : (0xFFFFFFFF << (32 - b)) & 0xFFFFFFFF;
+            if ((ip & mask) == (n & mask)) return true;
+          }
         }
       } else if (x == host) {
         return true;
@@ -78,13 +87,41 @@ class HttpProxy {
 }
 
 HttpProxy? _cached;
-var _detected = false;
+DateTime? _detectedAt;
+const _proxyCacheTtl = Duration(seconds: 30);
 
-/// The current system proxy (detected on first call, cached afterwards). Returns null when there is no proxy.
-HttpProxy? systemProxy() {
-  if (_detected) return _cached;
-  _detected = true;
-  return _cached = _fromEnv() ?? (Platform.isMacOS ? _fromScutil() : null);
+/// The current system proxy (refreshed periodically or immediately when [refresh] is true).
+/// Returns null when there is no proxy.
+HttpProxy? systemProxy({bool refresh = false}) {
+  final now = DateTime.now();
+  if (!refresh &&
+      _detectedAt != null &&
+      now.difference(_detectedAt!) < _proxyCacheTtl) {
+    return _cached;
+  }
+  _detectedAt = now;
+  return _cached =
+      _fromEnv() ??
+      (Platform.isMacOS
+          ? _fromScutil()
+          : Platform.isWindows
+          ? _fromWindowsRegistry()
+          : null);
+}
+
+HttpProxy? _fromWindowsRegistry() {
+  try {
+    final r = Process.runSync('reg', [
+      'query',
+      r'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings',
+    ]);
+    if (r.exitCode != 0) return null;
+    final parsed = parseWindowsRegistryProxy(r.stdout as String);
+    if (parsed == null) return null;
+    return HttpProxy(parsed.host, parsed.port, exceptions: parsed.exceptions);
+  } on ProcessException {
+    return null;
+  }
 }
 
 HttpProxy? _fromEnv() {

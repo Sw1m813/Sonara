@@ -546,4 +546,80 @@ class ExtStrings {
   String get kwNavConnect =>
       _t('connect handoff device 设备 接力', 'connect handoff device');
   String get kwNavPlugins => _t('plugin extension 插件', 'plugin extension');
+
+  // Lyrics management (v1.4.0)
+  String get lyricsManagement => _t('歌词管理', 'Lyrics Management');
+  String get lyricsOffset => _t('歌词时间偏移', 'Lyrics Timing Offset');
+  String get lyricsOffsetReset => _t('重置偏移', 'Reset Offset');
+  String lyricsOffsetValue(int ms) {
+    if (ms == 0) return '0.0s';
+    final sec = (ms / 1000).toStringAsFixed(1);
+    return ms > 0 ? '+${sec}s' : '${sec}s';
+  }
+
+  String lyricsOffsetMinus(String label) => _t('提前 $label', 'Earlier $label');
+  String lyricsOffsetPlus(String label) => _t('延后 $label', 'Later $label');
+  String get lyricsDisplayMode => _t('译文显示', 'Translation Display');
+  String get lyricsModeOriginal => _t('仅原文', 'Original Only');
+  String get lyricsModeBoth => _t('双语显示', 'Bilingual');
+  String get lyricsModeTrans => _t('仅译文', 'Translation Only');
+  String get lyricsSource => _t('歌词来源', 'Lyrics Source');
+  String get lyricsSourceAuto => _t('自动（跟随音源）', 'Auto (Track Source)');
+  String get lyricsReload => _t('重新加载歌词', 'Reload Lyrics');
+  String get lyricsReloaded => _t('正在重新加载歌词…', 'Reloading lyrics…');
+  String get lyricsCopy => _t('复制完整歌词', 'Copy Lyrics');
+  String get lyricsCopied => _t('歌词已复制', 'Lyrics copied');
+  String get lyricsEmptyCopy => _t('当前没有可复制的歌词', 'No lyrics to copy');
+  String get lyricsAppearance => _t('歌词调节面板…', 'Lyrics Controls…');
+  String get lyricsAppearanceTitle => _t('歌词管理与外观', 'Lyrics & Appearance');
+  String get lyricsFontSize => _t('歌词字号', 'Font Size');
+  String get lyricsAlignment => _t('对齐方式', 'Alignment');
+  String get lyricsBlur => _t('非当前行模糊', 'Inactive Line Blur');
+  String get lyricsResetAppearance => _t('恢复默认外观', 'Reset Style');
+  String get desktopLyricsToggle => _t('桌面悬浮歌词', 'Desktop Lyrics Overlay');
+  String get addCurrentToPlaylist => _t('加入歌单', 'Add to Playlist');
+  String get signalPathLabel => _t('信号链', 'Signal Path');
+
+  // Playlist & queue management (v1.4.0)
+  String get newPlaylist => _t('新建歌单', 'New Playlist');
+  String get newPlaylistTitle => _t('新建歌单', 'New Playlist');
+  String get newPlaylistPlaceholder => _t('歌单名称', 'Playlist name');
+  String get batchSelect => _t('多选', 'Select');
+  String batchSelectedCount(int n) => _t('已选 $n 首', '$n selected');
+  String get batchSelectAll => _t('全选', 'All');
+  String get batchClearSelection => _t('取消', 'Clear');
+  String get batchPlayNext => _t('下一首播放', 'Play Next');
+  String get batchAddToQueue => _t('加入队列', 'Add to Queue');
+  String get batchAddToPlaylist => _t('加入歌单', 'Add to Playlist');
+  String get batchRemoveFromPlaylist => _t('移除', 'Remove');
+  String get batchDone => _t('完成', 'Done');
+  String batchAddedToQueue(int n) =>
+      _t('已将 $n 首歌曲加入队列', 'Added $n tracks to queue');
+  String batchAddedToPlaylist(int n, String name) =>
+      _t('已添加 $n 首歌曲到「$name」', 'Added $n tracks to "$name"');
+  String batchRemovedFromPlaylist(int n) =>
+      _t('已从歌单移除 $n 首歌曲', 'Removed $n tracks from playlist');
+  String get batchNoEditablePlaylist =>
+      _t('当前音源没有可添加的自建歌单', 'No editable playlists on this source');
+  String get saveQueueAsPlaylist => _t('存为歌单', 'Save as Playlist');
+  String get saveQueueAsPlaylistTitle =>
+      _t('将当前队列存为歌单', 'Save Queue as Playlist');
+  String queueSavedAsPlaylist(String name) =>
+      _t('已存为歌单「$name」', 'Saved queue as "$name"');
+  String get queueLocateCurrent => _t('定位当前', 'Locate Current');
+  String get queueClear => _t('清空队列', 'Clear Queue');
+  String get queueCleared => _t('队列已清空', 'Queue cleared');
+  String get queueEmptyCannotSave => _t('队列为空，无法保存', 'Queue is empty');
+  String get removeFromQueue => _t('从队列移除', 'Remove from queue');
+  String get localPlaylistNoEditableSource =>
+      _t('当前音源不支持创建歌单', 'This source does not support playlists');
+  String get playlistCreatedLocal => _t('本地歌单', 'Local Playlist');
+  String get playlistUpdatedToast => _t('歌单已更新', 'Playlist updated');
+  String get playlistReorderHint => _t('拖拽手柄可调整顺序', 'Drag handle to reorder');
+
+  // Updater diagnostics (v1.4.0)
+  String get updateCheckRateLimited =>
+      _t('请求受限（GitHub API 限流），请稍后重试', 'Rate limited by GitHub API');
+  String updateCheckFailedDetail(String reason) =>
+      _t('检查更新失败：$reason', 'Update check failed: $reason');
 }

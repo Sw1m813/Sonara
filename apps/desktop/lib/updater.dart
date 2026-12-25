@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:auto_updater/auto_updater.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/net/updater_helpers.dart';
 
 import 'l10n/l10n.dart';
 import 'net/proxy.dart';
@@ -20,7 +21,7 @@ import 'state.dart';
 import 'system.dart';
 
 const _repo = 'Sw1m813/Sonara';
-const forkReleaseTag = 'v1.3.0';
+const forkReleaseTag = 'v1.4.0';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
 
 /// Compares two semantic release tags (supports `v` prefix and `-rc.N` / `-beta.N` prereleases).
@@ -178,12 +179,32 @@ class Updater extends ChangeNotifier {
 
   /// The latest non-draft release on GitHub: (tag, page).
   static Future<(String, String)?> _latestRelease() async {
-    final proxy = systemProxy();
+    final proxy = systemProxy(refresh: true);
     final http = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
       ..userAgent = 'Sonara/$forkReleaseTag';
     if (proxy != null) http.findProxy = proxy.findProxy;
     try {
+      // Primary: HEAD /releases/latest (no REST API rate limit).
+      try {
+        final headReq = await http.headUrl(
+          Uri.parse('https://github.com/$_repo/releases/latest'),
+        );
+        headReq.followRedirects = false;
+        final headRes = await headReq.close().timeout(
+          const Duration(seconds: 15),
+        );
+        final location = headRes.headers.value(HttpHeaders.locationHeader);
+        await headRes.drain<void>().timeout(const Duration(seconds: 5));
+        if (headRes.statusCode >= 300 && headRes.statusCode < 400) {
+          final parsed = parseLatestReleaseRedirect(location, repo: _repo);
+          if (parsed != null) return (parsed.tag, parsed.pageUrl);
+        }
+      } catch (e) {
+        debugPrint('updater redirect check fallback: $e');
+      }
+
+      // Fallback: GitHub REST API (needed if only prereleases exist).
       final req = await http.getUrl(
         Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=10'),
       );

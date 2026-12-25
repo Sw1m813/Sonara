@@ -909,6 +909,12 @@ class _CoverflowPageState extends State<CoverflowPage>
           onSecondaryTapUp: isFront && it.menu != null
               ? (d) => showMenu(context, d.globalPosition, it.menu!(context))
               : null,
+          onLongPressStart: isFront && it.menu != null
+              ? (d) {
+                  HapticFeedback.mediumImpact();
+                  showMenu(context, d.globalPosition, it.menu!(context));
+                }
+              : null,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

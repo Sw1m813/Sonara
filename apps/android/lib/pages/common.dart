@@ -684,10 +684,13 @@ void openActionDialog(
   _actionLease = null;
   final lease = AppModalLease()..acquire();
   late final OverlayEntry self;
+  VoidCallback? unregisterBack;
   var closed = false;
   void close() {
     if (closed) return;
     closed = true;
+    unregisterBack?.call();
+    unregisterBack = null;
     if (identical(_actionEntry, self)) {
       _actionEntry = null;
       _actionLease = null;
@@ -701,6 +704,12 @@ void openActionDialog(
     onCancel();
     close();
   }
+
+  unregisterBack = BackDismissRegistry.register(() {
+    if (closed) return false;
+    cancelNow();
+    return true;
+  });
 
   void submitNow() {
     if (canSubmit != null && !canSubmit.value) return;

@@ -2210,48 +2210,40 @@ class MobileMiniPlayer extends StatelessWidget {
         final coverR = activeTheme.isDefault
             ? 12.0
             : resolveRadius(activeTheme.radiusMd * 0.85, isButton: false);
-        final bar = Container(
-          height: barH,
-          decoration: isMiniFloating
-              ? squircle(
-                  18,
-                  color: barBg,
-                  side: BorderSide(color: P.border ?? P.line),
-                  shadows: [_segShadow(P.dark)],
-                )
-              : BoxDecoration(
-                  color: barBg,
-                  border: Border(top: BorderSide(color: P.border ?? P.line)),
-                ),
-          child: Stack(
-            children: [
-              // Played part of the current song, as a thin line along the top edge
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                child: SizedBox(
-                  height: 2,
-                  child: isRemote
-                      ? LayoutBuilder(
-                          builder: (context, box) => Stack(
-                            children: [
-                              Positioned.fill(
-                                child: ColoredBox(color: P.hover),
-                              ),
-                              Positioned(
-                                left: 0,
-                                top: 0,
-                                bottom: 0,
-                                width: box.maxWidth * c.remoteProgress,
-                                child: ColoredBox(color: accent),
-                              ),
-                            ],
-                          ),
-                        )
-                      : ValueListenableBuilder<double>(
-                          valueListenable: app.pos,
-                          builder: (context, _, _) => LayoutBuilder(
+        final bar = GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onVerticalDragStart: (_) {},
+          onVerticalDragUpdate: (_) {},
+          onVerticalDragEnd: (d) {
+            // Conservative gesture: upward swipe only opens Now Playing; no horizontal skip.
+            if ((d.primaryVelocity ?? 0) < -280) {
+              app.openNowPlaying();
+            }
+          },
+          child: Container(
+            height: barH,
+            decoration: isMiniFloating
+                ? squircle(
+                    18,
+                    color: barBg,
+                    side: BorderSide(color: P.border ?? P.line),
+                    shadows: [_segShadow(P.dark)],
+                  )
+                : BoxDecoration(
+                    color: barBg,
+                    border: Border(top: BorderSide(color: P.border ?? P.line)),
+                  ),
+            child: Stack(
+              children: [
+                // Played part of the current song, as a thin line along the top edge
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  child: SizedBox(
+                    height: 2,
+                    child: isRemote
+                        ? LayoutBuilder(
                             builder: (context, box) => Stack(
                               children: [
                                 Positioned.fill(
@@ -2261,105 +2253,128 @@ class MobileMiniPlayer extends StatelessWidget {
                                   left: 0,
                                   top: 0,
                                   bottom: 0,
-                                  width:
-                                      box.maxWidth *
-                                      app.progress.clamp(0.0, 1.0),
+                                  width: box.maxWidth * c.remoteProgress,
                                   child: ColoredBox(color: accent),
                                 ),
                               ],
                             ),
-                          ),
-                        ),
-                ),
-              ),
-              Positioned.fill(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 4, right: 4, top: 2),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Tap(
-                          key: const ValueKey('mmini-now'),
-                          tip: l.miniOpenNowPlaying,
-                          onTap: () => app.openNowPlaying(),
-                          onMenu: isRemote
-                              ? null
-                              : (p) =>
-                                    showMenu(context, p, trackMenu(context, t)),
-                          builder: (_, h, p) => Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Row(
-                              children: [
-                                Cover(coverId, w: 44, h: 44, r: coverR),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      tx(title, 14, w: w700, c: P.ink),
-                                      const SizedBox(height: 3),
-                                      tx(
-                                        subtitle,
-                                        12,
-                                        w: w500,
-                                        c: isRemote ? accent : P.muted,
-                                      ),
-                                    ],
+                          )
+                        : ValueListenableBuilder<double>(
+                            valueListenable: app.pos,
+                            builder: (context, _, _) => LayoutBuilder(
+                              builder: (context, box) => Stack(
+                                children: [
+                                  Positioned.fill(
+                                    child: ColoredBox(color: P.hover),
                                   ),
-                                ),
-                              ],
+                                  Positioned(
+                                    left: 0,
+                                    top: 0,
+                                    bottom: 0,
+                                    width:
+                                        box.maxWidth *
+                                        app.progress.clamp(0.0, 1.0),
+                                    child: ColoredBox(color: accent),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                      ctl(
-                        'previous',
-                        22,
-                        l.actionPrev,
-                        isRemote ? c.remotePrev : app.prev,
-                      ),
-                      ctl(
-                        isPlaying ? 'pause' : 'play',
-                        28,
-                        isPlaying ? l.actionPause : l.actionPlay,
-                        isRemote ? c.remoteTogglePlay : app.togglePlay,
-                      ),
-                      ctl(
-                        'next',
-                        22,
-                        l.actionNext,
-                        isRemote ? c.remoteNext : app.next,
-                      ),
-                      Tap(
-                        key: const ValueKey('mmini-connect'),
-                        tip: 'Connect 设备接力与遥控',
-                        onTap: () => showConnectModal(context, app),
-                        builder: (_, h, p) => SizedBox(
-                          width: 40,
-                          height: 44,
-                          child: Center(
-                            child: PressScale(
-                              pressed: p,
-                              down: 0.86,
-                              child: ConnectGlyph(
-                                size: 18,
-                                color: c.isControllingRemote
-                                    ? accent
-                                    : (c.isAnyPeerConnected
-                                          ? accent.withValues(alpha: 0.65)
-                                          : P.muted),
+                  ),
+                ),
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 4, right: 4, top: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Tap(
+                            key: const ValueKey('mmini-now'),
+                            tip: l.miniOpenNowPlaying,
+                            onTap: () => app.openNowPlaying(),
+                            onMenu: isRemote
+                                ? null
+                                : (p) => showMenu(
+                                    context,
+                                    p,
+                                    trackMenu(context, t),
+                                  ),
+                            builder: (_, h, p) => Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Row(
+                                children: [
+                                  Cover(coverId, w: 44, h: 44, r: coverR),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        tx(title, 14, w: w700, c: P.ink),
+                                        const SizedBox(height: 3),
+                                        tx(
+                                          subtitle,
+                                          12,
+                                          w: w500,
+                                          c: isRemote ? accent : P.muted,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                        ctl(
+                          'previous',
+                          22,
+                          l.actionPrev,
+                          isRemote ? c.remotePrev : app.prev,
+                        ),
+                        ctl(
+                          isPlaying ? 'pause' : 'play',
+                          28,
+                          isPlaying ? l.actionPause : l.actionPlay,
+                          isRemote ? c.remoteTogglePlay : app.togglePlay,
+                        ),
+                        ctl(
+                          'next',
+                          22,
+                          l.actionNext,
+                          isRemote ? c.remoteNext : app.next,
+                        ),
+                        Tap(
+                          key: const ValueKey('mmini-connect'),
+                          tip: 'Connect 设备接力与遥控',
+                          onTap: () => showConnectModal(context, app),
+                          builder: (_, h, p) => SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Center(
+                              child: PressScale(
+                                pressed: p,
+                                down: 0.86,
+                                child: ConnectGlyph(
+                                  size: 18,
+                                  color: c.isControllingRemote
+                                      ? accent
+                                      : (c.isAnyPeerConnected
+                                            ? accent.withValues(alpha: 0.65)
+                                            : P.muted),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
         Widget out = bar;

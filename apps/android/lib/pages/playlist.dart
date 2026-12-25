@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../cover_color.dart';
 import '../data.dart';
@@ -12,6 +13,7 @@ import '../sort_order.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
+import '../ui/modal_depth.dart' show BackDismissRegistry;
 import 'common.dart';
 import 'library.dart' show HeartSmall;
 import 'links.dart';
@@ -183,8 +185,12 @@ class _PlaylistPageState extends State<PlaylistPage> {
   String? _nameOverride;
   bool _moving = false;
 
-  /// Songs (keys) removed from the playlist this time; removed from the list right away.
-  final _removed = <String>{};
+  /// Entry IDs removed from the playlist this time; removed from the list right away
+  /// without hiding duplicate copies of the same track.
+  final _removedIds = <int>{};
+  bool _selecting = false;
+  final Set<int> _selectedIds = {};
+  VoidCallback? _unregisterBack;
 
   static bool _sameIds(List<int> a, List<int> b) {
     if (a.length != b.length) return false;
@@ -195,14 +201,19 @@ class _PlaylistPageState extends State<PlaylistPage> {
   }
 
   void _syncEntries(List<({Track track, String added})> rows) {
-    final incomingKeys = {for (final r in rows) r.track.key};
-    _removed.removeWhere((k) => !incomingKeys.contains(k));
-
-    // Match refreshed rows back to their stable ids by track key. Duplicate
-    // copies of the same song are interchangeable for display purposes.
+    // Match refreshed rows back to their stable ids by track key. Prioritize
+    // surviving entries over optimistically removed ones so deleting one copy
+    // of a duplicate track never hides the remaining copy after refresh.
     final pools = <String, List<_PlEntry>>{};
     for (final e in _entries) {
-      pools.putIfAbsent(e.track.key, () => []).add(e);
+      if (!_removedIds.contains(e.id)) {
+        pools.putIfAbsent(e.track.key, () => []).add(e);
+      }
+    }
+    for (final e in _entries) {
+      if (_removedIds.contains(e.id)) {
+        pools.putIfAbsent(e.track.key, () => []).add(e);
+      }
     }
     final matched = <_PlEntry>[];
     for (final r in rows) {
@@ -212,6 +223,9 @@ class _PlaylistPageState extends State<PlaylistPage> {
           : ++_nextEntryId;
       matched.add(_PlEntry(id, r.track, r.added));
     }
+    final matchedIds = {for (final e in matched) e.id};
+    _removedIds.removeWhere((id) => !matchedIds.contains(id));
+    _selectedIds.removeWhere((id) => !matchedIds.contains(id));
 
     final override = _orderOverride;
     if (override == null) {
@@ -253,6 +267,14 @@ class _PlaylistPageState extends State<PlaylistPage> {
             restorationKey: _tracksRestorationKey,
           );
     _focus.addListener(() => setState(() {}));
+    _unregisterBack = BackDismissRegistry.register(() {
+      if (!_selecting || !mounted) return false;
+      setState(() {
+        _selecting = false;
+        _selectedIds.clear();
+      });
+      return true;
+    });
   }
 
   @override
@@ -260,6 +282,10 @@ class _PlaylistPageState extends State<PlaylistPage> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.data.rows, widget.data.rows)) {
       _syncEntries(widget.data.rows);
+    }
+    if (oldWidget.data.from != widget.data.from) {
+      _selecting = false;
+      _selectedIds.clear();
     }
     if (_tracksScroll is RestoredScrollController &&
         widget.restorationKey.isNotEmpty) {
@@ -269,6 +295,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
   @override
   void dispose() {
+    _unregisterBack?.call();
+    _unregisterBack = null;
     _tracksScroll.dispose();
     _filter.dispose();
     _focus.dispose();
@@ -283,7 +311,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
     if (cached != null && _baseRowsRevision == _entriesRevision) return cached;
     final rows = [
       for (final e in _entries)
-        if (!_removed.contains(e.track.key)) e,
+        if (!_removedIds.contains(e.id)) e,
     ];
     _baseRowsRevision = _entriesRevision;
     return _baseRowsCache = rows;
@@ -317,8 +345,9 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
   bool get _canReorder {
     final s = context.appRead.sources[_data.source];
-    return _data.editable.isNotEmpty &&
-        _removed.isEmpty &&
+    return !_selecting &&
+        _data.editable.isNotEmpty &&
+        _removedIds.isEmpty &&
         _sort == 0 &&
         _filter.text.trim().isEmpty &&
         (s?.can(Op.movePlaylistTrack) ?? false);
@@ -382,21 +411,227 @@ class _PlaylistPageState extends State<PlaylistPage> {
     if (name != null && mounted) setState(() => _nameOverride = name);
   }
 
-  /// Plays this playlist from [t]; songs that can't be played are left out of the queue. For [shuffled] see [AppState.playList].
-  void _play(Track? t, {bool? shuffled}) {
+  /// Plays this playlist using the active sorted/filtered [rows].
+  void _play(List<_PlEntry> rows, {_PlEntry? entry, bool? shuffled}) {
     final app = context.appRead;
     final d = _data;
-    final ok = [
-      for (final r in _baseRows)
-        if (!(r.track.ref?.unavailable ?? false)) r.track,
+    final playableEntries = [
+      for (final r in rows)
+        if (!(r.track.ref?.unavailable ?? false)) r,
     ];
-    if (ok.isEmpty) return;
+    if (playableEntries.isEmpty) return;
+    final startIdx = entry == null
+        ? 0
+        : math.max(0, playableEntries.indexWhere((e) => e.id == entry.id));
     app.playList(
-      ok,
-      start: t == null ? 0 : math.max(0, ok.indexOf(t)),
+      [for (final e in playableEntries) e.track],
+      start: startIdx,
       name: d.name,
       from: d.from,
       shuffled: shuffled,
+    );
+  }
+
+  void _toggleSelectMode() {
+    setState(() {
+      _selecting = !_selecting;
+      if (!_selecting) _selectedIds.clear();
+    });
+  }
+
+  void _toggleSelected(int id) {
+    setState(() {
+      if (!_selectedIds.remove(id)) _selectedIds.add(id);
+    });
+  }
+
+  List<_PlEntry> _selectedEntries(List<_PlEntry> rows) => [
+    for (final r in rows)
+      if (_selectedIds.contains(r.id)) r,
+  ];
+
+  Widget _batchBar(BuildContext context, List<_PlEntry> rows) {
+    final app = context.appRead;
+    final es = ExtStrings.of(currentLocale.languageCode);
+    final selected = _selectedEntries(rows);
+    final tracks = [for (final e in selected) e.track];
+    final canAddPlaylist =
+        app.sources[_data.source]?.can(Op.addToPlaylist) ?? false;
+    final canRemove =
+        _data.editable.isNotEmpty &&
+        (app.sources[_data.source]?.can(Op.removeFromPlaylist) ?? false);
+
+    Widget btn(String label, VoidCallback? onTap, {bool danger = false}) => Tap(
+      onTap: onTap,
+      builder: (_, h, _) => Container(
+        constraints: const BoxConstraints(minHeight: 40, minWidth: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: squircle(
+          10,
+          color: onTap == null
+              ? P.raised.withValues(alpha: 0.45)
+              : danger
+              ? const Color(0x28FF453A)
+              : h
+              ? P.hover
+              : P.raised,
+        ),
+        child: Center(
+          widthFactor: 1,
+          child: tx(
+            label,
+            12,
+            w: w700,
+            c: onTap == null
+                ? P.faint
+                : danger
+                ? const Color(0xFFFF453A)
+                : P.ink,
+          ),
+        ),
+      ),
+    );
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: squircle(
+        16,
+        color: P.floating,
+        side: BorderSide(color: P.border ?? P.line),
+        shadows: [
+          BoxShadow(
+            color: ba(P.dark ? 0.45 : 0.14),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          tx(es.batchSelectedCount(selected.length), 13, w: w700, c: P.ink),
+          btn(
+            selected.length == rows.length && rows.isNotEmpty
+                ? es.batchClearSelection
+                : es.batchSelectAll,
+            () => setState(() {
+              if (selected.length == rows.length && rows.isNotEmpty) {
+                _selectedIds.clear();
+              } else {
+                _selectedIds
+                  ..clear()
+                  ..addAll(rows.map((e) => e.id));
+              }
+            }),
+          ),
+          btn(
+            es.batchPlayNext,
+            tracks.isEmpty
+                ? null
+                : () {
+                    app.addNextMany(tracks);
+                    showToast(es.batchAddedToQueue(tracks.length));
+                    setState(() {
+                      _selecting = false;
+                      _selectedIds.clear();
+                    });
+                  },
+          ),
+          btn(
+            es.batchAddToQueue,
+            tracks.isEmpty
+                ? null
+                : () {
+                    app.addToQueueMany(tracks);
+                    showToast(es.batchAddedToQueue(tracks.length));
+                    setState(() {
+                      _selecting = false;
+                      _selectedIds.clear();
+                    });
+                  },
+          ),
+          if (canAddPlaylist)
+            Builder(
+              builder: (ctx) => btn(
+                es.batchAddToPlaylist,
+                tracks.isEmpty
+                    ? null
+                    : () async {
+                        final pls = await app.editablePlaylists(_data.source);
+                        if (!ctx.mounted) return;
+                        final avail = [
+                          for (final p in pls)
+                            if (p.id != _data.editable) p,
+                        ];
+                        if (avail.isEmpty) {
+                          showToast(es.batchNoEditablePlaylist);
+                          return;
+                        }
+                        final box = ctx.findRenderObject() as RenderBox?;
+                        final pos = box == null
+                            ? const Offset(200, 200)
+                            : box.localToGlobal(Offset.zero);
+                        showMenu(
+                          ctx,
+                          pos,
+                          MenuSpec(
+                            groups: [
+                              [
+                                for (final p in avail)
+                                  MenuItem(
+                                    'music',
+                                    p.name,
+                                    onTap: () async {
+                                      await app.addTracksToPlaylist(
+                                        _data.source,
+                                        p.id,
+                                        p.name,
+                                        tracks,
+                                      );
+                                      if (!mounted) return;
+                                      setState(() {
+                                        _selecting = false;
+                                        _selectedIds.clear();
+                                      });
+                                    },
+                                  ),
+                              ],
+                            ],
+                          ),
+                          above: true,
+                        );
+                      },
+              ),
+            ),
+          if (canRemove)
+            btn(
+              es.batchRemoveFromPlaylist,
+              selected.isEmpty
+                  ? null
+                  : () async {
+                      final ok = await app.removeTracksFromPlaylist(
+                        _data.source,
+                        _data.editable,
+                        tracks,
+                      );
+                      if (!ok || !mounted) return;
+                      setState(() {
+                        for (final e in selected) {
+                          _removedIds.add(e.id);
+                        }
+                        _entriesRevision++;
+                        _selecting = false;
+                        _selectedIds.clear();
+                      });
+                    },
+              danger: true,
+            ),
+          btn(es.batchDone, _toggleSelectMode),
+        ],
+      ),
     );
   }
 
@@ -438,10 +673,13 @@ class _PlaylistPageState extends State<PlaylistPage> {
           i: i,
           track: row.track,
           added: row.added,
-          onPlay: () => _play(row.track),
+          onPlay: () => _play(rows, entry: row),
           playlist: _data.editable,
+          selecting: _selecting,
+          selected: _selectedIds.contains(row.id),
+          onToggleSelect: () => _toggleSelected(row.id),
           onRemoved: () => setState(() {
-            _removed.add(row.track.key);
+            _removedIds.add(row.id);
             _entriesRevision++;
           }),
           reorderHandle: reorderable
@@ -515,8 +753,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
             dy: 20,
             child: _Panel(
               data: _data,
-              onPlay: () => _play(null, shuffled: false),
-              onShuffle: () => _play(null, shuffled: true),
+              onPlay: () => _play(rows, shuffled: false),
+              onShuffle: () => _play(rows, shuffled: true),
               onRename: canRename ? _rename : null,
               onDelete: canDelete
                   ? () => deletePlaylistFlow(
@@ -585,6 +823,34 @@ class _PlaylistPageState extends State<PlaylistPage> {
                       selected: _sort,
                       onChanged: _chooseSort,
                     ),
+                    const SizedBox(width: 12),
+                    Tap(
+                      onTap: _toggleSelectMode,
+                      builder: (_, h, _) {
+                        final es = ExtStrings.of(currentLocale.languageCode);
+                        return Container(
+                          height: 32,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: squircle(
+                            16,
+                            color: _selecting
+                                ? accent
+                                : h
+                                ? P.hover
+                                : P.surface,
+                          ),
+                          child: Center(
+                            widthFactor: 1,
+                            child: tx(
+                              _selecting ? es.batchDone : es.batchSelect,
+                              12,
+                              w: w700,
+                              c: _selecting ? white : P.ink,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -638,6 +904,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
                   ),
                 ),
               ),
+              if (_selecting) _batchBar(context, rows),
             ],
           ),
         ),
@@ -886,12 +1153,12 @@ class _PlaylistPageState extends State<PlaylistPage> {
                     const SizedBox(height: 18),
                     Row(
                       children: [
-                        PlayPill(onTap: () => _play(null, shuffled: false)),
+                        PlayPill(onTap: () => _play(rows, shuffled: false)),
                         const SizedBox(width: 10),
                         RoundBtn(
                           icon: 'shuffle',
                           tip: l.actionShuffle,
-                          onTap: (_) => _play(null, shuffled: true),
+                          onTap: (_) => _play(rows, shuffled: true),
                         ),
                         if (d.onToggleSave != null) ...[
                           const SizedBox(width: 10),
@@ -915,7 +1182,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
                               title: d.name,
                               meta: meta,
                               cover: d.cover,
-                              onPlay: () async => _play(null, shuffled: false),
+                              onPlay: () async => _play(rows, shuffled: false),
                               saved: d.saved,
                               onToggleSave: d.onToggleSave,
                               onRename:
@@ -993,6 +1260,13 @@ class _PlaylistPageState extends State<PlaylistPage> {
         // background of its own, so the page wash shows through.
         Positioned.fill(child: IgnorePointer(child: _phoneMorph(d, width))),
         Positioned(top: 8, left: 16, child: BackBtn(onTap: app.back)),
+        if (_selecting)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: MediaQuery.paddingOf(context).bottom + 140,
+            child: _batchBar(context, rows),
+          ),
       ],
     );
   }
@@ -1185,11 +1459,46 @@ class _PlaylistPageState extends State<PlaylistPage> {
         const SizedBox(height: 14),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: TextTabs(
-            labels: _sortLabels(l),
-            selected: _sort,
-            onChanged: _chooseSort,
-            gap: 24,
+          child: Row(
+            children: [
+              TextTabs(
+                labels: _sortLabels(l),
+                selected: _sort,
+                onChanged: _chooseSort,
+                gap: 24,
+              ),
+              const SizedBox(width: 20),
+              Tap(
+                onTap: _toggleSelectMode,
+                builder: (_, h, _) {
+                  final es = ExtStrings.of(currentLocale.languageCode);
+                  return Container(
+                    constraints: const BoxConstraints(
+                      minHeight: 36,
+                      minWidth: 44,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: squircle(
+                      16,
+                      color: _selecting
+                          ? accent
+                          : h
+                          ? P.hover
+                          : P.surface,
+                    ),
+                    child: Center(
+                      widthFactor: 1,
+                      child: tx(
+                        _selecting ? es.batchDone : es.batchSelect,
+                        12,
+                        w: w700,
+                        c: _selecting ? white : P.ink,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         ),
       ],
@@ -1231,13 +1540,30 @@ class _PhoneToolsHeader extends SliverPersistentHeaderDelegate {
   ) {
     return Stack(
       children: [
-        // White strip behind the tools: hides the rows that scroll under it
+        // Theme-aware backdrop so scrolling rows dissolve cleanly instead of bleeding through
         Positioned(
           left: 0,
           right: 0,
           top: 0,
           bottom: 0,
-          child: const ColoredBox(color: Color(0x00FFFFFF)),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  P.ground.withValues(alpha: 0.96),
+                  P.ground.withValues(alpha: 0.96),
+                  P.ground.withValues(alpha: 0.0),
+                ],
+                stops: [
+                  0.0,
+                  ((tools - _stripFade) / math.max(1.0, tools)).clamp(0.0, 1.0),
+                  1.0,
+                ],
+              ),
+            ),
+          ),
         ),
         Positioned(
           left: 0,
@@ -1535,6 +1861,9 @@ class _PlRowView extends StatelessWidget {
     this.playlist = '',
     this.onRemoved,
     this.reorderHandle,
+    this.selecting = false,
+    this.selected = false,
+    this.onToggleSelect,
   });
   final int i;
   final Track track;
@@ -1543,6 +1872,9 @@ class _PlRowView extends StatelessWidget {
   final String playlist;
   final VoidCallback? onRemoved;
   final Widget? reorderHandle;
+  final bool selecting;
+  final bool selected;
+  final VoidCallback? onToggleSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -1555,30 +1887,60 @@ class _PlRowView extends StatelessWidget {
     // Phones have no album or "date added" columns: index, cover, title, time
     if (mobileLayout) {
       return Tap(
-        onTap: off ? null : play,
-        onMenu: (p) => showMenu(
-          context,
-          p,
-          trackMenu(context, track, playlist: playlist, onRemoved: onRemoved),
-        ),
+        onTap: selecting ? onToggleSelect : (off ? null : play),
+        onMenu: selecting
+            ? null
+            : (p) => showMenu(
+                context,
+                p,
+                trackMenu(
+                  context,
+                  track,
+                  playlist: playlist,
+                  onRemoved: onRemoved,
+                ),
+              ),
         builder: (_, h, _) => AnimatedContainer(
           duration: fast,
           height: 64,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: squircle(
             12,
-            color: current ? P.surface : P.surface.withValues(alpha: 0),
+            color: selected
+                ? accent.withValues(alpha: 0.14)
+                : current
+                ? P.surface
+                : P.surface.withValues(alpha: 0),
           ),
           child: Row(
             children: [
-              RowIndex(
-                n: i + 1,
-                hover: h && !off,
-                current: current,
-                playing: app.playing,
-                onTap: off ? null : play,
-                width: 28,
-              ),
+              if (selecting)
+                SizedBox(
+                  width: 28,
+                  child: Center(
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: squircle(
+                        6,
+                        color: selected ? accent : P.raised,
+                        side: BorderSide(color: selected ? accent : P.line),
+                      ),
+                      child: selected
+                          ? Ico('check', size: 12, color: white)
+                          : null,
+                    ),
+                  ),
+                )
+              else
+                RowIndex(
+                  n: i + 1,
+                  hover: h && !off,
+                  current: current,
+                  playing: app.playing,
+                  onTap: off ? null : play,
+                  width: 28,
+                ),
               Cover(r.cover, w: 44, h: 44, r: 8),
               const SizedBox(width: 12),
               Expanded(
@@ -1609,30 +1971,60 @@ class _PlRowView extends StatelessWidget {
     }
     return Tap(
       // Phones have no double tap: one tap plays
-      onTap: mobileLayout && !off ? play : null,
-      onDoubleTap: off || mobileLayout ? null : play,
-      onMenu: (p) => showMenu(
-        context,
-        p,
-        trackMenu(context, track, playlist: playlist, onRemoved: onRemoved),
-      ),
+      onTap: selecting ? onToggleSelect : (mobileLayout && !off ? play : null),
+      onDoubleTap: selecting || off || mobileLayout ? null : play,
+      onMenu: selecting
+          ? null
+          : (p) => showMenu(
+              context,
+              p,
+              trackMenu(
+                context,
+                track,
+                playlist: playlist,
+                onRemoved: onRemoved,
+              ),
+            ),
       builder: (_, h, _) => AnimatedContainer(
         duration: fast,
         height: activeTheme.compactTrackList ? 44 : 52,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         decoration: squircle(
           12,
-          color: current || h ? P.surface : P.surface.withValues(alpha: 0),
+          color: selected
+              ? accent.withValues(alpha: 0.14)
+              : current || h
+              ? P.surface
+              : P.surface.withValues(alpha: 0),
         ),
         child: Row(
           children: [
-            RowIndex(
-              n: i + 1,
-              hover: h && !off,
-              current: current,
-              playing: app.playing,
-              onTap: off ? null : play,
-            ),
+            if (selecting)
+              SizedBox(
+                width: 32,
+                child: Center(
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    decoration: squircle(
+                      5,
+                      color: selected ? accent : P.raised,
+                      side: BorderSide(color: selected ? accent : P.line),
+                    ),
+                    child: selected
+                        ? Ico('check', size: 12, color: white)
+                        : null,
+                  ),
+                ),
+              )
+            else
+              RowIndex(
+                n: i + 1,
+                hover: h && !off,
+                current: current,
+                playing: app.playing,
+                onTap: off ? null : play,
+              ),
             Cover(r.cover, w: 40, h: 40, r: 6),
             const SizedBox(width: 12),
             SizedBox(

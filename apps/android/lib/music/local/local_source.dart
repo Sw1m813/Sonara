@@ -78,11 +78,90 @@ class LocalEntry {
 }
 
 class LocalSource extends Source {
-  /// [folders]: folders to scan; [cacheDir]: where covers extracted from tags are stored.
-  LocalSource({required this.folders, required this.cacheDir});
+  /// [folders]: folders to scan; [cacheDir]: where covers extracted from tags are stored;
+  /// [playlistsPath]: persistent JSON file for local custom playlists (defaults under [cacheDir] in tests).
+  LocalSource({
+    required this.folders,
+    required this.cacheDir,
+    this.playlistsPath,
+  });
 
   final List<String> folders;
   final String cacheDir;
+  final String? playlistsPath;
+
+  String get _playlistsFile =>
+      playlistsPath ?? p.join(cacheDir, 'local_playlists.json');
+
+  List<_LocalPlaylistRecord>? _localPlaylists;
+
+  List<_LocalPlaylistRecord> _ensurePlaylists() {
+    if (_localPlaylists != null) return _localPlaylists!;
+    final f = File(_playlistsFile);
+    try {
+      if (f.existsSync()) {
+        final decoded = jsonDecode(f.readAsStringSync());
+        if (decoded is List) {
+          _localPlaylists = [
+            for (final item in decoded)
+              if (item is Map<String, Object?>)
+                _LocalPlaylistRecord.fromJson(item)
+              else if (item is Map)
+                _LocalPlaylistRecord.fromJson(item.cast<String, Object?>()),
+          ];
+          return _localPlaylists!;
+        }
+      }
+    } catch (_) {
+      // Corrupt or unreadable file: start with empty list without crashing.
+    }
+    _localPlaylists = [];
+    return _localPlaylists!;
+  }
+
+  void _savePlaylists(List<_LocalPlaylistRecord> list) {
+    _localPlaylists = list;
+    final f = File(_playlistsFile);
+    f.parent.createSync(recursive: true);
+    final tmp = File('${f.path}.tmp');
+    tmp.writeAsStringSync(jsonEncode([for (final x in list) x.toJson()]));
+    tmp.renameSync(f.path);
+  }
+
+  Playlist _toPlaylistModel(
+    _LocalPlaylistRecord rec, {
+    bool includeTracks = false,
+  }) {
+    final resolved = <Track>[];
+    String cover = '';
+    for (final path in rec.trackPaths) {
+      final entry = _byPath[path];
+      if (entry != null) {
+        final t = track(entry);
+        if (cover.isEmpty && t.album.imageUrl.isNotEmpty) {
+          cover = t.album.imageUrl;
+        }
+        if (includeTracks) resolved.add(t);
+      } else if (includeTracks) {
+        resolved.add(
+          Track(
+            id: path,
+            name: p.basenameWithoutExtension(path),
+            unavailable: true,
+          ),
+        );
+      }
+    }
+    return Playlist(
+      id: rec.id,
+      name: rec.name,
+      imageUrl: cover,
+      trackCount: rec.trackPaths.length,
+      mine: true,
+      fixed: false,
+      tracks: includeTracks ? resolved : const [],
+    );
+  }
 
   @override
   SourceInfo get info => SourceInfo(id: 'local', name: L.sourceLocal);
@@ -96,6 +175,14 @@ class LocalSource extends Source {
     Op.artist,
     Op.lyrics,
     Op.stream,
+    Op.playlists,
+    Op.playlist,
+    Op.createPlaylist,
+    Op.renamePlaylist,
+    Op.deletePlaylist,
+    Op.addToPlaylist,
+    Op.removeFromPlaylist,
+    Op.movePlaylistTrack,
   };
 
   @override
@@ -399,6 +486,11 @@ class LocalSource extends Source {
       SearchKind.tracks => SearchResult(tracks: _entries.map(track).toList()),
       SearchKind.albums => SearchResult(albums: _albums(_entries)),
       SearchKind.artists => SearchResult(artists: _artists()),
+      SearchKind.playlists => SearchResult(
+        playlists: [
+          for (final rec in _ensurePlaylists()) _toPlaylistModel(rec),
+        ],
+      ),
       _ => const SearchResult(),
     };
   }
@@ -444,6 +536,118 @@ class LocalSource extends Source {
       quality: 'lossless',
       size: File(id).lengthSync(),
     );
+  }
+
+  @override
+  Future<List<Playlist>> playlists() async => [
+    for (final rec in _ensurePlaylists()) _toPlaylistModel(rec),
+  ];
+
+  @override
+  Future<Playlist> playlist(String id) async {
+    final rec = _ensurePlaylists().where((x) => x.id == id).firstOrNull;
+    if (rec == null) {
+      throw SourceError(SourceErrorKind.failed, 'Playlist not found');
+    }
+    return _toPlaylistModel(rec, includeTracks: true);
+  }
+
+  @override
+  Future<Playlist> createPlaylist(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) {
+      throw SourceError(SourceErrorKind.failed, 'Playlist name is empty');
+    }
+    final list = List.of(_ensurePlaylists());
+    final now = DateTime.now().toUtc().toIso8601String();
+    final id = 'lpl_${DateTime.now().microsecondsSinceEpoch}_${list.length}';
+    final rec = _LocalPlaylistRecord(
+      id: id,
+      name: clean,
+      createdAt: now,
+      updatedAt: now,
+      trackPaths: const [],
+    );
+    list.insert(0, rec);
+    _savePlaylists(list);
+    return _toPlaylistModel(rec);
+  }
+
+  @override
+  Future<void> renamePlaylist(String id, String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    final list = List.of(_ensurePlaylists());
+    final idx = list.indexWhere((x) => x.id == id);
+    if (idx < 0) {
+      throw SourceError(SourceErrorKind.failed, 'Playlist not found');
+    }
+    list[idx] = list[idx].copyWith(
+      name: clean,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    _savePlaylists(list);
+  }
+
+  @override
+  Future<void> deletePlaylist(String id) async {
+    final list = List.of(_ensurePlaylists());
+    list.removeWhere((x) => x.id == id);
+    _savePlaylists(list);
+  }
+
+  @override
+  Future<void> addToPlaylist(String id, List<String> trackIds) async {
+    final list = List.of(_ensurePlaylists());
+    final idx = list.indexWhere((x) => x.id == id);
+    if (idx < 0) {
+      throw SourceError(SourceErrorKind.failed, 'Playlist not found');
+    }
+    final paths = [...list[idx].trackPaths, ...trackIds];
+    list[idx] = list[idx].copyWith(
+      trackPaths: paths,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    _savePlaylists(list);
+  }
+
+  @override
+  Future<void> removeFromPlaylist(String id, List<String> trackIds) async {
+    final list = List.of(_ensurePlaylists());
+    final idx = list.indexWhere((x) => x.id == id);
+    if (idx < 0) {
+      throw SourceError(SourceErrorKind.failed, 'Playlist not found');
+    }
+    final paths = List.of(list[idx].trackPaths);
+    for (final target in trackIds) {
+      final pos = paths.indexOf(target);
+      if (pos >= 0) paths.removeAt(pos);
+    }
+    list[idx] = list[idx].copyWith(
+      trackPaths: paths,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    _savePlaylists(list);
+  }
+
+  @override
+  Future<void> movePlaylistTrack(String id, int from, int to) async {
+    final list = List.of(_ensurePlaylists());
+    final idx = list.indexWhere((x) => x.id == id);
+    if (idx < 0) {
+      throw SourceError(SourceErrorKind.failed, 'Playlist not found');
+    }
+    final paths = List.of(list[idx].trackPaths);
+    if (from < 0 || from >= paths.length || to < 0 || to >= paths.length) {
+      return;
+    }
+    final moved = paths.removeAt(from);
+    paths.insert(to, moved);
+    list[idx] = list[idx].copyWith(
+      trackPaths: paths,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    _savePlaylists(list);
   }
 
   /// Looks for a .lrc with the same name (and a .trans.lrc translation) first, then lyrics embedded in the tags.
@@ -527,6 +731,53 @@ class LocalSource extends Source {
       return null; // non-UTF-8 LRC (e.g. GBK) isn't supported yet
     }
   }
+}
+
+class _LocalPlaylistRecord {
+  const _LocalPlaylistRecord({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.trackPaths,
+  });
+
+  final String id;
+  final String name;
+  final String createdAt;
+  final String updatedAt;
+  final List<String> trackPaths;
+
+  _LocalPlaylistRecord copyWith({
+    String? name,
+    String? updatedAt,
+    List<String>? trackPaths,
+  }) => _LocalPlaylistRecord(
+    id: id,
+    name: name ?? this.name,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    trackPaths: trackPaths ?? this.trackPaths,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'createdAt': createdAt,
+    'updatedAt': updatedAt,
+    'trackPaths': trackPaths,
+  };
+
+  static _LocalPlaylistRecord fromJson(Map<String, Object?> json) =>
+      _LocalPlaylistRecord(
+        id: '${json['id'] ?? ''}',
+        name: '${json['name'] ?? ''}',
+        createdAt: '${json['createdAt'] ?? ''}',
+        updatedAt: '${json['updatedAt'] ?? ''}',
+        trackPaths: [
+          for (final x in (json['trackPaths'] as List?) ?? const []) '$x',
+        ],
+      );
 }
 
 // ───────────── Scanning (runs in background isolates) ─────────────
@@ -651,7 +902,14 @@ void _folderWorker(
     for (final path in paths) {
       final row = byPath[path];
       final (entry, parsed) = row == null
-          ? _entry(File(path), path, cacheDir, folderCovers, tagCovers, cached[path])
+          ? _entry(
+              File(path),
+              path,
+              cacheDir,
+              folderCovers,
+              tagCovers,
+              cached[path],
+            )
           : _entryFromRow(
               row,
               path,

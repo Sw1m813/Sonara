@@ -10,6 +10,7 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../cover_color.dart';
 import '../data.dart';
+import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
 import '../extensions/explicit_badge.dart';
 import '../extensions/ext_settings_widgets.dart';
@@ -22,6 +23,7 @@ import '../theme.dart';
 import '../ui.dart';
 import '../ui/modal_depth.dart';
 import 'comments.dart';
+import 'common.dart' show askName;
 import 'links.dart';
 import 'lyrics_geometry.dart';
 
@@ -1866,6 +1868,24 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
   /// Page on screen; 0 is the cover, the others follow the list in [build].
   int _page = 0;
 
+  /// Vertical offset while pulling down on the top drag handle / header.
+  double _dragOffset = 0;
+
+  void _onHeaderDragUpdate(DragUpdateDetails d) {
+    final next = (_dragOffset + d.delta.dy).clamp(0.0, 260.0);
+    if (next != _dragOffset) setState(() => _dragOffset = next);
+  }
+
+  void _onHeaderDragEnd(DragEndDetails d, AppState app) {
+    final vy = d.primaryVelocity ?? 0;
+    if (_dragOffset > 72 || vy > 350) {
+      setState(() => _dragOffset = 0);
+      app.closeNowPlaying();
+    } else if (_dragOffset != 0) {
+      setState(() => _dragOffset = 0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
@@ -1934,21 +1954,51 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
                       child: _PhoneImmersiveBackdrop(coverId: coverId),
                     ),
                   SafeArea(
-                    child: Column(
-                      children: [
-                        _PhoneHeader(page: page, count: pages.length),
-                        Expanded(
-                          child: PageView(
-                            // The page count changes when lyrics arrive (or the next song
-                            // has none), so rebuild the view instead of keeping a
-                            // controller that may point past the end.
-                            key: ValueKey('np-pages-${pages.length}'),
-                            onPageChanged: (i) => setState(() => _page = i),
-                            children: pages,
+                    child: AnimatedContainer(
+                      duration: _dragOffset > 0
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      transform: Matrix4.translationValues(0, _dragOffset, 0),
+                      child: Column(
+                        children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onVerticalDragUpdate: _onHeaderDragUpdate,
+                            onVerticalDragEnd: (d) => _onHeaderDragEnd(d, app),
+                            onVerticalDragCancel: () {
+                              if (_dragOffset != 0) {
+                                setState(() => _dragOffset = 0);
+                              }
+                            },
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Container(
+                                    width: 38,
+                                    height: 4,
+                                    decoration: squircle(2, color: wa(0.35)),
+                                  ),
+                                ),
+                                _PhoneHeader(page: page, count: pages.length),
+                              ],
+                            ),
                           ),
-                        ),
-                        const _PhoneControls(),
-                      ],
+                          Expanded(
+                            child: PageView(
+                              // The page count changes when lyrics arrive (or the next song
+                              // has none), so rebuild the view instead of keeping a
+                              // controller that may point past the end.
+                              key: ValueKey('np-pages-${pages.length}'),
+                              onPageChanged: (i) => setState(() => _page = i),
+                              children: pages,
+                            ),
+                          ),
+                          const _PhoneControls(),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -2062,7 +2112,23 @@ class _PhoneHeader extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      tx(dispTitle, 16, w: w800, f: F.wide, c: white),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: tx(
+                              dispTitle,
+                              16,
+                              w: w800,
+                              f: F.wide,
+                              c: white,
+                            ),
+                          ),
+                          if (!isRemote && (t.ref?.explicit ?? false)) ...[
+                            const SizedBox(width: 6),
+                            const ExplicitBadge(onDark: true),
+                          ],
+                        ],
+                      ),
                       const SizedBox(height: 3),
                       tx(dispArtist, 12, w: w600, c: wa(0.7)),
                     ],
@@ -2194,18 +2260,56 @@ class _PhoneBigInfo extends StatelessWidget {
             const SizedBox(height: 26),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: tx(
-                title,
-                22,
-                w: w900,
-                f: F.wide,
-                c: white,
-                lines: 2,
-                align: TextAlign.center,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: tx(
+                      title,
+                      22,
+                      w: w900,
+                      f: F.wide,
+                      c: white,
+                      lines: 2,
+                      align: TextAlign.center,
+                    ),
+                  ),
+                  if (!isRemote && (t.ref?.explicit ?? false)) ...[
+                    const SizedBox(width: 8),
+                    const ExplicitBadge(onDark: true),
+                  ],
+                ],
               ),
             ),
             const SizedBox(height: 8),
             tx(artist, 13, w: w600, c: wa(0.7)),
+            if (!isRemote) ...[
+              const SizedBox(height: 6),
+              Tap(
+                key: const ValueKey('np-phone-signal-path'),
+                onTap: () => showSignalPathDialog(context, app),
+                builder: (_, h, _) => Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: squircle(12, color: h ? wa(0.22) : wa(0.12)),
+                      child: tx(
+                        ExtStrings.of(context.l10n.localeName).signalPathLabel,
+                        11,
+                        w: w700,
+                        c: wa(0.9),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         );
       },
@@ -2251,11 +2355,20 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final app = context.app;
-    if (identical(app, _app)) return;
-    _app?.pos.removeListener(_onPosition);
-    _app = app;
-    app.pos.addListener(_onPosition);
-    _from = _to = app.lyricIndex.toDouble();
+    if (!identical(app, _app)) {
+      _app?.pos.removeListener(_onPosition);
+      _app = app;
+      app.pos.addListener(_onPosition);
+      _index = app.lyricIndex;
+      _lines = app.lyricLines;
+      _from = _to = _index!.toDouble();
+    } else if (app.lyricIndex != _index || !identical(app.lyricLines, _lines)) {
+      // Sync immediately when offset or lyrics change while playback is paused.
+      _index = app.lyricIndex;
+      _lines = app.lyricLines;
+      _from = _to = _index!.toDouble();
+      _move.value = 1;
+    }
   }
 
   void _onPosition() {
@@ -2793,15 +2906,44 @@ void showQueueSheet(BuildContext context) {
   Overlay.of(context, rootOverlay: true).insert(_queueEntry!);
 }
 
-class _QueueSheet extends StatelessWidget {
+class _QueueSheet extends StatefulWidget {
   const _QueueSheet({required this.onClose});
   final VoidCallback onClose;
+
+  @override
+  State<_QueueSheet> createState() => _QueueSheetState();
+}
+
+class _QueueSheetState extends State<_QueueSheet> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _locateCurrent(int activeIdx, int count) {
+    if (!_scroll.hasClients || count == 0) return;
+    final rowH = activeTheme.compactTrackList ? 48.0 : 56.0;
+    final target = (activeIdx * rowH - rowH * 1.5).clamp(
+      0.0,
+      _scroll.position.maxScrollExtent,
+    );
+    _scroll.animateTo(
+      target,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final l = context.l10n;
+    final es = ExtStrings.of(context.l10n.localeName);
     final bottom = MediaQuery.paddingOf(context).bottom;
+    final onClose = widget.onClose;
     return Stack(
       children: [
         Positioned.fill(
@@ -2825,7 +2967,7 @@ class _QueueSheet extends StatelessWidget {
             ),
             child: Container(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+                maxHeight: MediaQuery.sizeOf(context).height * 0.68,
               ),
               decoration: BoxDecoration(
                 color: P.floating,
@@ -2858,8 +3000,7 @@ class _QueueSheet extends StatelessWidget {
                       : l.miniQueue;
                   final emptyMsg = isRemote
                       ? (c.remoteTrack != null
-                            ? ExtStrings.of(context.l10n.localeName)
-                                  .connectSyncingQueue
+                            ? es.connectSyncingQueue
                             : l.npQueueEmpty)
                       : l.npQueueEmpty;
                   return Column(
@@ -2872,12 +3013,50 @@ class _QueueSheet extends StatelessWidget {
                         decoration: squircle(2, color: P.line),
                       ),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 10, 8, 4),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
                         child: Row(
                           children: [
                             Expanded(
-                              child: tx(title, 16, w: w800, c: P.ink),
+                              child: tx(title, 16, w: w800, c: P.ink, lines: 1),
                             ),
+                            if (!isRemote && items.isNotEmpty) ...[
+                              _PhoneIcon(
+                                'play',
+                                es.queueLocateCurrent,
+                                () => _locateCurrent(activeIdx, items.length),
+                                size: 18,
+                                color: P.muted,
+                              ),
+                              _PhoneIcon(
+                                'plus',
+                                es.saveQueueAsPlaylist,
+                                () async {
+                                  final name = await askName(
+                                    context,
+                                    title: es.saveQueueAsPlaylistTitle,
+                                    placeholder: es.newPlaylistPlaceholder,
+                                    action: es.saveQueueAsPlaylist,
+                                    icon: 'plus',
+                                  );
+                                  if (name != null && name.trim().isNotEmpty) {
+                                    await app.saveQueueAsPlaylist(name);
+                                  }
+                                },
+                                size: 19,
+                                color: P.muted,
+                              ),
+                              _PhoneIcon(
+                                'trash',
+                                es.queueClear,
+                                () {
+                                  app.clearQueue();
+                                  showToast(es.queueCleared);
+                                  onClose();
+                                },
+                                size: 18,
+                                color: P.muted,
+                              ),
+                            ],
                             _PhoneIcon(
                               'close',
                               l.actionClose,
@@ -2893,9 +3072,10 @@ class _QueueSheet extends StatelessWidget {
                           padding: EdgeInsets.fromLTRB(20, 12, 20, 24 + bottom),
                           child: tx(emptyMsg, 14, w: w600, c: P.faint),
                         )
-                      else
+                      else if (isRemote)
                         Flexible(
                           child: ListView.builder(
+                            controller: _scroll,
                             shrinkWrap: true,
                             padding: EdgeInsets.only(
                               top: 4,
@@ -2907,13 +3087,44 @@ class _QueueSheet extends StatelessWidget {
                               current: i == activeIdx,
                               onTap: () {
                                 onClose();
-                                if (isRemote) {
-                                  c.remotePlayQueueAt(i);
-                                } else {
-                                  app.playQueueAt(i);
-                                }
+                                c.remotePlayQueueAt(i);
                               },
                             ),
+                          ),
+                        )
+                      else
+                        Flexible(
+                          child: CustomScrollView(
+                            controller: _scroll,
+                            shrinkWrap: true,
+                            slivers: [
+                              SliverPadding(
+                                padding: EdgeInsets.only(
+                                  top: 4,
+                                  bottom: 8 + bottom,
+                                ),
+                                sliver: SliverReorderableList(
+                                  itemCount: items.length,
+                                  itemBuilder: (context, i) => _QueueRow(
+                                    key: ValueKey(
+                                      'q-${identityHashCode(items[i])}',
+                                    ),
+                                    index: i,
+                                    track: items[i],
+                                    current: i == activeIdx,
+                                    reorderable: true,
+                                    onRemove: () => app.removeQueueAt(i),
+                                    onTap: () {
+                                      onClose();
+                                      app.playQueueAt(i);
+                                    },
+                                  ),
+                                  onReorderItem: (oldIdx, newIdx) {
+                                    app.moveQueueItem(oldIdx, newIdx);
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                     ],
@@ -2930,28 +3141,47 @@ class _QueueSheet extends StatelessWidget {
 
 class _QueueRow extends StatelessWidget {
   const _QueueRow({
+    super.key,
     required this.track,
     required this.current,
     required this.onTap,
+    this.index = 0,
+    this.reorderable = false,
+    this.onRemove,
   });
   final Track track;
   final bool current;
   final VoidCallback onTap;
+  final int index;
+  final bool reorderable;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
+    final es = ExtStrings.of(context.l10n.localeName);
     return Tap(
       onTap: onTap,
       builder: (_, hover, _) => Container(
         height: activeTheme.compactTrackList ? 48 : 56,
         margin: const EdgeInsets.symmetric(horizontal: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.only(left: 10, right: 2),
         decoration: squircle(
           activeTheme.isDefault ? 12 : activeTheme.radiusMd.clamp(6.0, 18.0),
           color: hover ? P.raised : null,
         ),
         child: Row(
           children: [
+            if (reorderable)
+              ReorderableDragStartListener(
+                index: index,
+                child: SizedBox(
+                  width: 32,
+                  height: 44,
+                  child: Center(
+                    child: tx('≡', 16, w: w700, c: P.faint),
+                  ),
+                ),
+              ),
             Cover(track.cover, w: 40, h: 40, r: 8),
             const SizedBox(width: 12),
             Expanded(
@@ -2971,6 +3201,23 @@ class _QueueRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (onRemove != null)
+              Tap(
+                key: ValueKey('q-remove-$index'),
+                tip: es.removeFromQueue,
+                onTap: onRemove,
+                builder: (_, h, p) => SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: PressScale(
+                      pressed: p,
+                      down: 0.86,
+                      child: Ico('close', size: 16, color: h ? P.ink : P.faint),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

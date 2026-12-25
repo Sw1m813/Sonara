@@ -29,12 +29,28 @@ class _ProSwitch extends StatelessWidget {
         width: 44,
         height: 24,
         padding: const EdgeInsets.all(2),
-        decoration: squircle(12, color: value ? accent : P.raised),
+        decoration: squircle(
+          12,
+          color: value ? accent : P.raised,
+          side: value || P.dark ? null : BorderSide(color: P.line),
+        ),
         alignment: value ? Alignment.centerRight : Alignment.centerLeft,
         child: Container(
           width: 20,
           height: 20,
-          decoration: squircle(10, color: white),
+          decoration: squircle(
+            10,
+            color: white,
+            shadows: P.dark
+                ? null
+                : [
+                    BoxShadow(
+                      color: const Color(0x28000000),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+          ),
         ),
       ),
     );

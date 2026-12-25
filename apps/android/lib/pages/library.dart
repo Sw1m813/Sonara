@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../cover_color.dart';
 import '../data.dart';
@@ -13,6 +14,7 @@ import '../extensions/ext_settings_widgets.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../music/models.dart' as m;
+import '../music/source.dart' show Op;
 import '../sort_order.dart';
 import '../state.dart';
 import '../theme.dart';
@@ -2555,10 +2557,51 @@ class _PlaylistTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     final l = context.l10n;
-    return TextTabs(
-      labels: [l.actionAll, l.libraryCreatedByMe, l.libraryCollected],
-      selected: _playlistTab,
-      onChanged: (i) => app.update(() => _playlistTab = i),
+    final es = ExtStrings.of(currentLocale.languageCode);
+    final src = app.sources[app.sourceId];
+    final canCreate = src?.can(Op.createPlaylist) ?? false;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: TextTabs(
+            labels: [l.actionAll, l.libraryCreatedByMe, l.libraryCollected],
+            selected: _playlistTab,
+            onChanged: (i) => app.update(() => _playlistTab = i),
+          ),
+        ),
+        if (canCreate) ...[
+          const SizedBox(width: 8),
+          Tap(
+            tip: es.newPlaylist,
+            onTap: () async {
+              final name = await askName(
+                context,
+                title: es.newPlaylistTitle,
+                placeholder: es.newPlaylistPlaceholder,
+                action: es.newPlaylist,
+                icon: 'plus',
+              );
+              if (name != null && name.trim().isNotEmpty) {
+                await app.createEmptyPlaylist(app.sourceId, name);
+              }
+            },
+            builder: (_, h, _) => Container(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 36),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: squircle(16, color: h ? P.hover : P.surface),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Ico('plus', size: 14, color: P.ink),
+                  const SizedBox(width: 4),
+                  tx(es.newPlaylist, 12, w: w700, c: P.ink),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

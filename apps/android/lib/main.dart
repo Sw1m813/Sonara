@@ -19,6 +19,9 @@ import 'music/player.dart';
 import 'media_session.dart';
 import 'net/proxy.dart';
 import 'pages/now_playing.dart' show closeQueueSheet;
+import 'ui/dialog.dart' show closeDialogCard;
+import 'ui/menu.dart' show closeOpenMenu;
+import 'ui/modal_depth.dart' show BackDismissRegistry;
 import 'shell.dart';
 import 'shortcuts.dart';
 import 'state.dart';
@@ -265,6 +268,9 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
   /// Playing, then walk the stack. Returns false when already at the root, which
   /// lets Android send the task to the background instead of finishing it.
   Future<bool> handleBack() async {
+    if (closeOpenMenu()) return true;
+    if (closeDialogCard()) return true;
+    if (BackDismissRegistry.dismissTop()) return true;
     if (closeQueueSheet()) return true;
     if (state.npOpen) {
       state.closeNowPlaying();

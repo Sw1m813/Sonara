@@ -1,6 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'data.dart';
+import 'extensions/audio_pro_ui.dart' show showSignalPathDialog;
+import 'extensions/lyrics_manage_panel.dart' show showLyricsManagePanel;
 import 'l10n/l10n.dart';
 import 'music/models.dart' as m;
 import 'music/source.dart' show Op;
@@ -537,11 +541,148 @@ String formatSleepLeft(Duration d) {
 }
 
 /// The "more" menu at the bottom right of Now Playing. Other playback options go here too.
-MenuSpec npMoreMenu(BuildContext context) => MenuSpec(
-  groups: [
-    [sleepMenuItem(context)],
-  ],
-);
+MenuSpec npMoreMenu(BuildContext context) {
+  final app = context.appRead;
+  final l = context.l10n;
+  final es = ExtStrings.of(currentLocale.languageCode);
+  final t = app.hasQueue ? app.track : null;
+  final r = t?.ref;
+  final src = r == null ? null : app.sources[r.source];
+  final isRemote = app.connect.shouldShowRemotePlayer;
+  final canAddToPlaylist =
+      !isRemote && r != null && src != null && src.can(Op.addToPlaylist);
+  final canCreatePlaylist = src?.can(Op.createPlaylist) ?? false;
+  final offsetMs = app.lyricOffsetMs;
+
+  return MenuSpec(
+    groups: [
+      [
+        MenuItem(
+          '',
+          es.lyricsManagement,
+          subGroups: [
+            [
+              MenuItem(
+                '',
+                es.lyricsAppearance,
+                onTap: () => showLyricsManagePanel(context, app),
+              ),
+              MenuItem(
+                '',
+                es.lyricsReload,
+                enabled: app.hasQueue,
+                onTap: () {
+                  app.reloadLyrics();
+                  showToast(es.lyricsReloaded);
+                },
+              ),
+              MenuItem(
+                '',
+                es.lyricsCopy,
+                onTap: () {
+                  final text = app.formatCurrentLyricsForCopy();
+                  if (text.isEmpty) {
+                    showToast(es.lyricsEmptyCopy);
+                    return;
+                  }
+                  Clipboard.setData(ClipboardData(text: text));
+                  showToast(es.lyricsCopied);
+                },
+              ),
+            ],
+            [
+              MenuItem(
+                '',
+                es.lyricsOffsetMinus('0.5s'),
+                enabled: app.hasQueue,
+                onTap: () => app.adjustLyricOffset(500),
+              ),
+              MenuItem(
+                '',
+                es.lyricsOffsetPlus('0.5s'),
+                enabled: app.hasQueue,
+                onTap: () => app.adjustLyricOffset(-500),
+              ),
+              MenuItem(
+                '',
+                '${es.lyricsOffsetReset} (${es.lyricsOffsetValue(offsetMs)})',
+                enabled: offsetMs != 0,
+                onTap: app.resetLyricOffset,
+              ),
+            ],
+            [
+              MenuItem(
+                '',
+                es.lyricsModeOriginal,
+                checked: app.lyricMode == LyricMode.original,
+                onTap: () => app.setLyricMode(LyricMode.original),
+              ),
+              MenuItem(
+                '',
+                es.lyricsModeBoth,
+                checked: app.lyricMode == LyricMode.both,
+                onTap: () => app.setLyricMode(LyricMode.both),
+              ),
+              MenuItem(
+                '',
+                es.lyricsModeTrans,
+                checked: app.lyricMode == LyricMode.trans,
+                onTap: () => app.setLyricMode(LyricMode.trans),
+              ),
+            ],
+            [
+              MenuItem(
+                '',
+                es.lyricsSourceAuto,
+                checked: app.lyricsSourceId.isEmpty,
+                onTap: () => app.setLyricsSourceId(''),
+              ),
+              for (final p in app.lyricsCapablePlugins)
+                MenuItem(
+                  '',
+                  p.info.name,
+                  checked: app.lyricsSourceId == p.id,
+                  onTap: () => app.setLyricsSourceId(p.id),
+                ),
+            ],
+          ],
+        ),
+      ],
+      [
+        if (canAddToPlaylist && t != null)
+          MenuItem(
+            '',
+            es.addCurrentToPlaylist,
+            subSplit: canCreatePlaylist,
+            subLoad: () async => [
+              if (canCreatePlaylist)
+                MenuItem(
+                  'plus',
+                  l.menuCreatePlaylist,
+                  onTap: () async {
+                    final name = await askName(
+                      context,
+                      title: l.menuCreatePlaylist,
+                      placeholder: l.menuPlaylistNamePlaceholder,
+                      action: l.menuCreateAndAdd,
+                    );
+                    if (name != null) app.createPlaylistWith(t, name);
+                  },
+                ),
+              for (final p in await app.editablePlaylists(r.source))
+                MenuItem('music', p.name, onTap: () => app.addToPlaylist(t, p)),
+            ],
+          ),
+        MenuItem(
+          '',
+          es.signalPathLabel,
+          onTap: () => showSignalPathDialog(context, app),
+        ),
+      ],
+      [sleepMenuItem(context)],
+    ],
+  );
+}
 
 /// Sleep timer (a submenu, no icons): common durations, custom, after this track;
 /// while it's on, the last group turns it off and shows the time left.
