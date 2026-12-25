@@ -44,10 +44,21 @@ class ConnectMdnsDiscovery {
   ConnectMdnsDiscovery({
     required this.localDeviceId,
     this.onPeersChanged,
-  });
+    Future<RawDatagramSocket> Function(int port)? bindSocket,
+  }) : _bindSocket = bindSocket ?? _bindDiscoverySocket;
+
+  static Future<RawDatagramSocket> _bindDiscoverySocket(int port) =>
+      RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        port,
+        reuseAddress: true,
+        reusePort: !Platform.isWindows,
+      );
 
   static final InternetAddress mdnsGroup = InternetAddress('224.0.0.251');
-  static final InternetAddress broadcastAll = InternetAddress('255.255.255.255');
+  static final InternetAddress broadcastAll = InternetAddress(
+    '255.255.255.255',
+  );
   static const int mdnsPort = 5353;
   static const Duration activeBeaconInterval = Duration(seconds: 3);
   static const Duration lowPowerBeaconInterval = Duration(seconds: 25);
@@ -55,6 +66,8 @@ class ConnectMdnsDiscovery {
 
   final String localDeviceId;
   final void Function(List<DiscoveredPeer> peers)? onPeersChanged;
+
+  final Future<RawDatagramSocket> Function(int port) _bindSocket;
 
   RawDatagramSocket? _lanSocket;
   RawDatagramSocket? _mdnsSocket;
@@ -172,23 +185,27 @@ class ConnectMdnsDiscovery {
 
     // 1. Primary LAN discovery socket on dedicated UDP port 37422.
     try {
-      final socket = await RawDatagramSocket.bind(
-        InternetAddress.anyIPv4,
-        ypmConnectDiscoveryPort,
-        reuseAddress: true,
-        reusePort: !Platform.isWindows,
-      );
+      final socket = await _bindSocket(ypmConnectDiscoveryPort);
       socket.broadcastEnabled = true;
       try {
         socket.joinMulticast(mdnsGroup);
       } catch (_) {}
       _lanSocket = socket;
-      socket.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        final dg = socket.receive();
-        if (dg == null) return;
-        _handleIncomingDatagram(dg, replySocket: socket, replyPort: ypmConnectDiscoveryPort);
-      });
+      socket.listen(
+        (event) {
+          if (event != RawSocketEvent.read) return;
+          final dg = socket.receive();
+          if (dg == null) return;
+          _handleIncomingDatagram(
+            dg,
+            replySocket: socket,
+            replyPort: ypmConnectDiscoveryPort,
+          );
+        },
+        onError: (Object error, StackTrace stack) {
+          _handleSocketError('LAN', error, stack);
+        },
+      );
       _running = true;
     } catch (e) {
       _lastError = 'LAN discovery unavailable: $e';
@@ -196,22 +213,22 @@ class ConnectMdnsDiscovery {
 
     // 2. Best-effort secondary mDNS socket on UDP 5353 (silently skipped if busy on Windows).
     try {
-      final socket = await RawDatagramSocket.bind(
-        InternetAddress.anyIPv4,
-        mdnsPort,
-        reuseAddress: true,
-        reusePort: !Platform.isWindows,
-      );
+      final socket = await _bindSocket(mdnsPort);
       try {
         socket.joinMulticast(mdnsGroup);
       } catch (_) {}
       _mdnsSocket = socket;
-      socket.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        final dg = socket.receive();
-        if (dg == null) return;
-        _handleIncomingDatagram(dg, replySocket: socket, replyPort: mdnsPort);
-      });
+      socket.listen(
+        (event) {
+          if (event != RawSocketEvent.read) return;
+          final dg = socket.receive();
+          if (dg == null) return;
+          _handleIncomingDatagram(dg, replySocket: socket, replyPort: mdnsPort);
+        },
+        onError: (Object error, StackTrace stack) {
+          _handleSocketError('mDNS', error, stack);
+        },
+      );
       _running = true;
     } catch (_) {
       // Expected on Windows where dnscache owns UDP 5353.
@@ -220,6 +237,17 @@ class ConnectMdnsDiscovery {
     if (!_running) return;
     sendProbeNow();
     _rescheduleBeaconTimer();
+  }
+
+  void _handleSocketError(String transport, Object error, StackTrace stack) {
+    if (error is! SocketException) {
+      Zone.current.handleUncaughtError(error, stack);
+      return;
+    }
+    // UDP sends can report routing errors asynchronously on the socket stream,
+    // outside the send() try/catch. Keep listening so discovery can recover when
+    // the network returns, and retain the error for connection diagnostics.
+    _lastError = '$transport discovery network error: $error';
   }
 
   /// Switches periodic discovery beacons between active (3s) and low-power (25s)
@@ -249,10 +277,7 @@ class ConnectMdnsDiscovery {
     required RawDatagramSocket replySocket,
     required int replyPort,
   }) {
-    final peer = decodeBeaconPacket(
-      dg.data,
-      fallbackHost: dg.address.address,
-    );
+    final peer = decodeBeaconPacket(dg.data, fallbackHost: dg.address.address);
     if (peer == null || peer.deviceId == localDeviceId) return;
     _peers[peer.deviceId] = peer;
     _prune();
@@ -270,7 +295,8 @@ class ConnectMdnsDiscovery {
 
   Uint8List? _buildCurrentPacket({required bool probe}) {
     final port = _portProvider?.call() ?? 0;
-    final hosts = _hostsProvider?.call() ??
+    final hosts =
+        _hostsProvider?.call() ??
         [if ((_hostProvider?.call() ?? '').isNotEmpty) _hostProvider!()];
     if (port <= 0 || hosts.isEmpty) return null;
     return encodeBeaconPacket(

@@ -103,7 +103,8 @@ jobs:
           test "${sdk%%.*}" -ge 26
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test test/native_glass_test.dart test/media_session_test.dart
+      - name: Full macOS regression suite
+        run: flutter test
       - name: Install DMG packaging tools
         run: |
           python3 -m venv .dart_tool/dmg-tools
@@ -118,9 +119,6 @@ jobs:
             apps/desktop/build/macos/packages/*/*.zip
             apps/desktop/build/macos/packages/*/*.dmg
             apps/desktop/build/macos/packages/*/*.sha256
-      # Retain installers for inspection if the full regression suite fails.
-      - name: Full macOS regression suite
-        run: flutter test
 
   desktop-linux:
     name: Desktop (Linux Release)
