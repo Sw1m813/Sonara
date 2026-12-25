@@ -14,6 +14,7 @@ import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
 import '../extensions/explicit_badge.dart';
 import '../extensions/ext_settings_widgets.dart';
+import '../extensions/karaoke_lyric_text.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../shell.dart';
@@ -981,6 +982,7 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
                       width: maxW,
                       top: geometry.top(i, activeRow: activeRow) - offset,
                       child: _LyricRow(
+                        line: ls[i],
                         main: geometry.mainText(i),
                         sub: geometry.subText(i),
                         distance: playing >= 0
@@ -1011,6 +1013,7 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
 
 class _LyricRow extends StatelessWidget {
   const _LyricRow({
+    this.line,
     required this.main,
     required this.sub,
     required this.distance,
@@ -1024,6 +1027,7 @@ class _LyricRow extends StatelessWidget {
     required this.onTap,
   });
 
+  final LyricLine? line;
   final String main;
   final String? sub;
   final int distance;
@@ -1097,22 +1101,29 @@ class _LyricRow extends StatelessWidget {
                     ),
                   ]
                 : null;
+            final lyricStyle = tsLyrics(
+              size,
+              w: w900,
+              f: F.wide,
+              c: lyricColor,
+              h: lineHeight,
+            ).copyWith(shadows: lyricShadows);
+            final lyricLine = line;
             final lyric = SizedBox(
               width: double.infinity,
               child: _crispScale(
                 scale: km,
                 alignment: scaleOrigin,
-                child: CjkText(
-                  main,
-                  textAlign: align,
-                  style: tsLyrics(
-                    size,
-                    w: w900,
-                    f: F.wide,
-                    c: lyricColor,
-                    h: lineHeight,
-                  ).copyWith(shadows: lyricShadows),
-                ),
+                child: current && lyricLine != null
+                    ? KaraokeLyricText(
+                        line: lyricLine,
+                        text: main,
+                        textAlign: align,
+                        style: lyricStyle,
+                        activeColor: lyricColor,
+                        inactiveColor: baseLyricText.withValues(alpha: 0.42),
+                      )
+                    : CjkText(main, textAlign: align, style: lyricStyle),
               ),
             );
             final blurSigma =

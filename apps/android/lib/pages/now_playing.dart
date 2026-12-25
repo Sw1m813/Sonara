@@ -14,6 +14,7 @@ import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
 import '../extensions/explicit_badge.dart';
 import '../extensions/ext_settings_widgets.dart';
+import '../extensions/karaoke_lyric_text.dart';
 import '../music/phone_spectrum.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
@@ -999,6 +1000,7 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
                         width: maxW,
                         top: geometry.top(i, activeRow: activeRow) - offset,
                         child: _LyricRow(
+                          line: ls[i],
                           main: geometry.mainText(i),
                           sub: geometry.subText(i),
                           distance: playing >= 0
@@ -1063,6 +1065,7 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
 
 class _LyricRow extends StatelessWidget {
   const _LyricRow({
+    this.line,
     required this.main,
     required this.sub,
     required this.distance,
@@ -1077,6 +1080,7 @@ class _LyricRow extends StatelessWidget {
     required this.mainHeight,
   });
 
+  final LyricLine? line;
   final String main;
   final String? sub;
   final int distance;
@@ -1155,22 +1159,29 @@ class _LyricRow extends StatelessWidget {
                   ),
                 ]
               : null;
+          final lyricStyle = tsLyrics(
+            size,
+            w: w900,
+            f: F.wide,
+            c: lyricColor,
+            h: lineHeight,
+          ).copyWith(shadows: lyricShadows);
+          final lyricLine = line;
           final lyric = SizedBox(
             width: double.infinity,
             child: _crispScale(
               scale: km,
               alignment: effOrigin,
-              child: CjkText(
-                main,
-                textAlign: effAlign,
-                style: tsLyrics(
-                  size,
-                  w: w900,
-                  f: F.wide,
-                  c: lyricColor,
-                  h: lineHeight,
-                ).copyWith(shadows: lyricShadows),
-              ),
+              child: current && lyricLine != null
+                  ? KaraokeLyricText(
+                      line: lyricLine,
+                      text: main,
+                      textAlign: effAlign,
+                      style: lyricStyle,
+                      activeColor: lyricColor,
+                      inactiveColor: baseLyricText.withValues(alpha: 0.42),
+                    )
+                  : CjkText(main, textAlign: effAlign, style: lyricStyle),
             ),
           );
           final maxBlur =
@@ -2432,13 +2443,25 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: crossAlign,
           children: [
-            Text(
-              primary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: effAlign,
-              style: tsLyrics(13.5, w: w700, c: white, h: 1.15),
-            ),
+            if ((k - scroll).abs() < 0.35)
+              KaraokeLyricText(
+                line: line,
+                text: primary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: effAlign,
+                style: tsLyrics(13.5, w: w700, c: white, h: 1.15),
+                activeColor: activeTheme.lyricsAccentColor ?? white,
+                inactiveColor: wa(0.45),
+              )
+            else
+              Text(
+                primary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: effAlign,
+                style: tsLyrics(13.5, w: w700, c: white, h: 1.15),
+              ),
             if (secondary != null)
               Text(
                 secondary,

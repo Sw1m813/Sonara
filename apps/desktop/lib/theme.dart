@@ -180,6 +180,7 @@ class ActiveThemeStyle {
     this.lyricsTextColor,
     this.lyricsSecondaryTextColor,
     this.lyricsAccentColor,
+    this.desktopLyricsTheme,
   });
 
   final bool isDefault;
@@ -271,6 +272,7 @@ class ActiveThemeStyle {
   final Color? lyricsTextColor;
   final Color? lyricsSecondaryTextColor;
   final Color? lyricsAccentColor;
+  final DesktopLyricsThemeConfig? desktopLyricsTheme;
 
   List<String> _mergeFallback(
     String? cjkFamily,

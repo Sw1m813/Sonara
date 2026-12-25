@@ -5418,15 +5418,84 @@ class AppState extends ChangeNotifier {
     return [
       for (var i = 0; i < lines.length; i++)
         if (lines[i].text.isNotEmpty)
-          LyricLine(
-            lines[i].text,
-            lines[i].translation,
-            lines[i].start,
-            i + 1 < lines.length && lines[i + 1].text.isEmpty
-                ? lines[i + 1].start
-                : null,
-          ),
+          () {
+            final src = lines[i];
+            final nextStart = i + 1 < lines.length ? lines[i + 1].start : 0;
+            final lineEnd = src.end > src.start
+                ? src.end
+                : (nextStart > src.start ? nextStart : 0);
+            final spans = <LyricWordSpan>[
+              for (var j = 0; j < src.words.length; j++)
+                LyricWordSpan(
+                  src.words[j].text,
+                  src.words[j].start,
+                  src.words[j].end > src.words[j].start
+                      ? src.words[j].end
+                      : (j + 1 < src.words.length &&
+                                src.words[j + 1].start > src.words[j].start
+                            ? src.words[j + 1].start
+                            : (lineEnd > src.words[j].start
+                                  ? lineEnd
+                                  : src.words[j].start + 300)),
+                ),
+            ];
+            return LyricLine(
+              src.text,
+              src.translation,
+              src.start,
+              i + 1 < lines.length && lines[i + 1].text.isEmpty
+                  ? lines[i + 1].start
+                  : null,
+              lineEnd,
+              spans,
+            );
+          }(),
     ];
+  }
+
+  /// Optional simulated smooth karaoke sweep for standard line-timed LRC.
+  bool simulateKaraokeLrc = _prefs()['simulateKaraokeLrc'] == true;
+
+  void setSimulateKaraokeLrc(bool on) {
+    if (simulateKaraokeLrc == on) return;
+    simulateKaraokeLrc = on;
+    _savePrefs({'simulateKaraokeLrc': on});
+    _broadcastLyricsChanged();
+    notifyListeners();
+  }
+
+  /// Effective playback timestamp in ms including per-track lyric offset.
+  int get effectiveLyricPositionMs => (position * 1000).round() + lyricOffsetMs;
+
+  /// Computes karaoke fill progress `0..1` for [line] (or `-1` if plain solid highlight).
+  double karaokeProgressForLine(LyricLine line) {
+    if (line.start < 0 || line.start >= untimedLyricStart) return -1.0;
+    final showingTransOnly =
+        lyricMode == LyricMode.trans && line.trans.trim().isNotEmpty;
+    final words = showingTransOnly
+        ? const <KaraokeWordTiming>[]
+        : [
+            for (final w in line.words)
+              (startMs: w.start, endMs: w.end, text: w.text),
+          ];
+    final fallbackEnd = line.end > line.start
+        ? line.end
+        : (track.seconds > 0 ? track.seconds * 1000 : line.start + 4000);
+    return computeKaraokeLineProgress(
+      currentMs: effectiveLyricPositionMs,
+      lineStartMs: line.start,
+      lineEndMs: fallbackEnd,
+      words: words,
+      simulateStandardLrc: simulateKaraokeLrc,
+    );
+  }
+
+  /// Karaoke sweep progress for the currently active lyric line, or `-1`.
+  double currentLyricKaraokeProgress() {
+    final idx = lyricIndex;
+    final ls = lyricLines;
+    if (idx < 0 || idx >= ls.length) return -1.0;
+    return karaokeProgressForLine(ls[idx]);
   }
 
   bool _applyCachedLyrics(Track t) {

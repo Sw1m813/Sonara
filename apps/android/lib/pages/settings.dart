@@ -350,8 +350,6 @@ class _GeneralTab extends StatelessWidget {
         _Section(title: l.settingsEqualizer, child: const _Equalizer()),
         const SizedBox(height: 28),
         ProAudioSettingsSection(app: app),
-        const SizedBox(height: 28),
-        ParametricEqSettingsSection(app: app),
       ],
     );
     return ConstrainedBox(
@@ -768,6 +766,107 @@ class _Pick extends StatelessWidget {
 
 /// Equalizer: preset and toggle, then 10 vertical sliders (dragging shows the 2px
 /// accent edge line, like the volume bar). Faded and locked when off.
+/// Opens the upgraded 10-band equalizer in a modal card over any page.
+void showEqualizerDialog(BuildContext context) {
+  final es = ExtStrings.of(currentLocale.languageCode);
+  showDialogCard(
+    context,
+    title: es.eqQuickTitle,
+    width: 520,
+    body: (_) => const SingleChildScrollView(child: _Equalizer()),
+  );
+}
+
+class _EqCurvePainter extends CustomPainter {
+  const _EqCurvePainter({
+    required this.gains,
+    required this.lineColor,
+    required this.gridColor,
+    required this.enabled,
+  });
+
+  final List<double> gains;
+  final Color lineColor;
+  final Color gridColor;
+  final bool enabled;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final mid = size.height / 2;
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(0, mid), Offset(size.width, mid), gridPaint);
+    final faintGrid = Paint()
+      ..color = gridColor.withValues(alpha: 0.45)
+      ..strokeWidth = 0.75;
+    canvas.drawLine(const Offset(0, 1), Offset(size.width, 1), faintGrid);
+    canvas.drawLine(
+      Offset(0, size.height - 1),
+      Offset(size.width, size.height - 1),
+      faintGrid,
+    );
+
+    if (gains.length < 2) return;
+    final step = size.width / gains.length;
+    final pts = <Offset>[
+      for (var i = 0; i < gains.length; i++)
+        Offset(
+          step * (i + 0.5),
+          mid - (gains[i] / eqMaxDb).clamp(-1.0, 1.0) * (mid - 4),
+        ),
+    ];
+
+    final path = Path()..moveTo(0, pts.first.dy);
+    path.lineTo(pts.first.dx, pts.first.dy);
+    for (var i = 0; i < pts.length - 1; i++) {
+      final p0 = pts[i];
+      final p1 = pts[i + 1];
+      final cx = (p0.dx + p1.dx) / 2;
+      path.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
+    }
+    path.lineTo(size.width, pts.last.dy);
+
+    final fillPath = Path.from(path)
+      ..lineTo(size.width, mid)
+      ..lineTo(0, mid)
+      ..close();
+    final activeCol = enabled ? lineColor : lineColor.withValues(alpha: 0.35);
+    final fillPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          activeCol.withValues(alpha: enabled ? 0.24 : 0.08),
+          activeCol.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+    canvas.drawPath(fillPath, fillPaint);
+
+    final strokePaint = Paint()
+      ..color = activeCol
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(path, strokePaint);
+  }
+
+  @override
+  bool shouldRepaint(_EqCurvePainter old) {
+    if (old.enabled != enabled ||
+        old.lineColor != lineColor ||
+        old.gridColor != gridColor ||
+        old.gains.length != gains.length) {
+      return true;
+    }
+    for (var i = 0; i < gains.length; i++) {
+      if (old.gains[i] != gains[i]) return true;
+    }
+    return false;
+  }
+}
+
 class _Equalizer extends StatelessWidget {
   const _Equalizer();
 
@@ -775,50 +874,148 @@ class _Equalizer extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     final l = context.l10n;
+    final es = ExtStrings.of(currentLocale.languageCode);
     final eq = app.eq;
-    final canReset = eq.enabled && eq.gains.any((g) => g != 0);
+    final activeSaved = eq.activeSavedPreset;
+    final canReset =
+        eq.enabled && (eq.gains.any((g) => g != 0) || eq.manualPreampDb != 0);
+    final autoDb = eqAutoPreamp(eq);
+    final presetLabel = activeSaved?.name ?? _eqPresetName(l, eq.preset);
+
     return Column(
       children: [
-        SizedBox(
-          height: 72,
-          child: Row(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
               _Pick(
-                label: _eqPresetName(l, eq.preset),
+                label: presetLabel,
                 items: [
                   for (final p in EqPreset.values)
                     MenuItem(
                       '',
                       _eqPresetName(l, p),
-                      checked: eq.preset == p,
-                      onTap: () =>
-                          app.setEq(eq.copyWith(preset: p, enabled: true)),
+                      checked: activeSaved == null && eq.preset == p,
+                      onTap: () => app.setEq(
+                        eq.copyWith(
+                          preset: p,
+                          enabled: true,
+                          clearCustomPresetId: true,
+                        ),
+                      ),
+                    ),
+                  for (final sp in eq.savedPresets)
+                    MenuItem(
+                      '',
+                      sp.name,
+                      checked: activeSaved?.id == sp.id,
+                      onTap: () => app.setEq(
+                        eq.copyWith(
+                          preset: EqPreset.custom,
+                          custom: [...sp.gains],
+                          manualPreampDb: sp.preampDb,
+                          customPresetId: sp.id,
+                          enabled: true,
+                        ),
+                      ),
                     ),
                 ],
               ),
-              const Spacer(),
-              if (canReset) ...[
+              Tap(
+                tip: es.eqSavePreset,
+                onTap: () async {
+                  final name = await askName(
+                    context,
+                    title: es.eqSavePresetTitle,
+                    placeholder: es.eqPresetNamePlaceholder,
+                    action: es.eqSavePreset,
+                    icon: 'plus',
+                  );
+                  if (name == null || name.trim().isEmpty) return;
+                  final clean = name.trim();
+                  final id = 'ceq_${DateTime.now().microsecondsSinceEpoch}';
+                  final saved = CustomEqPreset(
+                    id: id,
+                    name: clean,
+                    gains: [...app.eq.gains],
+                    preampDb: app.eq.manualPreampDb,
+                  );
+                  app.setEq(
+                    app.eq.copyWith(
+                      enabled: true,
+                      preset: EqPreset.custom,
+                      custom: [...saved.gains],
+                      customPresetId: id,
+                      savedPresets: [...app.eq.savedPresets, saved],
+                    ),
+                  );
+                  showToast(es.eqPresetSaved(clean));
+                },
+                builder: (_, h, _) => Container(
+                  constraints: const BoxConstraints(minHeight: 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: squircle(15, color: h ? P.hover : P.raised),
+                  child: Center(
+                    widthFactor: 1,
+                    child: tx(es.eqSavePreset, 12, w: w700, c: P.ink),
+                  ),
+                ),
+              ),
+              if (activeSaved != null)
+                Tap(
+                  tip: es.eqDeletePreset,
+                  onTap: () {
+                    final next = [
+                      for (final p in app.eq.savedPresets)
+                        if (p.id != activeSaved.id) p,
+                    ];
+                    app.setEq(
+                      app.eq.copyWith(
+                        savedPresets: next,
+                        clearCustomPresetId: true,
+                      ),
+                    );
+                    showToast(es.eqPresetDeleted(activeSaved.name));
+                  },
+                  builder: (_, h, _) => Container(
+                    constraints: const BoxConstraints(
+                      minHeight: 34,
+                      minWidth: 34,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 9),
+                    decoration: squircle(15, color: h ? P.hover : P.raised),
+                    child: Center(
+                      widthFactor: 1,
+                      child: tx('×', 14, w: w700, c: const Color(0xFFFF453A)),
+                    ),
+                  ),
+                ),
+              if (canReset)
                 Tap(
                   onTap: () => app.setEq(
                     eq.copyWith(
                       preset: EqPreset.flat,
                       custom: eqPresetGains[EqPreset.flat],
+                      manualPreampDb: 0.0,
+                      clearCustomPresetId: true,
                     ),
                   ),
                   builder: (_, h, _) => AnimatedContainer(
                     duration: fast,
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     alignment: Alignment.center,
                     decoration: squircle(
                       16,
                       color: h ? P.hover : const Color(0x00000000),
                     ),
-                    child: tx(l.actionReset, 13, w: w700, c: P.muted),
+                    child: tx(l.actionReset, 12, w: w700, c: P.muted),
                   ),
                 ),
-                const SizedBox(width: 12),
-              ],
               Toggle(
                 value: eq.enabled,
                 onChanged: (v) => app.setEq(eq.copyWith(enabled: v)),
@@ -828,33 +1025,143 @@ class _Equalizer extends StatelessWidget {
         ),
         _rule(),
         Padding(
-          padding: const EdgeInsets.only(top: 18, bottom: 16),
+          padding: const EdgeInsets.only(top: 18, bottom: 12),
           child: AnimatedOpacity(
             duration: fast,
             opacity: eq.enabled ? 1 : 0.4,
             child: IgnorePointer(
               ignoring: !eq.enabled,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  for (var i = 0; i < eqBands.length; i++)
-                    Flexible(
-                      child: _EqBand(
-                        freq: eqBands[i],
-                        db: eq.gains[i],
-                        onChanged: (v) {
-                          // A band changed: switch to custom, starting from the current preset
-                          final g = [...app.eq.gains];
-                          g[i] = v;
-                          app.setEq(
-                            app.eq.copyWith(preset: EqPreset.custom, custom: g),
-                          );
-                        },
+              child: LayoutBuilder(
+                builder: (_, box) {
+                  final bandRow = Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 24,
+                        height: _EqBandState._h,
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _EqCurvePainter(
+                              gains: eq.gains,
+                              lineColor: accent,
+                              gridColor: P.line,
+                              enabled: eq.enabled,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                ],
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          for (var i = 0; i < eqBands.length; i++)
+                            Expanded(
+                              child: _EqBand(
+                                freq: eqBands[i],
+                                db: eq.gains[i],
+                                onChanged: (v) {
+                                  final g = [...app.eq.gains];
+                                  g[i] = v;
+                                  app.setEq(
+                                    app.eq.copyWith(
+                                      preset: EqPreset.custom,
+                                      custom: g,
+                                      clearCustomPresetId: true,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
+                  if (box.maxWidth < 420) {
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(width: 440, child: bandRow),
+                    );
+                  }
+                  return bandRow;
+                },
               ),
             ),
+          ),
+        ),
+        _rule(),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              tx(
+                es.eqPreampAuto(autoDb),
+                12,
+                w: w600,
+                c: autoDb < 0 ? accent : P.muted,
+                tnum: true,
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  tx(es.eqPreampManual, 12, w: w600, c: P.muted),
+                  const SizedBox(width: 8),
+                  Tap(
+                    onTap: eq.enabled
+                        ? () => app.setEq(
+                            eq.copyWith(
+                              manualPreampDb: eq.manualPreampDb - 0.5,
+                            ),
+                          )
+                        : null,
+                    builder: (_, h, _) => Container(
+                      width: 34,
+                      height: 34,
+                      decoration: squircle(10, color: h ? P.hover : P.raised),
+                      child: Center(
+                        child: tx('−', 13, w: w700, c: P.ink),
+                      ),
+                    ),
+                  ),
+                  Tap(
+                    onTap: eq.enabled
+                        ? () => app.setEq(eq.copyWith(manualPreampDb: 0))
+                        : null,
+                    builder: (_, _, _) => SizedBox(
+                      width: 58,
+                      child: tx(
+                        '${eq.manualPreampDb.toStringAsFixed(1)} dB',
+                        12,
+                        w: w700,
+                        c: eq.manualPreampDb < 0 ? P.ink : P.muted,
+                        tnum: true,
+                        align: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                  Tap(
+                    onTap: eq.enabled
+                        ? () => app.setEq(
+                            eq.copyWith(
+                              manualPreampDb: eq.manualPreampDb + 0.5,
+                            ),
+                          )
+                        : null,
+                    builder: (_, h, _) => Container(
+                      width: 34,
+                      height: 34,
+                      decoration: squircle(10, color: h ? P.hover : P.raised),
+                      child: Center(
+                        child: tx('+', 13, w: w700, c: P.ink),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ],

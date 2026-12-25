@@ -494,7 +494,7 @@ class ExtStrings {
   String get commandToggleShuffle => _t('切换随机播放', 'Toggle Shuffle');
   String get commandCycleRepeat => _t('切换循环模式', 'Cycle Repeat Mode');
   String get commandToggleLike => _t('喜欢 / 取消喜欢', 'Toggle Like');
-  String get commandToggleEq => _t('开关均衡器 / PEQ', 'Toggle EQ / PEQ');
+  String get commandToggleEq => _t('开关均衡器', 'Toggle Equalizer');
   String get commandToggleExclusive => _t('开关独占模式', 'Toggle Exclusive Mode');
   String get commandToggleBitPerfect => _t('开关纯直通模式', 'Toggle Bit-Perfect');
   String get commandOpenSignalPath => _t('查看信号链', 'Open Signal Path');
@@ -515,7 +515,7 @@ class ExtStrings {
   String get kwShuffle => _t('shuffle random 随机', 'shuffle random');
   String get kwRepeat => _t('repeat loop 循环', 'repeat loop');
   String get kwLike => _t('like heart fav 喜欢 收藏', 'like heart fav');
-  String get kwEq => _t('eq peq equalizer 均衡器', 'eq peq equalizer');
+  String get kwEq => _t('eq equalizer 均衡器', 'eq equalizer');
   String get kwExclusive =>
       _t('exclusive wasapi coreaudio 独占', 'exclusive wasapi coreaudio');
   String get kwBitPerfect =>
@@ -622,4 +622,29 @@ class ExtStrings {
       _t('请求受限（GitHub API 限流），请稍后重试', 'Rate limited by GitHub API');
   String updateCheckFailedDetail(String reason) =>
       _t('检查更新失败：$reason', 'Update check failed: $reason');
+
+  // Desktop lyrics card, styles, karaoke & EQ upgrade (v1.5.0)
+  String get desktopLyricsStyle => _t('悬浮样式', 'Overlay Style');
+  String get desktopLyricsStyleClassic => _t('经典歌词', 'Classic Lyrics');
+  String get desktopLyricsStyleCard => _t('封面卡片', 'Cover Card');
+  String get desktopLyricsOpacity => _t('背景透明度', 'Background Opacity');
+  String get lyricsSimulateKaraoke => _t('普通歌词平滑扫过', 'Smooth LRC Sweep');
+  String get lyricsSimulateKaraokeHint =>
+      _t('无逐字时间戳时按行时长模拟逐字染色', 'Simulate word sweep on line-timed LRC');
+  String eqPreampAuto(double db) => _t(
+    '防削波前级：${db.toStringAsFixed(1)} dB',
+    'Auto Preamp: ${db.toStringAsFixed(1)} dB',
+  );
+  String get eqPreampManual => _t('手动前级微调', 'Preamp Trim');
+  String get eqSavePreset => _t('保存预设', 'Save Preset');
+  String get eqSavePresetTitle => _t('保存为自定义预设', 'Save Custom Preset');
+  String get eqPresetNamePlaceholder => _t('预设名称', 'Preset name');
+  String get eqDeletePreset => _t('删除预设', 'Delete');
+  String eqPresetSaved(String name) =>
+      _t('已保存预设「$name」', 'Saved preset "$name"');
+  String eqPresetDeleted(String name) =>
+      _t('已删除预设「$name」', 'Deleted preset "$name"');
+  String get eqQuickTitle => _t('10 段均衡器', '10-Band Equalizer');
+  String get eqMenuLabel => _t('均衡器', 'Equalizer');
+  String get eqCustomPresetsHeader => _t('我的预设', 'Saved Presets');
 }

@@ -10,6 +10,7 @@ import 'package:sonara/extensions/explicit_badge.dart';
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/plugin/installer.dart';
 import 'package:sonara/plugin/manifest.dart';
+import 'package:sonara/music/eq.dart';
 import 'package:sonara/state.dart';
 
 PluginManifest _manifest({
@@ -97,20 +98,24 @@ void main() {
     });
 
     test(
-      'AudioProController handles PEQ, AutoEQ import, and volume ceiling',
+      'AudioProController toggles built-in Equalizer and volume ceiling',
       () async {
         final app = AppState();
         addTearDown(app.dispose);
-        final res = app.audioPro.importAutoEqText('''
-Preamp: -3.0 dB
-Filter 1: ON PK Fc 250 Hz Gain 3.0 dB Q 1.0
-''', profileName: 'IEM');
-        expect(res.ok, isTrue);
-        expect(app.audioPro.parametricEq.profileName, 'IEM');
+        app.setEq(
+          app.eq.copyWith(
+            enabled: false,
+            preset: EqPreset.custom,
+            custom: const [3, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          ),
+        );
+        await app.audioPro.toggleActiveEq();
+        expect(app.eq.enabled, isTrue);
         await app.audioPro.setVolumeCeiling(0.7);
         await app.audioPro.refreshSignalPath();
         expect(app.audioPro.signalPath.volumeCeilingActive, isTrue);
-        expect(app.audioPro.signalPath.peqActive, isTrue);
+        expect(app.audioPro.signalPath.eqActive, isTrue);
+        expect(app.audioPro.signalPath.peqActive, isFalse);
       },
     );
   });

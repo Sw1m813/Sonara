@@ -226,7 +226,7 @@ void main() {
 
       app.connect.switchOutputToThisDevice();
       expect(app.connect.isControllingRemote, isFalse);
-      expect(forkReleaseTag, 'v1.4.0');
+      expect(forkReleaseTag, 'v1.5.0');
     } finally {
       app.dispose();
     }

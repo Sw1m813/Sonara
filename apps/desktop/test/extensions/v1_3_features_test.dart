@@ -11,6 +11,7 @@ import 'package:sonara/extensions/explicit_badge.dart';
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/plugin/installer.dart';
 import 'package:sonara/plugin/manifest.dart';
+import 'package:sonara/music/eq.dart';
 import 'package:sonara/state.dart';
 
 PluginManifest _manifest({
@@ -116,35 +117,36 @@ void main() {
         final a = PaletteAction(
           id: 'eq',
           category: 'Pro Audio',
-          title: 'Toggle EQ / PEQ',
+          title: 'Toggle Equalizer',
           keywords: 'equalizer 均衡器',
           run: () {},
         );
         expect(a.matches(''), isTrue);
-        expect(a.matches('peq'), isTrue);
+        expect(a.matches('eq'), isTrue);
         expect(a.matches('pro 均衡器'), isTrue);
         expect(a.matches('connect'), isFalse);
       },
     );
 
     test(
-      'AudioProController imports AutoEQ and computes Signal Path',
+      'AudioProController toggles built-in Equalizer and computes Signal Path',
       () async {
         final app = AppState();
         addTearDown(app.dispose);
-        final res = app.audioPro.importAutoEqText('''
-Preamp: -4.5 dB
-Filter 1: ON PK Fc 1000 Hz Gain 4.5 dB Q 1.41
-Filter 2: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
-''', profileName: 'TestHP');
-        expect(res.ok, isTrue);
-        expect(res.importedBands, 2);
-        expect(app.audioPro.useParametricEq, isTrue);
-        expect(app.audioPro.parametricEq.profileName, 'TestHP');
+        app.setEq(
+          app.eq.copyWith(
+            enabled: false,
+            preset: EqPreset.custom,
+            custom: const [3, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          ),
+        );
+        await app.audioPro.toggleActiveEq();
+        expect(app.eq.enabled, isTrue);
         await app.audioPro.setVolumeCeiling(0.8);
         await app.audioPro.refreshSignalPath();
         expect(app.audioPro.signalPath.volumeCeilingActive, isTrue);
-        expect(app.audioPro.signalPath.peqActive, isTrue);
+        expect(app.audioPro.signalPath.eqActive, isTrue);
+        expect(app.audioPro.signalPath.peqActive, isFalse);
       },
     );
 

@@ -411,7 +411,8 @@ bool FlutterWindow::OnCreate() {
           flutter_controller_->engine()->messenger(), "sonara/desktop_lyrics",
           &flutter::StandardMethodCodec::GetInstance());
   desktop_lyrics_ = std::make_unique<DesktopLyricsWindow>(
-      [this](bool visible, bool locked) {
+      [this](bool visible, bool locked, DesktopLyricsWindow::Style style,
+             bool has_saved_style) {
         if (!lyrics_channel_ || !flutter_controller_) return;
         lyrics_channel_->InvokeMethod(
             "onStateChanged",
@@ -420,6 +421,30 @@ bool FlutterWindow::OnCreate() {
                  flutter::EncodableValue(visible)},
                 {flutter::EncodableValue("locked"),
                  flutter::EncodableValue(locked)},
+                {flutter::EncodableValue("style"),
+                 flutter::EncodableValue(
+                     style == DesktopLyricsWindow::Style::kClassic ? "classic"
+                                                                   : "card")},
+                {flutter::EncodableValue("hasSavedStyle"),
+                 flutter::EncodableValue(has_saved_style)},
+            }));
+      },
+      [this](const std::string& action) {
+        if (!lyrics_channel_ || !flutter_controller_) return;
+        lyrics_channel_->InvokeMethod(
+            "onAction",
+            std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+                {flutter::EncodableValue("action"),
+                 flutter::EncodableValue(action)},
+            }));
+      },
+      [this](double fraction) {
+        if (!lyrics_channel_ || !flutter_controller_) return;
+        lyrics_channel_->InvokeMethod(
+            "onSeek",
+            std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+                {flutter::EncodableValue("fraction"),
+                 flutter::EncodableValue(fraction)},
             }));
       });
   lyrics_channel_->SetMethodCallHandler(
@@ -430,6 +455,30 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
+        auto read_u32 = [](const flutter::EncodableMap& m, const char* k,
+                           uint32_t fallback) -> uint32_t {
+          if (const auto* v = Lookup(m, k)) {
+            if (const auto* i64 = std::get_if<int64_t>(v)) {
+              return static_cast<uint32_t>(*i64);
+            }
+            if (const auto* i32 = std::get_if<int32_t>(v)) {
+              return static_cast<uint32_t>(*i32);
+            }
+          }
+          return fallback;
+        };
+        auto read_double = [](const flutter::EncodableMap& m, const char* k,
+                              double fallback) -> double {
+          if (const auto* v = Lookup(m, k)) {
+            if (const auto* d = std::get_if<double>(v)) return *d;
+            if (const auto* i32 = std::get_if<int32_t>(v)) return *i32;
+            if (const auto* i64 = std::get_if<int64_t>(v)) {
+              return static_cast<double>(*i64);
+            }
+          }
+          return fallback;
+        };
+
         const std::string& method = call.method_name();
         if (method == "show") {
           desktop_lyrics_->SetVisible(true);
@@ -444,10 +493,23 @@ bool FlutterWindow::OnCreate() {
             }
           }
           desktop_lyrics_->SetLocked(locked);
+        } else if (method == "setCover") {
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (const auto* v = Lookup(*args, "bytes")) {
+              if (const auto* bytes = std::get_if<std::vector<uint8_t>>(v)) {
+                desktop_lyrics_->SetCoverBytes(
+                    bytes->empty() ? nullptr : bytes->data(), bytes->size());
+              }
+            }
+          }
         } else if (method == "update") {
           std::wstring primary;
           std::wstring translation;
+          std::wstring subtitle;
           bool playing = false;
+          double song_prog = 0.0;
+          double karaoke_prog = -1.0;
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
             if (const auto* p = Lookup(*args, "primary")) {
@@ -460,42 +522,58 @@ bool FlutterWindow::OnCreate() {
                 translation = Utf16FromUtf8(*s);
               }
             }
+            if (const auto* st = Lookup(*args, "subtitle")) {
+              if (const auto* s = std::get_if<std::string>(st)) {
+                subtitle = Utf16FromUtf8(*s);
+              }
+            }
             if (const auto* pl = Lookup(*args, "playing")) {
               if (const auto* b = std::get_if<bool>(pl)) playing = *b;
             }
+            song_prog = read_double(*args, "songProgress", 0.0);
+            karaoke_prog = read_double(*args, "karaokeProgress", -1.0);
           }
-          desktop_lyrics_->UpdateLyrics(primary, translation, playing);
+          desktop_lyrics_->UpdateLyrics(primary, translation, subtitle, playing,
+                                        song_prog, karaoke_prog);
         } else if (method == "configure") {
-          double font_size = 28.0;
-          bool show_trans = true;
-          uint32_t text_argb = 0xFFFFFFFF;
-          uint32_t accent_argb = 0xFFFF7A59;
+          DesktopLyricsWindow::Config cfg;
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
-            if (const auto* f = Lookup(*args, "fontSize")) {
-              if (const auto* d = std::get_if<double>(f)) font_size = *d;
-              else if (const auto* i = std::get_if<int32_t>(f)) font_size = *i;
-            }
-            if (const auto* st = Lookup(*args, "showTranslation")) {
-              if (const auto* b = std::get_if<bool>(st)) show_trans = *b;
-            }
-            if (const auto* ta = Lookup(*args, "textArgb")) {
-              if (const auto* i = std::get_if<int64_t>(ta)) {
-                text_argb = static_cast<uint32_t>(*i);
-              } else if (const auto* i32 = std::get_if<int32_t>(ta)) {
-                text_argb = static_cast<uint32_t>(*i32);
+            if (const auto* st = Lookup(*args, "style")) {
+              if (const auto* s = std::get_if<std::string>(st)) {
+                cfg.style = (*s == "classic")
+                                ? DesktopLyricsWindow::Style::kClassic
+                                : DesktopLyricsWindow::Style::kCard;
               }
             }
-            if (const auto* aa = Lookup(*args, "accentArgb")) {
-              if (const auto* i = std::get_if<int64_t>(aa)) {
-                accent_argb = static_cast<uint32_t>(*i);
-              } else if (const auto* i32 = std::get_if<int32_t>(aa)) {
-                accent_argb = static_cast<uint32_t>(*i32);
+            cfg.font_size = read_double(*args, "fontSize", 28.0);
+            if (const auto* tr = Lookup(*args, "showTranslation")) {
+              if (const auto* b = std::get_if<bool>(tr)) {
+                cfg.show_translation = *b;
               }
+            }
+            cfg.bg_argb = read_u32(*args, "bgArgb", 0xFF18181B);
+            cfg.bg_opacity = read_double(*args, "bgOpacity", 0.88);
+            cfg.border_argb = read_u32(*args, "borderArgb", 0x26FFFFFF);
+            cfg.text_argb = read_u32(*args, "textArgb", 0xFFF7F7F8);
+            cfg.secondary_argb = read_u32(*args, "secondaryArgb", 0xFFA1A1AA);
+            cfg.accent_argb = read_u32(*args, "accentArgb", 0xFFD6B0FA);
+            cfg.progress_argb = read_u32(*args, "progressArgb", cfg.accent_argb);
+            cfg.corner_radius = read_double(*args, "cornerRadius", 18.0);
+            cfg.cover_radius = read_double(*args, "coverRadius", 12.0);
+            if (const auto* ff = Lookup(*args, "fontFamily")) {
+              if (const auto* s = std::get_if<std::string>(ff)) {
+                cfg.font_family = Utf16FromUtf8(*s);
+              }
+            }
+            if (const auto* gl = Lookup(*args, "glow")) {
+              if (const auto* b = std::get_if<bool>(gl)) cfg.glow = *b;
+            }
+            if (const auto* dk = Lookup(*args, "isDark")) {
+              if (const auto* b = std::get_if<bool>(dk)) cfg.is_dark = *b;
             }
           }
-          desktop_lyrics_->Configure(font_size, show_trans, text_argb,
-                                     accent_argb);
+          desktop_lyrics_->Configure(cfg);
         } else {
           result->NotImplemented();
           return;

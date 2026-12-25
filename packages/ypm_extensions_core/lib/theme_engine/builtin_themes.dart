@@ -113,6 +113,15 @@ class BuiltinThemes {
       maxSaturation: 0.58,
       enforceMinContrast: 4.5,
     ),
+    desktopLyrics: const DesktopLyricsThemeConfig(
+      style: ThemeDesktopLyricsStyle.card,
+      backgroundColor: 0xFF151923,
+      backgroundOpacity: 0.84,
+      borderColor: 0x2EFFFFFF,
+      cornerRadius: 20,
+      coverRadius: 14,
+      glow: false,
+    ),
   );
 
   static YpmThemeManifest warmPaperManifest({
@@ -200,6 +209,19 @@ class BuiltinThemes {
       enabled: true,
       maxSaturation: 0.50,
       enforceMinContrast: 4.5,
+    ),
+    desktopLyrics: const DesktopLyricsThemeConfig(
+      style: ThemeDesktopLyricsStyle.card,
+      backgroundColor: 0xFFFBF8F2,
+      backgroundOpacity: 0.94,
+      borderColor: 0x241F1B16,
+      textColor: 0xFF1F1B16,
+      secondaryTextColor: 0xFF6B6257,
+      accentColor: 0xFFB85C38,
+      progressColor: 0xFFB85C38,
+      cornerRadius: 18,
+      coverRadius: 12,
+      glow: false,
     ),
   );
 
@@ -294,6 +316,19 @@ class BuiltinThemes {
       enabled: false,
       maxSaturation: 0.6,
       enforceMinContrast: 4.5,
+    ),
+    desktopLyrics: const DesktopLyricsThemeConfig(
+      style: ThemeDesktopLyricsStyle.card,
+      backgroundColor: 0xFF161310,
+      backgroundOpacity: 0.90,
+      borderColor: 0x33F59E0B,
+      textColor: 0xFFFAF5EC,
+      secondaryTextColor: 0xFFB8A992,
+      accentColor: 0xFFF59E0B,
+      progressColor: 0xFFF59E0B,
+      cornerRadius: 20,
+      coverRadius: 14,
+      glow: true,
     ),
   );
 
@@ -494,6 +529,18 @@ class BuiltinThemes {
       textColor: 0xFFF5FAFF,
       secondaryTextColor: 0xB8C7E2F0,
       accentColor: 0xFF67E8F9,
+    ),
+    desktopLyrics: const DesktopLyricsThemeConfig(
+      style: ThemeDesktopLyricsStyle.classic,
+      backgroundColor: 0xFF070815,
+      backgroundOpacity: 0.72,
+      borderColor: 0x5567E8F9,
+      textColor: 0xFFF5FAFF,
+      secondaryTextColor: 0xB8C7E2F0,
+      accentColor: 0xFF67E8F9,
+      progressColor: 0xFF67E8F9,
+      cornerRadius: 20,
+      glow: true,
     ),
   );
 }

@@ -1529,6 +1529,7 @@ class ThemeController extends ChangeNotifier {
                   activeUiManifest?.dynamicPalette.enforceMinContrast ?? 4.5,
             )
           : const DynamicPaletteConfig(),
+      desktopLyrics: activeTheme.desktopLyricsTheme,
     );
 
     return YpmThemePackageBuilder.build(manifest: manifest, assets: assets);
@@ -1954,6 +1955,7 @@ class ThemeController extends ChangeNotifier {
           ? Color(np.secondaryTextColor!)
           : null,
       lyricsAccentColor: np.accentColor != null ? Color(np.accentColor!) : null,
+      desktopLyricsTheme: lyM?.desktopLyrics ?? uiM?.desktopLyrics,
       compactTrackList:
           prefs.compactTrackListOverride ??
           (layout.trackListDensity == ThemeListDensity.compact),

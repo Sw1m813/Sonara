@@ -13,9 +13,8 @@ import '../music/eq.dart';
 import '../music/player.dart';
 import '../state.dart';
 
-/// Manages output devices, exclusive mode, Bit-Perfect bypass, Parametric EQ
-/// (with AutoEQ import), per-device saved profiles, volume protection ceiling,
-/// and live Signal Path telemetry.
+/// Manages output devices, exclusive mode, Bit-Perfect bypass, per-device saved
+/// profiles, volume protection ceiling, and live Signal Path telemetry.
 class AudioProController extends ChangeNotifier {
   AudioProController(this.app);
 
@@ -23,6 +22,7 @@ class AudioProController extends ChangeNotifier {
 
   bool _initialized = false;
   bool _disposed = false;
+  bool? _lastEqActive;
   Future<void> _saveChain = Future<void>.value();
 
   List<AudioDeviceInfo> devices = const [AudioDeviceInfo.systemDefault];
@@ -39,8 +39,6 @@ class AudioProController extends ChangeNotifier {
   bool get exclusiveEnabled => activeProfile.exclusive;
   bool get bitPerfectEnabled => activeProfile.bitPerfect;
   double get volumeCeiling => activeProfile.maxVolume;
-  bool get useParametricEq => activeProfile.useParametricEq;
-  ParametricEqSettings get parametricEq => activeProfile.parametricEq;
 
   File get _storeFile => File(p.join(AppState.supportDir(), 'pro_audio.json'));
 
@@ -125,8 +123,8 @@ class AudioProController extends ChangeNotifier {
       await eng.setAudioDevice(selectedDeviceId);
       await eng.setVolumeCeiling(prof.maxVolume);
       await eng.setBitPerfect(prof.bitPerfect);
-      await eng.setUseParametricEq(prof.useParametricEq);
-      await eng.setParametricEq(prof.parametricEq);
+      // Built-in 10-band graphic EQ is the sole EQ; ensure legacy PEQ profiles cannot override it.
+      await eng.setUseParametricEq(false);
       if (supportsExclusiveMode) {
         final engaged = await eng.setExclusiveMode(prof.exclusive);
         if (prof.exclusive && !engaged) {
@@ -189,61 +187,22 @@ class AudioProController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> setUseParametricEq(bool enabled) async {
-    final prof = activeProfile;
-    profiles.put(prof.copyWith(useParametricEq: enabled));
-    final eng = _proEngine;
-    if (eng != null) {
-      await eng.setUseParametricEq(enabled);
-      await eng.setParametricEq(prof.parametricEq);
-    }
-    unawaited(_persist());
-    await refreshSignalPath();
-    _notify();
-  }
-
-  Future<void> setParametricEq(ParametricEqSettings next) async {
-    final prof = activeProfile;
-    profiles.put(prof.copyWith(parametricEq: next, useParametricEq: true));
-    final eng = _proEngine;
-    if (eng != null) {
-      await eng.setUseParametricEq(true);
-      await eng.setParametricEq(next);
-    }
-    unawaited(_persist());
-    await refreshSignalPath();
-    _notify();
-  }
-
   /// Called by `AppState.setEq` so the current output device profile remembers graphic EQ.
   void recordGraphicEqForCurrentDevice(EqSettings eq) {
     final prof = activeProfile;
     profiles.put(prof.copyWith(graphicEqJson: eq.toJson()));
     unawaited(_persist());
+    if (_lastEqActive != eq.active) {
+      _lastEqActive = eq.active;
+      unawaited(refreshSignalPath());
+    }
   }
 
-  /// Toggles whichever EQ engine (Graphic or Parametric) is currently selected.
+  /// Toggles the built-in 10-band Equalizer.
   Future<void> toggleActiveEq() async {
-    if (useParametricEq) {
-      await setParametricEq(
-        parametricEq.copyWith(enabled: !parametricEq.enabled),
-      );
-    } else {
-      app.setEq(app.eq.copyWith(enabled: !app.eq.enabled));
-      await refreshSignalPath();
-      _notify();
-    }
-  }
-
-  AutoEqParseResult importAutoEqText(
-    String text, {
-    String profileName = 'AutoEQ',
-  }) {
-    final res = AutoEqParser.parse(text, profileName: profileName);
-    if (res.ok && res.settings != null) {
-      unawaited(setParametricEq(res.settings!));
-    }
-    return res;
+    app.setEq(app.eq.copyWith(enabled: !app.eq.enabled));
+    await refreshSignalPath();
+    _notify();
   }
 
   void clearExclusiveFallbackNotice() {
@@ -270,8 +229,8 @@ class AudioProController extends ChangeNotifier {
         exclusiveActive: false,
         bitPerfectRequested: bitPerfectEnabled,
         replayGainActive: rgActive,
-        eqActive: !bitPerfectEnabled && !useParametricEq && app.eq.active,
-        peqActive: !bitPerfectEnabled && useParametricEq && parametricEq.active,
+        eqActive: !bitPerfectEnabled && app.eq.active,
+        peqActive: false,
         volumeCeilingActive: volumeCeiling < 0.999,
         volumePercent: (app.volume.clamp(0.0, volumeCeiling) * 100).round(),
       );

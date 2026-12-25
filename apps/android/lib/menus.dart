@@ -9,6 +9,7 @@ import 'l10n/l10n.dart';
 import 'music/models.dart' as m;
 import 'music/source.dart' show Op;
 import 'pages/common.dart' show askName, confirmAction;
+import 'pages/settings.dart' show showEqualizerDialog;
 import 'state.dart';
 import 'ui.dart';
 
@@ -673,6 +674,7 @@ MenuSpec npMoreMenu(BuildContext context) {
                 MenuItem('music', p.name, onTap: () => app.addToPlaylist(t, p)),
             ],
           ),
+        MenuItem('', es.eqMenuLabel, onTap: () => showEqualizerDialog(context)),
         MenuItem(
           '',
           es.signalPathLabel,

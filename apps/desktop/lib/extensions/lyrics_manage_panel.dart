@@ -299,8 +299,16 @@ class _LyricsManageBody extends StatelessWidget {
                 ],
               ),
 
+              const SizedBox(height: 14),
+              _pill(
+                label: s.lyricsSimulateKaraoke,
+                active: app.simulateKaraokeLrc,
+                onTap: () => app.setSimulateKaraokeLrc(!app.simulateKaraokeLrc),
+              ),
+
               if (Platform.isWindows) ...[
                 const SizedBox(height: 18),
+                _sectionLabel(s.desktopLyricsStyle),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -314,6 +322,53 @@ class _LyricsManageBody extends StatelessWidget {
                       label: s.desktopLyricsLock,
                       active: app.desktopLyrics.locked,
                       onTap: () => app.desktopLyrics.toggleLocked(),
+                    ),
+                    _pill(
+                      label: s.desktopLyricsStyleCard,
+                      active:
+                          app.desktopLyrics.effectiveStyle ==
+                          ThemeDesktopLyricsStyle.card,
+                      onTap: () => app.desktopLyrics.setStyle(
+                        ThemeDesktopLyricsStyle.card,
+                      ),
+                    ),
+                    _pill(
+                      label: s.desktopLyricsStyleClassic,
+                      active:
+                          app.desktopLyrics.effectiveStyle ==
+                          ThemeDesktopLyricsStyle.classic,
+                      onTap: () => app.desktopLyrics.setStyle(
+                        ThemeDesktopLyricsStyle.classic,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _sectionLabel(s.desktopLyricsOpacity),
+                Row(
+                  children: [
+                    ExtActionChip(
+                      label: '-10%',
+                      onTap: () => app.desktopLyrics.setOpacity(
+                        app.desktopLyrics.effectiveOpacity - 0.1,
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: tx(
+                          '${(app.desktopLyrics.effectiveOpacity * 100).round()}%',
+                          13,
+                          w: w700,
+                          c: P.ink,
+                          tnum: true,
+                        ),
+                      ),
+                    ),
+                    ExtActionChip(
+                      label: '+10%',
+                      onTap: () => app.desktopLyrics.setOpacity(
+                        app.desktopLyrics.effectiveOpacity + 0.1,
+                      ),
                     ),
                   ],
                 ),

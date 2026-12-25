@@ -306,6 +306,13 @@ class _LyricsManageBody extends StatelessWidget {
                 ],
               ),
 
+              const SizedBox(height: 14),
+              _pill(
+                label: s.lyricsSimulateKaraoke,
+                active: app.simulateKaraokeLrc,
+                onTap: () => app.setSimulateKaraokeLrc(!app.simulateKaraokeLrc),
+              ),
+
               const SizedBox(height: 20),
               Wrap(
                 spacing: 8,

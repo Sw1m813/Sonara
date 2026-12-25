@@ -842,6 +842,132 @@ class DynamicPaletteConfig {
       );
 }
 
+/// Desktop floating lyrics overlay layout style.
+enum ThemeDesktopLyricsStyle {
+  classic,
+  card;
+
+  static ThemeDesktopLyricsStyle fromWire(String? raw) => raw == 'classic'
+      ? ThemeDesktopLyricsStyle.classic
+      : ThemeDesktopLyricsStyle.card;
+}
+
+/// Optional `.ypmtheme` Schema v3 override for Windows desktop floating lyrics.
+/// All fields are nullable so themes can override only the tokens they want while
+/// inheriting everything else from the active Sonara UI/lyrics theme.
+class DesktopLyricsThemeConfig {
+  const DesktopLyricsThemeConfig({
+    this.style,
+    this.backgroundColor,
+    this.backgroundOpacity,
+    this.borderColor,
+    this.textColor,
+    this.secondaryTextColor,
+    this.accentColor,
+    this.progressColor,
+    this.cornerRadius,
+    this.coverRadius,
+    this.fontFamily,
+    this.glow,
+  });
+
+  final ThemeDesktopLyricsStyle? style;
+  final int? backgroundColor;
+  final double? backgroundOpacity;
+  final int? borderColor;
+  final int? textColor;
+  final int? secondaryTextColor;
+  final int? accentColor;
+  final int? progressColor;
+  final double? cornerRadius;
+  final double? coverRadius;
+  final String? fontFamily;
+  final bool? glow;
+
+  bool get isEmpty =>
+      style == null &&
+      backgroundColor == null &&
+      backgroundOpacity == null &&
+      borderColor == null &&
+      textColor == null &&
+      secondaryTextColor == null &&
+      accentColor == null &&
+      progressColor == null &&
+      cornerRadius == null &&
+      coverRadius == null &&
+      (fontFamily == null || fontFamily!.trim().isEmpty) &&
+      glow == null;
+
+  DesktopLyricsThemeConfig copyWith({
+    ThemeDesktopLyricsStyle? style,
+    int? backgroundColor,
+    double? backgroundOpacity,
+    int? borderColor,
+    int? textColor,
+    int? secondaryTextColor,
+    int? accentColor,
+    int? progressColor,
+    double? cornerRadius,
+    double? coverRadius,
+    String? fontFamily,
+    bool? glow,
+  }) => DesktopLyricsThemeConfig(
+    style: style ?? this.style,
+    backgroundColor: backgroundColor ?? this.backgroundColor,
+    backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
+    borderColor: borderColor ?? this.borderColor,
+    textColor: textColor ?? this.textColor,
+    secondaryTextColor: secondaryTextColor ?? this.secondaryTextColor,
+    accentColor: accentColor ?? this.accentColor,
+    progressColor: progressColor ?? this.progressColor,
+    cornerRadius: cornerRadius ?? this.cornerRadius,
+    coverRadius: coverRadius ?? this.coverRadius,
+    fontFamily: fontFamily ?? this.fontFamily,
+    glow: glow ?? this.glow,
+  );
+
+  Map<String, Object?> toJson() => {
+    if (style != null) 'style': style!.name,
+    if (backgroundColor != null)
+      'backgroundColor': formatHexArgb(backgroundColor!),
+    if (backgroundOpacity != null) 'backgroundOpacity': backgroundOpacity,
+    if (borderColor != null) 'borderColor': formatHexArgb(borderColor!),
+    if (textColor != null) 'textColor': formatHexArgb(textColor!),
+    if (secondaryTextColor != null)
+      'secondaryTextColor': formatHexArgb(secondaryTextColor!),
+    if (accentColor != null) 'accentColor': formatHexArgb(accentColor!),
+    if (progressColor != null) 'progressColor': formatHexArgb(progressColor!),
+    if (cornerRadius != null) 'cornerRadius': cornerRadius,
+    if (coverRadius != null) 'coverRadius': coverRadius,
+    if (fontFamily != null && fontFamily!.trim().isNotEmpty)
+      'fontFamily': fontFamily!.trim(),
+    if (glow != null) 'glow': glow,
+  };
+
+  factory DesktopLyricsThemeConfig.fromJson(Map<String, Object?> json) {
+    final opRaw = (json['backgroundOpacity'] as num?)?.toDouble();
+    final crRaw = (json['cornerRadius'] as num?)?.toDouble();
+    final covRaw = (json['coverRadius'] as num?)?.toDouble();
+    final ffRaw = (json['fontFamily'] as String?)?.trim();
+    return DesktopLyricsThemeConfig(
+      style: json['style'] is String
+          ? ThemeDesktopLyricsStyle.fromWire(json['style'] as String)
+          : null,
+      backgroundColor: parseHexArgb(json['backgroundColor'] as String?),
+      backgroundOpacity: opRaw?.clamp(0.0, 1.0),
+      borderColor: parseHexArgb(json['borderColor'] as String?),
+      textColor: parseHexArgb(json['textColor'] as String?),
+      secondaryTextColor: parseHexArgb(json['secondaryTextColor'] as String?),
+      accentColor: parseHexArgb(json['accentColor'] as String?),
+      progressColor: parseHexArgb(json['progressColor'] as String?),
+      cornerRadius: crRaw?.clamp(0.0, 36.0),
+      coverRadius: covRaw?.clamp(0.0, 28.0),
+      fontFamily: (ffRaw != null && ffRaw.isNotEmpty) ? ffRaw : null,
+      glow: json['glow'] is bool ? json['glow'] as bool : null,
+    );
+  }
+}
+
 /// Complete parsed `theme.json` manifest for a `.ypmtheme` package (v1–v3).
 class YpmThemeManifest {
   const YpmThemeManifest({
@@ -865,6 +991,7 @@ class YpmThemeManifest {
     this.nowPlaying = const NowPlayingThemeConfig(),
     this.layout = const LayoutThemeConfig(),
     this.dynamicPalette = const DynamicPaletteConfig(),
+    this.desktopLyrics,
   });
 
   final int schemaVersion;
@@ -887,6 +1014,7 @@ class YpmThemeManifest {
   final NowPlayingThemeConfig nowPlaying;
   final LayoutThemeConfig layout;
   final DynamicPaletteConfig dynamicPalette;
+  final DesktopLyricsThemeConfig? desktopLyrics;
 
   /// Primary resolved palette (prefers dark when both are present).
   ThemePaletteTokens get primaryTokens =>
@@ -935,6 +1063,8 @@ class YpmThemeManifest {
     'nowPlaying': nowPlaying.toJson(),
     'layout': layout.toJson(),
     'dynamicPalette': dynamicPalette.toJson(),
+    if (desktopLyrics != null && !desktopLyrics!.isEmpty)
+      'desktopLyrics': desktopLyrics!.toJson(),
   };
 
   factory YpmThemeManifest.fromJson(Map<String, Object?> json) {
@@ -997,6 +1127,7 @@ class YpmThemeManifest {
     final npRaw = json['nowPlaying'];
     final layoutRaw = json['layout'];
     final dynRaw = json['dynamicPalette'];
+    final dlRaw = json['desktopLyrics'];
 
     return YpmThemeManifest(
       schemaVersion: schemaVersion,
@@ -1037,6 +1168,9 @@ class YpmThemeManifest {
       dynamicPalette: dynRaw is Map
           ? DynamicPaletteConfig.fromJson(dynRaw.cast<String, Object?>())
           : const DynamicPaletteConfig(),
+      desktopLyrics: dlRaw is Map
+          ? DesktopLyricsThemeConfig.fromJson(dlRaw.cast<String, Object?>())
+          : null,
     );
   }
 }

@@ -136,8 +136,22 @@ String fmtTime(double sec) {
   return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 }
 
+class LyricWordSpan {
+  const LyricWordSpan(this.text, this.start, this.end);
+  final String text;
+  final int start;
+  final int end;
+}
+
 class LyricLine {
-  const LyricLine(this.text, this.trans, [this.start = -1, this.clearAt]);
+  const LyricLine(
+    this.text,
+    this.trans, [
+    this.start = -1,
+    this.clearAt,
+    this.end = 0,
+    this.words = const [],
+  ]);
   final String text;
   final String trans;
 
@@ -146,6 +160,14 @@ class LyricLine {
 
   /// Timestamp of a blank cue that ends this line (milliseconds), if any.
   final int? clearAt;
+
+  /// End time (milliseconds), 0 when unknown.
+  final int end;
+
+  /// Optional per-word/syllable timings from ELRC / YRC / QRC / TTML.
+  final List<LyricWordSpan> words;
+
+  bool get hasWordTimings => words.isNotEmpty;
 }
 
 // ───────────── Albums (record shelf) ─────────────
