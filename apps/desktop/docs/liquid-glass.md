@@ -1,4 +1,16 @@
-# Liquid Glass on Windows
+# Liquid Glass
+
+## macOS native material
+
+On macOS 26 and later, glass surfaces embed Apple's `NSGlassEffectView` through Flutter's `AppKitView`. This is the system Liquid Glass material, not the Prism shader. On macOS 12–25 the same views use native `NSVisualEffectView` vibrancy. Build with the macOS 26 SDK or newer; the deployment target remains macOS 12.
+
+New Mac profiles default to Standard. Existing explicit Off, Standard and Ultra choices remain unchanged. The Mac settings show an on/off switch. Both stored enabled modes use the system's regular glass on macOS: shader quality, simulated dispersion and refraction settings apply only to the cross-platform renderer. Reduced blur still takes precedence. AppKit handles the material's reduced-transparency behavior.
+
+`NativeGlass` places a native material below the existing Flutter foreground in the compositor. Flutter retains text, controls, accessibility, input handling, clipping, scrolling and transforms. The AppKit material ignores hit testing and is excluded from accessibility, avoiding duplicate focus targets. Theme tint, appearance and corner radius update on the existing view; removing a surface releases its platform view and method channel. Native glass uses neither the backdrop capture atlas nor pixel readback. Menus and dialogs use the same backend.
+
+Platform views carry more composition overhead than ordinary Flutter drawing; check scrolling and dense settings pages on the target Mac. Widget tests cover the platform branch, foreground taps, sizing, theme updates, view reuse/disposal and preference migration. A running macOS build is needed to verify system material rendering, native event delivery and scrolling clips.
+
+## Windows renderer
 
 Choose Liquid Glass in the theme settings. Off (the default) preserves the existing theme. Reduced blur takes priority over both glass modes. The effect covers the floating player and sidebar, expanded album and playlist cards, search bar and suggestions, home mode and chart cards, profile statistics and settings panels. The docked player, separate mini window, desktop lyrics and OS desktop stay outside this feature.
 

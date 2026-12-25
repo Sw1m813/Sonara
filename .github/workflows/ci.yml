@@ -26,25 +26,60 @@ jobs:
       - run: dart test
 
   desktop:
-    name: Desktop (Windows Release)
-    runs-on: windows-latest
+    name: Desktop (Windows ${{ matrix.arch }} Release)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2022
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     defaults:
       run:
         working-directory: apps/desktop
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
+        if: matrix.arch == 'x64'
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      # The release archive contains x64 Dart. A source checkout bootstraps
+      # native ARM64 Dart and engine artifacts on the Windows ARM runner.
+      - name: Install native ARM64 Flutter
+        if: matrix.arch == 'arm64'
+        run: |
+          git clone --depth 1 -b "$env:FLUTTER_VERSION" https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          if ($LASTEXITCODE -ne 0) { throw "Flutter checkout failed" }
+          $flutterBin = "$env:RUNNER_TEMP\flutter\bin"
+          "$flutterBin" >> $env:GITHUB_PATH
+          "FLUTTER_HOST_ARCH=arm64" >> $env:GITHUB_ENV
+          $env:PATH = "$flutterBin;$env:PATH"
+          $env:FLUTTER_HOST_ARCH = "arm64"
+          flutter --version
+          if ($LASTEXITCODE -ne 0) { throw "Flutter bootstrap failed" }
+          $dartVersion = dart --version 2>&1 | Out-String
+          if ($dartVersion -notmatch 'windows_arm64') {
+            throw "Expected native ARM64 Dart; got: $dartVersion"
+          }
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/pages_smoke_test.dart test/pages/plugin_dialog_layer_test.dart
-      - run: flutter build windows --release
+      - name: Test Windows packaging checks
+        run: python -m unittest discover -s test -p 'windows_bundle_test.py'
+      - name: Build and verify native Windows package
+        run: ./scripts/build-windows.ps1 -Arch '${{ matrix.arch }}'
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-release
-          path: apps/desktop/build/windows/x64/runner/Release/
+          name: windows-${{ matrix.arch }}-release
+          if-no-files-found: error
+          path: |
+            apps/desktop/build/windows/packages/${{ matrix.arch }}/*.zip
+            apps/desktop/build/windows/packages/${{ matrix.arch }}/*.sha256
+            apps/desktop/build/windows/packages/${{ matrix.arch }}/*.json
 
   desktop-macos:
     name: Desktop (macOS Release)
@@ -58,14 +93,26 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - name: Check native Liquid Glass SDK
+        run: |
+          xcodebuild -version
+          sdk=$(xcrun --sdk macosx --show-sdk-version)
+          test "${sdk%%.*}" -ge 26
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/pages_smoke_test.dart test/pages/plugin_dialog_layer_test.dart
-      - run: flutter build macos --release
+      - run: flutter test test/native_glass_test.dart test/media_session_test.dart
+      - name: Build and package macOS app
+        run: bash scripts/build-macos.sh "$(uname -m)"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-release
-          path: apps/desktop/build/macos/Build/Products/Release/*.app
+          if-no-files-found: error
+          path: |
+            apps/desktop/build/macos/packages/*/*.zip
+            apps/desktop/build/macos/packages/*/*.sha256
+      # Keep upstream suite failures visible without preventing artifact upload.
+      - name: Full macOS regression suite
+        run: flutter test
 
   desktop-linux:
     name: Desktop (Linux Release)

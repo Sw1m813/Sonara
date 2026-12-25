@@ -133,8 +133,8 @@ openssl dsa -in dsa_priv.pem -pubout -out dsa_pub.pem  # 文件内容 → WINDOW
 ## 本地出包
 
 ```sh
-scripts/build-macos.sh arm64      # build/macos/packages/arm64/YesPlayMusic.app
-scripts/build-macos.sh x64        # build/macos/packages/x64/YesPlayMusic.app
+scripts/build-macos.sh arm64      # build/macos/packages/arm64/Sonara.app
+scripts/build-macos.sh x64        # build/macos/packages/x64/Sonara.app
 flutter build windows --release   # build\windows\x64\runner\Release\（arm64 机器上是 build\windows\arm64\runner\Release\）
 flutter build linux --release     # build/linux/x64/release/bundle/（arm64 机器上是 build/linux/arm64/...）
 ```

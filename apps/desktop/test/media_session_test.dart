@@ -370,4 +370,33 @@ void main() {
     expect(app.volume, 0.5);
     expect(app.muted, isFalse);
   });
+  test('macOS clears Now Playing and preserves paused remote skips', () async {
+    session = MediaSession(
+      app,
+      channel: channel,
+      isWindows: false,
+      isMacOS: true,
+      isLinux: false,
+    );
+    session.attach();
+    session.attach();
+    app.playList([_track('1'), _track('2')]);
+    await pumpEventQueue();
+    expect((outgoing.last.arguments as Map)['key'], app.track.key);
+    app.pause();
+    await dispatch('next', false);
+    expect(app.track.ref?.id, '2');
+    expect(app.playing, isFalse);
+    await dispatch('play');
+    expect(app.playing, isTrue);
+    await dispatch('pause');
+    expect(app.playing, isFalse);
+    outgoing.clear();
+    app.clearQueue();
+    await pumpEventQueue();
+    expect(outgoing.where((c) => c.method == 'clear'), hasLength(1));
+    outgoing.clear();
+    session.detach();
+    expect(outgoing.single.method, 'clear');
+  });
 }

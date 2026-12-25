@@ -7,6 +7,7 @@ import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
@@ -16,6 +17,11 @@ import '../state.dart';
 import '../theme.dart';
 
 enum GlassMode { off, standard, ultra }
+
+/// New Mac profiles use the system material; an explicit saved choice wins.
+GlassMode get defaultGlassMode => defaultTargetPlatform == TargetPlatform.macOS
+    ? GlassMode.standard
+    : GlassMode.off;
 
 /// Persisted Theme Engine preferences stored under `<supportDir>/themes/prefs.json`.
 class ThemeEnginePrefs {
@@ -448,7 +454,7 @@ class ThemeEnginePrefs {
       activeLyricsThemeId: lyricsId,
       reducedBlurMode: (json['reducedBlurMode'] as bool?) ?? false,
       glassMode:
-          GlassMode.values.asNameMap()[json['glassMode']] ?? GlassMode.off,
+          GlassMode.values.asNameMap()[json['glassMode']] ?? defaultGlassMode,
       dynamicPaletteOverride: json['dynamicPaletteOverride'] as bool?,
       preferUserSwatch: (json['preferUserSwatch'] as bool?) ?? false,
       userAccentColorValue: (json['userAccentColorValue'] as num?)?.toInt(),
@@ -602,7 +608,7 @@ class ThemeController extends ChangeNotifier {
 
   final AppState app;
 
-  ThemeEnginePrefs prefs = const ThemeEnginePrefs();
+  ThemeEnginePrefs prefs = ThemeEnginePrefs(glassMode: defaultGlassMode);
   YpmThemeManifest? activeUiManifest;
   YpmThemeManifest? activeLyricsManifest;
   YpmThemeManifest? get activeManifest =>
@@ -779,7 +785,7 @@ class ThemeController extends ChangeNotifier {
         }
       }
     } catch (_) {}
-    return const ThemeEnginePrefs();
+    return ThemeEnginePrefs(glassMode: defaultGlassMode);
   }
 
   Future<void> _savePrefs() async {
@@ -1678,7 +1684,10 @@ class ThemeController extends ChangeNotifier {
     _loadedUserLyricsFontFamily = null;
     _loadedUserLyricsCjkFontFamily = null;
     _dynamicAccentCache.clear();
-    prefs = ThemeEnginePrefs(reducedBlurMode: prefs.reducedBlurMode);
+    prefs = ThemeEnginePrefs(
+      reducedBlurMode: prefs.reducedBlurMode,
+      glassMode: defaultGlassMode,
+    );
     await _savePrefs();
     _applyActiveStyle();
     statusMessage = '';

@@ -116,6 +116,12 @@ flutter pub get && flutter analyze
 flutter build apk --release --target-platform android-arm64
 ```
 
+### macOS 构建
+
+macOS 12+ 可运行；macOS 26+ 使用系统 `NSGlassEffectView` 液态玻璃，旧版使用 AppKit 毛玻璃。窗口左上角保留系统红绿灯。构建需要 Flutter 3.50.1+、Xcode（macOS SDK 26+）和 CocoaPods。
+
+在 `apps/desktop` 中运行 `bash scripts/build-macos.sh arm64`，生成 `build/macos/packages/arm64/Sonara.app` 和带 SHA-256 校验文件的 ZIP。Intel 构建使用 `x64`。详见 [macOS 构建与验证](./apps/desktop/docs/macos.md)。
+
 ### 已知差异与说明
 
 - 尚未对齐的上游 v3.2 特性：`library` 彻底移除 `artists` 的行为切换（`contentRating` 与桌面端 `ImageSet` 动态选图已于 `v1.3.0` 对齐）。
@@ -169,6 +175,12 @@ cd packages/ypm_extensions_core && dart pub get && dart analyze && dart test
 cd ../../apps/desktop && flutter pub get && flutter analyze && flutter build windows --release
 cd ../android && flutter pub get && flutter analyze && flutter build apk --release --target-platform android-arm64
 ```
+
+### macOS Builds
+
+Runs on macOS 12+. macOS 26+ uses the system `NSGlassEffectView` Liquid Glass material; earlier releases use AppKit vibrancy. The window uses native traffic lights at the top left. Building requires Flutter 3.50.1+, Xcode with macOS SDK 26+, and CocoaPods.
+
+From `apps/desktop`, run `bash scripts/build-macos.sh arm64` to create `build/macos/packages/arm64/Sonara.app`, a ZIP, and its SHA-256 checksum. Use `x64` for Intel. See [macOS build and verification](./apps/desktop/docs/macos.md).
 
 ### Known Gaps
 

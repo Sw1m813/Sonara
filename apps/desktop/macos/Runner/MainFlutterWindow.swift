@@ -49,10 +49,16 @@ class MainFlutterWindow: NSWindow {
     flutterViewController.backgroundColor = NSColor(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x0D / 255.0, alpha: 1)
     self.contentViewController = flutterViewController
 
-    // 设计稿是 1440 × 900，标题栏隐藏，红绿灯盖在左侧图标栏顶部。
+    // AppKit owns the traffic lights and reserves their title-bar space. Keep
+    // Flutter below it so every layout (including a hidden sidebar or the mini
+    // player) stays clear of the controls, also during full-screen transitions.
     self.titleVisibility = .hidden
     self.titlebarAppearsTransparent = true
-    self.styleMask.insert(.fullSizeContentView)
+    self.backgroundColor = flutterViewController.backgroundColor
+    self.appearance = NSAppearance(named: .darkAqua)
+    self.styleMask.insert([.titled, .closable, .miniaturizable, .resizable])
+    self.styleMask.remove(.fullSizeContentView)
+    self.collectionBehavior.insert(.fullScreenPrimary)
     self.isMovableByWindowBackground = false
     self.minSize = NSSize(width: CGFloat(YPM_WINDOW_MIN_WIDTH), height: CGFloat(YPM_WINDOW_MIN_HEIGHT))
     // Where it was last time, fitted to the screens there are now; set before
@@ -70,6 +76,8 @@ class MainFlutterWindow: NSWindow {
     }
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    NativeGlassPlugin.register(
+      with: flutterViewController.registrar(forPlugin: "NativeGlassPlugin"))
 
     NotificationCenter.default.addObserver(
       self, selector: #selector(didExitFullScreen(_:)),
@@ -93,11 +101,26 @@ class MainFlutterWindow: NSWindow {
         }
         result(nil)
       case "zoom":
-        self.zoom(nil)
+        // Match the system title-bar double-click preference for Flutter's
+        // draggable header regions as well as the native title bar.
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": self.miniaturize(nil)
+        case "None": break
+        default: self.zoom(nil)
+        }
         result(nil)
       case "prefs":
         let a = call.arguments as? [String: Any]
         MainFlutterWindow.keepRunning = a?["keepRunning"] as? Bool ?? false
+        if let argb = (a?["backgroundColor"] as? NSNumber)?.uint32Value {
+          self.backgroundColor = NSColor(
+            srgbRed: CGFloat((argb >> 16) & 0xff) / 255,
+            green: CGFloat((argb >> 8) & 0xff) / 255,
+            blue: CGFloat(argb & 0xff) / 255, alpha: 1)
+        }
+        if let dark = a?["dark"] as? Bool {
+          self.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        }
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
@@ -310,104 +333,203 @@ final class WebSignIn: NSObject, WKHTTPCookieStoreObserver, NSWindowDelegate {
   }
 }
 
-/// 系统的「正在播放」（控制中心、锁屏）和媒体键、耳机按键。Dart 端在
-/// lib/media_session.dart：update 传歌曲信息过来，命令通过 invokeMethod 传回去。
+/// Publishes the active player to macOS Control Center and routes media keys
+/// and remote transport controls back to the Flutter player.
 final class MediaSession {
   static let shared = MediaSession()
   private var channel: FlutterMethodChannel?
   private var info: [String: Any] = [:]
+  private var commandTargets: [(MPRemoteCommand, Any)] = []
   private var artURL = ""
-  /// Dock-icon album art: enabled state comes from Dart in each update
-  /// ("dockArt", like the Dynamic Island's "island"); [dockImage] is the
-  /// artwork for the current artURL, nil until it loads and for covers that
-  /// fail or don't exist.
+  private var artRevision = 0
   private var dockArtEnabled = true
   private var dockImage: NSImage?
   private var playingNow = false
+  private var position = 0.0
+  private var duration = 0.0
+  private var positionAt = ProcessInfo.processInfo.systemUptime
 
-  /// The Dock icon is the artwork only while actually playing with the
-  /// setting on and art loaded; nil restores the app icon in every other
-  /// state. Runtime-only, the bundle icon is never touched.
+  /// Restore the application icon whenever playback or album artwork ends.
   private func refreshDockIcon() {
     NSApp.applicationIconImage = playingNow && dockArtEnabled ? dockImage : nil
   }
 
   func attach(_ channel: FlutterMethodChannel) {
+    self.channel?.setMethodCallHandler(nil)
+    for (command, target) in commandTargets { command.removeTarget(target) }
+    commandTargets.removeAll()
     self.channel = channel
-    // 灵动岛的按钮也走这条通道
+    clear()
     DynamicIsland.shared.send = { [weak self] name, arg in
-      self?.channel?.invokeMethod(name, arguments: arg)
+      self?.send(name, arguments: arg)
     }
     channel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "update", let a = call.arguments as? [String: Any] else {
-        return result(FlutterMethodNotImplemented)
+      guard let self = self else { return result(nil) }
+      switch call.method {
+      case "update":
+        guard let arguments = call.arguments as? [String: Any] else {
+          return result(FlutterError(code: "invalid_media_update", message: nil, details: nil))
+        }
+        self.update(arguments)
+        result(nil)
+      case "clear":
+        self.clear()
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
       }
-      self?.update(a)
-      result(nil)
     }
-    let c = MPRemoteCommandCenter.shared()
-    func on(_ cmd: MPRemoteCommand, _ name: String) {
-      cmd.isEnabled = true
-      cmd.addTarget { [weak self] _ in
-        self?.channel?.invokeMethod(name, arguments: nil)
+    let commands = MPRemoteCommandCenter.shared()
+    func on(_ command: MPRemoteCommand, _ name: String) {
+      let target = command.addTarget { [weak self] _ in
+        guard let self = self, !self.info.isEmpty else { return .noSuchContent }
+        self.send(name)
         return .success
       }
+      commandTargets.append((command, target))
     }
-    on(c.playCommand, "play")
-    on(c.pauseCommand, "pause")
-    on(c.togglePlayPauseCommand, "toggle")
-    on(c.nextTrackCommand, "next")
-    on(c.previousTrackCommand, "previous")
-    c.changePlaybackPositionCommand.isEnabled = true
-    c.changePlaybackPositionCommand.addTarget { [weak self] e in
-      guard let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-      self?.channel?.invokeMethod("seek", arguments: e.positionTime)
+    on(commands.playCommand, "play")
+    on(commands.pauseCommand, "pause")
+    on(commands.stopCommand, "stop")
+    on(commands.togglePlayPauseCommand, "toggle")
+    on(commands.nextTrackCommand, "next")
+    on(commands.previousTrackCommand, "previous")
+    let seekTarget = commands.changePlaybackPositionCommand.addTarget { [weak self] event in
+      guard let self = self, !self.info.isEmpty, self.duration > 0 else { return .noSuchContent }
+      guard let event = event as? MPChangePlaybackPositionCommandEvent,
+            event.positionTime.isFinite else { return .commandFailed }
+      self.send("seek", arguments: min(self.duration, max(0, event.positionTime)))
       return .success
     }
+    commandTargets.append((commands.changePlaybackPositionCommand, seekTarget))
+    let shuffleTarget = commands.changeShuffleModeCommand.addTarget { [weak self] event in
+      guard let self = self, !self.info.isEmpty else { return .noSuchContent }
+      guard let event = event as? MPChangeShuffleModeCommandEvent else { return .commandFailed }
+      self.send("shuffle", arguments: event.shuffleType != .off)
+      return .success
+    }
+    commandTargets.append((commands.changeShuffleModeCommand, shuffleTarget))
+    let repeatTarget = commands.changeRepeatModeCommand.addTarget { [weak self] event in
+      guard let self = self, !self.info.isEmpty else { return .noSuchContent }
+      guard let event = event as? MPChangeRepeatModeCommandEvent else { return .commandFailed }
+      let mode: String
+      switch event.repeatType {
+      case .off: mode = "off"
+      case .one: mode = "one"
+      case .all: mode = "all"
+      @unknown default: return .commandFailed
+      }
+      self.send("repeat", arguments: mode)
+      return .success
+    }
+    commandTargets.append((commands.changeRepeatModeCommand, repeatTarget))
   }
 
-  private func update(_ a: [String: Any]) {
-    let playing = a["playing"] as? Bool ?? false
-    playingNow = playing
-    info[MPMediaItemPropertyTitle] = a["title"] as? String ?? ""
-    info[MPMediaItemPropertyArtist] = a["artist"] as? String ?? ""
-    info[MPMediaItemPropertyAlbumTitle] = a["album"] as? String ?? ""
-    info[MPMediaItemPropertyPlaybackDuration] = a["duration"] as? Double ?? 0
-    info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = a["position"] as? Double ?? 0
-    info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
-    if let art = a["art"] as? String, art != artURL {
+  private func send(_ name: String, arguments: Any? = nil) {
+    // Skipping while paused must not unexpectedly start audio. Explicit play,
+    // pause, and toggle commands remain separate actions in the Dart player.
+    let argument: Any? = arguments ?? ((name == "next" || name == "previous") ? playingNow as Any : nil)
+    channel?.invokeMethod(name, arguments: argument)
+  }
+
+  private func setCommandsEnabled(_ enabled: Bool) {
+    let commands = MPRemoteCommandCenter.shared()
+    for command in [commands.playCommand, commands.pauseCommand, commands.stopCommand,
+                    commands.togglePlayPauseCommand, commands.nextTrackCommand,
+                    commands.previousTrackCommand, commands.changeShuffleModeCommand,
+                    commands.changeRepeatModeCommand] {
+      command.isEnabled = enabled
+    }
+    commands.changePlaybackPositionCommand.isEnabled = enabled && duration > 0
+  }
+
+  private func clear() {
+    artRevision += 1
+    artURL = ""
+    info.removeAll()
+    playingNow = false
+    position = 0
+    duration = 0
+    dockImage = nil
+    let center = MPNowPlayingInfoCenter.default()
+    center.playbackState = .stopped
+    center.nowPlayingInfo = nil
+    setCommandsEnabled(false)
+    refreshDockIcon()
+    DynamicIsland.shared.setArt(nil)
+    DynamicIsland.shared.update(title: "", artist: "", duration: 0, position: 0, playing: false)
+    DynamicIsland.shared.setEnabled(false)
+  }
+
+  private func update(_ arguments: [String: Any]) {
+    playingNow = arguments["playing"] as? Bool ?? false
+    let suppliedDuration = (arguments["duration"] as? NSNumber)?.doubleValue ?? 0
+    duration = suppliedDuration.isFinite ? max(0, suppliedDuration) : 0
+    let suppliedPosition = (arguments["position"] as? NSNumber)?.doubleValue ?? 0
+    position = suppliedPosition.isFinite ? max(0, suppliedPosition) : 0
+    if duration > 0 { position = min(position, duration) }
+    positionAt = ProcessInfo.processInfo.systemUptime
+    info[MPMediaItemPropertyTitle] = arguments["title"] as? String ?? ""
+    info[MPMediaItemPropertyArtist] = arguments["artist"] as? String ?? ""
+    info[MPMediaItemPropertyAlbumTitle] = arguments["album"] as? String ?? ""
+    info[MPMediaItemPropertyPlaybackDuration] = duration
+    info[MPNowPlayingInfoPropertyExternalContentIdentifier] = arguments["key"] as? String
+    info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+    info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
+    info[MPNowPlayingInfoPropertyPlaybackRate] = playingNow ? 1.0 : 0.0
+    if let art = arguments["art"] as? String, art != artURL {
+      artRevision += 1
       artURL = art
       info.removeValue(forKey: MPMediaItemPropertyArtwork)
       dockImage = nil
       DynamicIsland.shared.setArt(nil)
-      loadArt(art)
+      loadArt(art, revision: artRevision)
     }
-    let center = MPNowPlayingInfoCenter.default()
-    center.nowPlayingInfo = info
-    center.playbackState = playing ? .playing : .paused
-    if let dockArt = a["dockArt"] as? Bool { dockArtEnabled = dockArt }
+    let commands = MPRemoteCommandCenter.shared()
+    commands.changeShuffleModeCommand.currentShuffleType =
+      (arguments["shuffle"] as? Bool ?? false) ? .items : .off
+    switch arguments["repeatMode"] as? String {
+    case "one": commands.changeRepeatModeCommand.currentRepeatType = .one
+    case "all": commands.changeRepeatModeCommand.currentRepeatType = .all
+    default: commands.changeRepeatModeCommand.currentRepeatType = .off
+    }
+    setCommandsEnabled(true)
+    publish()
+    if let dockArt = arguments["dockArt"] as? Bool { dockArtEnabled = dockArt }
     refreshDockIcon()
     let island = DynamicIsland.shared
-    if let on = a["island"] as? Bool { island.setEnabled(on) }
+    if let on = arguments["island"] as? Bool { island.setEnabled(on) }
     island.update(
-      title: a["title"] as? String ?? "", artist: a["artist"] as? String ?? "",
-      duration: a["duration"] as? Double ?? 0, position: a["position"] as? Double ?? 0,
-      playing: playing)
+      title: arguments["title"] as? String ?? "", artist: arguments["artist"] as? String ?? "",
+      duration: duration, position: position, playing: playingNow)
   }
 
-  private func loadArt(_ s: String) {
-    let url = s.hasPrefix("/") ? URL(fileURLWithPath: s) : URL(string: s)
+  private func publish() {
+    // Artwork can arrive seconds after the metadata. Preserve the extrapolated
+    // timeline instead of resetting the system scrubber to the old position.
+    let elapsed = playingNow ? ProcessInfo.processInfo.systemUptime - positionAt : 0
+    let current = position + elapsed
+    var snapshot = info
+    snapshot[MPNowPlayingInfoPropertyElapsedPlaybackTime] = duration > 0 ? min(duration, current) : current
+    let center = MPNowPlayingInfoCenter.default()
+    center.nowPlayingInfo = snapshot
+    center.playbackState = playingNow ? .playing : .paused
+  }
+
+  private func loadArt(_ path: String, revision: Int) {
+    guard !path.isEmpty else { return }
+    let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : URL(string: path)
     guard let url = url else { return }
     DispatchQueue.global(qos: .utility).async { [weak self] in
       guard let image = NSImage(contentsOf: url) else { return }
       let dockArt = DockArt.makeImage(artwork: image)
       DispatchQueue.main.async {
-        guard let self = self, self.artURL == s else { return }
+        guard let self = self, self.artRevision == revision, !self.info.isEmpty else { return }
         self.info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         DynamicIsland.shared.setArt(image)
         self.dockImage = dockArt
         self.refreshDockIcon()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
+        self.publish()
       }
     }
   }

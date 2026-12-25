@@ -32,12 +32,15 @@ class MediaSession {
   final bool _isMacOS;
   final bool _isLinux;
   bool get _supported => _isMacOS || _isWindows || _isLinux;
-  bool get _clearsWhenEmpty => _isWindows || _isLinux;
   Timer? _drift;
+  bool _attached = false;
 
   // State last sent to the system; it extrapolates progress from the playback rate, so only resend on changes or when progress drifts.
   String? _key;
   String? _cover;
+  String? _title;
+  String? _artist;
+  String? _album;
   int _artworkRevision = 0;
   bool? _playing;
   bool? _island;
@@ -51,7 +54,8 @@ class MediaSession {
   DateTime _sentAt = DateTime(0);
 
   void attach() {
-    if (!_supported) return;
+    if (!_supported || _attached) return;
+    _attached = true;
     _channel.setMethodCallHandler(_onCommand);
     app.addListener(_sync);
     // Seeking and skipping don't always notify, so check progress every second
@@ -60,19 +64,22 @@ class MediaSession {
   }
 
   void detach() {
-    if (!_supported) return;
+    if (!_attached) return;
+    _attached = false;
     _drift?.cancel();
+    _drift = null;
     app.removeListener(_sync);
     _channel.setMethodCallHandler(null);
-    if (_clearsWhenEmpty) {
-      _resetSent();
-      _send('clear');
-    }
+    _resetSent();
+    _send('clear');
   }
 
   void _resetSent() {
     _key = null;
     _cover = null;
+    _title = null;
+    _artist = null;
+    _album = null;
     _playing = null;
     _shuffle = null;
     _repeatMode = null;
@@ -82,9 +89,9 @@ class MediaSession {
     _artworkRevision++;
   }
 
-  void _sync() {
+  void _sync({bool forcePosition = false}) {
     final t = app.track;
-    if (_clearsWhenEmpty && identical(t, Track.none)) {
+    if (identical(t, Track.none)) {
       if (_key != null) {
         _resetSent();
         _send('clear');
@@ -97,11 +104,14 @@ class MediaSession {
         ? _sentPos + DateTime.now().difference(_sentAt).inMilliseconds / 1000
         : _sentPos;
     final trackChanged = t.key != _key;
-    final artworkChanged =
-        trackChanged || ((_isWindows || _isLinux) && t.cover != _cover);
+    final artworkChanged = trackChanged || t.cover != _cover;
+    final metadataChanged =
+        t.title != _title || t.artist != _artist || t.album != _album;
     final liked = app.isLiked;
     final volume = app.effectiveVolume;
-    if (!artworkChanged &&
+    if (!forcePosition &&
+        !artworkChanged &&
+        !metadataChanged &&
         app.playing == _playing &&
         app.island == _island &&
         app.dockArt == _dockArt &&
@@ -115,6 +125,9 @@ class MediaSession {
     }
     _key = t.key;
     _cover = t.cover;
+    _title = t.title;
+    _artist = t.artist;
+    _album = t.album;
     _playing = app.playing;
     _island = app.island;
     _dockArt = app.dockArt;
@@ -141,12 +154,11 @@ class MediaSession {
       // ignored on Windows and Linux. Sent on every sync so a changed setting
       // takes effect immediately.
       'dockArt': app.dockArt,
-      if (_isLinux) 'key': t.key,
+      if (_isMacOS || _isLinux) 'key': t.key,
       if (_isLinux) 'volume': volume,
       if (_isWindows) 'liked': liked,
       if (_isWindows) 'artworkChanged': artworkChanged,
-      if ((_isMacOS && trackChanged) || (_isLinux && artworkChanged))
-        'art': _art(t.cover),
+      if ((_isMacOS || _isLinux) && artworkChanged) 'art': _art(t.cover),
     });
     if (_isWindows && artworkChanged) {
       final revision = ++_artworkRevision;
@@ -176,6 +188,7 @@ class MediaSession {
     try {
       await _channel.invokeMethod<void>(method, arguments);
     } catch (error) {
+      if (_isMacOS) debugPrint('Now Playing $method failed: $error');
       if (_isWindows) debugPrint('SMTC $method failed: $error');
       if (_isLinux) debugPrint('MPRIS $method failed: $error');
     }
@@ -184,9 +197,9 @@ class MediaSession {
   Future<void> _onCommand(MethodCall call) async {
     switch (call.method) {
       case 'play':
-        if (!app.playing) app.togglePlay();
+        if (!app.playing) app.play();
       case 'pause':
-        if (app.playing) app.togglePlay();
+        app.pause();
       case 'stop':
         app.pause();
         app.seekTo(0);
@@ -197,8 +210,9 @@ class MediaSession {
       case 'previous':
         app.prev(play: (call.arguments as bool?) ?? true);
       case 'seek':
-        final s = (call.arguments as num?)?.toDouble() ?? 0;
-        app.seekTo(s);
+        final argument = call.arguments;
+        if (argument is! num || !argument.isFinite) return;
+        app.seekTo(argument.toDouble());
       case 'shuffle':
         final target = call.arguments;
         if (target is bool) {
@@ -244,6 +258,6 @@ class MediaSession {
       case 'openNowPlaying':
         app.openNowPlaying();
     }
-    _sync();
+    _sync(forcePosition: call.method == 'seek' || call.method == 'stop');
   }
 }

@@ -40,6 +40,10 @@ String? _sentWindowPrefs;
 void _syncWindowPrefs(bool keepRunning, AppLocalizations l) {
   final args = {
     'keepRunning': keepRunning,
+    if (Platform.isMacOS) ...{
+      'backgroundColor': P.ground.toARGB32(),
+      'dark': P.dark,
+    },
     'show': l.trayShowWindow,
     'quit': l.trayQuit,
     if (Platform.isWindows) ...{
@@ -60,7 +64,7 @@ void _syncWindowPrefs(bool keepRunning, AppLocalizations l) {
   _window.invokeMethod('prefs', args).catchError((_) => null);
 }
 
-/// Drag the window by holding empty space (macOS hides the title bar).
+/// Drag the window from empty content in addition to the native title bar.
 class DragWindow extends StatelessWidget {
   const DragWindow({super.key, this.child});
   final Widget? child;
@@ -220,7 +224,10 @@ class AppGlassOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final prefs = context.app.themeEngine.prefs;
     return GlassHost(
-      mode: Platform.isWindows && !prefs.reducedBlurMode && !appRenderPaused
+      mode:
+          (Platform.isWindows || Platform.isMacOS) &&
+              !prefs.reducedBlurMode &&
+              !appRenderPaused
           ? prefs.glassMode
           : GlassMode.off,
       child: Overlay(initialEntries: [OverlayEntry(builder: (_) => child)]),

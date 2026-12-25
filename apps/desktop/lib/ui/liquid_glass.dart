@@ -3,6 +3,7 @@ import 'package:prism_ui/liquid_glass.dart';
 
 import '../extensions/theme_controller.dart' show GlassMode;
 import '../theme.dart';
+import 'native_glass.dart';
 import 'tap.dart';
 
 /// Keep the widget tree stable when switching quality or pausing rendering.
@@ -20,7 +21,8 @@ class GlassHost extends StatelessWidget {
           ? LiquidGlassQuality.ultra
           : LiquidGlassQuality.standard,
       child: LiquidGlassHost(
-        enabled: enabled,
+        // AppKit samples the live native backdrop directly on macOS.
+        enabled: enabled && !NativeGlass.supported,
         child: LiquidGlassGroup(child: child),
       ),
     );
@@ -412,13 +414,26 @@ class _GlassSurfaceState extends State<GlassSurface> {
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : themeDuration(fast),
-      builder: (context, tint, child) => LiquidGlass(
-        style: tint == style.tint ? style : style.copyWith(tint: tint),
-        borderRadius: BorderRadius.circular(widget.cornerRadius),
-        shadows: widget.shadows,
-        pressed: pressed,
-        child: child,
-      ),
+      builder: (context, tint, child) => NativeGlass.supported
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(widget.cornerRadius),
+                boxShadow: widget.shadows,
+              ),
+              child: NativeGlass(
+                tint: tint ?? style.tint,
+                dark: widget.dark,
+                cornerRadius: widget.cornerRadius,
+                child: child!,
+              ),
+            )
+          : LiquidGlass(
+              style: tint == style.tint ? style : style.copyWith(tint: tint),
+              borderRadius: BorderRadius.circular(widget.cornerRadius),
+              shadows: widget.shadows,
+              pressed: pressed,
+              child: child,
+            ),
       child: widget.child,
     );
     if (!widget.interactive) return pane;
