@@ -110,6 +110,7 @@ jobs:
           if-no-files-found: error
           path: |
             apps/desktop/build/macos/packages/*/*.zip
+            apps/desktop/build/macos/packages/*/*.dmg
             apps/desktop/build/macos/packages/*/*.sha256
       # Keep upstream suite failures visible without preventing artifact upload.
       - name: Full macOS regression suite

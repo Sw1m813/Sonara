@@ -30,6 +30,7 @@ bash scripts/build-macos.sh arm64
 ```text
 build/macos/packages/arm64/Sonara.app
 build/macos/packages/arm64/Sonara-<version>-macos-arm64.zip
+build/macos/packages/arm64/Sonara-<version>-macos-arm64.dmg
 build/macos/packages/arm64/Sonara-<version>-macos-arm64.zip.sha256
 ```
 
@@ -70,3 +71,7 @@ These local/CI packages are not Developer ID signed or Apple notarized by defaul
 ### Manual checks
 
 Check traffic-light placement, close/background behavior, minimize, full-screen transitions, dragging, and resizing. Enable Liquid Glass and inspect the sidebar, floating player, search, menus, and settings while scrolling and resizing. Check light/dark themes, reduced blur, and macOS Reduce Transparency. Test playback and media keys using audio you provide. Compatibility with older macOS releases requires testing on those releases.
+
+DMG 安装：打开磁盘映像，将 Sonara 拖到 Applications，然后推出磁盘。
+
+DMG installation: open the disk image, drag Sonara to Applications, then eject it.
