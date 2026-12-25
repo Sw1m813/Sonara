@@ -343,3 +343,64 @@ class PluginNowPlayingBanner {
     );
   }
 }
+
+Set<String> _normalizePerms(Iterable<String> raw) =>
+    raw.map((e) => e.trim().toLowerCase()).where((e) => e.isNotEmpty).toSet();
+
+/// Checks whether an updated plugin manifest requests any new permission
+/// across network, process, ipc, player, ui, or theme scopes.
+///
+/// Entries are normalized (trimmed and lowercased) so casing/whitespace
+/// differences cannot mask privilege escalation.
+bool permissionsGrowCheck({
+  required Iterable<String> currentNetwork,
+  required Iterable<String> nextNetwork,
+  required Iterable<String> currentProcess,
+  required Iterable<String> nextProcess,
+  required Iterable<String> currentIpc,
+  required Iterable<String> nextIpc,
+  required Iterable<String> currentPlayer,
+  required Iterable<String> nextPlayer,
+  Iterable<String> currentUi = const [],
+  Iterable<String> nextUi = const [],
+  Iterable<String> currentTheme = const [],
+  Iterable<String> nextTheme = const [],
+}) {
+  final cNet = _normalizePerms(currentNetwork);
+  final nNet = _normalizePerms(nextNetwork);
+  final cProc = _normalizePerms(currentProcess);
+  final nProc = _normalizePerms(nextProcess);
+  final cIpc = _normalizePerms(currentIpc);
+  final nIpc = _normalizePerms(nextIpc);
+  final cPlayer = _normalizePerms(currentPlayer);
+  final nPlayer = _normalizePerms(nextPlayer);
+  final cUi = _normalizePerms(currentUi);
+  final nUi = _normalizePerms(nextUi);
+  final cTheme = _normalizePerms(currentTheme);
+  final nTheme = _normalizePerms(nextTheme);
+
+  final netGrew = !cNet.contains('*') && nNet.any((h) => !cNet.contains(h));
+  final procGrew = !cProc.contains('*') && nProc.any((p) => !cProc.contains(p));
+  final ipcGrew = !cIpc.contains('*') && nIpc.any((x) => !cIpc.contains(x));
+  final playerGrew =
+      !cPlayer.contains('*') && nPlayer.any((x) => !cPlayer.contains(x));
+  final uiGrew = !cUi.contains('*') && nUi.any((x) => !cUi.contains(x));
+  final themeGrew =
+      !cTheme.contains('*') && nTheme.any((x) => !cTheme.contains(x));
+
+  return netGrew || procGrew || ipcGrew || playerGrew || uiGrew || themeGrew;
+}
+
+/// Validates whether a plugin may open or authenticate against [url] under its
+/// runtime network policy and manifest host allowlist.
+bool isUrlAllowedForPlugin(
+  Uri? url, {
+  required bool allowNetwork,
+  required bool hostAllowed,
+}) {
+  if (!allowNetwork) return false;
+  if (url == null) return false;
+  if (url.scheme != 'http' && url.scheme != 'https') return false;
+  if (url.host.isEmpty) return false;
+  return hostAllowed;
+}

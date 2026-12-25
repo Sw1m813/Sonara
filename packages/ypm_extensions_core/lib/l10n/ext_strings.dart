@@ -394,4 +394,156 @@ class ExtStrings {
     'Allow plugin to submit clamped accent, radius, or blur overrides',
   );
   String get pluginHomeCardsTitle => _t('插件扩展卡片', 'Plugin Widgets');
+
+  // ───── Pro Audio, PEQ & Signal Path (v1.3.0) ─────
+  String get proAudioSectionTitle => _t('专业音频与输出', 'Pro Audio & Output');
+  String get audioOutputDeviceLabel => _t('输出设备', 'Output Device');
+  String get audioSystemDefaultDevice => _t('系统默认设备', 'System Default');
+  String get audioRefreshDevices => _t('刷新设备', 'Refresh Devices');
+  String get audioExclusiveModeLabel =>
+      _t('独占模式 (WASAPI / CoreAudio)', 'Exclusive Mode (WASAPI / CoreAudio)');
+  String get audioExclusiveModeHint => _t(
+    '绕过系统混音器以降低重采样与延迟；默认保留 EQ 与音量保护',
+    'Bypass the OS mixer to avoid resampling; keeps EQ & volume protection by default',
+  );
+  String get audioExclusiveFallbackNotice => _t(
+    '独占模式开启失败，已自动回退到共享模式',
+    'Exclusive mode failed to engage; safely fell back to shared mode',
+  );
+  String get audioBitPerfectLabel =>
+      _t('纯直通 Bit-Perfect 模式', 'Bit-Perfect Mode');
+  String get audioBitPerfectHint => _t(
+    '开启后绕过 EQ、PEQ 与 ReplayGain，仅在独占模式下实现真正比特直通',
+    'Bypasses EQ, PEQ, and ReplayGain; achieves true bit-perfect output with exclusive mode',
+  );
+  String get audioVolumeCeilingLabel =>
+      _t('最大音量保护上限', 'Volume Protection Ceiling');
+  String get audioDeviceProfileHint => _t(
+    '已按当前输出设备独立记忆 EQ、独占模式、直通与音量上限',
+    'EQ, exclusive mode, bit-perfect, and volume ceiling are saved per output device',
+  );
+  String get peqModeLabel => _t('均衡器模式', 'Equalizer Mode');
+  String get peqModeGraphic => _t('十段图形 EQ', '10-Band Graphic');
+  String get peqModeParametric => _t('参数 EQ (PEQ)', 'Parametric EQ');
+  String get peqEnabledLabel => _t('启用参数均衡器', 'Enable Parametric EQ');
+  String get peqAddBand => _t('添加频段', 'Add Band');
+  String get peqImportAutoEq => _t('导入 AutoEQ', 'Import AutoEQ');
+  String get peqAutoEqTitle =>
+      _t('导入 AutoEQ / EqualizerAPO 配置', 'Import AutoEQ / EqualizerAPO');
+  String get peqAutoEqHint => _t(
+    '粘贴标准 ParametricEQ.txt 文本（支持 Preamp 与 Filter PK/LSC/HSC/LP/HP）',
+    'Paste ParametricEQ.txt text (supports Preamp and PK/LSC/HSC/LP/HP filters)',
+  );
+  String peqAutoEqImported(int count) =>
+      _t('已导入 $count 个参数频段', 'Imported $count parametric bands');
+  String get peqAutoPreampLabel => _t('自动前置衰减防削波', 'Auto Preamp & Clip Guard');
+  String get peqClipProtectionLabel => _t('削波保护', 'Clip Protection');
+  String get peqFilterTypePeaking => _t('峰值 PK', 'Peaking');
+  String get peqFilterTypeLowShelf => _t('低架 LS', 'Low Shelf');
+  String get peqFilterTypeHighShelf => _t('高架 HS', 'High Shelf');
+  String get peqFilterTypeLowPass => _t('低通 LP', 'Low Pass');
+  String get peqFilterTypeHighPass => _t('高通 HP', 'High Pass');
+  String get peqPreampLabel => _t('前置增益', 'Preamp');
+  String get peqFreqLabel => _t('频率 Hz', 'Freq Hz');
+  String get peqGainLabel => _t('增益 dB', 'Gain dB');
+  String get peqQLabel => _t('Q 值', 'Q');
+  String get peqBandLimitReached => _t('最多支持 32 个频段', 'Maximum 32 bands');
+  String get signalPathTitle => _t('信号链 (Signal Path)', 'Signal Path');
+  String get signalPathStageSource => _t('音源', 'Source');
+  String get signalPathStageDecode => _t('解码', 'Decode');
+  String get signalPathStageDsp => _t('音效处理', 'DSP');
+  String get signalPathStageResample => _t('重采样', 'Resample');
+  String get signalPathStageOutput => _t('输出', 'Output');
+  String get signalPathBitPerfectBadge => _t('比特直通', 'Bit-Perfect');
+  String get signalPathLosslessBadge => _t('无损', 'Lossless');
+  String get signalPathEnhancedBadge => _t('DSP 增强', 'Enhanced');
+  String get signalPathStandardBadge => _t('标准输出', 'Standard');
+  String get signalPathActiveDevice => _t('当前设备', 'Device');
+  String get signalPathVolume => _t('输出音量', 'Volume');
+
+  // ───── Desktop Lyrics, Mini-Player & Command Palette (v1.3.0) ─────
+  String get desktopLyricsTitle => _t('桌面悬浮歌词', 'Desktop Lyrics');
+  String get desktopLyricsShow => _t('显示悬浮歌词', 'Show Desktop Lyrics');
+  String get desktopLyricsHide => _t('隐藏悬浮歌词', 'Hide Desktop Lyrics');
+  String get desktopLyricsLock => _t('锁定点击穿透', 'Lock Click-Through');
+  String get desktopLyricsUnlock => _t('解锁拖动', 'Unlock Dragging');
+  String get desktopLyricsLockedBadge => _t('已锁定', 'Locked');
+  String get desktopLyricsFontSizeLabel => _t('悬浮歌词字号', 'Lyrics Font Size');
+  String get desktopLyricsTranslationLabel => _t('显示双语译文', 'Show Translation');
+  String get desktopLyricsWindowsOnly => _t(
+    '独立透明置顶悬浮歌词目前仅支持 Windows',
+    'Standalone transparent lyrics overlay is currently Windows-only',
+  );
+  String get miniPlayerTitle => _t('迷你播控窗', 'Mini-Player');
+  String get miniPlayerEnter => _t('切换到迷你窗', 'Switch to Mini-Player');
+  String get miniPlayerExit => _t('恢复主窗口', 'Restore Full Window');
+  String get miniPlayerPin => _t('窗口置顶', 'Always on Top');
+  String get commandPaletteTitle => _t('命令面板', 'Command Palette');
+  String get commandPalettePlaceholder => _t(
+    '搜索播放控制、输出设备、EQ、悬浮歌词、页面…',
+    'Search playback, audio devices, EQ, lyrics, pages…',
+  );
+  String get commandPaletteEmpty => _t('没有匹配的命令', 'No matching commands');
+  String get commandPaletteCatPlayback => _t('播放控制', 'Playback');
+  String get commandPaletteCatAudio => _t('专业音频', 'Pro Audio');
+  String get commandPaletteCatWindow => _t('窗口与歌词', 'Window & Lyrics');
+  String get commandPaletteCatNav => _t('页面导航', 'Navigation');
+  String get commandTogglePlay => _t('播放 / 暂停', 'Play / Pause');
+  String get commandNextTrack => _t('下一首', 'Next Track');
+  String get commandPrevTrack => _t('上一首', 'Previous Track');
+  String get commandToggleShuffle => _t('切换随机播放', 'Toggle Shuffle');
+  String get commandCycleRepeat => _t('切换循环模式', 'Cycle Repeat Mode');
+  String get commandToggleLike => _t('喜欢 / 取消喜欢', 'Toggle Like');
+  String get commandToggleEq => _t('开关均衡器 / PEQ', 'Toggle EQ / PEQ');
+  String get commandToggleExclusive => _t('开关独占模式', 'Toggle Exclusive Mode');
+  String get commandToggleBitPerfect => _t('开关纯直通模式', 'Toggle Bit-Perfect');
+  String get commandOpenSignalPath => _t('查看信号链', 'Open Signal Path');
+  String get commandSwitchDevicePrefix => _t('切换输出设备：', 'Switch Output: ');
+  String get commandNavNowPlaying => _t('打开正在播放', 'Open Now Playing');
+  String get commandNavHome => _t('前往首页', 'Go to Home');
+  String get commandNavLibrary => _t('前往音乐库', 'Go to Library');
+  String get commandNavSettings => _t('打开设置', 'Open Settings');
+  String get commandNavAppearance => _t('外观与主题', 'Appearance & Themes');
+  String get commandNavConnect => _t('Connect 设备接力', 'Connect Devices');
+  String get commandNavPlugins => _t('插件管理', 'Plugins');
+  String get explicitBadgeTooltip => _t('含敏感内容 (Explicit)', 'Explicit Content');
+
+  // Command palette localized search keywords (keeps extension UI free of hardcoded CJK).
+  String get kwPlayPause => _t('play pause toggle 播放 暂停', 'play pause toggle');
+  String get kwNext => _t('next skip 下一首', 'next skip');
+  String get kwPrev => _t('prev previous back 上一首', 'prev previous back');
+  String get kwShuffle => _t('shuffle random 随机', 'shuffle random');
+  String get kwRepeat => _t('repeat loop 循环', 'repeat loop');
+  String get kwLike => _t('like heart fav 喜欢 收藏', 'like heart fav');
+  String get kwEq => _t('eq peq equalizer 均衡器', 'eq peq equalizer');
+  String get kwExclusive =>
+      _t('exclusive wasapi coreaudio 独占', 'exclusive wasapi coreaudio');
+  String get kwBitPerfect =>
+      _t('bit perfect bitperfect 直通', 'bit perfect bitperfect');
+  String get kwSignalPath => _t(
+    'signal path lossless sample rate 信号链 采样率',
+    'signal path lossless sample rate',
+  );
+  String get kwOutputDevice => _t(
+    'output device audio dac speaker 输出 设备',
+    'output device audio dac speaker',
+  );
+  String get kwDesktopLyrics =>
+      _t('lyrics overlay desktop 歌词 悬浮', 'lyrics overlay desktop');
+  String get kwDesktopLyricsLock =>
+      _t('lyrics lock click through 锁定 穿透', 'lyrics lock click through');
+  String get kwMiniPlayer =>
+      _t('mini compact window 迷你 小窗', 'mini compact window');
+  String get kwNavNowPlaying =>
+      _t('now playing lyrics 正在播放', 'now playing lyrics');
+  String get kwNavHome => _t('home discover 首页', 'home discover');
+  String get kwNavLibrary =>
+      _t('library playlist album 音乐库 歌单', 'library playlist album');
+  String get kwNavSettings =>
+      _t('settings preferences 设置', 'settings preferences');
+  String get kwNavAppearance =>
+      _t('theme appearance font 外观 主题 字体', 'theme appearance font');
+  String get kwNavConnect =>
+      _t('connect handoff device 设备 接力', 'connect handoff device');
+  String get kwNavPlugins => _t('plugin extension 插件', 'plugin extension');
 }

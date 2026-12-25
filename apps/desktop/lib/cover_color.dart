@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'cache/image_cache.dart';
+import 'music/images.dart';
 
 /// A set of colors extracted from a cover.
 ///
@@ -482,8 +483,9 @@ class CoverColors extends ChangeNotifier {
     ui.Codec? codec;
     ui.Image? image;
     try {
+      final small = ImageVariants.resolve(coverId, ImageSet.smallPx);
       codec = await ui.instantiateImageCodec(
-        await _bytes(coverId),
+        await _bytes(small),
         targetWidth: 48,
         targetHeight: 48,
       );

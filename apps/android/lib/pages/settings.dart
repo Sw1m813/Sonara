@@ -17,6 +17,7 @@ import '../plugin/installer.dart';
 import '../plugin/manifest.dart';
 import '../plugin/plugin_source.dart';
 import '../storage_permission.dart';
+import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
 import '../extensions/theme_ui.dart';
 import 'shortcuts_tab.dart';
@@ -327,6 +328,7 @@ class _GeneralTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    final app = context.appRead;
     final left = Column(
       children: [
         _Section(title: l.settingsAppearance, child: const _Appearance()),
@@ -343,6 +345,10 @@ class _GeneralTab extends StatelessWidget {
     final right = Column(
       children: [
         _Section(title: l.settingsEqualizer, child: const _Equalizer()),
+        const SizedBox(height: 28),
+        ProAudioSettingsSection(app: app),
+        const SizedBox(height: 28),
+        ParametricEqSettingsSection(app: app),
       ],
     );
     return ConstrainedBox(

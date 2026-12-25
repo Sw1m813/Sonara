@@ -4,23 +4,17 @@
 // so objects returned by plugins can go straight into fromJson and existing mygo plugins are easier to port.
 // All times are in milliseconds. IDs are only meaningful within their own source.
 
+import 'images.dart';
+
+export 'images.dart' show ImageSet;
+
 typedef Json = Map<String, dynamic>;
 
 String _s(Object? v) => v == null ? '' : '$v';
 
-/// `imageUrl`, or the largest of the optional `images` tiers (plugin API 3.2:
-/// "if you leave imageUrl out, the largest tier you send takes its place").
-String _img(Json j) {
-  final url = _s(j['imageUrl']);
-  if (url.isNotEmpty) return url;
-  final tiers = j['images'];
-  if (tiers is! Map) return '';
-  for (final k in const ['large', 'medium', 'small']) {
-    final v = _s(tiers[k]);
-    if (v.isNotEmpty) return v;
-  }
-  return '';
-}
+/// Parses `imageUrl` and optional `images` tiers (plugin API 3.2), registering
+/// size variants in [ImageVariants] for pixel-width-aware cover loading.
+String _img(Json j) => parseImage(j).url;
 int _i(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 double _d(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 bool _b(Object? v) => v == true;
@@ -147,6 +141,7 @@ class Track {
     this.description = '',
     this.published = '',
     this.added = '',
+    this.contentRating = '',
   });
 
   final String id, name;
@@ -169,6 +164,11 @@ class Track {
   /// When it was added to the library, ISO 8601. Empty if unknown.
   final String added;
 
+  /// Optional plugin API v3.2 rating (`'explicit'`, `'clean'`, or empty).
+  final String contentRating;
+
+  bool get explicit => contentRating.toLowerCase() == 'explicit';
+
   /// Globally unique key: the same id in different sources is a different song.
   String get key => '$source:$id';
   String get artistNames => artists.map((a) => a.name).join(', ');
@@ -189,24 +189,32 @@ class Track {
           description: description,
           published: published,
           added: added,
+          contentRating: contentRating,
         );
 
-  factory Track.fromJson(Json j) => Track(
-    id: _s(j['id']),
-    name: _s(j['name']),
-    source: _s(j['source']),
-    artists: _list(j['artists'], Artist.fromJson),
-    album: j['album'] is Map
-        ? Album.fromJson((j['album'] as Map).cast())
-        : const Album(id: '', name: ''),
-    duration: _i(j['duration']),
-    url: _s(j['url']),
-    unavailable: _b(j['unavailable']),
-    showId: _s(j['showId']),
-    description: _s(j['description']),
-    published: _s(j['published']),
-    added: _s(j['added']),
-  );
+  factory Track.fromJson(Json j) {
+    final rawRating = _s(j['contentRating']).trim().toLowerCase();
+    final rating = rawRating.isNotEmpty
+        ? rawRating
+        : (_b(j['explicit']) ? 'explicit' : '');
+    return Track(
+      id: _s(j['id']),
+      name: _s(j['name']),
+      source: _s(j['source']),
+      artists: _list(j['artists'], Artist.fromJson),
+      album: j['album'] is Map
+          ? Album.fromJson((j['album'] as Map).cast())
+          : const Album(id: '', name: ''),
+      duration: _i(j['duration']),
+      url: _s(j['url']),
+      unavailable: _b(j['unavailable']),
+      showId: _s(j['showId']),
+      description: _s(j['description']),
+      published: _s(j['published']),
+      added: _s(j['added']),
+      contentRating: rating,
+    );
+  }
 
   Json toJson() => _compact({
     'id': id,
@@ -221,6 +229,7 @@ class Track {
     'description': description,
     'published': published,
     'added': added,
+    'contentRating': contentRating,
   });
 }
 

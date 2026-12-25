@@ -10,12 +10,14 @@
 // appended, so headers and expiring URLs don't matter.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:media_kit/media_kit.dart' as mk;
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../net/proxy.dart';
 import 'eq.dart';
@@ -58,7 +60,24 @@ abstract interface class PlaybackEngine {
   Future<void> dispose();
 }
 
-class AudioEngine implements PlaybackEngine {
+/// Optional pro-audio capability interface implemented by [AudioEngine].
+/// Kept separate from [PlaybackEngine] so existing playback test fakes stay untouched.
+abstract interface class ProAudioEngine {
+  Future<List<AudioDeviceInfo>> listAudioDevices();
+  Future<void> setAudioDevice(String deviceId);
+  Future<bool> setExclusiveMode(bool enabled);
+  Future<void> setBitPerfect(bool enabled);
+  Future<void> setParametricEq(ParametricEqSettings s);
+  Future<void> setUseParametricEq(bool enabled);
+  Future<void> setVolumeCeiling(double ceiling);
+  Future<SignalPathInfo> readSignalPath({
+    required String sourceLabel,
+    required String codecFallback,
+    required bool replayGainActive,
+  });
+}
+
+class AudioEngine implements PlaybackEngine, ProAudioEngine {
   AudioEngine() {
     _subs = [
       _p.stream.position.listen((d) => onPosition?.call(d)),
@@ -290,62 +309,271 @@ class AudioEngine implements PlaybackEngine {
   /// Changes the ReplayGain of the playing track (when the setting changes); later tracks use what they were opened with.
   @override
   Future<void> setReplayGain(String rg, double gainDb) async {
+    _lastRgMode = rg;
+    _lastRgGainDb = gainDb;
     final n = _native;
     if (n == null) return;
-    await n.setProperty('replaygain', rg);
-    await n.setProperty('file-local-options/replaygain', rg);
+    final effectiveRg = _bitPerfect ? 'no' : rg;
+    await n.setProperty('replaygain', effectiveRg);
+    await n.setProperty('file-local-options/replaygain', effectiveRg);
     await n.setProperty(
       'file-local-options/replaygain-fallback',
-      gainDb.toStringAsFixed(2),
+      (_bitPerfect ? 0.0 : gainDb).toStringAsFixed(2),
     );
   }
 
-  // ───── Equalizer ─────
+  // ───── Equalizer, PEQ, Exclusive, Bit-Perfect & Device Output ─────
   EqSettings _eq = const EqSettings();
+  ParametricEqSettings _peq = const ParametricEqSettings();
+  bool _useParametricEq = false;
+  bool _bitPerfect = false;
+  bool _exclusiveMode = false;
+  String _audioDeviceId = 'auto';
+  String _lastRgMode = 'no';
+  double _lastRgGainDb = 0.0;
+  double _volumeCeiling = 1.0;
+
+  Set<String> _supportedPeqFilters = const {
+    'equalizer',
+    'lowshelf',
+    'highshelf',
+    'lowpass',
+    'highpass',
+  };
+  final Set<String> _probedPeqFilterTypes = {};
+  bool _afHasGraphicEq = false;
+
+  Future<void> _afTail = Future<void>.value();
+  int _afGen = 0;
+
+  Future<void> _enqueueAf(Future<void> Function(int gen) action) {
+    final gen = ++_afGen;
+    final run = _afTail.then((_) => action(gen));
+    _afTail = run.catchError((Object _) {});
+    return run;
+  }
 
   @override
-  Future<void> setEq(EqSettings s) async {
+  Future<void> setEq(EqSettings s) {
     final prev = _eq;
     _eq = s;
-    _preampDb = eqPreamp(s);
-    await _applyVolume();
+    _recomputePreamp();
+    final volFuture = _applyVolume();
     final n = _native;
-    if (n == null) return;
-    if (prev.active && s.active) {
-      // Only the gains changed: send a command per band instead of rebuilding the chain (which pops)
-      final a = prev.gains, b = s.gains;
-      for (var i = 0; i < eqBands.length; i++) {
-        if (a[i] == b[i]) continue;
-        await n.command([
-          'af-command',
-          eqLabel(i),
-          'g',
-          b[i].toStringAsFixed(1),
-        ]);
+    if (n == null || _bitPerfect || _useParametricEq) return volFuture;
+    final afFuture = _enqueueAf((gen) async {
+      if (gen != _afGen || _bitPerfect || _useParametricEq) return;
+      if (_afHasGraphicEq && prev.active && s.active) {
+        final a = prev.gains, b = s.gains;
+        for (var i = 0; i < eqBands.length; i++) {
+          if (gen != _afGen) return;
+          if (a[i] == b[i]) continue;
+          await n.command([
+            'af-command',
+            eqLabel(i),
+            'g',
+            b[i].toStringAsFixed(1),
+          ]);
+        }
+      } else if (!_afHasGraphicEq || prev.active != s.active || s.active) {
+        await _setAf();
       }
-    } else if (prev.active != s.active || s.active) {
+    });
+    return Future.wait([volFuture, afFuture]);
+  }
+
+  @override
+  Future<void> setParametricEq(ParametricEqSettings s) {
+    _peq = s;
+    _recomputePreamp();
+    final volFuture = _applyVolume();
+    if (_bitPerfect || !_useParametricEq) return volFuture;
+    final afFuture = _enqueueAf((gen) async {
+      if (gen != _afGen || _bitPerfect || !_useParametricEq) return;
       await _setAf();
+    });
+    return Future.wait([volFuture, afFuture]);
+  }
+
+  @override
+  Future<void> setUseParametricEq(bool enabled) {
+    if (_useParametricEq == enabled) return Future.value();
+    _useParametricEq = enabled;
+    _recomputePreamp();
+    return Future.wait([_applyVolume(), _enqueueAf((_) => _setAf())]);
+  }
+
+  @override
+  Future<void> setBitPerfect(bool enabled) async {
+    _bitPerfect = enabled;
+    _recomputePreamp();
+    if (enabled) {
+      await _enqueueAf((_) => _setAf());
+      await setReplayGain(_lastRgMode, _lastRgGainDb);
+      await _applyVolume();
+    } else {
+      await _applyVolume();
+      await setReplayGain(_lastRgMode, _lastRgGainDb);
+      await _enqueueAf((_) => _setAf());
     }
   }
 
-  /// Sets mpv's whole af: the equalizer, then on Linux the visualizer's band
-  /// meter. If mpv refuses the meter (an ffmpeg without those filters), the
-  /// equalizer goes on alone and the bars stay procedural.
+  @override
+  Future<void> setVolumeCeiling(double ceiling) {
+    _volumeCeiling = clampVolumeCeiling(ceiling);
+    return _applyVolume();
+  }
+
+  @override
+  Future<List<AudioDeviceInfo>> listAudioDevices() async {
+    final n = _native;
+    if (n == null) return const [AudioDeviceInfo.systemDefault];
+    try {
+      final raw = await n.getProperty(
+        'audio-device-list',
+        waitForInitialization: false,
+      );
+      if (raw.trim().isEmpty) return const [AudioDeviceInfo.systemDefault];
+      return AudioDeviceInfo.parseMpvDeviceList(jsonDecode(raw));
+    } catch (_) {
+      return const [AudioDeviceInfo.systemDefault];
+    }
+  }
+
+  @override
+  Future<void> setAudioDevice(String deviceId) async {
+    final target = deviceId.trim().isEmpty ? 'auto' : deviceId.trim();
+    _audioDeviceId = target;
+    final n = _native;
+    if (n == null) return;
+    try {
+      await n.setProperty('audio-device', target);
+    } catch (_) {}
+  }
+
+  @override
+  Future<bool> setExclusiveMode(bool enabled) async {
+    _exclusiveMode = false;
+    return false;
+  }
+
+  void _recomputePreamp() {
+    if (_bitPerfect) {
+      _preampDb = 0.0;
+    } else if (_useParametricEq) {
+      _preampDb = _peq.effectivePreampDb;
+    } else {
+      _preampDb = eqPreamp(_eq);
+    }
+  }
+
+  @override
+  Future<SignalPathInfo> readSignalPath({
+    required String sourceLabel,
+    required String codecFallback,
+    required bool replayGainActive,
+  }) async {
+    final n = _native;
+    Future<String> safeGet(String name) async {
+      if (n == null) return '';
+      try {
+        return (await n.getProperty(name, waitForInitialization: false)).trim();
+      } catch (_) {
+        return '';
+      }
+    }
+
+    final codecRaw = await safeGet('audio-codec-name');
+    final codec = codecRaw.isNotEmpty ? codecRaw : codecFallback;
+    final inRate = int.tryParse(await safeGet('audio-params/samplerate')) ?? 0;
+    final inFmt = await safeGet('audio-params/format');
+    final channels =
+        int.tryParse(await safeGet('audio-params/channel-count')) ?? 0;
+    final rawBitrate = double.tryParse(await safeGet('audio-bitrate')) ?? 0;
+    final outRate =
+        int.tryParse(await safeGet('audio-out-params/samplerate')) ?? 0;
+    final outFmt = await safeGet('audio-out-params/format');
+    final aoDriver = await safeGet('current-ao');
+    final devRaw = await safeGet('audio-device');
+    final deviceId = devRaw.isNotEmpty ? devRaw : _audioDeviceId;
+
+    return SignalPathInfo(
+      sourceLabel: sourceLabel,
+      codec: codec,
+      inputSampleRate: inRate,
+      inputBitDepth: SignalPathInfo.bitDepthFromMpvFormat(inFmt),
+      channels: channels,
+      bitrateKbps: rawBitrate > 0 ? (rawBitrate / 1000).round() : 0,
+      outputSampleRate: outRate,
+      outputFormat: outFmt,
+      aoDriver: aoDriver,
+      deviceId: deviceId,
+      exclusiveActive: _exclusiveMode,
+      bitPerfectRequested: _bitPerfect,
+      replayGainActive: !_bitPerfect && replayGainActive,
+      eqActive: !_bitPerfect && !_useParametricEq && _eq.active,
+      peqActive: !_bitPerfect && _useParametricEq && _peq.active,
+      volumeCeilingActive: _volumeCeiling < 0.999,
+      volumePercent: (_effectiveVolumeSlider * 100).round(),
+    );
+  }
+
+  /// Sets mpv's whole af: the active EQ/PEQ chain, then on Linux the visualizer's band
+  /// meter. Falls back to `equalizer`-only approximation if bundled ffmpeg lacks shelf/pass filters.
   Future<void> _setAf() async {
     final n = _native;
     if (n == null) return;
-    final eq = eqFilter(_eq);
-    final viz = LiveSpectrum.instance.linuxFilter;
-    if (viz == null) {
-      await n.setProperty('af', eq);
-      return;
+    String eq = '';
+    if (!_bitPerfect) {
+      if (_useParametricEq) {
+        eq = buildMpvPeqFilterChain(
+          _peq,
+          supportedFilters: _supportedPeqFilters,
+        );
+      } else {
+        eq = eqFilter(_eq);
+      }
     }
-    await n.setProperty('af', [if (eq.isNotEmpty) eq, viz].join(','));
-    if ((await n.getProperty('af')).contains(vizLabel)) {
-      LiveSpectrum.instance.attachFilter(n.getProperty);
-    } else {
-      LiveSpectrum.instance.attachFilter(null);
-      await n.setProperty('af', eq);
+    final viz = _bitPerfect ? null : LiveSpectrum.instance.linuxFilter;
+    final full = [if (eq.isNotEmpty) eq, ?viz].join(',');
+    await n.setProperty('af', full);
+    _afHasGraphicEq = !_bitPerfect && !_useParametricEq && eq.isNotEmpty;
+
+    if (!_bitPerfect && _useParametricEq && peqUsesExtendedFilters(_peq)) {
+      final usedExtended = <String>{
+        for (final b in _peq.bands)
+          if (b.isEffective && b.type != PeqFilterType.peaking) b.type.name,
+      };
+      final unprobed = usedExtended.difference(_probedPeqFilterTypes);
+      if (unprobed.isNotEmpty) {
+        _probedPeqFilterTypes.addAll(unprobed);
+        final applied = await n.getProperty('af', waitForInitialization: false);
+        final missing = unprobed.any(
+          (f) => applied.isEmpty || !applied.contains(f),
+        );
+        if (missing) {
+          _supportedPeqFilters = Set.unmodifiable(
+            Set<String>.from(_supportedPeqFilters)..removeAll(
+              unprobed.where((f) => applied.isEmpty || !applied.contains(f)),
+            ),
+          );
+          eq = buildMpvPeqFilterChain(
+            _peq,
+            supportedFilters: _supportedPeqFilters,
+          );
+          final fallbackFull = [if (eq.isNotEmpty) eq, ?viz].join(',');
+          await n.setProperty('af', fallbackFull);
+        }
+      }
+    }
+
+    if (viz != null) {
+      if ((await n.getProperty('af')).contains(vizLabel)) {
+        LiveSpectrum.instance.attachFilter(n.getProperty);
+      } else {
+        LiveSpectrum.instance.attachFilter(null);
+        await n.setProperty('af', eq);
+      }
     }
   }
 
@@ -378,12 +606,18 @@ class AudioEngine implements PlaybackEngine {
     return _applyVolume();
   }
 
+  double get _effectiveVolumeSlider {
+    final v = _volume.isFinite ? _volume.clamp(0.0, 1.0).toDouble() : 0.0;
+    return math.min(v, _volumeCeiling);
+  }
+
   Future<void> _applyVolume() {
     // The visualizer taps mpv's output after its software volume; undo the
     // slider and preamp (not the sleep fade) so the bars don't follow volume.
-    final amp = math.pow(mpvVolume(_volume, gainDb: _preampDb) / 100, 3);
+    final eff = _effectiveVolumeSlider;
+    final amp = math.pow(mpvVolume(eff, gainDb: _preampDb) / 100, 3);
     LiveSpectrum.instance.gain = amp > 1e-3 ? 1 / amp : 0;
-    return _p.setVolume(mpvVolume(_volume, gainDb: _preampDb, fade: _fade));
+    return _p.setVolume(mpvVolume(eff, gainDb: _preampDb, fade: _fade));
   }
 
   /// Slider position → mpv volume (0–100).

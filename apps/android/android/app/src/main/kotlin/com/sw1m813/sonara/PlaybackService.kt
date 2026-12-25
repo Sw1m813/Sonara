@@ -5,11 +5,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.VolumeProvider
 import android.media.session.MediaSession
@@ -77,6 +82,11 @@ class PlaybackService : Service() {
     }
 
     private lateinit var session: MediaSession
+    private lateinit var audioManager: AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus = false
+    private var pausedByTransientFocus = false
+    private var noisyReceiverRegistered = false
     private var title = ""
     private var artist = ""
     private var album = ""
@@ -87,14 +97,112 @@ class PlaybackService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                hasAudioFocus = false
+                pausedByTransientFocus = false
+                if (playing) send("pause")
+                send("audioDuck", 1.0)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                hasAudioFocus = false
+                if (playing) {
+                    pausedByTransientFocus = true
+                    send("pause")
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                if (playing) send("audioDuck", 0.25)
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                send("audioDuck", 1.0)
+                if (pausedByTransientFocus) {
+                    pausedByTransientFocus = false
+                    send("play")
+                }
+            }
+        }
+    }
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && playing) {
+                pausedByTransientFocus = false
+                send("pause")
+            }
+        }
+    }
+
+    private fun requestFocusIfNeeded() {
+        if (remoteVolumeEnabled || hasAudioFocus) return
+        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attrs)
+                .setOnAudioFocusChangeListener(focusChangeListener)
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(false)
+                .build()
+                .also { focusRequest = it }
+            audioManager.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                focusChangeListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonFocus() {
+        if (!hasAudioFocus && focusRequest == null) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(focusChangeListener)
+        }
+        hasAudioFocus = false
+    }
+
+    private fun setNoisyReceiverRegistered(register: Boolean) {
+        if (register == noisyReceiverRegistered) return
+        if (register) {
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(becomingNoisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(becomingNoisyReceiver, filter)
+            }
+            noisyReceiverRegistered = true
+        } else {
+            try {
+                unregisterReceiver(becomingNoisyReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            noisyReceiverRegistered = false
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         createChannel()
         session = MediaSession(this, "Sonara")
         session.setCallback(object : MediaSession.Callback() {
             override fun onPlay() = send("play")
-            override fun onPause() = send("pause")
+            override fun onPause() {
+                pausedByTransientFocus = false
+                send("pause")
+            }
             override fun onStop() = send("stop")
             override fun onSkipToNext() = send("next")
             override fun onSkipToPrevious() = send("previous")
@@ -118,7 +226,10 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_PLAY -> send("play")
-            ACTION_PAUSE -> send("pause")
+            ACTION_PAUSE -> {
+                pausedByTransientFocus = false
+                send("pause")
+            }
             ACTION_NEXT -> send("next")
             ACTION_PREVIOUS -> send("previous")
         }
@@ -126,6 +237,8 @@ class PlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        setNoisyReceiverRegistered(false)
+        abandonFocus()
         session.isActive = false
         session.release()
         instance = null
@@ -187,6 +300,15 @@ class PlaybackService : Service() {
             stopPlayback()
             return
         }
+        if (playing && !remoteVolumeEnabled) {
+            requestFocusIfNeeded()
+            setNoisyReceiverRegistered(true)
+        } else {
+            setNoisyReceiverRegistered(false)
+            if (remoteVolumeEnabled) {
+                abandonFocus()
+            }
+        }
         val metadata = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
@@ -217,6 +339,10 @@ class PlaybackService : Service() {
     }
 
     private fun stopPlayback() {
+        setNoisyReceiverRegistered(false)
+        pausedByTransientFocus = false
+        abandonFocus()
+        send("audioDuck", 1.0)
         session.setPlaybackState(
             PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED, 0, 0f).build()
         )

@@ -344,6 +344,158 @@ bool FlutterWindow::OnCreate() {
           const bool ok = WriteAutoStart(enabled, minimized);
           result->Success(flutter::EncodableValue(ok));
           return;
+        } else if (method == "setMiniMode") {
+          bool enabled = mini_mode_;
+          bool always_on_top = mini_always_on_top_;
+          int req_w = 380;
+          int req_h = 104;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (const auto* e = Lookup(*args, "enabled")) {
+              if (const auto* b = std::get_if<bool>(e)) enabled = *b;
+            }
+            if (const auto* p = Lookup(*args, "alwaysOnTop")) {
+              if (const auto* b = std::get_if<bool>(p)) always_on_top = *b;
+            }
+            if (const auto* wv = Lookup(*args, "width")) {
+              if (const auto* i = std::get_if<int32_t>(wv)) req_w = *i;
+              else if (const auto* d = std::get_if<double>(wv)) req_w = static_cast<int>(*d);
+            }
+            if (const auto* hv = Lookup(*args, "height")) {
+              if (const auto* i = std::get_if<int32_t>(hv)) req_h = *i;
+              else if (const auto* d = std::get_if<double>(hv)) req_h = static_cast<int>(*d);
+            }
+          }
+          const UINT dpi = FlutterDesktopGetDpiForMonitor(
+              MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+          if (enabled) {
+            if (!mini_mode_) {
+              normal_maximized_ = IsZoomed(hwnd) != FALSE;
+              if (normal_maximized_) ShowWindow(hwnd, SW_RESTORE);
+              GetWindowRect(hwnd, &normal_rect_);
+              has_normal_rect_ = true;
+              mini_mode_ = true;
+            }
+            mini_always_on_top_ = always_on_top;
+            const int tw = MulDiv(std::clamp(req_w, 320, 640), dpi, 96);
+            const int th = MulDiv(std::clamp(req_h, 96, 220), dpi, 96);
+            SetWindowPos(hwnd, mini_always_on_top_ ? HWND_TOPMOST : HWND_NOTOPMOST,
+                         0, 0, tw, th, SWP_NOMOVE | SWP_FRAMECHANGED);
+          } else {
+            if (mini_mode_) {
+              mini_mode_ = false;
+              SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                           SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
+              if (has_normal_rect_) {
+                const int nw = std::max<int>(MulDiv(1280, dpi, 96),
+                                             normal_rect_.right - normal_rect_.left);
+                const int nh = std::max<int>(MulDiv(800, dpi, 96),
+                                             normal_rect_.bottom - normal_rect_.top);
+                SetWindowPos(hwnd, HWND_NOTOPMOST, normal_rect_.left,
+                             normal_rect_.top, nw, nh, SWP_FRAMECHANGED);
+              }
+              if (normal_maximized_) ShowWindow(hwnd, SW_MAXIMIZE);
+            }
+          }
+          result->Success(flutter::EncodableValue(true));
+          return;
+        } else {
+          result->NotImplemented();
+          return;
+        }
+        result->Success();
+      });
+
+  lyrics_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "sonara/desktop_lyrics",
+          &flutter::StandardMethodCodec::GetInstance());
+  desktop_lyrics_ = std::make_unique<DesktopLyricsWindow>(
+      [this](bool visible, bool locked) {
+        if (!lyrics_channel_ || !flutter_controller_) return;
+        lyrics_channel_->InvokeMethod(
+            "onStateChanged",
+            std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+                {flutter::EncodableValue("visible"),
+                 flutter::EncodableValue(visible)},
+                {flutter::EncodableValue("locked"),
+                 flutter::EncodableValue(locked)},
+            }));
+      });
+  lyrics_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (!desktop_lyrics_) {
+          result->Success();
+          return;
+        }
+        const std::string& method = call.method_name();
+        if (method == "show") {
+          desktop_lyrics_->SetVisible(true);
+        } else if (method == "hide") {
+          desktop_lyrics_->SetVisible(false);
+        } else if (method == "setLocked") {
+          bool locked = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (const auto* v = Lookup(*args, "locked")) {
+              if (const auto* b = std::get_if<bool>(v)) locked = *b;
+            }
+          }
+          desktop_lyrics_->SetLocked(locked);
+        } else if (method == "update") {
+          std::wstring primary;
+          std::wstring translation;
+          bool playing = false;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (const auto* p = Lookup(*args, "primary")) {
+              if (const auto* s = std::get_if<std::string>(p)) {
+                primary = Utf16FromUtf8(*s);
+              }
+            }
+            if (const auto* t = Lookup(*args, "translation")) {
+              if (const auto* s = std::get_if<std::string>(t)) {
+                translation = Utf16FromUtf8(*s);
+              }
+            }
+            if (const auto* pl = Lookup(*args, "playing")) {
+              if (const auto* b = std::get_if<bool>(pl)) playing = *b;
+            }
+          }
+          desktop_lyrics_->UpdateLyrics(primary, translation, playing);
+        } else if (method == "configure") {
+          double font_size = 28.0;
+          bool show_trans = true;
+          uint32_t text_argb = 0xFFFFFFFF;
+          uint32_t accent_argb = 0xFFFF7A59;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (const auto* f = Lookup(*args, "fontSize")) {
+              if (const auto* d = std::get_if<double>(f)) font_size = *d;
+              else if (const auto* i = std::get_if<int32_t>(f)) font_size = *i;
+            }
+            if (const auto* st = Lookup(*args, "showTranslation")) {
+              if (const auto* b = std::get_if<bool>(st)) show_trans = *b;
+            }
+            if (const auto* ta = Lookup(*args, "textArgb")) {
+              if (const auto* i = std::get_if<int64_t>(ta)) {
+                text_argb = static_cast<uint32_t>(*i);
+              } else if (const auto* i32 = std::get_if<int32_t>(ta)) {
+                text_argb = static_cast<uint32_t>(*i32);
+              }
+            }
+            if (const auto* aa = Lookup(*args, "accentArgb")) {
+              if (const auto* i = std::get_if<int64_t>(aa)) {
+                accent_argb = static_cast<uint32_t>(*i);
+              } else if (const auto* i32 = std::get_if<int32_t>(aa)) {
+                accent_argb = static_cast<uint32_t>(*i32);
+              }
+            }
+          }
+          desktop_lyrics_->Configure(font_size, show_trans, text_argb,
+                                     accent_argb);
         } else {
           result->NotImplemented();
           return;
@@ -653,12 +805,23 @@ flutter::EncodableList FlutterWindow::RegisterGlobalHotkeys(
 
 void FlutterWindow::OnDestroy() {
   UnregisterAllHotkeys();
-  hotkey_channel_ = nullptr;
+  if (hotkey_channel_) {
+    hotkey_channel_->SetMethodCallHandler(nullptr);
+    hotkey_channel_ = nullptr;
+  }
+  if (lyrics_channel_) {
+    lyrics_channel_->SetMethodCallHandler(nullptr);
+    lyrics_channel_ = nullptr;
+  }
+  desktop_lyrics_.reset();
   taskbar_controls_.reset();
   notifications_.reset();
   web_sign_in_.reset();
   media_session_.reset();
-  window_channel_ = nullptr;
+  if (window_channel_) {
+    window_channel_->SetMethodCallHandler(nullptr);
+    window_channel_ = nullptr;
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -806,12 +969,17 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
     case WM_GETMINMAXINFO: {
-      // 界面至少要 1280 × 800（逻辑像素），按窗口所在屏幕的缩放换算
+      // Compact Mini-Player relaxes minimum dimensions to 320 x 96 logical pixels.
       const UINT dpi = FlutterDesktopGetDpiForMonitor(
           MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
       auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-      info->ptMinTrackSize.x = MulDiv(1280, dpi, 96);
-      info->ptMinTrackSize.y = MulDiv(800, dpi, 96);
+      if (mini_mode_) {
+        info->ptMinTrackSize.x = MulDiv(320, dpi, 96);
+        info->ptMinTrackSize.y = MulDiv(96, dpi, 96);
+      } else {
+        info->ptMinTrackSize.x = MulDiv(1280, dpi, 96);
+        info->ptMinTrackSize.y = MulDiv(800, dpi, 96);
+      }
       return 0;
     }
   }

@@ -7,6 +7,7 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "desktop_lyrics_window.cpp"
   "flutter_window.cpp"
   "main.cpp"
   "media_session.cpp"
@@ -135,7 +136,7 @@ endif()
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE
-  "dwmapi.lib" "comctl32.lib" "d2d1.lib" "windowsapp.lib" "shcore.lib" "shlwapi.lib"
+  "dwmapi.lib" "comctl32.lib" "d2d1.lib" "gdiplus.lib" "windowsapp.lib" "shcore.lib" "shlwapi.lib"
   "ole32.lib" "oleaut32.lib" "version.lib" "${YPM_WEBVIEW2_STATIC_LIB}")
 target_include_directories(${BINARY_NAME} PRIVATE "${YPM_WEBVIEW2_PACKAGE}/build/native/include")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

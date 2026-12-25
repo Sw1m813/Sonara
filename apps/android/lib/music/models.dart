@@ -155,6 +155,7 @@ class Track {
     this.description = '',
     this.published = '',
     this.added = '',
+    this.contentRating = '',
   });
 
   final String id, name;
@@ -177,6 +178,11 @@ class Track {
   /// When it was added to the library, ISO 8601. Empty if unknown.
   final String added;
 
+  /// Optional plugin API v3.2 rating (`'explicit'`, `'clean'`, or empty).
+  final String contentRating;
+
+  bool get explicit => contentRating.toLowerCase() == 'explicit';
+
   /// Globally unique key: the same id in different sources is a different song.
   String get key => '$source:$id';
   String get artistNames => artists.map((a) => a.name).join(', ');
@@ -197,24 +203,32 @@ class Track {
           description: description,
           published: published,
           added: added,
+          contentRating: contentRating,
         );
 
-  factory Track.fromJson(Json j) => Track(
-    id: _s(j['id']),
-    name: _s(j['name']),
-    source: _s(j['source']),
-    artists: _list(j['artists'], Artist.fromJson),
-    album: j['album'] is Map
-        ? Album.fromJson((j['album'] as Map).cast())
-        : const Album(id: '', name: ''),
-    duration: _i(j['duration']),
-    url: _s(j['url']),
-    unavailable: _b(j['unavailable']),
-    showId: _s(j['showId']),
-    description: _s(j['description']),
-    published: _s(j['published']),
-    added: _s(j['added']),
-  );
+  factory Track.fromJson(Json j) {
+    final rawRating = _s(j['contentRating']).trim().toLowerCase();
+    final rating = rawRating.isNotEmpty
+        ? rawRating
+        : (_b(j['explicit']) ? 'explicit' : '');
+    return Track(
+      id: _s(j['id']),
+      name: _s(j['name']),
+      source: _s(j['source']),
+      artists: _list(j['artists'], Artist.fromJson),
+      album: j['album'] is Map
+          ? Album.fromJson((j['album'] as Map).cast())
+          : const Album(id: '', name: ''),
+      duration: _i(j['duration']),
+      url: _s(j['url']),
+      unavailable: _b(j['unavailable']),
+      showId: _s(j['showId']),
+      description: _s(j['description']),
+      published: _s(j['published']),
+      added: _s(j['added']),
+      contentRating: rating,
+    );
+  }
 
   Json toJson() => _compact({
     'id': id,
@@ -229,6 +243,7 @@ class Track {
     'description': description,
     'published': published,
     'added': added,
+    'contentRating': contentRating,
   });
 }
 

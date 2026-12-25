@@ -6,7 +6,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart'
     show kDebugMode, kProfileMode, listEquals;
 import 'package:flutter/services.dart'
-    show Clipboard, ClipboardData, SystemChrome, SystemUiOverlayStyle;
+    show
+        Clipboard,
+        ClipboardData,
+        MethodChannel,
+        SystemChrome,
+        SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -14,6 +19,7 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import 'analytics.dart';
 import 'cover_color.dart';
 import 'data.dart';
+import 'extensions/audio_pro_controller.dart';
 import 'extensions/connect_controller.dart';
 import 'extensions/theme_controller.dart';
 import 'l10n/l10n.dart';
@@ -800,6 +806,15 @@ class AppState extends ChangeNotifier {
         pluginUi.closePlugin(plugin);
     PluginSource.onAsk = _pluginAsk = (plugin, op, args) => switch (op) {
       'webSignIn' => webSignIn(args),
+      'openURL' => () async {
+        final url = args['url']?.toString() ?? '';
+        if (url.isNotEmpty && Platform.isAndroid) {
+          await const MethodChannel(
+            'yesplaymusic/window',
+          ).invokeMethod<void>('openUrl', url);
+        }
+        return null;
+      }(),
       'signInPrompt' => _signInPrompted(plugin, args),
       'player.current' => _playerAsk(plugin, 'state'),
       'player.lyrics' => _playerAsk(plugin, 'lyrics'),
@@ -3180,7 +3195,10 @@ class AppState extends ChangeNotifier {
     _broadcast(
       Op.lyricsChanged,
       (s) => s.lyricsChanged(snapshot),
-      allowed: (s) => s is PluginSource && s.manifest.player.contains('lyrics'),
+      allowed: (s) =>
+          s is PluginSource &&
+          s.manifest.player.contains('lyrics') &&
+          policyForPlugin(s.id).allowPlayerLyrics,
     );
   }
 
@@ -3706,10 +3724,21 @@ class AppState extends ChangeNotifier {
   EqSettings eq = EqSettings.fromJson(_prefs()['eq']);
   Timer? _eqSave;
 
+  /// Exposes the optional pro-audio engine capabilities when backed by [AudioEngine].
+  ProAudioEngine? get proAudioEngine =>
+      _engine is ProAudioEngine ? _engine as ProAudioEngine : null;
+
+  /// Active ReplayGain mode string (`no`, `track`, `album`).
+  String get replayGainModeName => _rg;
+
+  /// Codec/type hint reported by the currently opened audio stream.
+  String get currentStreamType => _engineStream?.type ?? '';
+
   /// Changes continuously while dragging: the engine follows immediately, prefs are saved half a second after it stops.
-  void setEq(EqSettings s) {
+  void setEq(EqSettings s, {bool persistDeviceProfile = true}) {
     eq = s;
     _engine?.setEq(s);
+    if (persistDeviceProfile) audioPro.recordGraphicEqForCurrentDevice(s);
     _eqSave?.cancel();
     _eqSave = Timer(
       const Duration(milliseconds: 500),
@@ -3825,12 +3854,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  double _audioFocusDuck = 1.0;
+  double _sleepFade = 1.0;
+
+  /// Transient volume duck multiplier driven by Android AudioFocus changes.
+  void setAudioFocusDuck(double factor) {
+    final next = factor.isFinite ? factor.clamp(0.0, 1.0).toDouble() : 1.0;
+    if ((next - _audioFocusDuck).abs() < 0.001) return;
+    _audioFocusDuck = next;
+    _applyCombinedFade();
+  }
+
+  void _applyCombinedFade() {
+    _engine?.setFade((_sleepFade * _audioFocusDuck).clamp(0.0, 1.0));
+  }
+
   void _clearSleep() {
     _sleepTick?.cancel();
     _sleepTick = null;
     sleepAt = null;
     sleepAfterTrack = false;
-    _engine?.setFade(1);
+    _sleepFade = 1.0;
+    _applyCombinedFade();
   }
 
   void _onSleepTick() {
@@ -3838,16 +3883,17 @@ class AppState extends ChangeNotifier {
     if (left == null) return;
     if (left == Duration.zero) {
       // Pause before restoring the volume so there's no sudden burst
-      final e = _engine;
       _sleepTick?.cancel();
       _sleepTick = null;
       sleepAt = null;
       pause();
-      e?.setFade(1);
+      _sleepFade = 1.0;
+      _applyCombinedFade();
       notifyListeners();
       return;
     }
-    _engine?.setFade(sleepFadeAt(left));
+    _sleepFade = sleepFadeAt(left);
+    _applyCombinedFade();
   }
 
   /// Volume factor (amplitude) with [left] to go: drops to 0 over the last [sleepFade]
@@ -3933,7 +3979,10 @@ class AppState extends ChangeNotifier {
           ? connect.resolveL3StreamUrl(ref.id)
           : null;
       final s = l3Url != null
-          ? m.AudioStream(url: l3Url, type: 'flac')
+          ? m.AudioStream(
+              url: l3Url,
+              type: connect.resolveL3StreamType(ref.id),
+            )
           : (cached ?? preloaded ?? await sources.stream(ref));
       // Switched to another song while fetching the URL
       if (generation != _syncGeneration || _loadedKey != t.key) return;
@@ -3958,6 +4007,7 @@ class AppState extends ChangeNotifier {
         // The duration event can arrive before open finishes.
         _setEngineDuration(_eng.duration);
         _playbackSoon(force: true);
+        unawaited(audioPro.refreshSignalPath());
         // Record only which source, not which song; restoring the queue at launch (without playing) doesn't count
         if (playing) {
           Analytics.instance.event('play', {
@@ -5139,6 +5189,7 @@ class AppState extends ChangeNotifier {
       connect.remoteSetVolume(v);
       return;
     }
+    if (!v.isFinite) return;
     volume = v.clamp(0.0, 1.0);
     muted = volume == 0;
     _engine?.setVolume(effectiveVolume);
@@ -5752,11 +5803,15 @@ class AppState extends ChangeNotifier {
   /// Declarative `.ypmtheme` Theme Engine runtime (Phase 4).
   late final ThemeController themeEngine = ThemeController(this);
 
+  /// Pro Audio controller (PEQ, volume ceiling, Signal Path).
+  late final AudioProController audioPro = AudioProController(this);
+
   int get themeRevision => themeEngine.revision;
 
   void initExtensions() {
     connect.init();
     themeEngine.init();
+    unawaited(audioPro.init());
   }
 
   /// Session-only scroll positions and small page selections needed to restore them.
@@ -5903,6 +5958,7 @@ class AppState extends ChangeNotifier {
     mcp.stop(notify: false);
     connect.dispose();
     themeEngine.dispose();
+    audioPro.dispose();
     _trimTimer?.cancel();
     _refreshTimer?.cancel();
     _pluginUpdateTimer?.cancel();

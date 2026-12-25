@@ -156,6 +156,7 @@ class ConnectController extends ChangeNotifier {
   Timer? _autoReconnectTimer;
 
   final Map<String, String> _l3StreamUrls = {};
+  final Map<String, String> _l3StreamTypes = {};
   final Map<String, String> _l3Lyrics = {};
   final Map<String, m.Track> _l1TrackCache = {};
 
@@ -281,15 +282,34 @@ class ConnectController extends ChangeNotifier {
   File get _configFile => File(p.join(_connectDir.path, 'config.json'));
 
   String? resolveL3StreamUrl(String streamKey) => _l3StreamUrls[streamKey];
+  String resolveL3StreamType(String streamKey) =>
+      _l3StreamTypes[streamKey] ?? 'flac';
   String? resolveL3Lyrics(String streamKey) => _l3Lyrics[streamKey];
+
+  static String _streamTypeFromMimeOrPath(String mimeType, String streamPath) {
+    final m = mimeType.toLowerCase();
+    if (m.contains('mpeg') || m.contains('mp3')) return 'mp3';
+    if (m.contains('mp4') || m.contains('m4a') || m.contains('aac')) {
+      return 'm4a';
+    }
+    if (m.contains('opus')) return 'opus';
+    if (m.contains('ogg') || m.contains('vorbis')) return 'ogg';
+    if (m.contains('wav')) return 'wav';
+    if (m.contains('aiff')) return 'aiff';
+    if (m.contains('flac')) return 'flac';
+    final ext = p.extension(streamPath).toLowerCase().replaceFirst('.', '');
+    if (ext.isNotEmpty) return ext;
+    return 'flac';
+  }
+
+  /// Current estimated clock offset (`remoteMs - localMs`) from active Connect peer.
+  int get clockOffsetMs => _client?.clockOffsetMs ?? 0;
 
   int get interpolatedRemotePositionMs {
     final s = remoteSnapshot;
     if (s == null) return 0;
-    return PeerStateArbiter.interpolatePositionMs(
-      s,
-      DateTime.now().millisecondsSinceEpoch,
-    );
+    final adjustedNow = DateTime.now().millisecondsSinceEpoch + clockOffsetMs;
+    return PeerStateArbiter.interpolatePositionMs(s, adjustedNow);
   }
 
   String? buildPairingUri() {
@@ -977,7 +997,7 @@ class ConnectController extends ChangeNotifier {
     final clamped = dur > 0
         ? seconds.clamp(0.0, dur)
         : seconds.clamp(0.0, double.infinity);
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = DateTime.now().millisecondsSinceEpoch + clockOffsetMs;
     final snap = remoteSnapshot;
     if (snap != null) {
       remoteSnapshot = snap.copyWith(
@@ -1114,6 +1134,7 @@ class ConnectController extends ChangeNotifier {
   Future<void> _cleanupL3Resources() async {
     loopbackProxy.clearRoutes();
     _l3StreamUrls.clear();
+    _l3StreamTypes.clear();
     _l3Lyrics.clear();
     for (final path in List<String>.of(_l3TempCoverFiles)) {
       try {
@@ -1141,18 +1162,28 @@ class ConnectController extends ChangeNotifier {
           streamPath: l3.streamPath,
           artworkPath: l3.artPath,
           lyricsPath: l3.lyrPath,
+          mimeType: l3.mimeType,
         ),
       );
     }
     return out;
   }
 
-  Future<({String token, String streamPath, String artPath, String lyrPath})>
+  Future<
+    ({
+      String token,
+      String streamPath,
+      String artPath,
+      String lyrPath,
+      String mimeType,
+    })
+  >
   _prepareLocalL3Payload(Track current) async {
     var streamToken = '';
     var streamPath = '';
     var artPath = '';
     var lyrPath = '';
+    var mimeType = '';
     final ref = current.ref;
     if (ref != null && ref.source == 'local') {
       try {
@@ -1194,6 +1225,7 @@ class ConnectController extends ChangeNotifier {
             lyricsText: lyrText,
           );
           streamToken = mediaWhitelist.issueStreamToken(streamId);
+          mimeType = LocalMediaWhitelist.inferAudioMimeType(filePath);
           final paths = TrackHandoffMatcher.buildL3Paths(streamId);
           streamPath = paths.streamPath;
           artPath = paths.artworkPath;
@@ -1208,6 +1240,7 @@ class ConnectController extends ChangeNotifier {
       streamPath: streamPath,
       artPath: artPath,
       lyrPath: lyrPath,
+      mimeType: mimeType,
     );
   }
 
@@ -1832,6 +1865,10 @@ class ConnectController extends ChangeNotifier {
             streamToken: l3Item.streamToken,
           );
           _l3StreamUrls[key] = proxyUrl;
+          _l3StreamTypes[key] = _streamTypeFromMimeOrPath(
+            l3Item.mimeType,
+            l3Item.streamPath,
+          );
 
           var coverPath = '';
           if (l3Item.artworkPath.isNotEmpty &&
@@ -1946,7 +1983,7 @@ class ConnectController extends ChangeNotifier {
         ConnectRepeatMode.one => LoopMode.one,
         ConnectRepeatMode.off => LoopMode.off,
       });
-      final now = DateTime.now().millisecondsSinceEpoch;
+      final now = DateTime.now().millisecondsSinceEpoch + clockOffsetMs;
       final expectedMs = PeerStateArbiter.interpolatePositionMs(
         req.snapshot,
         now,

@@ -76,6 +76,13 @@ class ConnectClient {
 
   NegotiatedSession? negotiated;
   int lastRttMs = 0;
+  final ClockSyncEstimator clockSync = ClockSyncEstimator();
+
+  /// Estimated `remoteMs - localMs` clock skew derived from pong exchanges.
+  int get clockOffsetMs => clockSync.clockOffsetMs;
+
+  /// Most recent round-trip time in milliseconds.
+  int get rttMs => lastRttMs;
 
   bool get isConnected => _socket != null;
   PairedDeviceRecord? get activePeer => _target;
@@ -293,11 +300,21 @@ class ConnectClient {
             } else if (msg.type == ConnectMessageType.pong) {
               final sent =
                   (msg.payload['clientSentAtMs'] as num?)?.toInt() ?? 0;
+              final serverAt =
+                  (msg.payload['serverAtMs'] as num?)?.toInt() ?? 0;
               if (sent > 0) {
+                final nowMs = DateTime.now().millisecondsSinceEpoch;
                 lastRttMs = PeerStateArbiter.estimateRttMs(
                   sentAtMs: sent,
-                  receivedAtMs: DateTime.now().millisecondsSinceEpoch,
+                  receivedAtMs: nowMs,
                 );
+                if (serverAt > 0) {
+                  clockSync.recordPong(
+                    clientSentAtMs: sent,
+                    serverAtMs: serverAt,
+                    clientReceivedAtMs: nowMs,
+                  );
+                }
                 onRttUpdated?.call(lastRttMs);
               }
               return;
@@ -335,6 +352,7 @@ class ConnectClient {
   void _handleDrop(PairedDeviceRecord peer, WebSocket ws) {
     if (!identical(_socket, ws)) return;
     _stopHeartbeat();
+    clockSync.reset();
     _socket = null;
     onConnectionChanged?.call(false, peer);
     if (!_manualDisconnect) {

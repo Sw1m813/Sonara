@@ -119,6 +119,17 @@ class PeerStateArbiter {
     return rtt < 0 ? 0 : rtt;
   }
 
+  /// Estimates one-way clock offset (`remoteNowMs - localNowMs`) from a ping/pong
+  /// exchange using the midpoint of local send/receive timestamps.
+  static int estimateClockOffsetMs({
+    required int sentAtMs,
+    required int serverAtMs,
+    required int receivedAtMs,
+  }) {
+    final localMidMs = (sentAtMs + receivedAtMs) ~/ 2;
+    return serverAtMs - localMidMs;
+  }
+
   static int _compare(PlaybackSnapshot a, PlaybackSnapshot b) {
     final revDiff = a.revision.compareTo(b.revision);
     if (revDiff != 0) return revDiff;
@@ -167,5 +178,71 @@ class HandoffGuard {
 
   void _prune(int nowMs) {
     _pending.removeWhere((_, exp) => exp < nowMs);
+  }
+}
+
+/// Estimates clock skew between local wall clock and a remote Connect peer
+/// using ping/pong timestamps (`serverAtMs - localMidMs`).
+///
+/// Outlier samples with excessive RTT (> [maxAcceptedRttMs]) are rejected so
+/// transient Wi-Fi stalls do not corrupt playback interpolation.
+class ClockSyncEstimator {
+  ClockSyncEstimator({this.maxAcceptedRttMs = 2000, this.ewmaAlpha = 0.25});
+
+  final int maxAcceptedRttMs;
+  final double ewmaAlpha;
+
+  int _offsetMs = 0;
+  int _lastRttMs = 0;
+  int _samples = 0;
+
+  /// Current estimated `remoteMs - localMs` offset.
+  int get clockOffsetMs => _offsetMs;
+
+  /// Most recent accepted round-trip time in milliseconds.
+  int get lastRttMs => _lastRttMs;
+
+  /// Number of accepted samples since the last [reset].
+  int get sampleCount => _samples;
+
+  /// Records a pong exchange. Returns `true` if the sample was accepted.
+  bool recordPong({
+    required int clientSentAtMs,
+    required int serverAtMs,
+    required int clientReceivedAtMs,
+  }) {
+    if (clientSentAtMs <= 0 || clientReceivedAtMs < clientSentAtMs) {
+      return false;
+    }
+    final rtt = clientReceivedAtMs - clientSentAtMs;
+    _lastRttMs = rtt;
+    if (serverAtMs <= 0 || rtt > maxAcceptedRttMs) {
+      return false;
+    }
+    final sampleOffset = PeerStateArbiter.estimateClockOffsetMs(
+      sentAtMs: clientSentAtMs,
+      serverAtMs: serverAtMs,
+      receivedAtMs: clientReceivedAtMs,
+    );
+    if (_samples == 0 || rtt <= 80 && _samples < 3) {
+      _offsetMs = sampleOffset;
+    } else {
+      _offsetMs = ((_offsetMs * (1.0 - ewmaAlpha)) + (sampleOffset * ewmaAlpha))
+          .round();
+    }
+    _samples++;
+    return true;
+  }
+
+  /// Converts a remote peer timestamp into local wall-clock time.
+  int toLocalTimestampMs(int remoteMs) => remoteMs - _offsetMs;
+
+  /// Converts a local timestamp into remote peer wall-clock time.
+  int toRemoteTimestampMs(int localMs) => localMs + _offsetMs;
+
+  void reset() {
+    _offsetMs = 0;
+    _lastRttMs = 0;
+    _samples = 0;
   }
 }

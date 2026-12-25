@@ -67,7 +67,7 @@ void main() {
     app.setSwatch(1);
     await Future<void>.delayed(const Duration(milliseconds: 20));
     app.applyTheme();
-    expect(accent, swatchesDark[1]);
+    expect(accent, P.dark ? swatchesDark[1] : swatchesLight[1]);
 
     // User selects custom accent preset -> overrides swatch & theme accent
     await app.themeEngine.setCustomAccent(0xFF67E8F9);

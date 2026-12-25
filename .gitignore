@@ -9,6 +9,7 @@ build/
 # Android / Gradle
 .gradle/
 **/local.properties
+**/key.properties
 *.keystore
 *.jks
 

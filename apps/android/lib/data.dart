@@ -33,6 +33,7 @@ class Track {
     required this.seconds,
     this.album = '',
     this.mv = false,
+    this.explicit = false,
     this.ref,
     this.added,
   });
@@ -44,6 +45,7 @@ class Track {
     album: t.album.name,
     cover: t.album.imageUrl,
     seconds: (t.duration / 1000).round(),
+    explicit: t.explicit,
     ref: t,
     added: DateTime.tryParse(t.added)?.toLocal(),
   );
@@ -57,6 +59,7 @@ class Track {
   final String cover;
   final int seconds;
   final bool mv;
+  final bool explicit;
 
   /// Song data from the source; null only for [none].
   final m.Track? ref;
@@ -74,6 +77,7 @@ class Track {
     seconds: seconds,
     album: album,
     mv: mv,
+    explicit: explicit,
     ref: ref,
     added: added,
   );

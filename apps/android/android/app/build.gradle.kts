@@ -1,8 +1,32 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+val hasKeyProperties = keystorePropertiesFile.exists()
+if (hasKeyProperties) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+val envStoreFile = System.getenv("SONARA_KEYSTORE_PATH")
+val envStorePassword = System.getenv("SONARA_KEYSTORE_PASSWORD")
+val envKeyAlias = System.getenv("SONARA_KEY_ALIAS")
+val envKeyPassword = System.getenv("SONARA_KEY_PASSWORD")
+val hasReleaseSigning =
+    (hasKeyProperties &&
+        !keystoreProperties.getProperty("storeFile").isNullOrBlank() &&
+        !keystoreProperties.getProperty("storePassword").isNullOrBlank() &&
+        !keystoreProperties.getProperty("keyAlias").isNullOrBlank() &&
+        !keystoreProperties.getProperty("keyPassword").isNullOrBlank()) ||
+        (!envStoreFile.isNullOrBlank() &&
+            !envStorePassword.isNullOrBlank() &&
+            !envKeyAlias.isNullOrBlank() &&
+            !envKeyPassword.isNullOrBlank())
 
 android {
     namespace = "com.sw1m813.sonara"
@@ -33,11 +57,31 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                val filePath =
+                    keystoreProperties.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+                        ?: envStoreFile!!
+                storeFile = rootProject.file(filePath)
+                storePassword =
+                    keystoreProperties.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+                        ?: envStorePassword!!
+                keyAlias =
+                    keystoreProperties.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+                        ?: envKeyAlias!!
+                keyPassword =
+                    keystoreProperties.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+                        ?: envKeyPassword!!
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Uses release keystore from android/key.properties or SONARA_* env vars when present;
+            // otherwise falls back to debug signing so existing v1.2.0 installs upgrade seamlessly.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

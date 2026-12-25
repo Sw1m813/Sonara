@@ -10,6 +10,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "desktop_lyrics_window.h"
 #include "media_session.h"
 #include "notifications.h"
 #include "taskbar_controls.h"
@@ -41,10 +42,14 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<WindowsMediaSession> media_session_;
   std::unique_ptr<WindowsNotifications> notifications_;
   std::unique_ptr<WebSignInHost> web_sign_in_;
+  std::unique_ptr<DesktopLyricsWindow> desktop_lyrics_;
 
   // "yesplaymusic/window": drag, caption buttons and their state. The title
   // bar is drawn by Flutter; see WindowButtons in lib/shell.dart.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
+
+  // "sonara/desktop_lyrics": independent Win32 desktop lyrics overlay window.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> lyrics_channel_;
 
   // "yesplaymusic/hotkeys": system-wide global hotkeys via RegisterHotKey.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> hotkey_channel_;
@@ -60,6 +65,13 @@ class FlutterWindow : public Win32Window {
   bool minimized_ = false;
   bool hidden_ = false;
   bool active_ = true;
+
+  // Compact always-on-top Mini-Player window state.
+  bool mini_mode_ = false;
+  bool mini_always_on_top_ = true;
+  bool has_normal_rect_ = false;
+  bool normal_maximized_ = false;
+  RECT normal_rect_{};
 
   void SendWindowState(bool active);
   void OnPlaybackStateChanged(const MediaPlaybackState& state);

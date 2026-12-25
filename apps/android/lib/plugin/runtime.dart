@@ -12,6 +12,7 @@ import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import 'package:pointycastle/export.dart'
     show
         AESEngine,
@@ -545,6 +546,26 @@ class PluginRuntime {
     if (u == null || (u.scheme != 'http' && u.scheme != 'https')) {
       throw HostError('not a web address: $url');
     }
+    if (!isUrlAllowedForPlugin(
+      u,
+      allowNetwork: allowNetwork,
+      hostAllowed: allows(u),
+    )) {
+      throw HostError(
+        allowNetwork
+            ? "openURL: host is not in the plugin's network permission"
+            : 'openURL: network access disabled by user policy',
+      );
+    }
+    if (Platform.isAndroid) {
+      final ask = onAsk;
+      if (ask == null) throw HostError('openURL is not available here');
+      ask('openURL', {'url': u.toString()}).then<void>(
+        (_) {},
+        onError: (Object e) => onLog?.call('warn', '$e'),
+      );
+      return null;
+    }
     final (cmd, args) = Platform.isMacOS
         ? ('open', [url])
         : Platform.isWindows
@@ -794,15 +815,32 @@ class PluginRuntime {
   // ── Web sign-in (host.webSignIn) ──
 
   Object? _webSignIn(Map<String, Object?> a) {
+    if (!allowNetwork) {
+      throw HostError('webSignIn: network access disabled by user policy');
+    }
     final url = Uri.tryParse('${a['url']}');
     if (url == null || (url.scheme != 'https' && url.scheme != 'http')) {
       throw HostError('webSignIn: url must be http(s)');
     }
+    if (!isUrlAllowedForPlugin(
+      url,
+      allowNetwork: allowNetwork,
+      hostAllowed: allows(url),
+    )) {
+      throw HostError(
+        "webSignIn: url host must be in the plugin's network permission",
+      );
+    }
     final raw = '${a['cookiesOf']}';
     final of = Uri.tryParse(raw.contains('://') ? raw : 'https://$raw');
-    if (of == null || of.host.isEmpty || !allows(of)) {
+    if (of == null ||
+        !isUrlAllowedForPlugin(
+          of,
+          allowNetwork: allowNetwork,
+          hostAllowed: allows(of),
+        )) {
       throw HostError(
-        "webSignIn: cookiesOf must be a host in the plugin's network permission",
+        "webSignIn: cookiesOf must be an http(s) host in the plugin's network permission",
       );
     }
     final until = a['until'];

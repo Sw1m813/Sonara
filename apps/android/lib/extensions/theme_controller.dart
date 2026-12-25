@@ -970,9 +970,9 @@ class ThemeController extends ChangeNotifier {
   Future<void> selectUserSwatch() async {
     if (prefs.preferUserSwatch && prefs.userAccentColorValue == null) return;
     prefs = prefs.copyWith(preferUserSwatch: true, clearUserAccent: true);
-    await _savePrefs();
     _applyActiveStyle();
     _bump();
+    await _savePrefs();
   }
 
   /// Applies an explicit ARGB custom accent color overriding swatch & `.ypmtheme`.

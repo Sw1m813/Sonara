@@ -3,13 +3,18 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import 'cache/image_cache.dart';
+import 'music/images.dart';
 import 'music/models.dart' as m;
 import 'sort_order.dart';
 
 // Data for the UI: Track.ref points to the song in its source.
 
 /// A cover can be a local absolute path, file:// or an http(s) URL.
-ImageProvider coverImage(String id) {
+///
+/// When [px] is supplied, selects the smallest suitable variant from
+/// [ImageVariants] (plugin API 3.2 `images` tiers).
+ImageProvider coverImage(String id, {int? px}) {
+  id = ImageVariants.resolve(id, px);
   if (id.startsWith('http://') || id.startsWith('https://')) {
     return DiskCachedImage(id);
   }
@@ -27,6 +32,7 @@ class Track {
     required this.seconds,
     this.album = '',
     this.mv = false,
+    this.explicit = false,
     this.ref,
     this.added,
   });
@@ -38,6 +44,7 @@ class Track {
     album: t.album.name,
     cover: t.album.imageUrl,
     seconds: (t.duration / 1000).round(),
+    explicit: t.explicit,
     ref: t,
     added: DateTime.tryParse(t.added)?.toLocal(),
   );
@@ -51,6 +58,7 @@ class Track {
   final String cover;
   final int seconds;
   final bool mv;
+  final bool explicit;
 
   /// Song data from the source; null only for [none].
   final m.Track? ref;
@@ -68,6 +76,7 @@ class Track {
     seconds: seconds,
     album: album,
     mv: mv,
+    explicit: explicit,
     ref: ref,
     added: added,
   );

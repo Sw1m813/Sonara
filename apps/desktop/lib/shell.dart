@@ -19,8 +19,10 @@ import 'pages/remote.dart';
 
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
+import 'extensions/command_palette.dart';
 import 'extensions/connect_ui.dart';
 import 'extensions/ext_settings_widgets.dart';
+import 'extensions/mini_player_view.dart';
 import 'pages/settings.dart';
 import 'pages/sign_in_dialog.dart';
 import 'pages/source_switcher.dart';
@@ -222,7 +224,31 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   );
 
   @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onGlobalKey);
+  }
+
+  bool _onGlobalKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    final app = context.appRead;
+    if (app.editingShortcut || event.logicalKey != LogicalKeyboardKey.keyK) {
+      return false;
+    }
+    final hw = HardwareKeyboard.instance;
+    final mod = Platform.isMacOS ? hw.isMetaPressed : hw.isControlPressed;
+    if (!mod || hw.isAltPressed) return false;
+    showCommandPalette(
+      context,
+      app,
+      onToggleMiniMode: () => app.toggleMiniMode(),
+    );
+    return true;
+  }
+
+  @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _npController.dispose();
     super.dispose();
   }
@@ -231,6 +257,15 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final app = context.app;
     _syncWindowPrefs(app.keepRunning, context.l10n);
+    if (app.miniMode) {
+      return MiniPlayerWindowView(
+        app: app,
+        alwaysOnTop: app.miniAlwaysOnTop,
+        onTogglePin: () =>
+            app.setMiniMode(true, alwaysOnTop: !app.miniAlwaysOnTop),
+        onExitMini: () => app.setMiniMode(false),
+      );
+    }
     final full = app.path.startsWith('/coverflow');
     final showNav =
         activeTheme.showSidebar &&

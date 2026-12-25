@@ -14,8 +14,8 @@ namespace {
 constexpr wchar_t kAppUserModelId[] = L"Sw1m813.Sonara";
 constexpr wchar_t kAppDisplayName[] = L"Sonara";
 // Old builds share the same profile. Don't let both versions write it at once.
-constexpr wchar_t kSingleInstanceMutex[] = L"Local\\Sw1m813.MusicPlayerNext.SingleInstance";
-constexpr wchar_t kSingleInstanceProp[] = L"Sw1m813.MusicPlayerNext.MainWindow";
+constexpr wchar_t kSingleInstanceMutex[] = L"Local\\Sw1m813.Sonara.SingleInstance";
+constexpr wchar_t kSingleInstanceProp[] = L"Sw1m813.Sonara.MainWindow";
 
 BOOL CALLBACK FindExistingWindowProc(HWND hwnd, LPARAM lparam) {
   if (::GetPropW(hwnd, kSingleInstanceProp) == reinterpret_cast<HANDLE>(1)) {

@@ -39,7 +39,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test test/extensions
+      - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/pages_smoke_test.dart test/pages/plugin_dialog_layer_test.dart
       - run: flutter build windows --release
       - uses: actions/upload-artifact@v4
         with:
@@ -60,12 +60,33 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test test/extensions
+      - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/pages_smoke_test.dart test/pages/plugin_dialog_layer_test.dart
       - run: flutter build macos --release
       - uses: actions/upload-artifact@v4
         with:
           name: macos-release
           path: apps/desktop/build/macos/Build/Products/Release/*.app
+
+  desktop-linux:
+    name: Desktop (Linux Release)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev liblzma-dev libmpv-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/pages_smoke_test.dart test/pages/plugin_dialog_layer_test.dart
+      - run: flutter build linux --release
 
   android:
     name: Android (arm64-v8a Release APK)
@@ -85,7 +106,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test test/extensions
+      - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/dock_art_settings_test.dart
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:

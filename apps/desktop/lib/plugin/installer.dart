@@ -19,6 +19,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
 import '../net/proxy.dart';
@@ -151,21 +152,23 @@ String originLabel(String origin) {
   return u == null || u.host.isEmpty ? origin : '${u.host}${u.path}';
 }
 
-/// Whether [next] asks for permissions [current] doesn't have: a network host, program, IPC name, or player access not granted before.
+/// Whether [next] asks for permissions [current] doesn't have: a network host, program, IPC name, player, UI, or theme access not granted before.
 /// Such an update must be reviewed by the user, so it's never installed automatically.
-bool permissionsGrow(PluginManifest current, PluginManifest next) {
-  final hosts = current.network.toSet(),
-      programs = current.process.toSet(),
-      ipc = current.ipc.toSet(),
-      player = current.player.toSet();
-  final net =
-      !hosts.contains('*') && next.network.any((h) => !hosts.contains(h));
-  final proc =
-      !programs.contains('*') && next.process.any((x) => !programs.contains(x));
-  final localIpc = next.ipc.any((x) => !ipc.contains(x));
-  final playerAccess = next.player.any((x) => !player.contains(x));
-  return net || proc || localIpc || playerAccess;
-}
+bool permissionsGrow(PluginManifest current, PluginManifest next) =>
+    permissionsGrowCheck(
+      currentNetwork: current.network,
+      nextNetwork: next.network,
+      currentProcess: current.process,
+      nextProcess: next.process,
+      currentIpc: current.ipc,
+      nextIpc: next.ipc,
+      currentPlayer: current.player,
+      nextPlayer: next.player,
+      currentUi: current.ui,
+      nextUi: next.ui,
+      currentTheme: current.theme,
+      nextTheme: next.theme,
+    );
 
 const _maxBytes = 50 * 1024 * 1024;
 

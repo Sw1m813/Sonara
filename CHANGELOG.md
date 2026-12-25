@@ -2,6 +2,35 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [v1.3.0] — 2026-12-24（专业音频、PEQ/AutoEQ、信号链、桌面悬浮歌词、Mini 窗、命令面板与 P0 稳定性加固）
+
+### 新增与改进（Added & Improved）
+1. **专业音频与透明信号链（Pro Audio / PEQ / Signal Path）**：
+   - 桌面端新增输出设备枚举与切换、WASAPI/CoreAudio 独占模式（失败自动提示并安全回退共享模式）。
+   - 独占模式默认保留 EQ 与音量保护上限，并提供可选 **纯直通 Bit-Perfect** 开关（绕过 EQ、PEQ 与 ReplayGain）。
+   - 新增 **参数均衡器（PEQ）**（支持 `peaking` / `lowshelf` / `highshelf` / `lowpass` / `highpass`、自动前置衰减防削波、**AutoEQ / EqualizerAPO 文本导入**）；自动探测 `libmpv` 内置 `ffmpeg` 滤镜能力并在精简构建下安全回退至 `equalizer` 近似方案。
+   - **按输出设备独立记忆** 图形 EQ、PEQ、独占模式、直通与最大音量保护上限（原子写入 `pro_audio.json`）。
+   - 双端展示实时 **Signal Path 信号链卡片**（`音源 → 解码 → 音效处理 → 重采样 → 输出`）。
+2. **桌面端效率三件套（Windows 原生悬浮歌词 / Mini 窗 / 命令面板）**：
+   - 新增 Windows 原生独立透明置顶分层 **桌面悬浮歌词窗**（GDI+ 抗锯齿、双语译文、拖动与锁定点击穿透、右键菜单、位置记忆、主窗口最小化到托盘后仍常驻显示）。
+   - 新增 **紧凑置顶 Mini 播控窗**（`380×104`，`WM_GETMINMAXINFO` 动态放宽最小尺寸、支持置顶切换与恢复大窗）。
+   - 新增全局 **`Ctrl/Cmd+K` 命令面板**（中英文模糊搜索播控、输出设备、EQ/独占/直通、悬浮歌词、Mini 窗与页面导航）。
+3. **P0 稳定性、安全加固与 Android AudioFocus**：
+   - 桌面端 `AppState._sync()` 补齐 `_syncGeneration` 代次令牌防止快速切歌竞态；双端 Connect L3 流按真实 `mimeType` 传递格式。
+   - Android `PlaybackService.kt` 完整接入 `AudioManager` 音频焦点（抢占暂停、临时闪避 `audioDuck`、恢复播放）与 `ACTION_AUDIO_BECOMING_NOISY` 拔耳机/蓝牙断开自动暂停。
+   - 双端 `permissionsGrow()` 补齐 `ui`/`theme` 权限增量校验；`_openURL` 与 `_webSignIn` 增加运行时 `allowNetwork` 与域名白名单校验（Android `_openURL` 改走系统 Intent）。
+   - Connect 客户端接入 pong `serverAtMs` **时钟偏移补偿（`ClockSyncEstimator`）**，消除跨设备接力进度漂移。
+   - Android `build.gradle.kts` 支持可选 `key.properties` / `SONARA_*` 环境变量正式签名（无配置时回退 debug 签名以便 `v1.2.0` 老用户无缝升级）。
+4. **Plugin API v3.2 对齐、渐进式架构减债与 CI 升级**：
+   - 双端补齐 `contentRating`（显式 `E` 标记解析与展示）；桌面端同步共享 **`ImageSet` / `ImageVariants`** 按渲染像素宽度动态选图。
+   - 共享纯 Dart 核心统一沉淀至 `packages/ypm_extensions_core`（`pro_audio`、`image_variants`、`ClockSyncEstimator`、`permissionsGrowCheck`、`ExtStrings`）。
+   - 清理非迁移用途的 `MusicPlayerNext` 单实例互斥量标识，保留旧版数据迁移路径；升级 `.github/workflows/ci.yml` 为三端全量 `flutter test` + Linux 构建检查。
+
+### 版本号
+- `1.3.0+14`（发行 Tag：`v1.3.0`），保持 `pluginApiVersion = '3.2.0'`。
+
+---
+
 ## [v1.2.0] — 2026-12-24（界面与歌词主题双槽解耦、中英文全字符集字体替换与 `.ttc` 支持）
 
 ### 新增与改进（Added & Improved）

@@ -290,8 +290,15 @@ void main() {
       expect(unrelated.existsSync(), isTrue);
 
       // Reset button appears after setting a custom folder
-      expect(find.text('重置'), findsOneWidget);
-      await t.tap(find.text('重置'));
+      final storageRow = find
+          .ancestor(of: find.text('缓存文件夹'), matching: find.byType(Row))
+          .first;
+      final resetBtn = find.descendant(
+        of: storageRow,
+        matching: find.text('重置'),
+      );
+      expect(resetBtn, findsOneWidget);
+      await t.tap(resetBtn);
       await _flushIo(t, rounds: 35);
       await _pumpFrames(t);
 

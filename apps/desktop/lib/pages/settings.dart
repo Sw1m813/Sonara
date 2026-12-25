@@ -28,6 +28,7 @@ import '../theme.dart';
 import '../ui.dart';
 import 'common.dart';
 import 'plugin_diagnostics.dart';
+import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
 import '../extensions/theme_ui.dart';
 import 'plugin_install.dart';
@@ -259,6 +260,7 @@ class _GeneralTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    final app = context.appRead;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1048),
       child: Row(
@@ -281,6 +283,8 @@ class _GeneralTab extends StatelessWidget {
                     pickCacheDirectory: pickCacheDirectory,
                   ),
                 ),
+                const SizedBox(height: 28),
+                DesktopWindowToolsSection(app: app),
               ],
             ),
           ),
@@ -291,6 +295,10 @@ class _GeneralTab extends StatelessWidget {
                 _Section(title: l.settingsPlayback, child: const _Playback()),
                 const SizedBox(height: 28),
                 _Section(title: l.settingsEqualizer, child: const _Equalizer()),
+                const SizedBox(height: 28),
+                ProAudioSettingsSection(app: app),
+                const SizedBox(height: 28),
+                ParametricEqSettingsSection(app: app),
               ],
             ),
           ),

@@ -13,7 +13,9 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import 'analytics.dart';
 import 'cover_color.dart';
 import 'data.dart';
+import 'extensions/audio_pro_controller.dart';
 import 'extensions/connect_controller.dart';
+import 'extensions/desktop_lyrics_controller.dart';
 import 'extensions/theme_controller.dart';
 import 'l10n/l10n.dart';
 import 'library_pagination.dart';
@@ -2990,6 +2992,9 @@ class AppState extends ChangeNotifier {
   /// Which song is currently loaded in the engine (Track.key).
   String? _loadedKey;
 
+  /// Monotonically incremented on every [_sync] call to drop stale async completions.
+  int _syncGeneration = 0;
+
   /// Which song the engine has actually opened. After switching songs and before the new one opens, it's still the old song (or empty),
   /// so the old song's progress and "finished" must not be credited to the new one.
   String? _engineKey;
@@ -3137,7 +3142,10 @@ class AppState extends ChangeNotifier {
     _broadcast(
       Op.lyricsChanged,
       (s) => s.lyricsChanged(snapshot),
-      allowed: (s) => s is PluginSource && s.manifest.player.contains('lyrics'),
+      allowed: (s) =>
+          s is PluginSource &&
+          s.manifest.player.contains('lyrics') &&
+          policyForPlugin(s.id).allowPlayerLyrics,
     );
   }
 
@@ -3663,10 +3671,21 @@ class AppState extends ChangeNotifier {
   EqSettings eq = EqSettings.fromJson(_prefs()['eq']);
   Timer? _eqSave;
 
+  /// Exposes the optional pro-audio engine capabilities when backed by [AudioEngine].
+  ProAudioEngine? get proAudioEngine =>
+      _engine is ProAudioEngine ? _engine as ProAudioEngine : null;
+
+  /// Active ReplayGain mode string (`no`, `track`, `album`).
+  String get replayGainModeName => _rg;
+
+  /// Codec/type hint reported by the currently opened audio stream.
+  String get currentStreamType => _engineStream?.type ?? '';
+
   /// Changes continuously while dragging: the engine follows immediately, prefs are saved half a second after it stops.
-  void setEq(EqSettings s) {
+  void setEq(EqSettings s, {bool persistDeviceProfile = true}) {
     eq = s;
     _engine?.setEq(s);
+    if (persistDeviceProfile) audioPro.recordGraphicEqForCurrentDevice(s);
     _eqSave?.cancel();
     _eqSave = Timer(
       const Duration(milliseconds: 500),
@@ -3817,6 +3836,7 @@ class AppState extends ChangeNotifier {
 
   /// Brings the engine in line with the current state: reopens on song change, otherwise just toggles play/pause.
   Future<void> _sync() async {
+    final generation = ++_syncGeneration;
     _playbackSoon();
     _topUpStation();
     final t = track;
@@ -3827,7 +3847,7 @@ class AppState extends ChangeNotifier {
     }
     if (_loadedKey == t.key) {
       playing ? await _eng.play() : await _eng.pause();
-      if (playing) _schedulePrefetch();
+      if (generation == _syncGeneration && playing) _schedulePrefetch();
       return;
     }
     _loadedKey = t.key;
@@ -3860,7 +3880,7 @@ class AppState extends ChangeNotifier {
     m.AudioStream? cached;
     if (audioKey != null) {
       cached = await audioCache.get(audioKey);
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
     }
     final rawPreloaded = cached == null ? _takePreloadedStream(t.key) : null;
     final preloaded =
@@ -3871,7 +3891,7 @@ class AppState extends ChangeNotifier {
     // When skipping through songs quickly, only ask the plugin for the URL and lyrics of the song that's settled on; preloaded ones start right away.
     if (ref.source != 'local' && cached == null && preloaded == null) {
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
     }
     _loadLyrics(t);
     final streamGen = _streamGen(ref.source);
@@ -3880,10 +3900,13 @@ class AppState extends ChangeNotifier {
           ? connect.resolveL3StreamUrl(ref.id)
           : null;
       final s = l3Url != null
-          ? m.AudioStream(url: l3Url, type: 'flac')
+          ? m.AudioStream(
+              url: l3Url,
+              type: connect.resolveL3StreamType(ref.id),
+            )
           : (cached ?? preloaded ?? await sources.stream(ref));
       // Switched to another song while fetching the URL
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
       final at = position;
       final rg = _rg;
       _engineSeconds = 0;
@@ -3895,12 +3918,13 @@ class AppState extends ChangeNotifier {
         rg: rg,
         gainDb: streamGainDb(s, rg),
       );
-      if (_loadedKey == t.key) {
+      if (generation == _syncGeneration && _loadedKey == t.key) {
         _engineKey = t.key;
         _engineStream = s;
         // The duration event can arrive before open finishes.
         _setEngineDuration(_eng.duration);
         _playbackSoon(force: true);
+        unawaited(audioPro.refreshSignalPath());
         // Record only which source, not which song; restoring the queue at launch (without playing) doesn't count
         if (playing) {
           Analytics.instance.event('play', {
@@ -3916,9 +3940,11 @@ class AppState extends ChangeNotifier {
           audioCache.cache(audioKey, s).ignore();
         }
         if (playing) _schedulePrefetch();
+      } else {
+        await _eng.stop();
       }
     } on SourceError catch (e) {
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
       _loadedKey = null;
       playing = false;
       showToast(e.reason.isEmpty ? L.toastCannotPlayTrack(t.title) : e.reason);
@@ -3927,7 +3953,7 @@ class AppState extends ChangeNotifier {
       // Unexpected errors like the engine failing to open: drop this song too. Otherwise _loadedKey would stay on it,
       // and later pressing play would only play an empty engine, so this song could never play again; the error would also become uncaught.
       debugPrint('play: $e');
-      if (_loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
       _loadedKey = null;
       playing = false;
       showToast(L.toastCannotPlayTrack(t.title));
@@ -5029,6 +5055,7 @@ class AppState extends ChangeNotifier {
       connect.remoteSetVolume(v);
       return;
     }
+    if (!v.isFinite) return;
     volume = v.clamp(0.0, 1.0);
     muted = volume == 0;
     _engine?.setVolume(effectiveVolume);
@@ -5596,6 +5623,36 @@ class AppState extends ChangeNotifier {
   /// Declarative `.ypmtheme` Theme Engine runtime (Phase 4).
   late final ThemeController themeEngine = ThemeController(this);
 
+  /// Pro Audio controller (output device, exclusive, Bit-Perfect, PEQ, Signal Path).
+  late final AudioProController audioPro = AudioProController(this);
+
+  /// Independent native Windows desktop lyrics overlay controller.
+  late final DesktopLyricsController desktopLyrics = DesktopLyricsController(
+    this,
+  );
+
+  bool miniMode = false;
+  bool miniAlwaysOnTop = true;
+
+  Future<void> setMiniMode(bool enabled, {bool? alwaysOnTop}) async {
+    final nextPin = alwaysOnTop ?? miniAlwaysOnTop;
+    miniMode = enabled;
+    miniAlwaysOnTop = nextPin;
+    notifyListeners();
+    if (!Platform.isWindows) return;
+    try {
+      const ch = MethodChannel('yesplaymusic/window');
+      await ch.invokeMethod<bool>('setMiniMode', {
+        'enabled': enabled,
+        'alwaysOnTop': nextPin,
+        'width': 380,
+        'height': 104,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> toggleMiniMode() => setMiniMode(!miniMode);
+
   int get themeRevision => themeEngine.revision;
 
   bool autoStart = false;
@@ -5636,6 +5693,8 @@ class AppState extends ChangeNotifier {
   void initExtensions() {
     connect.init();
     themeEngine.init();
+    desktopLyrics.attach();
+    unawaited(audioPro.init());
     if (Platform.isWindows) unawaited(loadAutoStart());
   }
 
@@ -5783,6 +5842,8 @@ class AppState extends ChangeNotifier {
     mcp.stop(notify: false);
     connect.dispose();
     themeEngine.dispose();
+    desktopLyrics.dispose();
+    audioPro.dispose();
     _trimTimer?.cancel();
     _refreshTimer?.cancel();
     _pluginUpdateTimer?.cancel();

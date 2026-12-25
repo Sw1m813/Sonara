@@ -11,6 +11,7 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../cover_color.dart';
 import '../data.dart';
 import '../extensions/connect_ui.dart';
+import '../extensions/explicit_badge.dart';
 import '../extensions/ext_settings_widgets.dart';
 import '../music/phone_spectrum.dart';
 import '../l10n/l10n.dart';
@@ -1454,7 +1455,14 @@ class _NpRow extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  tx(t.title, 15, w: w700, c: white),
+                  ExplicitTrackTitle(
+                    title: t.title,
+                    explicit: t.explicit,
+                    size: 15,
+                    w: w700,
+                    c: white,
+                    onDark: true,
+                  ),
                   const SizedBox(height: 5),
                   LinkText(
                     [

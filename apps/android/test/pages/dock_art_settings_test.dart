@@ -14,6 +14,7 @@ void _clearPrefs() {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUp(_clearPrefs);
   tearDown(_clearPrefs);
 

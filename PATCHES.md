@@ -19,7 +19,7 @@
 | desktop | `apps/desktop/lib/pages/plugin_install.dart` | plugin | 安装前风险评级徽章、通配符网络/进程红色告警与新权限说明 | v1.2 |
 | desktop | `apps/desktop/lib/pages/plugin_settings.dart` | plugin | 风险徽章与单插件运行时权限开关（网络/进程/播放/UI/主题） | v1.2 |
 | desktop | `apps/desktop/lib/pages/library.dart` | library / plugin | 本地音源「文件夹」标签页与 `PluginHomeCardsStrip` | v1.1 / v1.2 |
-| desktop | `apps/desktop/lib/updater.dart` | updater | 指向 `Sw1m813/music-player-next`，递增至 `forkReleaseTag = 'v1.2.0-rc.2'` | v1.1 / v1.2 |
+| desktop | `apps/desktop/lib/updater.dart` | updater | 指向 `Sw1m813/Sonara`，递增至 `forkReleaseTag = 'v1.3.0'` | v1.1 / v1.2 / v1.3 |
 | desktop | `apps/desktop/native/audio_tap.c` | stability | `SRWLOCK` + `stop_event` 单生产者保护与 `ypm_tap_bands` seqlock 无撕裂快照 | v1.2-rc.2 |
 | desktop | `apps/desktop/windows/runner/taskbar_controls.cpp` | stability | 任务栏小图标切换软件 D2D1 并捕获 `D2DERR_RECREATE_TARGET` 自动重建重试 | v1.2-rc.2 |
 | desktop | `apps/desktop/lib/cover_color.dart` | stability | `try / finally` 释放 `ui.Codec` / `ui.Image` 并清理失败 `.tmp` | v1.2-rc.2 |
@@ -29,7 +29,7 @@
 | desktop | `apps/desktop/lib/analytics.dart` | privacy | 清空 `G-QY9X326Z43` 且默认 `enabled = false` | v1.2-rc.2 |
 | desktop | `apps/desktop/lib/ui/frame_clock.dart` | perf | 新增 `setPaused(bool)` 支持窗口隐藏/最小化彻底停表 | v1.2-rc.2 |
 | desktop | `apps/desktop/lib/music/live_spectrum.dart` | perf | 新增 `setVisible(bool)` 在隐藏/最小化期间停止 WASAPI 采集 | v1.2-rc.2 |
-| desktop | `apps/desktop/windows/runner/main.cpp` | isolation / ux | `MusicPlayerNext` 单实例唤醒与 `--minimized` 启动参数解析 | v1.1 / v1.2 |
+| desktop | `apps/desktop/windows/runner/main.cpp` | isolation / ux | `Sonara` 单实例唤醒与 `--minimized` 启动参数解析 | v1.1 / v1.2 / v1.3 |
 | desktop | `apps/desktop/windows/runner/flutter_window.h` | startup / brand | 新增 `start_minimized_` 构造参数并将默认托盘提示改为 `MusicPlayerNext` | v1.2 |
 | desktop | `apps/desktop/windows/runner/flutter_window.cpp` | startup / brand | 新增 `getAutoStart`/`setAutoStart` 注册表接口与 `--minimized` 首帧静默托盘启动 | v1.2 |
 | desktop | `apps/desktop/windows/runner/notifications.cpp` | isolation | 对齐 `kAppUserModelId = L"Sw1m813.MusicPlayerNext"` | v1.1 |
@@ -64,7 +64,7 @@
 | android | `apps/android/lib/pages/plugin_install.dart` | plugin | 同桌面端：风险徽章、通配符网络/进程告警与新权限说明 | v1.2 |
 | android | `apps/android/lib/pages/plugin_settings.dart` | plugin | 同桌面端：风险徽章与运行时权限开关 | v1.2 |
 | android | `apps/android/lib/pages/library.dart` | library / plugin | 同桌面端：本地音源「文件夹」标签页与 `PluginHomeCardsStrip` | v1.1 / v1.2 |
-| android | `apps/android/lib/updater.dart` | updater | 指向 `Sw1m813/music-player-next`，递增至 `forkReleaseTag = 'v1.2.0-rc.2'` | v1.1 / v1.2 |
+| android | `apps/android/lib/updater.dart` | updater | 指向 `Sw1m813/Sonara`，递增至 `forkReleaseTag = 'v1.3.0'` | v1.1 / v1.2 / v1.3 |
 | android | `apps/android/lib/cover_color.dart` | stability | `try / finally` 释放 `ui.Codec` / `ui.Image` 并清理失败 `.tmp` | v1.2-rc.2 |
 | android | `apps/android/lib/player_state_store.dart` | stability | `static _encodeInIsolate` 与失败必删 `.tmp` | v1.2-rc.2 |
 | android | `apps/android/lib/plugin/ipc.dart` | stability | `_PipeConnection` 静态辅助函数调 `Isolate.run` 避免捕获 `this` | v1.2-rc.2 |

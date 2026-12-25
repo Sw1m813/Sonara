@@ -193,6 +193,10 @@ class MediaSession {
         if (!app.playing) app.togglePlay();
       case 'pause':
         if (app.playing) app.togglePlay();
+      case 'audioDuck':
+        final arg = call.arguments;
+        final factor = arg is num ? arg.toDouble() : 1.0;
+        app.setAudioFocusDuck(factor);
       case 'stop':
         app.pause();
         app.seekTo(0);

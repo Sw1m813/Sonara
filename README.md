@@ -10,11 +10,11 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 >上游插件链接/Plugin Link [yesplaymusic-plugin](https://github.com/topics/yesplaymusic-plugin)
 
 <p align="center">
-  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/tag/v1.2.0">Releases (v1.2.0)</a> · <a href="./skills/sonara-theme-and-plugin/SKILL.md">Theme & Plugin Skill</a> · <a href="./CHANGELOG.md">Changelog</a>
+  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0">Releases (v1.3.0)</a> · <a href="./skills/sonara-theme-and-plugin/SKILL.md">Theme & Plugin Skill</a> · <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
-  <img alt="Release: v1.2.0" src="https://img.shields.io/badge/release-v1.2.0-brightgreen.svg" />
+  <img alt="Release: v1.3.0" src="https://img.shields.io/badge/release-v1.3.0-brightgreen.svg" />
   <img alt="Theme Schema: v3" src="https://img.shields.io/badge/theme--schema-v3-ff7a59.svg" />
   <img alt="Plugin API: 3.2.0" src="https://img.shields.io/badge/plugin--api-3.2.0-8A2BE2.svg" />
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" />
@@ -26,20 +26,20 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 
 ## 简体中文
 
-> **最新正式版**：[`v1.2.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.2.0)（界面主题与歌词界面主题双槽解耦、中英文全字符集字体替换与 `.ttc` 支持、2 套独立歌词内置主题、分域导出）。  
+> **最新正式版**：[`v1.3.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0)（专业音频输出/独占/Bit-Perfect/PEQ/AutoEQ/信号链、Windows 原生悬浮歌词与 Mini 窗、`Ctrl/Cmd+K` 命令面板、Android 音频焦点与拔耳机暂停、Plugin API v3.2 `contentRating` & 桌面 `ImageSet` 对齐）。  
 > **AI 开发指南 / 统一主题与插件 Skill**：[`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
 
 ### 下载与安装
 
-前往 [GitHub Releases (`v1.2.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.2.0) 下载：
+前往 [GitHub Releases (`v1.3.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0) 下载：
 
-- **Windows (x64)**：`Sonara-1.2.0-windows-x64-setup.exe`
+- **Windows (x64)**：`Sonara-1.3.0-windows-x64-setup.exe`
   - 自动检测旧版安装并原地升级，保留设置、已配对 Connect 设备与主题。
   - 自动配置并卸载清理 Windows 防火墙入站规则（`profile=any`：TCP `37421`、UDP `37422`、UDP `5353`）。
-- **Android (arm64-v8a)**：`Sonara-1.2.0-android-arm64.apk`
+- **Android (arm64-v8a)**：`Sonara-1.3.0-android-arm64.apk`
   - 应用标识为 `com.sw1m813.sonara`，可与原版 JMusic 并存安装。
-- 建议下载后对照附件 `SHA256SUMS-v1.2.0.txt` 校验文件完整性。
-- *注：macOS 与 Linux 构建暂不随 `v1.2.0` 发布。*
+- 建议下载后对照附件 `SHA256SUMS-v1.3.0.txt` 校验文件完整性。
+- *注：macOS 与 Linux 构建暂不随 `v1.3.0` 发布。*
 
 ### 核心特性
 
@@ -53,10 +53,16 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
   - **独立歌词视觉域**：歌词主题独立拥有专属背景（纯色、图片、渐变、模糊、压暗与颗粒）、歌词文字/次要文字/强调色、布局（经典/居中/黑胶/沉浸）、封面圆角、进度条、歌词高亮与频谱着色，不影响主界面配色与深浅模式。
   - **中英文全字符集字体替换**：界面与歌词均提供主字体 + 独立中文/CJK 回落字体槽位，支持 `.ttf`/`.otf`/`.ttc` 字体文件导入与 10+ 常见中文预设（微软雅黑/等线/黑体/宋体/楷体/仿宋/思源黑体/思源宋体/更纱黑体/苹方），译文与歌词测量统一应用回落链。
   - 内置 6 套示范 v3 主题：4 套总主题（**Minimal Glass**、**Warm Paper**、**Vinyl Noir**、**Editorial Sharp**）+ 2 套独立歌词主题（**Vinyl Stage**、**Neon Immersive**）。
+- **专业音频与信号链（Pro Audio & Signal Path）**
+  - 桌面端支持输出设备枚举与切换、WASAPI/CoreAudio 独占模式（失败自动回退共享模式）、可选 **Bit-Perfect 纯直通** 与最大音量保护上限。
+  - 双端支持 **参数均衡器（PEQ）** 与 **AutoEQ / EqualizerAPO 文本导入**，按输出设备独立保存配置，并展示实时 `音源 → 解码 → 音效处理 → 重采样 → 输出` 信号链卡片。
+- **桌面端效率三件套**
+  - Windows 原生独立透明置顶 **桌面悬浮歌词窗**（支持拖动、锁定点击穿透、双语译文与托盘常驻）。
+  - 紧凑置顶 **Mini 播控窗** 与全局 **`Ctrl/Cmd+K` 命令面板**。
 - **QuickJS 插件生态 & API `3.2.0` 兼容**
-  - 应用版本（`1.2.0+13`）与插件 API 级别（`pluginApiVersion = '3.2.0'`）彻底解耦，正常兼容声明 `minAppVersion: "3.2.0"` 的上游插件。
-  - 已实现 `playEnded`、`lookupLyrics`（支持 `text` / `lrc` / `elrc` / `ttml` / `yrc` / `qrc` 及旧版 `{lrc}`/`{lines}`）、`host.player.play()` / `host.player.pause()`、`AudioStream.expiresAt` 自动续期与 `images` 分级字段回退。
-  - 内置静态权限风险审计（`PluginPermissionAudit`）、单插件运行时权限开关与一键「插件安全模式」。
+  - 应用版本（`1.3.0+14`）与插件 API 级别（`pluginApiVersion = '3.2.0'`）彻底解耦，正常兼容声明 `minAppVersion: "3.2.0"` 的上游插件。
+  - 已实现 `playEnded`、`lookupLyrics`、`host.player.play()` / `host.player.pause()`、`AudioStream.expiresAt` 自动续期、`contentRating`（显式 `E` 标记）与双端 **`ImageSet`** 按渲染像素宽度动态选图。
+  - 内置静态权限风险审计（`PluginPermissionAudit`）、单插件运行时权限开关、`ui`/`theme` 权限增量拦截与一键「插件安全模式」。
 - **移动端与桌面端体验**
   - Android 手机端沉浸式歌词（支持靠左/居中/右对齐、字号/行距调节与非当前行渐进模糊，预览行同步对齐与双语显示）。
   - 本地顶层文件夹听歌、Windows 单实例托盘唤醒、开机自启动与静默托盘启动、低功耗后台暂停模糊与采集。
@@ -106,24 +112,24 @@ flutter build apk --release --target-platform android-arm64
 
 ### 已知差异与说明
 
-- 尚未对齐的上游 v3.2 特性：`contentRating`（显式 E 标记展示）、桌面端完整 `ImageSet` 按渲染像素宽度动态选图、以及 `library` 彻底移除 `artists` 的行为切换。
+- 尚未对齐的上游 v3.2 特性：`library` 彻底移除 `artists` 的行为切换（`contentRating` 与桌面端 `ImageSet` 动态选图已于 `v1.3.0` 对齐）。
 - 本仓库保留 Flutter 跨端同构架构（不跟进上游 `v3.2.0` 仅桌面端的 Go/MyGo 重写），详见 [yesplaymusic_jmusic_fork.md](./yesplaymusic_jmusic_fork.md)。
 
 ---
 
 ## English
 
-> **Latest Release**: [`v1.2.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.2.0) — dual-slot UI & Lyrics theme separation, full Latin & CJK font replacement (`.ttf`/`.otf`/`.ttc`), 2 standalone Lyrics presets, and scoped export.  
+> **Latest Release**: [`v1.3.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0) — Pro Audio (output devices, WASAPI/CoreAudio exclusive mode, Bit-Perfect, PEQ + AutoEQ import, per-device profiles, Signal Path), native Windows desktop lyrics overlay, Mini-Player window, `Ctrl/Cmd+K` Command Palette, Android AudioFocus & unplug pause, Connect clock-offset sync, and Plugin API v3.2 `contentRating` + desktop `ImageSet`.  
 > **Theme & Plugin Development Skill**: [`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
 
 ### Download & Install
 
-Get builds from [GitHub Releases (`v1.2.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.2.0):
+Get builds from [GitHub Releases (`v1.3.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0):
 
-- **Windows (x64)**: `Sonara-1.2.0-windows-x64-setup.exe` (smart in-place upgrade, automatic `profile=any` firewall rules)
-- **Android (arm64-v8a)**: `Sonara-1.2.0-android-arm64.apk` (`com.sw1m813.sonara`, installs alongside upstream JMusic)
-- Verify downloads against the attached `SHA256SUMS-v1.2.0.txt`.
-- *Note: macOS and Linux builds are not included in `v1.2.0`.*
+- **Windows (x64)**: `Sonara-1.3.0-windows-x64-setup.exe` (smart in-place upgrade, automatic `profile=any` firewall rules)
+- **Android (arm64-v8a)**: `Sonara-1.3.0-android-arm64.apk` (`com.sw1m813.sonara`, installs alongside upstream JMusic)
+- Verify downloads against the attached `SHA256SUMS-v1.3.0.txt`.
+- *Note: macOS and Linux builds are not included in `v1.3.0`.*
 
 ### Highlights
 
@@ -155,7 +161,7 @@ cd ../android && flutter pub get && flutter analyze && flutter build apk --relea
 
 ### Known Gaps
 
-- Not yet aligned with upstream v3.2: `contentRating` (`explicit` badge display), per-pixel-width `ImageSet` tier selection on desktop, and removal of `library({ kind: "artists" })`.
+- Not yet aligned with upstream v3.2: removal of `library({ kind: "artists" })` (`contentRating` explicit badges and desktop `ImageSet` tier selection landed in `v1.3.0`).
 
 ---
 

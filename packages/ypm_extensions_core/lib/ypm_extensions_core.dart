@@ -4,8 +4,10 @@
 /// Shared core library for cross-device Connect and Theme Engine extensions.
 library ypm_extensions_core;
 
+export 'audio/pro_audio.dart';
 export 'config/ext_config.dart';
 export 'connect/connect.dart';
 export 'l10n/ext_strings.dart';
+export 'media/image_variants.dart';
 export 'plugins/plugin_security.dart';
 export 'theme_engine/theme_engine.dart';

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../data.dart';
+import '../extensions/explicit_badge.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../music/models.dart' as m;
@@ -369,7 +370,13 @@ class _TrackRow extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    tx(t.title, 15, w: w700, c: current ? accent : P.ink),
+                    ExplicitTrackTitle(
+                      title: t.title,
+                      explicit: t.explicit,
+                      size: 15,
+                      w: w700,
+                      c: current ? accent : P.ink,
+                    ),
                     const SizedBox(height: 3),
                     LinkText(
                       joinLinks([artistLinks(app, t)]),
