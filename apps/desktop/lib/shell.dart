@@ -243,6 +243,15 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
+  // Only reserve space actually reported by the native full-size window.
+  double _titlebarHeight = 0;
+
+  void _updateTitlebarHeight(Object? value) {
+    if (!mounted || value is! num || !value.isFinite || value < 0) return;
+    final height = value.toDouble();
+    if (_titlebarHeight != height) setState(() => _titlebarHeight = height);
+  }
+
   late final AnimationController _npController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 560),
@@ -253,6 +262,19 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
+    if (Platform.isMacOS) {
+      _window.setMethodCallHandler((call) async {
+        if (call.method == 'titlebarHeight') {
+          _updateTitlebarHeight(call.arguments);
+        }
+      });
+      _window
+          .invokeMethod<num>('titlebarHeight')
+          // Hosts without the full-size title-bar bridge already reserve their
+          // own native chrome, so do not add a second inset in that case.
+          .then((height) => _updateTitlebarHeight(height ?? 0))
+          .catchError((_) => _updateTitlebarHeight(0));
+    }
   }
 
   bool _onGlobalKey(KeyEvent event) {
@@ -275,21 +297,45 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
+    if (Platform.isMacOS) _window.setMethodCallHandler(null);
     _npController.dispose();
     super.dispose();
   }
+
+  Widget _withTitlebar({
+    required Widget background,
+    required Widget child,
+    bool insetContent = false,
+  }) => Stack(
+    children: [
+      Positioned.fill(child: background),
+      Positioned.fill(top: insetContent ? _titlebarHeight : 0, child: child),
+      if (_titlebarHeight > 0)
+        Positioned(
+          top: 0,
+          left: 80,
+          right: 0,
+          height: _titlebarHeight,
+          child: const DragWindow(),
+        ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     _syncWindowPrefs(app.keepRunning, context.l10n);
     if (app.miniMode) {
-      return MiniPlayerWindowView(
-        app: app,
-        alwaysOnTop: app.miniAlwaysOnTop,
-        onTogglePin: () =>
-            app.setMiniMode(true, alwaysOnTop: !app.miniAlwaysOnTop),
-        onExitMini: () => app.setMiniMode(false),
+      return _withTitlebar(
+        background: ColoredBox(color: P.surface),
+        insetContent: true,
+        child: MiniPlayerWindowView(
+          app: app,
+          alwaysOnTop: app.miniAlwaysOnTop,
+          onTogglePin: () =>
+              app.setMiniMode(true, alwaysOnTop: !app.miniAlwaysOnTop),
+          onExitMini: () => app.setMiniMode(false),
+        ),
       );
     }
     final full = app.path.startsWith('/coverflow');
@@ -422,12 +468,15 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         ],
       ],
     );
-    return ColoredBox(
-      color: P.ground,
+    return _withTitlebar(
+      background: ColoredBox(
+        color: P.ground,
+        child: const ThemeBackdropLayer(),
+      ),
       child: Stack(
         children: [
-          const Positioned.fill(child: ThemeBackdropLayer()),
           Positioned.fill(
+            top: full ? 0 : _titlebarHeight,
             child: AnimatedBuilder(
               animation: _npController,
               builder: (context, child) {
@@ -449,9 +498,18 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           Positioned.fill(child: NowPlayingHost(controller: _npController)),
           // Plugin dialogs live in the Shell rather than in the root Overlay:
           // app dialogs opened as overlay entries stay above them instead of being removed or replaced.
-          const Positioned.fill(child: PluginDialogLayer()),
-          const Positioned.fill(child: SignInPromptLayer()),
-          Positioned.fill(child: ConnectPinPromptOverlay(connect: app.connect)),
+          Positioned.fill(
+            top: _titlebarHeight,
+            child: const PluginDialogLayer(),
+          ),
+          Positioned.fill(
+            top: _titlebarHeight,
+            child: const SignInPromptLayer(),
+          ),
+          Positioned.fill(
+            top: _titlebarHeight,
+            child: ConnectPinPromptOverlay(connect: app.connect),
+          ),
           // Toasts sit at the bottom, 12 above the player bar, centered in the page area like the player bar:
           // floating player bar bottom 16 + height 64; on Now Playing the bar's bottom is 32 + height 72.
           Positioned(

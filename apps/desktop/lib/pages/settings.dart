@@ -359,11 +359,13 @@ class _AppIconPicker extends StatelessWidget {
                                   : const Color(0x00000000),
                             ),
                           ),
-                          child: Image.asset(
-                            'assets/app_icons/$id.png',
-                            width: 48,
-                            height: 48,
-                            excludeFromSemantics: true,
+                          child: RepaintBoundary(
+                            child: Image.asset(
+                              'assets/app_icons/$id.png',
+                              width: 48,
+                              height: 48,
+                              excludeFromSemantics: true,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 4),

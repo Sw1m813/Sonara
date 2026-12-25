@@ -30,7 +30,11 @@ class Ico extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RepaintBoundary(child: _image(context));
+
+  // Keep asynchronously decoded textures in their own composited layer above
+  // native AppKit glass, including when a surrounding card is retained.
+  Widget _image(BuildContext context) {
     final c = color ?? P.ink;
     final override = activeTheme.iconOverrides[name];
     final effSize = activeTheme.isDefault ? size : size * activeTheme.iconScale;

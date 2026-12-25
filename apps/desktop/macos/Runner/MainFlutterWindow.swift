@@ -28,6 +28,20 @@ class MainFlutterWindow: NSWindow {
 
   private let frameStore = WindowFrameStore()
   private var pendingSave: DispatchWorkItem?
+  private var windowChannel: FlutterMethodChannel?
+
+  private var titlebarHeight: CGFloat {
+    guard let contentView = contentView else { return 0 }
+    return max(0, contentView.bounds.height - contentLayoutRect.height)
+  }
+
+  @objc private func titlebarDidChange(_ note: Notification) {
+    // AppKit completes its content-layout update after resize/full-screen events.
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else { return }
+      self.windowChannel?.invokeMethod("titlebarHeight", arguments: self.titlebarHeight)
+    }
+  }
 
   /// Moving or resizing sends a stream of these; write once it settles.
   @objc private func frameDidChange(_ note: Notification) {
@@ -49,15 +63,14 @@ class MainFlutterWindow: NSWindow {
     flutterViewController.backgroundColor = NSColor(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x0D / 255.0, alpha: 1)
     self.contentViewController = flutterViewController
 
-    // AppKit owns the traffic lights and reserves their title-bar space. Keep
-    // Flutter below it so every layout (including a hidden sidebar or the mini
-    // player) stays clear of the controls, also during full-screen transitions.
+    // Extend the app backdrop behind the transparent native title bar. Flutter
+    // reserves AppKit's content-layout inset for controls, not for the backdrop.
     self.titleVisibility = .hidden
     self.titlebarAppearsTransparent = true
     self.backgroundColor = flutterViewController.backgroundColor
     self.appearance = NSAppearance(named: .darkAqua)
     self.styleMask.insert([.titled, .closable, .miniaturizable, .resizable])
-    self.styleMask.remove(.fullSizeContentView)
+    self.styleMask.insert(.fullSizeContentView)
     self.collectionBehavior.insert(.fullScreenPrimary)
     self.isMovableByWindowBackground = false
     self.minSize = NSSize(width: CGFloat(YPM_WINDOW_MIN_WIDTH), height: CGFloat(YPM_WINDOW_MIN_HEIGHT))
@@ -85,9 +98,17 @@ class MainFlutterWindow: NSWindow {
 
     let channel = FlutterMethodChannel(
       name: "yesplaymusic/window", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    windowChannel = channel
+    for name in [NSWindow.didResizeNotification, NSWindow.didEnterFullScreenNotification,
+                 NSWindow.didExitFullScreenNotification] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(titlebarDidChange(_:)), name: name, object: self)
+    }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { return result(nil) }
       switch call.method {
+      case "titlebarHeight":
+        result(titlebarHeight)
       case "setAppIcon":
         guard let data = call.arguments as? FlutterStandardTypedData,
               let image = NSImage(data: data.data) else {

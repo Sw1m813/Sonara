@@ -40,3 +40,17 @@ Older macOS releases and Windows runtime behavior require testing on those syste
 Final full-suite rerun: 924 passed, 3 skipped, 10 failed. Nine are the baseline failures listed above. The additional `test/app/plugin_ui_host_test.dart: toast is attributed without a permission and dialog completes` failed once with `ui.dialog: plugin is closing`; its entire file passed all 7 tests when rerun independently in both the modified tree and the pristine baseline. This intermittent failure remains unresolved; the complete suite is not green.
 
 最终全量测试为 924 通过、3 跳过、10 失败；除上述 9 项基线失败，插件提示框测试出现一次关闭竞态失败，该文件在修改版和原始基线分别单独重跑均为 7 项通过。此偶发失败尚未解决，不宣称全量测试通过。
+
+## Transparent title bar and remaining icon repair
+
+- The full-size AppKit content view now extends the page/artwork backdrop behind the traffic lights. The native content-layout inset reserves space for ordinary page controls and updates on resize/full-screen transitions. Verified both the settings backdrop and Now Playing artwork reaching the top edge; entered and exited native full screen successfully.
+- Reproduced missing app-icon previews and common image icons even after the earlier card-wide foreground fix. Added individual repaint boundaries to `Ico` and the app-icon previews so decoded image layers remain visible above AppKit glass. In the packaged release build, all 12 previews, selection checks, settings navigation icons, plugin search/folder/reload/settings/more controls, local-source icon and player controls rendered correctly, including after page navigation and full-screen transitions.
+- `flutter analyze` passed. Album layout, page smoke, native glass and media-session regression tests: 34 passed, 1 skipped.
+- Rechecked the system Liquid Glass slider at 0 and 1 over a detailed custom backdrop, then restored 0. Icons remained visible, but the captured card regions were identical. System slider visual following remains unverified; this is not reported as a successful opacity-change test.
+- The package script now stages outside synchronized folders and refreshes only an existing ad-hoc outer resource seal after incremental builds. Developer ID identities are not replaced. The rebuilt DMG passed checksum and mounted deep/strict signature verification.
+
+透明标题栏已在设置页和正在播放页实测，背景延伸至系统红绿灯后方；原生全屏进入、退出正常。进一步修复了通用图片图标和全部 12 款应用图标预览，实际发布构建中已核对设置、插件和播放器界面。静态检查通过，相关回归测试 34 项通过、1 项跳过。系统 Liquid Glass 滑块在详细背景上复测后仍未观察到卡片区域变化，已恢复原值 0；不将系统色调滑块视觉跟随列为验证通过。
+
+Latest full-suite rerun after the transparent-title-bar and image-boundary changes: **925 passed, 3 skipped, 9 failed**. The failing test names match the nine verified upstream baseline failures above; the earlier intermittent plugin-dialog failure did not recur. No tests were disabled.
+
+本轮最新全量测试：**925 通过、3 跳过、9 失败**；失败项与前述原始代码的 9 项基线一致，先前偶发的插件弹窗竞态本次未复现。没有禁用测试。

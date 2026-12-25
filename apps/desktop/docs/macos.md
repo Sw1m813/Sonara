@@ -2,7 +2,7 @@
 
 ## 简体中文
 
-Sonara 的 macOS 版本保留 Flutter 界面与播放器，窗口按钮使用 AppKit 原生红绿灯，位于左上角。开启主题设置中的液态玻璃后，macOS 26+ 使用系统 `NSGlassEffectView`；macOS 12–25 使用 `NSVisualEffectView` 毛玻璃回退。系统玻璃的外观由 macOS 控制，和 Windows 的自定义折射着色器不完全相同。详见 [液态玻璃实现](liquid-glass.md)。
+Sonara 的 macOS 版本保留 Flutter 界面与播放器，窗口按钮使用 AppKit 原生红绿灯，位于左上角。标题栏透明，应用背景（包括正在播放页）延伸到红绿灯后方；普通页面和迷你播放器根据 AppKit 报告的标题栏高度避让窗口按钮。开启主题设置中的液态玻璃后，macOS 26+ 使用系统 `NSGlassEffectView`；macOS 12–25 使用 `NSVisualEffectView` 毛玻璃回退。系统玻璃的外观由 macOS 控制，和 Windows 的自定义折射着色器不完全相同。详见 [液态玻璃实现](liquid-glass.md)。
 
 ### 环境与构建
 
@@ -50,7 +50,7 @@ Intel 输出位于 `packages/x64/`。ZIP 使用 `ditto` 保留应用包中的符
 
 ## English
 
-Sonara keeps its Flutter interface and player, with native AppKit traffic lights at the top left. With Liquid Glass enabled in theme settings, macOS 26+ uses `NSGlassEffectView`; macOS 12–25 falls back to `NSVisualEffectView` vibrancy. macOS controls the native material's appearance, so it differs from the custom Windows refraction shader. See [the rendering documentation](liquid-glass.md).
+Sonara keeps its Flutter interface and player, with native AppKit traffic lights at the top left. The transparent title bar lets app backgrounds, including Now Playing, extend behind the traffic lights. Normal page controls and the mini-player reserve the title-bar inset reported by AppKit. With Liquid Glass enabled in theme settings, macOS 26+ uses `NSGlassEffectView`; macOS 12–25 falls back to `NSVisualEffectView` vibrancy. macOS controls the native material's appearance, so it differs from the custom Windows refraction shader. See [the rendering documentation](liquid-glass.md).
 
 ### Build
 

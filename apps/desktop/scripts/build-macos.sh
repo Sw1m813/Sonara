@@ -51,17 +51,32 @@ find "$app/Contents/Frameworks" -type f -print0 | while IFS= read -r -d '' binar
   fi
 done
 
+stage=$(mktemp -d "${TMPDIR:-/tmp}/sonara-macos.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+staged_app="$stage/Sonara.app"
+ditto --noextattr --norsrc "$app" "$staged_app"
+xattr -cr "$staged_app"
+# Incremental Dart builds can update App.framework without refreshing the outer
+# ad-hoc resource seal. Re-seal our local bundle, preserving its entitlements.
+# Never replace a Developer ID signature with an ad-hoc identity.
+signature=$(codesign -dv "$staged_app" 2>&1)
+if [[ "$signature" == *"Signature=adhoc"* ]]; then
+  codesign --force --sign - --timestamp=none \
+    --preserve-metadata=identifier,entitlements,flags,runtime "$staged_app"
+fi
+codesign --verify --deep --strict "$staged_app"
+
 output="build/macos/packages/$package_arch/Sonara.app"
 mkdir -p "$(dirname "$output")"
 rm -rf "$output"
-ditto "$app" "$output"
+ditto "$staged_app" "$output"
 # Finder metadata on copied bundles invalidates strict signature validation.
 xattr -cr "$output"
 # ZIP the bundle before uploading so framework symlinks and executable modes survive.
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$output/Contents/Info.plist")
 archive="Sonara-${version}-macos-${package_arch}.zip"
 package_dir=$(dirname "$output")
-ditto -c -k --sequesterRsrc --keepParent "$output" "$package_dir/$archive"
+ditto -c -k --sequesterRsrc --keepParent "$staged_app" "$package_dir/$archive"
 (cd "$package_dir" && shasum -a 256 "$archive" > "$archive.sha256")
 echo "已生成 $package_arch 应用：$output"
 echo "已生成压缩包：$package_dir/$archive"
@@ -69,4 +84,4 @@ echo "已生成压缩包：$package_dir/$archive"
 # Build a styled disk image with the user-supplied installation artwork.
 dmg="Sonara-${version}-macos-${package_arch}.dmg"
 "$dmg_python" scripts/build-dmg.py \
-  --app "$output" --output "$package_dir/$dmg"
+  --app "$staged_app" --output "$package_dir/$dmg"
