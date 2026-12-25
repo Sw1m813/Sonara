@@ -84,7 +84,8 @@ jobs:
 
   desktop-macos:
     name: Desktop (macOS Release)
-    runs-on: macos-latest
+    # Pin the Apple Silicon image to the Xcode 27 toolchain used for glass validation.
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: apps/desktop
@@ -116,7 +117,7 @@ jobs:
             apps/desktop/build/macos/packages/*/*.zip
             apps/desktop/build/macos/packages/*/*.dmg
             apps/desktop/build/macos/packages/*/*.sha256
-      # Keep upstream suite failures visible without preventing artifact upload.
+      # Retain installers for inspection if the full regression suite fails.
       - name: Full macOS regression suite
         run: flutter test
 
