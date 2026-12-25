@@ -264,25 +264,11 @@ void main() {
 
   testWidgets('General Settings switches fit the minimum window', (t) async {
     await boot(t);
-    app.open('/settings');
-    await _frames(t);
-    await t.tap(find.text(L.settingsGeneral));
+    openSettings(app, SettingsTab.general);
     await _frames(t);
     expect(t.takeException(), isNull);
 
-    final keepRunningRow = find
-        .ancestor(
-          of: find.text(L.settingsKeepRunning),
-          matching: find.byType(Row),
-        )
-        .first;
-    final equalizerSection = find
-        .ancestor(
-          of: find.text(L.settingsEqualizer),
-          matching: find.byType(Column),
-        )
-        .first;
-    for (final parent in [keepRunningRow, equalizerSection]) {
+    void expectToggleFits(Finder parent) {
       final toggle = find.descendant(of: parent, matching: find.byType(Toggle));
       expect(toggle, findsOneWidget);
       final scrollView = find
@@ -294,15 +280,33 @@ void main() {
       expect(bounds.intersect(viewport), bounds);
       expect(toggle.hitTestable(), findsOneWidget);
     }
+
+    final notificationRow = find
+        .ancestor(
+          of: find.text(L.settingsTrackChangeNotification),
+          matching: find.byType(Row),
+        )
+        .first;
+    expectToggleFits(notificationRow);
+
+    openSettings(app, SettingsTab.audio);
+    await _frames(t);
+    expect(t.takeException(), isNull);
+
+    final equalizerSection = find
+        .ancestor(
+          of: find.text(L.settingsEqualizer),
+          matching: find.byType(Column),
+        )
+        .first;
+    expectToggleFits(equalizerSection);
   });
 
   testWidgets('Russian volume normalization info is tappable at 1280', (
     t,
   ) async {
     await boot(t, locale: const Locale('ru'));
-    app.open('/settings');
-    await _frames(t);
-    await t.tap(find.text(L.settingsGeneral));
+    openSettings(app, SettingsTab.audio);
     await _frames(t);
 
     final title = t.renderObject<RenderParagraph>(
@@ -322,8 +326,8 @@ void main() {
   });
 
   testWidgets('restores the selected accent color after restart', (t) async {
-    Future<void> openSettings(AppState state) async {
-      state.open('/settings');
+    Future<void> openSettingsTab(AppState state) async {
+      openSettings(state, SettingsTab.appearance);
       await _frames(t);
     }
 
@@ -337,7 +341,7 @@ void main() {
     });
 
     await boot(t, width: 1440);
-    await openSettings(app);
+    await openSettingsTab(app);
     expect(app.swatch, 0);
 
     final mint = find.byWidgetPredicate(
@@ -352,7 +356,7 @@ void main() {
     final restarted = AppState();
     try {
       await t.pumpWidget(appFor(restarted));
-      await openSettings(restarted);
+      await openSettingsTab(restarted);
       expect(restarted.swatch, 2);
       expect(accent, swatchesDark[2]);
     } finally {
@@ -362,138 +366,154 @@ void main() {
   });
 
   for (final enabled in [false, true]) {
-    testWidgets('equalizer wheel scrolling (enabled: $enabled)', (t) async {
-      // All tests in this file share one prefs.json, and the wheel saves the
-      // EQ there. The tearDown that runs app.dispose() is declared on the
-      // group, so it runs after this test's own tear-downs; the save is
-      // debounced and lands while _frames() pumps, which the expectation at
-      // the end checks, so dispose() has nothing left to flush afterwards.
-      final prefsFile = File(p.join(AppState.supportDir(), 'prefs.json'));
-      addTearDown(() {
-        if (!prefsFile.existsSync()) return;
-        final prefs = jsonDecode(prefsFile.readAsStringSync()) as Map;
-        prefs.remove('eq');
-        prefsFile.writeAsStringSync(jsonEncode(prefs));
-      });
+    testWidgets(
+      'equalizer wheel scrolling (enabled: $enabled)',
+      (t) async {
+        // All tests in this file share one prefs.json, and the wheel saves the
+        // EQ there. The tearDown that runs app.dispose() is declared on the
+        // group, so it runs after this test's own tear-downs; the save is
+        // debounced and lands while _frames() pumps, which the expectation at
+        // the end checks, so dispose() has nothing left to flush afterwards.
+        final prefsFile = File(p.join(AppState.supportDir(), 'prefs.json'));
+        addTearDown(() {
+          if (!prefsFile.existsSync()) return;
+          final prefs = jsonDecode(prefsFile.readAsStringSync()) as Map;
+          prefs.remove('eq');
+          prefsFile.writeAsStringSync(jsonEncode(prefs));
+        });
 
-      app.eq = EqSettings(enabled: enabled);
-      await boot(t, width: 1440);
-      app.open('/settings');
-      await _frames(t);
+        app.eq = EqSettings(enabled: enabled);
+        await boot(t, width: 1440, height: 600);
+        openSettings(app, SettingsTab.audio);
+        await _frames(t);
 
-      final band = find
-          .ancestor(
-            of: find.text('${eqBands.first}'),
-            matching: find.byType(Column),
-          )
-          .first;
-      final slider = find.descendant(
-        of: band,
-        matching: find.byWidgetPredicate(
-          (widget) => widget is Listener && widget.onPointerSignal != null,
-        ),
-      );
-      await t.ensureVisible(slider);
-      await t.pump();
-      final scroll = Scrollable.of(t.element(slider)).position;
-      final start = scroll.pixels;
-      const delta = -20.0;
-
-      Future<void> wheelAt(
-        Finder target,
-        Offset scrollDelta, {
-        PointerDeviceKind kind = PointerDeviceKind.mouse,
-      }) async {
-        await t.sendEventToBinding(
-          PointerScrollEvent(
-            position: t.getCenter(target),
-            scrollDelta: scrollDelta,
-            kind: kind,
+        final band = find
+            .ancestor(
+              of: find.text('${eqBands.first}'),
+              matching: find.byType(Column),
+            )
+            .first;
+        final slider = find.descendant(
+          of: band,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Listener && widget.onPointerSignal != null,
           ),
         );
-        await _frames(t);
-      }
+        await t.ensureVisible(slider);
+        await t.pump();
+        final scroll = Scrollable.of(t.element(slider)).position;
+        // Keep wheel and pan gestures away from the top edge: Linux clamps
+        // overscroll, while macOS permits it. Both must exercise real scrolling.
+        expect(scroll.maxScrollExtent, greaterThanOrEqualTo(40));
+        scroll.jumpTo(40);
+        await t.pump();
+        final start = scroll.pixels;
+        const delta = -20.0;
 
-      // Horizontal-only wheel: no gain change, nothing scrolls.
-      await wheelAt(slider, const Offset(20, 0));
-      expect(app.eq.gains.first, 0);
-      expect(scroll.pixels, start);
-
-      await wheelAt(slider, const Offset(0, delta));
-      expect(app.eq.gains.first, enabled ? 0.5 : 0);
-      expect(scroll.pixels, enabled ? start : start + delta);
-      if (!enabled) {
-        // Trackpad pans over a disabled band still scroll the page.
-        final before = scroll.pixels;
-        final pointer = TestPointer(1, PointerDeviceKind.trackpad);
-        final at = t.getCenter(slider);
-        await t.sendEventToBinding(pointer.panZoomStart(at));
-        for (var y = 10.0; y <= 60; y += 10) {
+        Future<void> wheelAt(
+          Finder target,
+          Offset scrollDelta, {
+          PointerDeviceKind kind = PointerDeviceKind.mouse,
+        }) async {
           await t.sendEventToBinding(
-            pointer.panZoomUpdate(at, pan: Offset(0, y)),
+            PointerScrollEvent(
+              position: t.getCenter(target),
+              scrollDelta: scrollDelta,
+              kind: kind,
+            ),
           );
-          await t.pump();
+          await _frames(t);
         }
-        await t.sendEventToBinding(pointer.panZoomEnd());
-        await _frames(t);
-        expect(scroll.pixels, isNot(before));
+
+        // Horizontal-only wheel: no gain change, nothing scrolls.
+        await wheelAt(slider, const Offset(20, 0));
         expect(app.eq.gains.first, 0);
-        return;
-      }
+        expect(scroll.pixels, start);
 
-      // Over the frequency label the wheel scrolls the page.
-      await wheelAt(find.text('${eqBands.first}'), const Offset(0, delta));
-      expect(scroll.pixels, start + delta);
-      expect(app.eq.gains.first, 0.5);
-      await t.ensureVisible(slider);
-      await t.pump();
-      final top = scroll.pixels;
+        await wheelAt(slider, const Offset(0, delta));
+        expect(app.eq.gains.first, enabled ? 0.5 : 0);
+        expect(scroll.pixels, enabled ? start : start + delta);
+        if (!enabled) {
+          // Trackpad pans over a disabled band still scroll the page.
+          final before = scroll.pixels;
+          final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+          final at = t.getCenter(slider);
+          await t.sendEventToBinding(pointer.panZoomStart(at));
+          for (var y = 10.0; y <= 60; y += 10) {
+            await t.sendEventToBinding(
+              pointer.panZoomUpdate(at, pan: Offset(0, y)),
+            );
+            await t.pump();
+          }
+          await t.sendEventToBinding(pointer.panZoomEnd());
+          await _frames(t);
+          expect(scroll.pixels, isNot(before));
+          expect(app.eq.gains.first, 0);
+          return;
+        }
 
-      // Trackpad scroll events add up: one 0.5 dB step per 20 px.
-      for (var i = 0; i < 3; i++) {
+        // Over the visible frequency label the wheel scrolls the page.
+        await t.ensureVisible(find.text('${eqBands.first}'));
+        await t.pump();
+        final labelStart = scroll.pixels;
+        await wheelAt(find.text('${eqBands.first}'), const Offset(0, delta));
+        expect(scroll.pixels, labelStart + delta);
+        expect(app.eq.gains.first, 0.5);
+        await t.ensureVisible(slider);
+        await t.pump();
+        final top = scroll.pixels;
+
+        // Trackpad scroll events add up: one 0.5 dB step per 20 px.
+        for (var i = 0; i < 3; i++) {
+          await wheelAt(
+            slider,
+            const Offset(0, -5),
+            kind: PointerDeviceKind.trackpad,
+          );
+        }
+        expect(app.eq.gains.first, 0.5);
         await wheelAt(
           slider,
           const Offset(0, -5),
           kind: PointerDeviceKind.trackpad,
         );
-      }
-      expect(app.eq.gains.first, 0.5);
-      await wheelAt(
-        slider,
-        const Offset(0, -5),
-        kind: PointerDeviceKind.trackpad,
-      );
-      expect(app.eq.gains.first, 1);
-      expect(scroll.pixels, top);
+        expect(app.eq.gains.first, 1);
+        expect(scroll.pixels, top);
 
-      // Two-finger pan (pan-zoom events): fingers down raise the gain like
-      // wheel-up, in 0.5 dB steps per 20 px, and the page stays put.
-      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
-      final at = t.getCenter(slider);
-      await t.sendEventToBinding(pointer.panZoomStart(at));
-      final seen = <double>[];
-      for (var y = 5.0; y <= 50; y += 5) {
-        await t.sendEventToBinding(
-          pointer.panZoomUpdate(at, pan: Offset(0, y)),
-        );
+        // Two-finger pan (pan-zoom events): fingers down raise the gain like
+        // wheel-up, in 0.5 dB steps per 20 px, and the page stays put.
+        final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+        final at = t.getCenter(slider);
+        await t.sendEventToBinding(pointer.panZoomStart(at));
+        final seen = <double>[];
+        for (var y = 5.0; y <= 50; y += 5) {
+          await t.sendEventToBinding(
+            pointer.panZoomUpdate(at, pan: Offset(0, y)),
+          );
+          await t.pump();
+          seen.add(app.eq.gains.first);
+        }
+        expect(seen, [1, 1, 1, 1.5, 1.5, 1.5, 1.5, 2, 2, 2]);
+        // Reversing drops the unspent 10 px: back 50 px is two steps down.
+        await t.sendEventToBinding(pointer.panZoomUpdate(at, pan: Offset.zero));
         await t.pump();
-        seen.add(app.eq.gains.first);
-      }
-      expect(seen, [1, 1, 1, 1.5, 1.5, 1.5, 1.5, 2, 2, 2]);
-      // Reversing drops the unspent 10 px: back 50 px is two steps down.
-      await t.sendEventToBinding(pointer.panZoomUpdate(at, pan: Offset.zero));
-      await t.pump();
-      await t.sendEventToBinding(pointer.panZoomEnd());
-      await _frames(t);
-      expect(app.eq.gains.first, 1);
-      expect(scroll.pixels, top);
+        await t.sendEventToBinding(pointer.panZoomEnd());
+        await _frames(t);
+        expect(app.eq.gains.first, 1);
+        expect(scroll.pixels, top);
 
-      // The EQ save has reached prefs.json before tear-down (see above).
-      expect(
-        (jsonDecode(prefsFile.readAsStringSync()) as Map)['eq'],
-        isNotNull,
-      );
-    });
+        // The EQ save has reached prefs.json before tear-down (see above).
+        expect(
+          (jsonDecode(prefsFile.readAsStringSync()) as Map)['eq'],
+          isNotNull,
+        );
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      }),
+    );
   }
 
   for (final supported in [false, true]) {

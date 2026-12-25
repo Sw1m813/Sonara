@@ -188,40 +188,47 @@ class _LibraryHeader extends StatelessWidget {
       height: _headerHeight,
       child: Stack(
         children: [
-          // The library is a top-level sidebar page, so no back button.
-          // Coverflow is another view of the current tab; phones drop the entry
-          // so the tab row and the list can use the full width.
-          if (!mobile)
+          if (mobile) ...[
+            Positioned(left: 16, right: 16, top: 6, child: tabRow),
+            if (right != null)
+              Positioned(
+                left: 16,
+                right: 16,
+                top: 54,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: right!,
+                ),
+              ),
+          ] else
+            // Reserve controls before fitting translated tabs on wide screens.
             Positioned(
+              left: 40,
               right: 40,
               top: 66,
-              child: IconBtn(
-                key: const Key('library-coverflow'),
-                'coverflow',
-                size: BtnSize.m,
-                tip: 'Coverflow',
-                onTap: () => app.go('/coverflow/$active'),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: tabRow,
+                      ),
+                    ),
+                  ),
+                  if (right != null) ...[const SizedBox(width: 24), right!],
+                  const SizedBox(width: 24),
+                  IconBtn(
+                    key: const Key('library-coverflow'),
+                    'coverflow',
+                    size: BtnSize.m,
+                    tip: 'Coverflow',
+                    onTap: () => app.go('/coverflow/$active'),
+                  ),
+                ],
               ),
-            ),
-          Positioned(
-            left: mobile ? 16 : 40,
-            right: mobile ? 16 : null,
-            // Right below the 72-high title bar drag area, level with the Settings title
-            top: mobile ? 6 : 72,
-            child: tabRow,
-          ),
-          // Sort control sits left of the Coverflow button (40 wide + 24 gap)
-          if (right != null)
-            Positioned(
-              left: mobile ? 16 : null,
-              right: mobile ? 16 : 104,
-              top: mobile ? 54 : 77,
-              child: mobile
-                  ? SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: right!,
-                    )
-                  : right!,
             ),
         ],
       ),

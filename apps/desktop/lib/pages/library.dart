@@ -170,32 +170,40 @@ class _LibraryHeader extends StatelessWidget {
       height: _headerH,
       child: Stack(
         children: [
-          // The library is a top-level sidebar page, so no back button.
-          // Coverflow is another view of the current tab, so its entry sits at
-          // the right end of the tab row, centered on the tabs (y = 86).
-          Positioned(
-            right: 40,
-            top: 66,
-            child: IconBtn(
-              'coverflow',
-              size: BtnSize.m,
-              tip: 'Coverflow',
-              onTap: () => app.go('/coverflow/$active'),
-            ),
-          ),
+          // Reserve the sort and Coverflow controls before laying out tabs.
+          // Long translations scale down only when their natural width cannot fit.
           Positioned(
             left: 40,
-            // Right below the 72-high title bar drag area, level with the Settings title
-            top: 72,
-            child: LineTabs(
-              showLine: false,
-              items: [for (final t in tabs) (t.$1, t.$2)],
-              selected: selected,
-              onChanged: (i) => app.replace('/library/${tabs[i].$3}'),
+            right: 40,
+            top: 66,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: LineTabs(
+                        showLine: false,
+                        items: [for (final t in tabs) (t.$1, t.$2)],
+                        selected: selected,
+                        onChanged: (i) => app.replace('/library/${tabs[i].$3}'),
+                      ),
+                    ),
+                  ),
+                ),
+                if (right != null) ...[const SizedBox(width: 24), right!],
+                const SizedBox(width: 24),
+                IconBtn(
+                  'coverflow',
+                  size: BtnSize.m,
+                  tip: 'Coverflow',
+                  onTap: () => app.go('/coverflow/$active'),
+                ),
+              ],
             ),
           ),
-          // Sort control sits left of the Coverflow button (40 wide + 24 gap)
-          if (right != null) Positioned(right: 104, top: 77, child: right!),
         ],
       ),
     );

@@ -628,9 +628,9 @@ void main() {
 
   // Ops the source doesn't implement: can() is false and calling throws unsupported.
   test('unsupported ops say so', () async {
-    expect(src.can(Op.playlists), isFalse);
+    expect(src.can(Op.comments), isFalse);
     await expectLater(
-      src.playlists(),
+      src.comments('track'),
       throwsA(
         isA<SourceError>().having(
           (e) => e.kind,

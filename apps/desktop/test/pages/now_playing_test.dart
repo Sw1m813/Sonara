@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sonara/data.dart';
+import 'package:sonara/extensions/karaoke_lyric_text.dart';
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/music/source.dart';
 import 'package:sonara/pages/now_playing.dart';
@@ -49,7 +50,6 @@ void main() {
       ),
     ]);
   });
-  tearDown(() => app.dispose());
 
   Future<Rect> measureCover(WidgetTester t, Size window) async {
     t.view.physicalSize = window;
@@ -70,6 +70,7 @@ void main() {
   }
 
   testWidgets('右侧封面随窗口宽高自适应且不侵入左侧歌词区，受限时垂直居中', (t) async {
+    addTearDown(app.dispose);
     final r1280 = await measureCover(t, const Size(1280, 800));
     final r1440 = await measureCover(t, const Size(1440, 900));
     final r1920 = await measureCover(t, const Size(1920, 1080));
@@ -91,6 +92,7 @@ void main() {
   testWidgets(
     'full Now Playing progress is inside a dedicated repaint boundary',
     (t) async {
+      addTearDown(app.dispose);
       t.view.physicalSize = const Size(1280, 800);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
@@ -127,6 +129,7 @@ void main() {
   testWidgets(
     'position ticks within one lyric line do not rebuild lyric rows',
     (t) async {
+      addTearDown(app.dispose);
       app.sources.add(_LyricsSource('[00:00.00]Line one\n[00:20.00]Line two'));
       app.playList(const [
         Track(
@@ -168,7 +171,7 @@ void main() {
       final lineOne = find.descendant(
         of: page,
         matching: find.byWidgetPredicate(
-          (w) => w is CjkText && w.data == 'Line one',
+          (w) => w is KaraokeLyricText && w.text == 'Line one',
         ),
       );
       expect(lineOne, findsOneWidget);
@@ -201,12 +204,24 @@ void main() {
       app.position = 20;
       await t.pump();
       expect(app.lyricIndex, 1);
-      expect(identical(lyricElement.widget, originalWidget), isFalse);
+      // Crossing the cue replaces the active karaoke text with an inactive row.
+      expect(lyricElement.mounted, isFalse);
+      expect(lineOne, findsNothing);
+      expect(
+        find.descendant(
+          of: page,
+          matching: find.byWidgetPredicate(
+            (w) => w is KaraokeLyricText && w.text == 'Line two',
+          ),
+        ),
+        findsOneWidget,
+      );
       await t.pump(const Duration(milliseconds: 2200));
     },
   );
 
   testWidgets('底部播放栏与正在播放页循环按钮支持三态切换并切换单曲循环图标', (t) async {
+    addTearDown(app.dispose);
     t.view.physicalSize = const Size(1280, 800);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -273,6 +288,7 @@ void main() {
   testWidgets(
     'long track artist credits stay within left column and ellipsize',
     (t) async {
+      addTearDown(app.dispose);
       t.view.physicalSize = const Size(1280, 800);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
@@ -317,6 +333,7 @@ void main() {
   testWidgets(
     'first lyric stays unhighlighted in Now Playing and hidden in mini-player before its timestamp',
     (t) async {
+      addTearDown(app.dispose);
       // All tests in test/pages share one prefs.json; restore miniLyric when done.
       final prefsFile = File(p.join(AppState.supportDir(), 'prefs.json'));
       addTearDown(() {
@@ -423,7 +440,11 @@ void main() {
       expect(app.position, closeTo(25, 0.01));
       expect(app.lyricIndex, 0);
       expect(rowOpacity().opacity, closeTo(1.0, 0.01));
-      expect(rowTransform().transform.storage[0], closeTo(1.0, 0.01));
+      // Full-size text deliberately drops Transform to keep glyphs crisp.
+      expect(
+        find.ancestor(of: firstText, matching: find.byType(Transform)),
+        findsNothing,
+      );
 
       // Closing Now Playing at 0:25 shows the active line in the mini-player.
       app.closeNowPlaying();
@@ -450,6 +471,7 @@ void main() {
   testWidgets('long lyrics build only the visible window and remain scrollable', (
     t,
   ) async {
+    addTearDown(app.dispose);
     String stamp(int seconds) =>
         '[${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}.00]';
     final lrc = [for (var i = 0; i < 160; i++) '${stamp(i)}Virtual line $i']
@@ -539,6 +561,7 @@ void main() {
   testWidgets(
     'lyricIndex returns -1 when empty and 0 at t=0 for [00:00.00] lyrics',
     (t) async {
+      addTearDown(app.dispose);
       expect(app.lyricIndex, -1);
 
       app.sources.add(
@@ -579,6 +602,7 @@ void main() {
   testWidgets('blank LRC cues clear the highlight without adding rows', (
     t,
   ) async {
+    addTearDown(app.dispose);
     // All tests in test/pages share one prefs.json; restore miniLyric when done.
     final prefsFile = File(p.join(AppState.supportDir(), 'prefs.json'));
     addTearDown(() {

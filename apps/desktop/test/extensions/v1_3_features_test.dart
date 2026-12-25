@@ -156,9 +156,9 @@ void main() {
         final app = AppState();
         addTearDown(app.dispose);
         await app.desktopLyrics.setVisible(true);
-        expect(app.desktopLyrics.visible, isTrue);
+        expect(app.desktopLyrics.visible, app.desktopLyrics.supported);
         await app.desktopLyrics.setLocked(true);
-        expect(app.desktopLyrics.locked, isTrue);
+        expect(app.desktopLyrics.locked, app.desktopLyrics.supported);
         await app.desktopLyrics.setFontSize(40);
         expect(app.desktopLyrics.fontSize, 40);
       },
