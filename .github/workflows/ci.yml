@@ -83,9 +83,10 @@ jobs:
             apps/desktop/build/windows/packages/${{ matrix.arch }}/*.json
 
   desktop-macos:
-    name: Desktop (macOS Release)
-    # Pin the Apple Silicon image to the Xcode 27 toolchain used for glass validation.
-    runs-on: xcode-27
+    name: Desktop (macOS ARM64 Release)
+    # Avoid the saturated hosted ARM pool; Xcode cross-compiles native ARM64.
+    # build-macos.sh verifies the executable and every Mach-O framework.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: apps/desktop
@@ -108,7 +109,7 @@ jobs:
           python3 -m venv .dart_tool/dmg-tools
           .dart_tool/dmg-tools/bin/pip install -r scripts/dmg-requirements.txt
       - name: Build and package macOS app
-        run: bash scripts/build-macos.sh "$(uname -m)"
+        run: bash scripts/build-macos.sh arm64
       - uses: actions/upload-artifact@v4
         with:
           name: macos-release

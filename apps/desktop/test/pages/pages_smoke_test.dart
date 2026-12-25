@@ -381,7 +381,7 @@ void main() {
         });
 
         app.eq = EqSettings(enabled: enabled);
-        await boot(t, width: 1440);
+        await boot(t, width: 1440, height: 600);
         openSettings(app, SettingsTab.audio);
         await _frames(t);
 
@@ -450,9 +450,12 @@ void main() {
           return;
         }
 
-        // Over the frequency label the wheel scrolls the page.
+        // Over the visible frequency label the wheel scrolls the page.
+        await t.ensureVisible(find.text('${eqBands.first}'));
+        await t.pump();
+        final labelStart = scroll.pixels;
         await wheelAt(find.text('${eqBands.first}'), const Offset(0, delta));
-        expect(scroll.pixels, start + delta);
+        expect(scroll.pixels, labelStart + delta);
         expect(app.eq.gains.first, 0.5);
         await t.ensureVisible(slider);
         await t.pump();
