@@ -34,7 +34,7 @@ class SearchSuggestionsPanel extends StatelessWidget {
         container: true,
         explicitChildNodes: true,
         label: context.l10n.searchSuggestions,
-        child: Container(
+        child: GlassCard(
           padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: squircle(
             18,

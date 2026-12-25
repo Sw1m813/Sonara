@@ -11,6 +11,7 @@ import '../l10n/l10n.dart';
 import '../pages/settings.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../ui/liquid_glass.dart';
 import '../ui/modal_depth.dart';
 import '../ui/tap.dart';
 import 'audio_pro_ui.dart';
@@ -301,7 +302,8 @@ Future<void> showCommandPalette(
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Container(
+                  child: GlassCard(
+                    popup: true,
                     decoration: squircle(
                       18,
                       color: P.surface,

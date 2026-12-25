@@ -10,6 +10,18 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
+  String get liquidGlass => '리퀴드 글라스';
+
+  @override
+  String get liquidGlassOff => '끄기';
+
+  @override
+  String get liquidGlassStandard => '표준';
+
+  @override
+  String get liquidGlassUltra => '최고';
+
+  @override
   String get appName => 'Sonara';
 
   @override
@@ -423,6 +435,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsAbout => '정보';
+
+  @override
+  String get settingsAppIcon => '앱 아이콘';
 
   @override
   String get settingsAppearance => '외관';

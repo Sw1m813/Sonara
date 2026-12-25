@@ -427,6 +427,9 @@ class AppLocalizationsPl extends AppLocalizations {
   String get settingsAbout => 'O aplikacji';
 
   @override
+  String get settingsAppIcon => 'Ikona aplikacji';
+
+  @override
   String get settingsAppearance => 'Wygląd';
 
   @override

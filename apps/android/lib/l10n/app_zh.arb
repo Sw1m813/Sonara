@@ -180,6 +180,8 @@
   "settingsShortcuts": "快捷键",
   "settingsPlugins": "插件",
   "settingsAbout": "关于",
+  "settingsAppIcon": "应用图标",
+  "@settingsAppIcon": {"description": "Heading for the application icon picker"},
   "settingsAppearance": "外观",
   "settingsLyrics": "歌词",
   "settingsPlayback": "播放",

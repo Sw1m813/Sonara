@@ -1,5 +1,9 @@
 {
   "@@locale": "tr",
+  "liquidGlass": "Sıvı cam",
+  "liquidGlassOff": "Kapalı",
+  "liquidGlassStandard": "Standart",
+  "liquidGlassUltra": "Ultra",
   "appName": "Sonara",
   "navHome": "Ana Sayfa",
   "navDiscover": "Keşfet",
@@ -146,6 +150,7 @@
   "settingsShortcuts": "Kısayollar",
   "settingsPlugins": "Eklentiler",
   "settingsAbout": "Hakkında",
+  "settingsAppIcon": "Uygulama simgesi",
   "settingsAppearance": "Görünüm",
   "settingsLyrics": "Şarkı Sözleri",
   "settingsPlayback": "Oynatma",

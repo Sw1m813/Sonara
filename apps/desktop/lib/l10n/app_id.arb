@@ -1,5 +1,9 @@
 {
   "@@locale": "id",
+  "liquidGlass": "Kaca cair",
+  "liquidGlassOff": "Nonaktif",
+  "liquidGlassStandard": "Standar",
+  "liquidGlassUltra": "Ultra",
   "appName": "Sonara",
   "navHome": "Beranda",
   "navDiscover": "Jelajahi",
@@ -146,6 +150,7 @@
   "settingsShortcuts": "Pintasan",
   "settingsPlugins": "Plugin",
   "settingsAbout": "Tentang",
+  "settingsAppIcon": "Ikon aplikasi",
   "settingsAppearance": "Tampilan",
   "settingsLyrics": "Lirik",
   "settingsPlayback": "Pemutaran",

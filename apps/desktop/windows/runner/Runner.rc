@@ -53,6 +53,17 @@ END
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
 IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
+201 ICON "resources\\app_icon_1.ico"
+202 ICON "resources\\app_icon_2.ico"
+204 ICON "resources\\app_icon_4.ico"
+205 ICON "resources\\app_icon_5.ico"
+206 ICON "resources\\app_icon_6.ico"
+207 ICON "resources\\app_icon_7.ico"
+208 ICON "resources\\app_icon_8.ico"
+209 ICON "resources\\app_icon_9.ico"
+210 ICON "resources\\app_icon_10.ico"
+211 ICON "resources\\app_icon_11.ico"
+212 ICON "resources\\app_icon_12.ico"
 
 
 /////////////////////////////////////////////////////////////////////////////

@@ -10,6 +10,18 @@ class AppLocalizationsId extends AppLocalizations {
   AppLocalizationsId([String locale = 'id']) : super(locale);
 
   @override
+  String get liquidGlass => 'Kaca cair';
+
+  @override
+  String get liquidGlassOff => 'Nonaktif';
+
+  @override
+  String get liquidGlassStandard => 'Standar';
+
+  @override
+  String get liquidGlassUltra => 'Ultra';
+
+  @override
   String get appName => 'Sonara';
 
   @override
@@ -426,6 +438,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsAbout => 'Tentang';
+
+  @override
+  String get settingsAppIcon => 'Ikon aplikasi';
 
   @override
   String get settingsAppearance => 'Tampilan';

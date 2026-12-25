@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import '../l10n/l10n.dart';
 import '../theme.dart';
 import 'buttons.dart';
+import 'liquid_glass.dart';
 import 'modal_depth.dart';
 import 'scroll_edge_fade.dart';
 
@@ -65,7 +66,9 @@ VoidCallback showDialogCard(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: close,
-                    child: ColoredBox(color: ba(0.65)),
+                    child: ColoredBox(
+                      color: ba(GlassSurface.enabled(context) ? .35 : .65),
+                    ),
                   ),
                 ),
                 Center(
@@ -77,7 +80,8 @@ VoidCallback showDialogCard(
                       opacity: t,
                       child: Transform.scale(scale: 0.96 + 0.04 * t, child: c),
                     ),
-                    child: Container(
+                    child: GlassCard(
+                      popup: true,
                       width: cardW,
                       constraints: BoxConstraints(maxHeight: cardMaxH),
                       padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),

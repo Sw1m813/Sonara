@@ -10,6 +10,18 @@ class AppLocalizationsTh extends AppLocalizations {
   AppLocalizationsTh([String locale = 'th']) : super(locale);
 
   @override
+  String get liquidGlass => 'กระจกเหลว';
+
+  @override
+  String get liquidGlassOff => 'ปิด';
+
+  @override
+  String get liquidGlassStandard => 'มาตรฐาน';
+
+  @override
+  String get liquidGlassUltra => 'สูงสุด';
+
+  @override
   String get appName => 'Sonara';
 
   @override
@@ -425,6 +437,9 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get settingsAbout => 'เกี่ยวกับ';
+
+  @override
+  String get settingsAppIcon => 'ไอคอนแอป';
 
   @override
   String get settingsAppearance => 'หน้าตาแอป';

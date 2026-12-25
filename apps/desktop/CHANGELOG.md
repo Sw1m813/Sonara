@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-25
+
+- 在「设置 → 外观 → 应用图标」中可选 12 款图标，默认使用 03。侧栏波形标志随主题自动反色。 / Choose from 12 icons in Settings → Appearance → App icon (default: 03). The sidebar waveform logo adapts to light and dark themes.
+- Windows 新增液态玻璃，默认关闭，可选标准或超高。侧栏、播放器、专辑和歌单卡片、菜单、设置开关均支持背景折射与高光。 / Windows: enable Standard or Ultra Liquid Glass for backdrop refraction and highlights on the sidebar, player, album and playlist cards, menus and settings switches. The effect is off by default.
+- Windows：减少多张玻璃卡片同时滚动时的重复绘制，减弱边缘白光。歌单详情左侧卡片保留封面色调，切页淡入时即可看到玻璃效果。 / Windows: reduced redraws when scrolling through glass cards and softened edge highlights. The playlist panel keeps its cover tint, and glass is visible throughout page transitions.
+- 修复专辑两侧的黑条和个性化设置中红色按钮文字对比度不足的问题。 / Fixed black bars beside albums and improved text contrast on red buttons in personalization settings.
+
 ## [3.1.1] - 2026-12-01
 
 - macOS 播放时 Dock 图标显示当前封面，裁成和应用图标一致的圆角形状；暂停或没有封面时恢复应用图标，可在设置里关闭。 / macOS: the Dock icon shows the current cover while playing, cut into the app-icon shape; pausing or missing artwork restores the app icon, and it can be turned off in Settings.

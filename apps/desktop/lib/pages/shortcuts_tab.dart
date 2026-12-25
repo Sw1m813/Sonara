@@ -120,7 +120,7 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             ),
             const SizedBox(height: 10),
             // Global toggle card
-            Container(
+            GlassCard(
               width: double.infinity,
               height: 68,
               padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -145,7 +145,7 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             ),
             const SizedBox(height: 16),
             // Main 3-column shortcut table card
-            Container(
+            GlassCard(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(24, 6, 24, 6),
               decoration: squircle(24, color: P.surface),
@@ -268,7 +268,7 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
           children: [
             tx(l.shortcutGroupMediaKeys, 20, w: w700, f: F.semi),
             const SizedBox(height: 10),
-            Container(
+            GlassCard(
               width: double.infinity,
               height: 68,
               padding: const EdgeInsets.symmetric(horizontal: 24),

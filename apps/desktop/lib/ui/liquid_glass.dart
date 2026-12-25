@@ -1,0 +1,433 @@
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart';
+
+import '../extensions/theme_controller.dart' show GlassMode;
+import '../theme.dart';
+import 'tap.dart';
+
+/// Keep the widget tree stable when switching quality or pausing rendering.
+class GlassHost extends StatelessWidget {
+  const GlassHost({super.key, required this.mode, required this.child});
+  final GlassMode mode;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = mode != GlassMode.off;
+    return LiquidGlassScope(
+      enabled: enabled,
+      quality: mode == GlassMode.ultra
+          ? LiquidGlassQuality.ultra
+          : LiquidGlassQuality.standard,
+      child: LiquidGlassHost(
+        enabled: enabled,
+        child: LiquidGlassGroup(child: child),
+      ),
+    );
+  }
+}
+
+/// Sonara's floating controls. The caller supplies the original surface when
+/// [enabled] is false, so themes retain their original blur and borders.
+class GlassSurface extends StatefulWidget {
+  const GlassSurface({
+    super.key,
+    required this.tint,
+    required this.dark,
+    required this.cornerRadius,
+    required this.child,
+    this.shadows = const [],
+    this.style,
+    this.interactive = true,
+  });
+
+  static bool enabled(BuildContext context) => LiquidGlassScope.of(context);
+
+  final Color tint;
+  final bool dark, interactive;
+  final double cornerRadius;
+  final List<BoxShadow> shadows;
+  final LiquidGlassStyle? style;
+  final Widget child;
+
+  @override
+  State<GlassSurface> createState() => _GlassSurfaceState();
+}
+
+/// One backdrop sample per switch, even when the track sits inside a card.
+class GlassSwitchTrack extends StatelessWidget {
+  const GlassSwitchTrack({
+    super.key,
+    required this.tint,
+    required this.amount,
+    required this.height,
+    required this.child,
+    this.radius,
+  });
+  final Color tint;
+  final double amount, height;
+  final double? radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GlassSurface(
+    tint: tint,
+    dark: P.dark,
+    cornerRadius: radius ?? height / 2,
+    interactive: false,
+    style: LiquidGlassStyle(
+      tint: tint.withValues(alpha: .38 + .38 * amount),
+      blur: 1.5,
+      bevel: 7,
+      refraction: 18,
+      dispersion: 1.2,
+      rim: .48,
+      rimTail: .17,
+      rimAdded: .38,
+      hairlineSide: .65,
+      saturation: 1.6,
+    ),
+    child: child,
+  );
+}
+
+/// Keep the button's original layout and PressScale. Only replace its fill.
+class GlassButton extends StatelessWidget {
+  const GlassButton({
+    super.key,
+    required this.duration,
+    required this.height,
+    required this.decoration,
+    required this.child,
+    required this.dark,
+    this.enabled = true,
+    this.width,
+    this.padding,
+    this.alignment,
+  });
+  final Duration duration;
+  final double height;
+  final double? width;
+  final Decoration decoration;
+  final EdgeInsets? padding;
+  final Alignment? alignment;
+  final Widget child;
+  final bool dark, enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final glass =
+        enabled &&
+        GlassSurface.enabled(context) &&
+        (context.findAncestorWidgetOfExactType<GlassSurface>() == null ||
+            context.findAncestorWidgetOfExactType<GlassCard>()?.glassButtons ==
+                true);
+    final body = AnimatedContainer(
+      duration: duration,
+      width: width,
+      height: height,
+      padding: padding,
+      alignment: alignment,
+      decoration: glass ? null : decoration,
+      child: child,
+    );
+    if (!glass) return body;
+    final color = switch (decoration) {
+      ShapeDecoration(:final color) || BoxDecoration(:final color) => color,
+      _ => null,
+    };
+    final radius = switch (decoration) {
+      ShapeDecoration(shape: RoundedSuperellipseBorder(:final borderRadius)) ||
+      ShapeDecoration(
+        shape: RoundedRectangleBorder(:final borderRadius),
+      ) => borderRadius.resolve(Directionality.of(context)).topLeft.x,
+      _ => height / 2,
+    };
+    final base = dark ? const Color(0xff171824) : white;
+    return GlassSurface(
+      tint: Color.alphaBlend(color ?? const Color(0x00000000), base),
+      dark: dark,
+      cornerRadius: radius,
+      child: body,
+    );
+  }
+}
+
+/// Playback controls sit on cover artwork even in a light app theme.
+class CoverGlass extends StatelessWidget {
+  const CoverGlass({
+    super.key,
+    required this.child,
+    required this.color,
+    this.radius = 24,
+    this.light = false,
+    this.hover = false,
+    this.width,
+    this.height,
+    this.padding,
+    this.duration,
+    this.clip = false,
+    this.alignment,
+    this.track = false,
+  });
+  final Widget child;
+  final Color color;
+  final double radius;
+  final double? width, height;
+  final EdgeInsets? padding;
+  final Alignment? alignment;
+  final Duration? duration;
+  final bool light, hover, clip, track;
+
+  @override
+  Widget build(BuildContext context) {
+    final glass = GlassSurface.enabled(context);
+    if (track && !glass) return ColoredBox(color: color, child: child);
+    final decoration = squircle(radius, color: color);
+    if (!glass) {
+      if (duration case final time?) {
+        return AnimatedContainer(
+          duration: time,
+          width: width,
+          height: height,
+          alignment: alignment,
+          padding: padding,
+          decoration: decoration,
+          child: child,
+        );
+      }
+      return Container(
+        width: width,
+        height: height,
+        padding: padding,
+        decoration: decoration,
+        clipBehavior: clip ? Clip.antiAlias : Clip.none,
+        child: child,
+      );
+    }
+    final r = track ? radius : resolveRadius(radius, isCard: radius >= 14);
+    Widget content = Container(
+      alignment: alignment,
+      padding: padding,
+      child: child,
+    );
+    if (clip) {
+      content = ClipRSuperellipse(
+        borderRadius: BorderRadius.circular(r),
+        child: content,
+      );
+    }
+    return SizedBox(
+      width: width,
+      height: height,
+      child: GlassSurface(
+        tint: light
+            ? white
+            : (hover ? const Color(0xff373943) : const Color(0xff131420)),
+        dark: !light,
+        cornerRadius: r,
+        interactive: !track,
+        child: content,
+      ),
+    );
+  }
+}
+
+/// Card-sized panes use downsampled frost even in Ultra to keep large grids
+/// within the shared atlas budget. Preserve the original box when disabled.
+class GlassCard extends StatelessWidget {
+  const GlassCard({
+    super.key,
+    required this.decoration,
+    required this.child,
+    this.width,
+    this.height,
+    this.constraints,
+    this.margin,
+    this.padding,
+    this.duration,
+    this.clipBehavior = Clip.none,
+    this.enabled = true,
+    this.popup = false,
+    this.glassButtons = false,
+    this.interactive = false,
+    this.dark,
+  });
+
+  final ShapeDecoration decoration;
+  final Widget child;
+  final double? width, height;
+  final BoxConstraints? constraints;
+  final EdgeInsetsGeometry? margin, padding;
+  final Duration? duration;
+  final Clip clipBehavior;
+  final bool enabled, interactive, popup, glassButtons;
+  final bool? dark;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled ||
+        !GlassSurface.enabled(context) ||
+        (!popup &&
+            context.findAncestorWidgetOfExactType<GlassSurface>() != null)) {
+      if (duration case final time?) {
+        return AnimatedContainer(
+          duration: time,
+          width: width,
+          height: height,
+          constraints: constraints,
+          margin: margin,
+          padding: padding,
+          decoration: decoration,
+          clipBehavior: clipBehavior,
+          child: child,
+        );
+      }
+      return Container(
+        width: width,
+        height: height,
+        constraints: constraints,
+        margin: margin,
+        padding: padding,
+        decoration: decoration,
+        clipBehavior: clipBehavior,
+        child: child,
+      );
+    }
+    final radius = switch (decoration.shape) {
+      RoundedSuperellipseBorder(:final borderRadius) ||
+      RoundedRectangleBorder(
+        :final borderRadius,
+      ) => borderRadius.resolve(Directionality.of(context)).topLeft.x,
+      _ => 0.0,
+    };
+    final shade = dark ?? P.dark;
+    final base = decoration.color ?? P.surface;
+    final color = base.a < .35 ? Color.alphaBlend(base, P.surface) : base;
+    final ultra =
+        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
+    // Replacing the original decoration's alpha must not discard the user's
+    // card opacity setting. Apply it once, including for cover-derived colors.
+    final opacity = activeTheme.isDefault
+        ? 1.0
+        : activeTheme.glassOpacity * activeTheme.surfaceOpacity;
+    final tintAlpha = popup
+        ? (shade ? .46 : .58)
+        : ((shade ? .38 : .46) * opacity).clamp(.1, .55);
+    final inset = decoration.padding.add(padding ?? EdgeInsets.zero);
+    // Keep a card's artwork and labels in a bounded picture. Otherwise the
+    // following panes replay a page-sized picture for each preceding card.
+    final content = RepaintBoundary(
+      child: Padding(padding: inset, child: child),
+    );
+    final card = Container(
+      width: width,
+      height: height,
+      constraints: constraints,
+      margin: margin,
+      child: GlassSurface(
+        shadows: popup
+            ? [
+                BoxShadow(
+                  color: ba(.24),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ]
+            : const [],
+        tint: color,
+        dark: shade,
+        cornerRadius: radius,
+        interactive: interactive,
+        style: LiquidGlassStyle(
+          tint: color.withValues(alpha: tintAlpha),
+          contrast: (shade ? -1 : 1) * (popup ? .55 : .38),
+          blur: popup ? 10 : (ultra ? 2.5 : 4),
+          haze: ultra ? (popup ? .3 : .16) : 0,
+          hazeBlur: activeTheme.glassBlur.clamp(15.6, 32.0),
+          refraction: popup ? 68 : 42,
+          bevel: 18,
+          saturation: 1.45,
+          rim: shade ? .32 : .44,
+          rimWidth: 1.3,
+          rimTail: .17,
+          rimAdded: .3,
+          hairlineSide: .48,
+          dispersion: 1.6,
+        ),
+        child: clipBehavior == Clip.none
+            ? content
+            : ClipRSuperellipse(
+                clipBehavior: clipBehavior,
+                borderRadius: BorderRadius.circular(radius),
+                child: content,
+              ),
+      ),
+    );
+    // OverlayPortal retains the parent menu's widget ancestry even though
+    // its submenu paints separately above the application.
+    return popup ? LiquidGlassGroup(child: card) : card;
+  }
+}
+
+class _GlassSurfaceState extends State<GlassSurface> {
+  int? _pointer;
+
+  void _release(PointerEvent event) {
+    if (event.pointer == _pointer) setState(() => _pointer = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!GlassSurface.enabled(context)) return widget.child;
+    final ultra =
+        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
+    final pressed =
+        _pointer != null &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        (activeTheme.isDefault || activeTheme.motionSpeed > .01);
+    final opacity = activeTheme.isDefault ? 1.0 : activeTheme.glassOpacity;
+    final style =
+        widget.style ??
+        LiquidGlassStyle(
+          tint: widget.tint.withValues(
+            alpha: ((widget.dark ? .29 : .48) * opacity).clamp(.21, .52),
+          ),
+          contrast: widget.dark ? -.52 : .46,
+          blur: ultra ? 1.5 : 3,
+          haze: ultra ? .38 : 0,
+          refraction: 78,
+          hazeBlur: activeTheme.glassBlur > 0 ? activeTheme.glassBlur : 15.6,
+          saturation: widget.dark ? 1.925 : 2.1,
+          rim: widget.dark ? .42 : .48,
+          rimWidth: 1.3,
+          rimTail: .17,
+          rimAdded: .38,
+          hairline: widget.dark ? 0 : .25,
+          hairlineSide: .65,
+          dispersion: 1.6,
+        );
+    final pane = TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: style.tint),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : themeDuration(fast),
+      builder: (context, tint, child) => LiquidGlass(
+        style: tint == style.tint ? style : style.copyWith(tint: tint),
+        borderRadius: BorderRadius.circular(widget.cornerRadius),
+        shadows: widget.shadows,
+        pressed: pressed,
+        child: child,
+      ),
+      child: widget.child,
+    );
+    if (!widget.interactive) return pane;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) => setState(() => _pointer = event.pointer),
+      onPointerUp: _release,
+      onPointerCancel: _release,
+      child: PressScale(pressed: pressed, down: .975, child: pane),
+    );
+  }
+}

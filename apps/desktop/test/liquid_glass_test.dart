@@ -1,0 +1,871 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/liquid_glass.dart';
+import 'package:sonara/data.dart';
+import 'package:sonara/extensions/theme_controller.dart';
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/pages/now_playing.dart';
+import 'package:sonara/pages/playlist.dart';
+import 'package:sonara/pages/common.dart' show RoundBtn;
+import 'package:sonara/pages/home_sections.dart';
+import 'package:sonara/ui/buttons.dart';
+import 'package:sonara/extensions/ext_settings_widgets.dart';
+import 'package:sonara/pages/settings.dart';
+import 'package:sonara/pages/source_switcher.dart';
+import 'package:sonara/shell.dart';
+import 'package:sonara/state.dart';
+import 'package:sonara/theme.dart';
+import 'package:sonara/ui/liquid_glass.dart';
+import 'package:sonara/ui/dialog.dart';
+import 'package:sonara/ui/menu.dart';
+import 'package:sonara/ui/toggle.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart'
+    show ThemeSidebarStyle;
+
+import 'pages/pages_smoke_test.dart' show appFor, prepareEnv;
+
+void main() {
+  setUpAll(prepareEnv);
+  testWidgets('playlist panel samples the background during page entry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    addTearDown(app.dispose);
+    final show = ValueNotifier(false);
+    addTearDown(show.dispose);
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: GlassHost(
+          mode: GlassMode.ultra,
+          child: ColoredBox(
+            color: const Color(0xff1886b8),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: show,
+              builder: (_, visible, _) => PageTransitionSwitcher(
+                back: false,
+                child: visible
+                    ? const PlaylistPage(
+                        key: ValueKey('playlist'),
+                        data: PlaylistData(
+                          name: 'Playlist',
+                          owner: 'Owner',
+                          description: '',
+                          cover: '',
+                          rows: [],
+                        ),
+                      )
+                    : const SizedBox(key: ValueKey('start')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    show.value = true;
+    await tester.pump();
+    for (final ms in [40, 120, 240]) {
+      await tester.pump(Duration(milliseconds: ms));
+      final panel = find.byWidgetPredicate(
+        (w) => w is GlassCard && w.glassButtons,
+      );
+      expect(panel, findsOneWidget);
+      expect(
+        find.descendant(of: panel, matching: find.byType(GlassSurface)),
+        findsAtLeastNWidgets(4),
+      );
+      final slot = LiquidGlassDebug.lastCapture!.panes.singleWhere(
+        (p) => p.pane.width == 340 && p.pane.height >= 600,
+      );
+      final bytes = await tester.runAsync(slot.atlas.toByteData);
+      final point = slot.place.center;
+      final offset =
+          (point.dy.floor() * slot.atlas.width + point.dx.floor()) * 4;
+      expect(
+        bytes!.getUint8(offset + 3),
+        greaterThan(245),
+        reason: 'backdrop must already be opaque at $ms ms',
+      );
+      expect(bytes.getUint8(offset + 2), closeTo(184, 4));
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('settings switches use one pane per track inside glass cards', (
+    tester,
+  ) async {
+    var enabled = false;
+    final key = GlobalKey();
+    Widget scene(GlassMode mode) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(
+        data: const MediaQueryData(),
+        child: GlassHost(
+          mode: mode,
+          child: RepaintBoundary(
+            key: key,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xff143540), Color(0xff805669)],
+                ),
+              ),
+              child: Center(
+                child: GlassCard(
+                  decoration: squircle(24, color: P.surface),
+                  padding: const EdgeInsets.all(20),
+                  child: StatefulBuilder(
+                    builder: (_, update) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 12,
+                      children: [
+                        Toggle(
+                          value: enabled,
+                          onChanged: (v) => update(() => enabled = v),
+                        ),
+                        Toggle(value: true, onChanged: (_) {}, compact: true),
+                        const Toggle(value: false, onChanged: null),
+                        Segmented(
+                          labels: const ['A', 'B'],
+                          selected: 0,
+                          onChanged: (_) {},
+                          width: 120,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(scene(GlassMode.ultra));
+    await tester.pumpAndSettle();
+    if (const bool.fromEnvironment('GLASS_SCREENSHOTS')) {
+      final image =
+          (key.currentContext!.findRenderObject()! as RenderRepaintBoundary)
+              .toImageSync(pixelRatio: 2);
+      await tester.runAsync(() async {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        await File('build/glass-switches.png')
+            .writeAsBytes(bytes!.buffer.asUint8List());
+      });
+      image.dispose();
+    }
+    expect(find.byType(GlassSwitchTrack), findsNWidgets(3));
+    expect(LiquidGlassDebug.lastCapture!.panes, hasLength(4));
+    expect(tester.getSize(find.byType(Toggle).first), const Size(44, 26));
+    expect(tester.getSize(find.byType(Toggle).at(1)), const Size(44, 24));
+    await tester.tap(find.byType(Toggle).first);
+    await tester.pumpAndSettle();
+    expect(enabled, isTrue);
+    expect(
+      tester
+          .widget<GlassSwitchTrack>(find.byType(GlassSwitchTrack).first)
+          .amount,
+      1,
+    );
+    await tester.pumpWidget(scene(GlassMode.off));
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassSurface), findsNothing);
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  });
+
+  testWidgets(
+    'dense atlas packs non-overlapping slots and downsamples large cards',
+    (tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: GlassHost(
+              mode: GlassMode.ultra,
+              child: Stack(
+                children: [
+                  const Positioned.fill(
+                    child: ColoredBox(color: Color(0xff457893)),
+                  ),
+                  for (int i = 0; i < 24; i++)
+                    Positioned(
+                      left: 80.0 + (i % 8) * 80,
+                      top: 20.0 + (i ~/ 8) * 60,
+                      width: 54,
+                      height: 40,
+                      child: const GlassSurface(
+                        tint: Color(0xff123456),
+                        dark: true,
+                        cornerRadius: 14,
+                        child: SizedBox.expand(),
+                      ),
+                    ),
+                  const Positioned(
+                    left: 80,
+                    top: 210,
+                    width: 660,
+                    height: 52,
+                    child: GlassSurface(
+                      tint: Color(0xff123456),
+                      dark: true,
+                      cornerRadius: 14,
+                      child: SizedBox.expand(),
+                    ),
+                  ),
+                  Positioned(
+                    left: 80,
+                    top: 300,
+                    width: 240,
+                    height: 240,
+                    child: GlassCard(
+                      decoration: squircle(22, color: P.surface),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final panes = LiquidGlassDebug.lastCapture!.panes;
+      expect(panes, hasLength(26));
+      expect(panes.last.scale, .5);
+      final atlas = panes.first.atlas;
+      expect(atlas.width * atlas.height, lessThan(700 * 1000));
+      for (final (i, p) in panes.indexed) {
+        expect(p.place.right, lessThanOrEqualTo(atlas.width));
+        expect(p.place.bottom, lessThanOrEqualTo(atlas.height));
+        for (final other in panes.take(i)) {
+          expect(p.place.overlaps(other.place), isFalse);
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+      expect(atlas.debugDisposed, isTrue);
+    },
+  );
+  testWidgets('discover and album controls capture glass and forward taps', (
+    tester,
+  ) async {
+    if (const bool.fromEnvironment('GLASS_SCREENSHOTS') && Platform.isWindows) {
+      final font = File('${Platform.environment['WINDIR']}/Fonts/msyh.ttc');
+      if (font.existsSync()) {
+        final loader = FontLoader('Microsoft YaHei')
+          ..addFont(Future.value(ByteData.sublistView(font.readAsBytesSync())));
+        await tester.runAsync(loader.load);
+      }
+    }
+    final app = AppState();
+    addTearDown(app.dispose);
+    final key = GlobalKey();
+    final tapped = <String>[];
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: Center(
+          child: RepaintBoundary(
+            key: key,
+            child: GlassHost(
+              mode: GlassMode.ultra,
+              child: Container(
+                width: 700,
+                height: 250,
+                padding: const EdgeInsets.all(24),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xff153037),
+                      Color(0xff875379),
+                      Color(0xff183641),
+                    ],
+                  ),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    CategoryCards(
+                      items: const [
+                        m.Choice(title: '推荐'),
+                        m.Choice(title: '新歌'),
+                        m.Choice(title: '新专辑'),
+                        m.Choice(title: '排行榜'),
+                      ],
+                      selected: 0,
+                      onTap: (i) => tapped.add('$i'),
+                      expanded: false,
+                      onExpand: (_) => tapped.add('expand'),
+                    ),
+                    Row(
+                      spacing: 10,
+                      children: [
+                        BackBtn(onTap: () => tapped.add('back')),
+                        PlayPill(onTap: () => tapped.add('play')),
+                        for (final icon in ['shuffle', 'heart', 'more'])
+                          RoundBtn(
+                            icon: icon,
+                            tip: icon,
+                            onTap: (_) => tapped.add(icon),
+                          ),
+                      ],
+                    ),
+                    Row(
+                      spacing: 10,
+                      children: [
+                        for (final label in [
+                          '清除背景图',
+                          '重置界面主题',
+                          '重置歌词主题',
+                          '重置全部外观',
+                        ])
+                          ExtActionChip(
+                            label: label,
+                            danger: true,
+                            onTap: () {},
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(GlassSurface), findsNWidgets(10));
+    expect(LiquidGlassDebug.lastCapture!.panes, hasLength(10));
+    if (const bool.fromEnvironment('GLASS_SCREENSHOTS')) {
+      final assets = tester
+          .widgetList<Image>(find.byType(Image))
+          .map((w) => w.image)
+          .whereType<AssetImage>()
+          .toSet();
+      await tester.runAsync(
+        () => Future.wait([
+          for (final asset in assets) precacheImage(asset, key.currentContext!),
+        ]),
+      );
+      await tester.pump();
+      final image =
+          (key.currentContext!.findRenderObject()! as RenderRepaintBoundary)
+              .toImageSync();
+      await tester.runAsync(() async {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        await File('build/glass-buttons.png')
+            .writeAsBytes(bytes!.buffer.asUint8List());
+      });
+      image.dispose();
+    }
+    await tester.tap(find.text('新歌'));
+    await tester.tap(find.byType(PlayPill));
+    await tester.tap(find.byType(RoundBtn).last);
+    expect(tapped, ['1', 'play', 'more']);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('card opacity scales tint without changing popup contrast', (
+    tester,
+  ) async {
+    final saved = activeTheme;
+    addTearDown(() => activeTheme = saved);
+    Future<List<double>> sample(double opacity) async {
+      activeTheme = ActiveThemeStyle(
+        isDefault: false,
+        surfaceOpacity: opacity,
+        glassOpacity: .8,
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: GlassHost(
+              mode: GlassMode.standard,
+              child: Row(
+                children: [
+                  for (final popup in [false, true])
+                    GlassCard(
+                      dark: true,
+                      popup: popup,
+                      decoration: squircle(20, color: P.surface),
+                      child: const SizedBox.square(dimension: 100),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester
+          .widgetList<GlassSurface>(find.byType(GlassSurface))
+          .map((w) => w.style!.tint.a)
+          .toList();
+    }
+
+    final full = await sample(1);
+    final half = await sample(.5);
+    expect(half.first, closeTo(full.first / 2, .005));
+    expect(half.last, full.last);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('rail, root overlays and nested menus sample the same host', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    addTearDown(app.dispose);
+    app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.ultra);
+    await tester.pumpWidget(appFor(app));
+    Future<void> frames() async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await frames();
+    final rail = find.byType(Rail);
+    expect(
+      find.descendant(of: rail, matching: find.byType(GlassSurface)),
+      findsOneWidget,
+    );
+    final ctx = tester.element(rail);
+    final popup = find.byWidgetPredicate((w) => w is GlassCard && w.popup);
+    final panes = find.descendant(
+      of: popup,
+      matching: find.byType(GlassSurface),
+    );
+    showSourceSwitcher(ctx);
+    await frames();
+    expect(panes, findsOneWidget);
+    await tester.tapAt(const Offset(1100, 400));
+    await frames();
+    expect(popup, findsNothing);
+    final close = showDialogCard(
+      ctx,
+      title: 'Glass',
+      body: (_) => const SizedBox(height: 90),
+    );
+    await frames();
+    expect(panes, findsOneWidget);
+    close();
+    await frames();
+    final before = LiquidGlassDebug.lastCapture!.panes.length;
+    showMenu(
+      ctx,
+      const Offset(360, 240),
+      const MenuSpec(
+        groups: [
+          [
+            MenuItem('', 'Parent', sub: [MenuItem('', 'Child')]),
+          ],
+        ],
+      ),
+    );
+    await frames();
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('Parent')));
+    await frames();
+    expect(find.text('Child'), findsOneWidget);
+    expect(panes, findsNWidgets(2));
+    expect(LiquidGlassDebug.lastCapture!.panes.length, before + 2);
+    closeMenu();
+    await tester.pumpWidget(const SizedBox());
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  }, skip: !Platform.isWindows);
+  testWidgets('settings cards share glass and keep their controls mounted', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    addTearDown(app.dispose);
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: const GlassHost(
+          mode: GlassMode.ultra,
+          child: ColoredBox(color: Color(0xff176888), child: SettingsPage()),
+        ),
+      ),
+    );
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(GlassCard), findsWidgets);
+    expect(find.byType(GlassSurface), findsWidgets);
+    expect(LiquidGlassDebug.lastCapture!.panes, isNotEmpty);
+    await tester.pumpWidget(const SizedBox());
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  });
+  testWidgets('Windows shell draws the floating player and handles resizing', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    addTearDown(app.dispose);
+    final previous = activeTheme;
+    addTearDown(() {
+      activeTheme = previous;
+      app.applyTheme();
+    });
+    activeTheme = const ActiveThemeStyle(
+      isDefault: false,
+      sidebarStyle: ThemeSidebarStyle.floating,
+      backgroundGradient: [
+        Color(0xff132433),
+        Color(0xff85416c),
+        Color(0xff215268),
+      ],
+    );
+    app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.ultra);
+    app.queue = [
+      Track.of(const m.Track(id: 'fixture', source: 'local', name: 'Sonara')),
+    ];
+    app.open('/library/albums');
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      appFor(
+        app,
+        locale: const Locale('en'),
+        child: RepaintBoundary(key: key, child: const Shell()),
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.descendant(
+        of: find.byType(Rail),
+        matching: find.byType(GlassSurface),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(MiniPlayer),
+        matching: find.byType(GlassSurface),
+      ),
+      findsAtLeastNWidgets(6),
+    );
+    expect(LiquidGlassDebug.lastCapture!.panes.map((p) => p.level).toSet(), {
+      0,
+    });
+    if (const bool.fromEnvironment('GLASS_SCREENSHOTS')) {
+      final assets = tester
+          .widgetList<Image>(find.byType(Image))
+          .map((w) => w.image)
+          .whereType<AssetImage>()
+          .toSet();
+      await tester.runAsync(
+        () => Future.wait([
+          for (final asset in assets) precacheImage(asset, key.currentContext!),
+        ]),
+      );
+      await tester.pump();
+      final image =
+          (key.currentContext!.findRenderObject()! as RenderRepaintBoundary)
+              .toImageSync();
+      await tester.runAsync(() async {
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        await File('build/glass-player.png')
+            .writeAsBytes(png!.buffer.asUint8List());
+      });
+      image.dispose();
+    }
+    tester.view.physicalSize = const Size(1360, 720);
+    await tester.pump();
+    app.openNowPlaying(NpTab.lyrics);
+    for (final tab in [NpTab.lyrics, NpTab.queue]) {
+      app.setNpTab(tab);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        find.descendant(
+          of: find.byType(NowPlayingPage),
+          matching: find.byType(GlassSurface),
+        ),
+        findsAtLeastNWidgets(10),
+      );
+      expect(
+        LiquidGlassDebug.lastCapture!.panes.length,
+        greaterThanOrEqualTo(10),
+      );
+    }
+    app.closeNowPlaying();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(NowPlayingPage), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  }, skip: !Platform.isWindows);
+  test('glass preference survives unrelated edits and unknown values', () {
+    for (final mode in GlassMode.values) {
+      final prefs = ThemeEnginePrefs(glassMode: mode)
+          .copyWith(reducedBlurMode: true);
+      expect(ThemeEnginePrefs.fromJson(prefs.toJson()).glassMode, mode);
+    }
+    expect(
+      ThemeEnginePrefs.fromJson({'glassMode': 'future'}).glassMode,
+      GlassMode.off,
+    );
+  });
+
+  testWidgets('scrolling behind a fixed capsule invalidates the atlas', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: GlassHost(
+          mode: GlassMode.standard,
+          child: Stack(
+            children: [
+              ListView.builder(
+                controller: scroll,
+                itemCount: 60,
+                itemExtent: 48,
+                itemBuilder: (_, i) => ColoredBox(
+                  color: i.isEven
+                      ? const Color(0xff17304a)
+                      : const Color(0xffcc7777),
+                ),
+              ),
+              const Positioned(
+                left: 40,
+                top: 64,
+                width: 180,
+                height: 48,
+                child: GlassSurface(
+                  tint: Color(0xff222222),
+                  dark: true,
+                  cornerRadius: 24,
+                  child: SizedBox.expand(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = LiquidGlassDebug.lastCapture!.panes.single;
+    scroll.jumpTo(36);
+    await tester.pump();
+    final second = LiquidGlassDebug.lastCapture!.panes.single;
+    expect(second.pane, first.pane);
+    expect(second.atlas, isNot(same(first.atlas)));
+    expect(first.atlas.debugDisposed, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    expect(second.atlas.debugDisposed, isTrue);
+  });
+
+  testWidgets('glass bends the grid, follows motion and releases its atlas', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    const clear = LiquidGlassStyle(
+      tint: Color(0x00000000),
+      blur: 0,
+      saturation: 1,
+      rim: 0,
+    );
+    Widget scene(
+      GlassMode mode, {
+      LiquidGlassStyle? style,
+      double shift = 0,
+      double dpi = 1,
+      bool dark = true,
+    }) {
+      return MediaQuery(
+        data: MediaQueryData(devicePixelRatio: dpi),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: RepaintBoundary(
+              key: key,
+              child: SizedBox(
+                width: 440,
+                height: 210,
+                child: GlassHost(
+                  mode: mode,
+                  child: Stack(
+                    children: [
+                      const Positioned.fill(
+                        child: ColoredBox(color: Color(0xff245791)),
+                      ),
+                      const Positioned(
+                        right: 0,
+                        top: 0,
+                        child: Image(
+                          image: AssetImage('assets/app_icon.png'),
+                          width: 210,
+                          height: 210,
+                        ),
+                      ),
+                      for (int x = 0; x < 440; x += 24)
+                        Positioned(
+                          left: x + shift,
+                          top: 0,
+                          bottom: 0,
+                          width: 5,
+                          child: const ColoredBox(color: Color(0xffffaa44)),
+                        ),
+                      for (int y = 0; y < 210; y += 24)
+                        Positioned(
+                          top: y.toDouble(),
+                          left: 0,
+                          right: 0,
+                          height: 3,
+                          child: const ColoredBox(color: Color(0xff80ffff)),
+                        ),
+                      const Positioned(
+                        left: 70,
+                        top: 49,
+                        child: Text(
+                          'Sonara 123',
+                          style: TextStyle(
+                            fontFamily: 'Archivo',
+                            fontSize: 19,
+                            color: Color(0xffffffff),
+                          ),
+                        ),
+                      ),
+                      if (mode != GlassMode.off)
+                        for (final (x, width) in [
+                          (40.0, 240.0),
+                          (300.0, 100.0),
+                        ])
+                          Positioned(
+                            left: x,
+                            top: 55,
+                            width: width,
+                            height: 100,
+                            child: GlassSurface(
+                              tint: dark
+                                  ? const Color(0xff202028)
+                                  : const Color(0xfffafafa),
+                              dark: dark,
+                              cornerRadius: width == 100 ? 50 : 26,
+                              style: style,
+                              child: const Center(
+                                child: SizedBox.square(
+                                  dimension: 12,
+                                  child: ColoredBox(color: Color(0xffff00ff)),
+                                ),
+                              ),
+                            ),
+                          ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Future<ByteData> render(Widget widget, String name) async {
+      await tester.pumpWidget(widget);
+      await tester.pumpAndSettle();
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = boundary.toImageSync();
+      final bytes = await tester.runAsync(() async {
+        if (const bool.fromEnvironment('GLASS_SCREENSHOTS')) {
+          final png = await image.toByteData(format: ui.ImageByteFormat.png);
+          await File('build/glass-$name.png')
+              .writeAsBytes(png!.buffer.asUint8List());
+        }
+        return image.toByteData();
+      });
+      image.dispose();
+      return bytes!;
+    }
+
+    int pixel(ByteData data, int x, int y) => data.getUint32((440 * y + x) * 4);
+    await tester.pumpWidget(scene(GlassMode.off));
+    await tester.runAsync(
+      () => precacheImage(
+        const AssetImage('assets/app_icon.png'),
+        key.currentContext!,
+        size: const Size.square(210),
+      ),
+    );
+    final flat = await render(
+      scene(GlassMode.ultra, style: clear.copyWith(refraction: 0)),
+      'flat',
+    );
+    final bent = await render(scene(GlassMode.ultra, style: clear), 'bent');
+    expect(pixel(bent, 96, 100), pixel(flat, 96, 100));
+    expect(pixel(bent, 160, 105), 0xff00ffff); // RGBA magenta
+    expect(
+      [
+        for (int x = 41; x < 55; x++)
+          if (pixel(flat, x, 100) != pixel(bent, x, 100)) x,
+      ].length,
+      greaterThan(2),
+    );
+    final standard = await render(scene(GlassMode.standard), 'standard');
+    final ultra = await render(scene(GlassMode.ultra), 'ultra');
+    expect(pixel(standard, 96, 100), isNot(pixel(ultra, 96, 100)));
+    final panes = LiquidGlassDebug.lastCapture!.panes;
+    expect(panes, hasLength(2));
+    expect(panes.first.atlas, same(panes.last.atlas));
+    final recordings = LiquidGlassDebug.atlasRecorders;
+    final boundary =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    boundary.toImageSync().dispose();
+    expect(LiquidGlassDebug.atlasRecorders, recordings);
+    final light = await render(scene(GlassMode.ultra, dark: false), 'light');
+    expect(pixel(light, 96, 100), isNot(pixel(ultra, 96, 100)));
+    final moved = await render(
+      scene(GlassMode.ultra, shift: 9, dpi: 1.5),
+      'moved',
+    );
+    expect(pixel(moved, 96, 100), isNot(pixel(ultra, 96, 100)));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(GlassSurface).first),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<AnimatedScale>(find.byType(AnimatedScale).first).scale,
+      lessThan(1),
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    for (var i = 0; i < 12; i++) {
+      await tester.pumpWidget(scene(GlassMode.ultra, shift: i.toDouble()));
+      expect(LiquidGlassDebug.heldCaptures, 2);
+      await tester.pumpWidget(scene(GlassMode.off));
+      expect(LiquidGlassDebug.heldCaptures, 0);
+    }
+    await tester.pumpWidget(scene(GlassMode.off));
+    await tester.pumpAndSettle();
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  });
+}

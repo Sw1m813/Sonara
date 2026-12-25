@@ -15,6 +15,8 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../state.dart';
 import '../theme.dart';
 
+enum GlassMode { off, standard, ultra }
+
 /// Persisted Theme Engine preferences stored under `<supportDir>/themes/prefs.json`.
 class ThemeEnginePrefs {
   const ThemeEnginePrefs({
@@ -22,6 +24,7 @@ class ThemeEnginePrefs {
     this.activeUiThemeId = '',
     this.activeLyricsThemeId = '',
     this.reducedBlurMode = false,
+    this.glassMode = GlassMode.off,
     this.dynamicPaletteOverride,
     this.preferUserSwatch = false,
     this.userAccentColorValue,
@@ -66,6 +69,7 @@ class ThemeEnginePrefs {
   final String activeUiThemeId;
   final String activeLyricsThemeId;
   final bool reducedBlurMode;
+  final GlassMode glassMode;
   final bool? dynamicPaletteOverride;
   final bool preferUserSwatch;
   final int? userAccentColorValue;
@@ -150,6 +154,7 @@ class ThemeEnginePrefs {
     String? activeUiThemeId,
     String? activeLyricsThemeId,
     bool? reducedBlurMode,
+    GlassMode? glassMode,
     bool? dynamicPaletteOverride,
     bool clearDynamicPalette = false,
     bool? preferUserSwatch,
@@ -226,6 +231,7 @@ class ThemeEnginePrefs {
     activeUiThemeId: activeUiThemeId ?? this.activeUiThemeId,
     activeLyricsThemeId: activeLyricsThemeId ?? this.activeLyricsThemeId,
     reducedBlurMode: reducedBlurMode ?? this.reducedBlurMode,
+    glassMode: glassMode ?? this.glassMode,
     dynamicPaletteOverride: clearDynamicPalette
         ? null
         : (dynamicPaletteOverride ?? this.dynamicPaletteOverride),
@@ -366,6 +372,7 @@ class ThemeEnginePrefs {
     'activeUiThemeId': activeUiThemeId,
     'activeLyricsThemeId': activeLyricsThemeId,
     'reducedBlurMode': reducedBlurMode,
+    'glassMode': glassMode.name,
     if (dynamicPaletteOverride != null)
       'dynamicPaletteOverride': dynamicPaletteOverride,
     'preferUserSwatch': preferUserSwatch,
@@ -440,6 +447,8 @@ class ThemeEnginePrefs {
       activeUiThemeId: uiId,
       activeLyricsThemeId: lyricsId,
       reducedBlurMode: (json['reducedBlurMode'] as bool?) ?? false,
+      glassMode:
+          GlassMode.values.asNameMap()[json['glassMode']] ?? GlassMode.off,
       dynamicPaletteOverride: json['dynamicPaletteOverride'] as bool?,
       preferUserSwatch: (json['preferUserSwatch'] as bool?) ?? false,
       userAccentColorValue: (json['userAccentColorValue'] as num?)?.toInt(),

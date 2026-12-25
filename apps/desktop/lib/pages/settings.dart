@@ -311,6 +311,86 @@ class _GeneralTab extends StatelessWidget {
   }
 }
 
+class _AppIconPicker extends StatelessWidget {
+  const _AppIconPicker();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final l = context.l10n;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 6,
+        runSpacing: 10,
+        children: [
+          for (var id = 1; id <= 12; id++)
+            Builder(
+              builder: (context) {
+                final selected = app.appIcon == id;
+                final number = id.toString().padLeft(2, '0');
+                final label =
+                    '${l.settingsAppIcon} $number${id == 3 ? ' · ${l.sortDefault}' : ''}';
+                return Semantics(
+                  button: true,
+                  selected: selected,
+                  label: label,
+                  child: Tap(
+                    tip: label,
+                    onTap: () async {
+                      if (!await app.setAppIcon(id)) {
+                        showToast(l.stateSaveFailed(l.settingsAppIcon));
+                      }
+                    },
+                    builder: (_, hover, _) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(17),
+                            border: Border.all(
+                              width: 2,
+                              color: selected
+                                  ? accent
+                                  : hover
+                                  ? P.muted
+                                  : const Color(0x00000000),
+                            ),
+                          ),
+                          child: Image.asset(
+                            'assets/app_icons/$id.png',
+                            width: 48,
+                            height: 48,
+                            excludeFromSemantics: true,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (selected) Ico('check', size: 14, color: accent),
+                            tx(
+                              number,
+                              12,
+                              w: w600,
+                              c: selected ? accent : P.muted,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AppearanceTab extends StatelessWidget {
   const _AppearanceTab({super.key, required this.app});
   final AppState app;
@@ -324,6 +404,8 @@ class _AppearanceTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Section(title: l.settingsAppearance, child: const _Appearance()),
+          const SizedBox(height: 28),
+          _Section(title: l.settingsAppIcon, child: const _AppIconPicker()),
           const SizedBox(height: 28),
           ThemeSettingsSection(controller: app.themeEngine),
         ],
@@ -400,7 +482,7 @@ class _Section extends StatelessWidget {
         children: [
           tx(title, 20, w: w700, f: F.semi),
           const SizedBox(height: 10),
-          Container(
+          GlassCard(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 24),
             decoration: squircle(24, color: P.surface),
@@ -1493,7 +1575,11 @@ class _AboutTab extends StatelessWidget {
       child: FadeIn(
         child: Column(
           children: [
-            Image.asset('assets/app_icon.png', width: 96, height: 96),
+            Image.asset(
+              'assets/app_icons/${context.app.appIcon}.png',
+              width: 96,
+              height: 96,
+            ),
             const SizedBox(height: 12),
             tx(context.l10n.appName, 24, w: w800, f: F.wide),
             const SizedBox(height: 40),
@@ -1535,7 +1621,7 @@ class _About extends StatelessWidget {
     final u = Updater.instance;
     final a = Analytics.instance;
     final l = context.l10n;
-    return Container(
+    return GlassCard(
       padding: const EdgeInsets.all(24),
       decoration: squircle(24, color: P.surface),
       child: ListenableBuilder(
@@ -2071,7 +2157,8 @@ class _PluginSafeModeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = ExtStrings.of(context.l10n.localeName);
     final active = app.pluginSafeMode;
-    return Container(
+    return GlassCard(
+      enabled: !active,
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       decoration: squircle(
@@ -2349,7 +2436,7 @@ class _OfficialCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final o = plugin;
-    return Container(
+    return GlassCard(
       padding: const EdgeInsets.all(24),
       decoration: squircle(24, color: P.surface),
       child: Column(
@@ -2580,7 +2667,7 @@ class _PluginCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sc = status.color ?? P.faint;
-    return Container(
+    return GlassCard(
       decoration: squircle(24, color: P.surface),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3131,7 +3218,7 @@ class _EmptyCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    return Container(
+    return GlassCard(
       padding: const EdgeInsets.all(24),
       decoration: squircle(
         24,

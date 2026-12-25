@@ -2,6 +2,21 @@
 
 所有面向 `feat/connect-and-theme`（基于 `YesPlayMusic v3.1.1` + `JMusic v3.1.2` 冻结基线）的重要变更均记录于此。
 
+## [未发布 / Unreleased]
+
+## [v1.7.2] — 2026-12-25
+
+### 外观 / Appearance
+
+- 桌面端和 Android 新增 12 款应用图标。在「设置 → 外观 → 应用图标」中选择，重启后保留选择，默认使用 03。 / On desktop and Android, choose from 12 app icons in Settings → Appearance → App icon. Sonara remembers your choice and defaults to 03.
+- 侧栏改用黑白波形标志，随深浅主题自动反色。 / The sidebar waveform logo switches between black and white to match the theme.
+
+### Windows 液态玻璃 / Liquid Glass for Windows
+
+- 新增「标准」和「超高」两档液态玻璃，默认关闭。开启后，侧栏、播放器、专辑和歌单卡片、菜单及设置开关会随背景呈现折射与高光。 / Choose Standard or Ultra for backdrop refraction and highlights on the sidebar, player, album and playlist cards, menus and settings switches. Liquid Glass is off by default.
+- 减少同屏多张卡片的重复绘制，让滚动更流畅。减弱边缘白光，保留歌单详情左侧卡片的封面色调。 / Scrolling through grids is smoother thanks to fewer redraws. Glass edges have softer highlights, and the playlist detail panel retains its cover tint.
+- 修复切页时玻璃效果延迟出现、专辑两侧出现黑条，以及个性化设置中红色按钮文字难以辨认的问题。 / Fixed glass appearing late during page transitions, black bars beside albums and low-contrast text on red buttons in personalization settings.
+
 ## [v1.3.0] — 2026-12-24（专业音频、PEQ/AutoEQ、信号链、桌面悬浮歌词、Mini 窗、命令面板与 P0 稳定性加固）
 
 ### 新增与改进（Added & Improved）

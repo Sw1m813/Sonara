@@ -374,6 +374,29 @@ class _ShelfTimelineData {
   final List<(int, String, int)> marks;
 }
 
+/// Fade only the records, leaving the theme backdrop untouched.
+class _ShelfFade extends StatelessWidget {
+  const _ShelfFade({required this.enabled, required this.child});
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => ScrollEdgeFade.buildGradient(
+        axis: Axis.horizontal,
+        bounds: rect,
+        fadeSize: math.min(120.0, rect.width * .45),
+        start: 1,
+        end: 1,
+      ).createShader(rect),
+      child: child,
+    );
+  }
+}
+
 class _AlbumsBody extends StatefulWidget {
   const _AlbumsBody();
 
@@ -600,21 +623,8 @@ class _AlbumsBodyState extends State<_AlbumsBody>
                             }
                           }
                         },
-                        child: ShaderMask(
-                          blendMode: BlendMode.dstIn,
-                          shaderCallback: (bounds) {
-                            final edge = (120.0 / math.max(1.0, bounds.width))
-                                .clamp(0.0, 0.45);
-                            return LinearGradient(
-                              colors: const [
-                                Color(0x00FFFFFF),
-                                Color(0xFFFFFFFF),
-                                Color(0xFFFFFFFF),
-                                Color(0x00FFFFFF),
-                              ],
-                              stops: [0.0, edge, 1.0 - edge, 1.0],
-                            ).createShader(bounds);
-                          },
+                        child: _ShelfFade(
+                          enabled: n > 1,
                           child: AnimatedBuilder(
                             animation: _anim,
                             builder: (_, _) {
@@ -1010,7 +1020,10 @@ class _ShelfItem extends StatelessWidget {
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
             offset: Offset(0, h && still && o == 0 ? -10 / hgt : 0),
-            child: Container(
+            child: GlassCard(
+              enabled: o > 0.01,
+              interactive: true,
+              dark: fg.computeLuminance() > .5,
               width: math.max(w, 1),
               height: hgt,
               margin: EdgeInsets.symmetric(horizontal: 8 * o),
@@ -2465,7 +2478,9 @@ class _PlaylistCardView extends StatelessWidget {
             duration: const Duration(milliseconds: 240),
             curve: Curves.easeOutCubic,
             offset: Offset(0, h ? -6 / 314 : 0),
-            child: AnimatedContainer(
+            child: GlassCard(
+              interactive: true,
+              dark: fg.computeLuminance() > .5,
               duration: const Duration(milliseconds: 240),
               width: width,
               height: 314,

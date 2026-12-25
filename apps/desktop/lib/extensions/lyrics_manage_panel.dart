@@ -12,6 +12,7 @@ import '../pages/settings.dart' show SettingsTab, openSettings;
 import '../state.dart';
 import '../theme.dart';
 import '../ui/dialog.dart';
+import '../ui/liquid_glass.dart';
 import '../ui/misc.dart' show showToast;
 import '../ui/tap.dart';
 import 'ext_settings_widgets.dart';
@@ -41,22 +42,36 @@ class _LyricsManageBody extends StatelessWidget {
     required VoidCallback onTap,
   }) => Tap(
     onTap: onTap,
-    builder: (_, hover, _) => Container(
-      constraints: const BoxConstraints(minHeight: 36),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: squircle(
-        10,
-        color: active
-            ? accent
-            : hover
-            ? P.hover
-            : P.raised,
-      ),
-      child: Center(
-        widthFactor: 1,
-        child: tx(label, 12, w: w600, c: active ? white : P.ink, lines: 1),
-      ),
-    ),
+    builder: (context, hover, _) {
+      final glass = GlassSurface.enabled(context);
+      final tint = active ? accent : (hover ? P.hover : P.raised);
+      final pill = Container(
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: glass ? null : squircle(10, color: tint),
+        child: Center(
+          widthFactor: 1,
+          child: tx(
+            label,
+            12,
+            w: w600,
+            c: active
+                ? (accent.computeLuminance() > .32 ? darkInk : white)
+                : P.ink,
+            lines: 1,
+          ),
+        ),
+      );
+      return glass
+          ? GlassSwitchTrack(
+              tint: tint,
+              amount: active ? 1 : 0,
+              height: 36,
+              radius: 10,
+              child: pill,
+            )
+          : pill;
+    },
   );
 
   Widget _sectionLabel(String text) => Padding(

@@ -425,6 +425,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsAbout => '정보';
 
   @override
+  String get settingsAppIcon => '앱 아이콘';
+
+  @override
   String get settingsAppearance => '외관';
 
   @override

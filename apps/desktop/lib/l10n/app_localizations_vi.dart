@@ -10,6 +10,18 @@ class AppLocalizationsVi extends AppLocalizations {
   AppLocalizationsVi([String locale = 'vi']) : super(locale);
 
   @override
+  String get liquidGlass => 'Kính lỏng';
+
+  @override
+  String get liquidGlassOff => 'Tắt';
+
+  @override
+  String get liquidGlassStandard => 'Tiêu chuẩn';
+
+  @override
+  String get liquidGlassUltra => 'Cực cao';
+
+  @override
   String get appName => 'Sonara';
 
   @override
@@ -426,6 +438,9 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get settingsAbout => 'Giới thiệu';
+
+  @override
+  String get settingsAppIcon => 'Biểu tượng ứng dụng';
 
   @override
   String get settingsAppearance => 'Giao diện';

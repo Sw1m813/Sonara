@@ -80,6 +80,13 @@ class MainFlutterWindow: NSWindow {
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { return result(nil) }
       switch call.method {
+      case "setAppIcon":
+        guard let data = call.arguments as? FlutterStandardTypedData,
+              let image = NSImage(data: data.data) else {
+          return result(FlutterError(code: "invalid_icon", message: nil, details: nil))
+        }
+        NSApp.applicationIconImage = image
+        result(nil)
       case "startDrag":
         if let event = self.currentEvent ?? NSApp.currentEvent {
           self.performDrag(with: event)

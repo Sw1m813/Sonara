@@ -1,6 +1,7 @@
-# Sonara
-
-<img src="apps/desktop/assets/app_icon.png" alt="Sonara" width="96" />
+<p align="center">
+  <img src="./apps/desktop/assets/app_icons/3.png" alt="Sonara" width="112" height="112" />
+</p>
+<h1 align="center">Sonara</h1>
 
 > **上游原仓库 / Upstream Repositories**：基于 [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic)（`v3.1.1`，最后一个 Flutter 稳定版）与 [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic)（`v3.1.2`）构建，原项目版权归原作者所有。  
 > Built on [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic) (`v3.1.1`, last Flutter release) and [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic) (`v3.1.2`). All credit for the base players belongs to the original authors.
@@ -10,11 +11,11 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 >上游插件链接/Plugin Link [yesplaymusic-plugin](https://github.com/topics/yesplaymusic-plugin)
 
 <p align="center">
-  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0">Releases (v1.3.0)</a> · <a href="./skills/sonara-theme-and-plugin/SKILL.md">Theme & Plugin Skill</a> · <a href="./CHANGELOG.md">Changelog</a>
+  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/latest">Releases</a> · <a href="./skills/sonara-theme-and-plugin/SKILL.md">Theme & Plugin Skill</a> · <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
-  <img alt="Release: v1.3.0" src="https://img.shields.io/badge/release-v1.3.0-brightgreen.svg" />
+  <img alt="Latest release" src="https://img.shields.io/github/v/release/Sw1m813/Sonara" />
   <img alt="Theme Schema: v3" src="https://img.shields.io/badge/theme--schema-v3-ff7a59.svg" />
   <img alt="Plugin API: 3.2.0" src="https://img.shields.io/badge/plugin--api-3.2.0-8A2BE2.svg" />
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" />
@@ -26,20 +27,25 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 
 ## 简体中文
 
-> **最新正式版**：[`v1.3.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0)（专业音频输出/独占/Bit-Perfect/PEQ/AutoEQ/信号链、Windows 原生悬浮歌词与 Mini 窗、`Ctrl/Cmd+K` 命令面板、Android 音频焦点与拔耳机暂停、Plugin API v3.2 `contentRating` & 桌面 `ImageSet` 对齐）。  
+> **[v1.7.2 更新日志](./CHANGELOG.md)**：Windows 新增液态玻璃，桌面端和 Android 可选 12 款应用图标。<br>
 > **AI 开发指南 / 统一主题与插件 Skill**：[`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
+
+### 液态玻璃 · Windows
+
+滚动歌单时，浮动播放器和侧栏会折射背后的封面与色彩，边缘带有细微的色散和高光。专辑卡片、歌单详情、搜索建议、菜单和设置开关也会随背景变化，封面和歌词保持清晰。
+
+在主题设置中找到 **液态玻璃**，默认关闭。选择 **标准** 可减轻多张卡片同时滚动时的渲染负担；选择 **超高** 可看见更多背景细节和柔和的雾化效果。如果开启了低功耗模糊模式，该设置会优先生效。[查看效果范围与实现说明](./apps/desktop/docs/liquid-glass.md)
 
 ### 下载与安装
 
-前往 [GitHub Releases (`v1.3.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0) 下载：
+前往 [GitHub Releases](https://github.com/Sw1m813/Sonara/releases/latest) 下载最新正式版：
 
-- **Windows (x64)**：`Sonara-1.3.0-windows-x64-setup.exe`
+- **Windows (x64)**：`Sonara-<版本号>-windows-x64-setup.exe`
   - 自动检测旧版安装并原地升级，保留设置、已配对 Connect 设备与主题。
   - 自动配置并卸载清理 Windows 防火墙入站规则（`profile=any`：TCP `37421`、UDP `37422`、UDP `5353`）。
-- **Android (arm64-v8a)**：`Sonara-1.3.0-android-arm64.apk`
+- **Android (arm64-v8a)**：`Sonara-<版本号>-android-arm64.apk`
   - 应用标识为 `com.sw1m813.sonara`，可与原版 JMusic 并存安装。
-- 建议下载后对照附件 `SHA256SUMS-v1.3.0.txt` 校验文件完整性。
-- *注：macOS 与 Linux 构建暂不随 `v1.3.0` 发布。*
+- 建议下载后对照发布页的 `SHA256SUMS` 文件校验完整性。各平台安装包以发布页附件为准。
 
 ### 核心特性
 
@@ -60,7 +66,7 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
   - Windows 原生独立透明置顶 **桌面悬浮歌词窗**（支持拖动、锁定点击穿透、双语译文与托盘常驻）。
   - 紧凑置顶 **Mini 播控窗** 与全局 **`Ctrl/Cmd+K` 命令面板**。
 - **QuickJS 插件生态 & API `3.2.0` 兼容**
-  - 应用版本（`1.3.0+14`）与插件 API 级别（`pluginApiVersion = '3.2.0'`）彻底解耦，正常兼容声明 `minAppVersion: "3.2.0"` 的上游插件。
+  - 应用版本与插件 API 级别（`pluginApiVersion = '3.2.0'`）彻底解耦，正常兼容声明 `minAppVersion: "3.2.0"` 的上游插件。
   - 已实现 `playEnded`、`lookupLyrics`、`host.player.play()` / `host.player.pause()`、`AudioStream.expiresAt` 自动续期、`contentRating`（显式 `E` 标记）与双端 **`ImageSet`** 按渲染像素宽度动态选图。
   - 内置静态权限风险审计（`PluginPermissionAudit`）、单插件运行时权限开关、`ui`/`theme` 权限增量拦截与一键「插件安全模式」。
 - **移动端与桌面端体验**
@@ -119,24 +125,29 @@ flutter build apk --release --target-platform android-arm64
 
 ## English
 
-> **Latest Release**: [`v1.3.0`](https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0) — Pro Audio (output devices, WASAPI/CoreAudio exclusive mode, Bit-Perfect, PEQ + AutoEQ import, per-device profiles, Signal Path), native Windows desktop lyrics overlay, Mini-Player window, `Ctrl/Cmd+K` Command Palette, Android AudioFocus & unplug pause, Connect clock-offset sync, and Plugin API v3.2 `contentRating` + desktop `ImageSet`.  
+> **[What's new in v1.7.2](./CHANGELOG.md)**: Liquid Glass for Windows and 12 app icons to choose from on desktop and Android.<br>
 > **Theme & Plugin Development Skill**: [`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
+
+### Liquid Glass for Windows
+
+As you scroll through playlists, the floating player and sidebar refract the artwork behind them, with subtle color fringes and highlights along their edges. Album cards, playlist details, search suggestions, menus and settings switches also respond to the backdrop. Artwork and lyrics stay sharp.
+
+Find **Liquid Glass** in theme settings. It’s off by default. Choose **Standard** for smoother scrolling through dense grids or **Ultra** for more background detail with a soft haze. Reduced blur takes priority over both modes. [See supported surfaces and implementation details](./apps/desktop/docs/liquid-glass.md).
 
 ### Download & Install
 
-Get builds from [GitHub Releases (`v1.3.0`)](https://github.com/Sw1m813/Sonara/releases/tag/v1.3.0):
+Download the latest stable build from [GitHub Releases](https://github.com/Sw1m813/Sonara/releases/latest):
 
-- **Windows (x64)**: `Sonara-1.3.0-windows-x64-setup.exe` (smart in-place upgrade, automatic `profile=any` firewall rules)
-- **Android (arm64-v8a)**: `Sonara-1.3.0-android-arm64.apk` (`com.sw1m813.sonara`, installs alongside upstream JMusic)
-- Verify downloads against the attached `SHA256SUMS-v1.3.0.txt`.
-- *Note: macOS and Linux builds are not included in `v1.3.0`.*
+- **Windows (x64)**: `Sonara-<version>-windows-x64-setup.exe` (smart in-place upgrade, automatic `profile=any` firewall rules)
+- **Android (arm64-v8a)**: `Sonara-<version>-android-arm64.apk` (`com.sw1m813.sonara`, installs alongside upstream JMusic)
+- Check the release assets for available platforms and verify downloads against the attached `SHA256SUMS` file.
 
 ### Highlights
 
 - **Cross-Device Connect**: Zero-config LAN discovery (UDP `37422` + mDNS `5353`), 6-digit PIN pairing, pinned RSA-2048 TLS (`wss://` + `https://`), L1/L2/L3 handoff & lossless HTTP `Range 206` streaming, and Android hardware volume-key control.
 - **`.ypmtheme` Dual-Slot Theme Engine v3**: Separate **UI (`scope: "ui"`)** and **Lyrics (`scope: "lyrics"`)** theme slots (`scope: "full"` fills both on import), independent Lyrics backdrop/colors/layout/scrubber/fonts, full-charset Latin + Chinese/CJK font replacement (`.ttf`/`.otf`/`.ttc` + `cjkFamily`/`cjkWeights`/`fallback` + 10+ CJK system presets), scoped export (`full`/`ui`/`lyrics`), and 6 built-in themes: **Minimal Glass**, **Warm Paper**, **Vinyl Noir**, **Editorial Sharp**, plus standalone Lyrics themes **Vinyl Stage** and **Neon Immersive**.
 - **QuickJS Plugins & API `3.2.0` Compatibility**:
-  - `appVersion` (`1.2.0+13`) is decoupled from `pluginApiVersion` (`3.2.0`), so plugins declaring `minAppVersion: "3.2.0"` load cleanly on both desktop and Android.
+  - `appVersion` is decoupled from `pluginApiVersion` (`3.2.0`), so plugins declaring `minAppVersion: "3.2.0"` load cleanly on both desktop and Android.
   - Supports `playEnded`, `lookupLyrics` (`text` / `lrc` / `elrc` / `ttml` / `yrc` / `qrc` and legacy `{lrc}`/`{lines}`), `host.player.play()` / `host.player.pause()`, `AudioStream.expiresAt`, and desktop `images` fallback.
   - Includes static risk auditing (`PluginPermissionAudit`), per-plugin runtime permission toggles, and one-click Plugin Safe Mode.
 - **Refined Playback UX**: Immersive phone lyrics (customizable alignment, size, line height, progressive inactive-line blur, and synced translation preview), local top-level folder playback, Windows single-instance tray wake, and auto-start.

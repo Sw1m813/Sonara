@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-25
+
+- 在「设置 → 外观 → 应用图标」中可选 12 款图标，默认使用 03，重启后保留选择。 / Choose from 12 app icons in Settings → Appearance → App icon. Sonara remembers your choice and defaults to 03.
+- 侧栏波形标志随深浅主题自动切换黑白配色。 / The sidebar waveform logo switches between black and white to match the theme.
+
 ## [3.1.2] - 2026-12-09
 
 - 手机播放页：封面和歌词左右滑动切换，封面页预览三行歌词，标题居中，控制栏上移并新增音量条。 / Phone player: swipe between cover and lyrics, a three-line lyric preview on the cover page, a centered header, and lifted controls with a volume bar.

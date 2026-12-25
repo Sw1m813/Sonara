@@ -23,6 +23,8 @@ import 'extensions/command_palette.dart';
 import 'extensions/connect_ui.dart';
 import 'extensions/ext_settings_widgets.dart';
 import 'extensions/mini_player_view.dart';
+import 'extensions/theme_controller.dart' show GlassMode;
+import 'ui/liquid_glass.dart';
 import 'pages/settings.dart';
 import 'pages/sign_in_dialog.dart';
 import 'pages/source_switcher.dart';
@@ -209,6 +211,23 @@ class _CaptionButton extends StatelessWidget {
   }
 }
 
+/// Root overlay entries must share the backdrop with the page below them.
+class AppGlassOverlay extends StatelessWidget {
+  const AppGlassOverlay({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = context.app.themeEngine.prefs;
+    return GlassHost(
+      mode: Platform.isWindows && !prefs.reducedBlurMode && !appRenderPaused
+          ? prefs.glassMode
+          : GlassMode.off,
+      child: Overlay(initialEntries: [OverlayEntry(builder: (_) => child)]),
+    );
+  }
+}
+
 class Shell extends StatefulWidget {
   const Shell({super.key});
 
@@ -311,7 +330,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           ),
           // Full-width bottom fade below the sidebar so content dissolves
           // seamlessly with zero vertical seam at the rail edge.
-          if (activeTheme.miniPlayerStyle != ThemeMiniPlayerStyle.docked &&
+          if (!GlassSurface.enabled(context) &&
+              activeTheme.miniPlayerStyle != ThemeMiniPlayerStyle.docked &&
               (app.hasQueue || app.connect.shouldShowRemotePlayer))
             Positioned(
               left: 0,
@@ -395,7 +415,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         ],
       ],
     );
-    return Container(
+    return ColoredBox(
       color: P.ground,
       child: Stack(
         children: [
@@ -907,6 +927,9 @@ class Rail extends StatelessWidget {
     final isFloating = activeTheme.sidebarStyle == ThemeSidebarStyle.floating;
     final isCompact = activeTheme.sidebarStyle == ThemeSidebarStyle.compact;
     final railW = isCompact ? 56.0 : activeTheme.sidebarWidth;
+    const blackLogo = Color(0xFF000000);
+    const whiteLogo = Color(0xFFFFFFFF);
+    final logoInk = app.isDark ? blackLogo : whiteLogo;
     final useBlur =
         isFloating &&
         !activeTheme.reducedBlurMode &&
@@ -925,15 +948,17 @@ class Rail extends StatelessWidget {
                   width: isCompact ? 34 : 40,
                   height: isCompact ? 34 : 40,
                   alignment: Alignment.center,
-                  decoration: squircle(14, color: P.ink),
+                  decoration: squircle(
+                    14,
+                    color: app.isDark ? whiteLogo : blackLogo,
+                  ),
                   child: activeTheme.iconOverrides.containsKey('logo')
-                      ? Ico('logo', size: isCompact ? 18 : 22, color: P.ground)
+                      ? Ico('logo', size: isCompact ? 18 : 22, color: logoInk)
                       : Image.asset(
-                          'assets/icons/png/24/logo.png',
-                          width: isCompact ? 18 : 22,
-                          height: isCompact ? 18 : 22,
-                          color: P.ground,
-                          colorBlendMode: BlendMode.srcIn,
+                          'assets/app_icons/monochrome.png',
+                          color: logoInk,
+                          width: isCompact ? 34 : 40,
+                          height: isCompact ? 34 : 40,
                           filterQuality: FilterQuality.medium,
                           gaplessPlayback: true,
                           excludeFromSemantics: true,
@@ -988,6 +1013,20 @@ class Rail extends StatelessWidget {
         ],
       ),
     );
+    if (GlassSurface.enabled(context)) {
+      return Padding(
+        padding: isFloating
+            ? EdgeInsets.zero
+            : const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
+        child: GlassSurface(
+          tint: P.floating,
+          dark: P.dark,
+          cornerRadius: resolveRadius(20, isCard: true),
+          interactive: false,
+          child: content,
+        ),
+      );
+    }
     if (isFloating) {
       final rad = resolveRadius(20, isCard: true);
       content = DecoratedBox(
@@ -1066,6 +1105,10 @@ BoxShadow _segShadow(bool dark) => BoxShadow(
   spreadRadius: -8,
 );
 
+bool _playerGlass(BuildContext context, bool onDark) =>
+    GlassSurface.enabled(context) &&
+    (onDark || activeTheme.miniPlayerStyle != ThemeMiniPlayerStyle.docked);
+
 class _Seg extends StatelessWidget {
   const _Seg({
     required this.width,
@@ -1090,6 +1133,18 @@ class _Seg extends StatelessWidget {
         !appRenderPaused &&
         activeTheme.glassBlur > 0.1;
     final baseColor = hover ? pal.hover : pal.floating;
+    if (_playerGlass(context, onDark)) {
+      return SizedBox(
+        width: width,
+        height: 64,
+        child: GlassSurface(
+          tint: baseColor,
+          dark: pal.dark,
+          cornerRadius: resolveRadius(radius, isCard: radius >= 14),
+          child: child,
+        ),
+      );
+    }
     final seg = AnimatedContainer(
       duration: fast,
       width: width,
@@ -1252,7 +1307,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
           child: Stack(
             children: [
               // Full-width bottom fade lives in Shell so there is no vertical seam at the rail edge.
-              if (!isDocked && onDark)
+              if (!isDocked && onDark && !GlassSurface.enabled(context))
                 Positioned(
                   left: 0,
                   right: 0,
@@ -1673,13 +1728,30 @@ class _LyricSegState extends State<_LyricSeg> {
     final radius = activeTheme.isDefault
         ? 22.0
         : (activeTheme.radiusMd * 1.5).clamp(8.0, 26.0);
+    final glass = _playerGlass(context, widget.onDark);
+    final clipRadius = resolveRadius(radius, isCard: radius >= 14);
+    Widget track({required Widget child}) => glass
+        ? SizedBox(
+            width: w,
+            height: 64,
+            child: GlassSurface(
+              tint: pal.floating,
+              dark: pal.dark,
+              cornerRadius: clipRadius,
+              interactive: false,
+              child: child,
+            ),
+          )
+        : Container(
+            width: w,
+            height: 64,
+            decoration: squircle(radius, shadows: [_segShadow(pal.dark)]),
+            child: child,
+          );
     if (isRemote) {
       final duration = c.remoteDurationSec;
       final prog = c.remoteProgress;
-      return Container(
-        width: w,
-        height: 64,
-        decoration: squircle(radius, shadows: [_segShadow(pal.dark)]),
+      return track(
         child: Scrubber(
           onChanged: (_) {},
           onCommit: (at) {
@@ -1691,9 +1763,9 @@ class _LyricSegState extends State<_LyricSeg> {
                 ? at * duration
                 : c.remotePositionSec;
             return ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(radius),
+              borderRadius: BorderRadius.circular(glass ? clipRadius : radius),
               child: Container(
-                color: pal.floating,
+                color: glass ? null : pal.floating,
                 child: Stack(
                   children: [
                     Positioned(
@@ -1736,10 +1808,7 @@ class _LyricSegState extends State<_LyricSeg> {
         ),
       );
     }
-    return Container(
-      width: w,
-      height: 64,
-      decoration: squircle(radius, shadows: [_segShadow(pal.dark)]),
+    return track(
       // The position ticks 10× a second; rebuild only when the shown second,
       // played pixel or lyric line changes
       child: ValueListenableBuilder<(int, int, int)>(
@@ -1770,9 +1839,9 @@ class _LyricSegState extends State<_LyricSeg> {
                 show: at != null && !dragging,
                 dx: (at ?? 0) * w,
                 child: ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(glass ? clipRadius : 22),
                   child: Container(
-                    color: pal.floating,
+                    color: glass ? null : pal.floating,
                     child: Stack(
                       children: [
                         Positioned(
@@ -2020,6 +2089,46 @@ class _VolumeSegState extends State<VolumeSeg> {
     final isMuted = isRemote ? c.remoteMuted : app.muted;
     final w = widget.width;
     final base = widget.base;
+    final glass = widget.onCover
+        ? GlassSurface.enabled(context)
+        : _playerGlass(context, widget.forceDark);
+    Widget volumeSurface({required double height, required Widget child}) {
+      final dark = widget.onCover || widget.forceDark || P.dark;
+      final shadows = widget.shadow ? [_segShadow(dark)] : null;
+      if (glass) {
+        final radius = resolveRadius(
+          widget.radius,
+          isCard: widget.radius >= 14,
+        );
+        return SizedBox(
+          width: w,
+          height: height,
+          child: GlassSurface(
+            tint: widget.bg,
+            dark: dark,
+            cornerRadius: radius,
+            interactive: false,
+            child: ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(radius),
+              child: child,
+            ),
+          ),
+        );
+      }
+      return Container(
+        width: w,
+        height: height,
+        decoration: squircle(
+          widget.radius,
+          color: widget.bg,
+          shadows: shadows,
+          side: !widget.onCover && !dark ? BorderSide(color: ba(0.06)) : null,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      );
+    }
+
     return SizedBox(
       width: w,
       height: _open,
@@ -2074,20 +2183,8 @@ class _VolumeSegState extends State<VolumeSeg> {
                   onVerticalDragUpdate: (d) => _setFrom(d.localPosition.dy, h),
                   onVerticalDragEnd: (_) => setState(() => _drag = false),
                   onVerticalDragCancel: () => setState(() => _drag = false),
-                  child: Container(
-                    width: w,
+                  child: volumeSurface(
                     height: h,
-                    decoration: squircle(
-                      widget.radius,
-                      color: widget.bg,
-                      shadows: widget.shadow
-                          ? [_segShadow(widget.forceDark || P.dark)]
-                          : null,
-                      side: !widget.onCover && !widget.forceDark && !P.dark
-                          ? BorderSide(color: ba(0.06))
-                          : null,
-                    ),
-                    clipBehavior: Clip.antiAlias,
                     child: Stack(
                       children: [
                         // Fill = current volume
@@ -2098,7 +2195,9 @@ class _VolumeSegState extends State<VolumeSeg> {
                           height: fillH,
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 90),
-                            color: widget.fill,
+                            color: glass
+                                ? widget.fill.withValues(alpha: .72)
+                                : widget.fill,
                           ),
                         ),
                         if (_drag)

@@ -340,7 +340,9 @@ class _StatCard extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
         offset: Offset(0, h && onTap != null ? -4 / 150 : 0),
-        child: AnimatedContainer(
+        child: GlassCard(
+          dark: !dark,
+          interactive: onTap != null,
           duration: const Duration(milliseconds: 200),
           width: width,
           height: 150,

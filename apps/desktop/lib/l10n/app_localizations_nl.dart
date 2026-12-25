@@ -10,6 +10,18 @@ class AppLocalizationsNl extends AppLocalizations {
   AppLocalizationsNl([String locale = 'nl']) : super(locale);
 
   @override
+  String get liquidGlass => 'Vloeibaar glas';
+
+  @override
+  String get liquidGlassOff => 'Uit';
+
+  @override
+  String get liquidGlassStandard => 'Standaard';
+
+  @override
+  String get liquidGlassUltra => 'Ultra';
+
+  @override
   String get appName => 'Sonara';
 
   @override
@@ -426,6 +438,9 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get settingsAbout => 'Over';
+
+  @override
+  String get settingsAppIcon => 'App-pictogram';
 
   @override
   String get settingsAppearance => 'Weergave';

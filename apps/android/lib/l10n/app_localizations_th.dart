@@ -427,6 +427,9 @@ class AppLocalizationsTh extends AppLocalizations {
   String get settingsAbout => 'เกี่ยวกับ';
 
   @override
+  String get settingsAppIcon => 'ไอคอนแอป';
+
+  @override
   String get settingsAppearance => 'หน้าตาแอป';
 
   @override

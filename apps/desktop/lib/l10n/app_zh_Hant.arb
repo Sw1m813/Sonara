@@ -1,5 +1,9 @@
 {
   "@@locale": "zh_Hant",
+  "liquidGlass": "液態玻璃",
+  "liquidGlassOff": "關閉",
+  "liquidGlassStandard": "標準",
+  "liquidGlassUltra": "極致",
   "appName": "Sonara",
   "navHome": "首頁",
   "navDiscover": "探索",
@@ -145,6 +149,7 @@
   "settingsShortcuts": "快速鍵",
   "settingsPlugins": "外掛",
   "settingsAbout": "關於",
+  "settingsAppIcon": "應用程式圖示",
   "settingsAppearance": "外觀",
   "settingsLyrics": "歌詞",
   "settingsPlayback": "播放",

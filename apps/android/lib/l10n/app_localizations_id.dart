@@ -428,6 +428,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsAbout => 'Tentang';
 
   @override
+  String get settingsAppIcon => 'Ikon aplikasi';
+
+  @override
   String get settingsAppearance => 'Tampilan';
 
   @override

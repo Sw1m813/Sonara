@@ -1,5 +1,9 @@
 {
   "@@locale": "ko",
+  "liquidGlass": "리퀴드 글라스",
+  "liquidGlassOff": "끄기",
+  "liquidGlassStandard": "표준",
+  "liquidGlassUltra": "최고",
   "appName": "Sonara",
   "navHome": "홈",
   "navDiscover": "탐색",
@@ -145,6 +149,7 @@
   "settingsShortcuts": "단축키",
   "settingsPlugins": "플러그인",
   "settingsAbout": "정보",
+  "settingsAppIcon": "앱 아이콘",
   "settingsAppearance": "외관",
   "settingsLyrics": "가사",
   "settingsPlayback": "재생",

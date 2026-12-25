@@ -1,5 +1,9 @@
 {
   "@@locale": "vi",
+  "liquidGlass": "Kính lỏng",
+  "liquidGlassOff": "Tắt",
+  "liquidGlassStandard": "Tiêu chuẩn",
+  "liquidGlassUltra": "Cực cao",
   "appName": "Sonara",
   "navHome": "Trang chủ",
   "navDiscover": "Khám phá",
@@ -146,6 +150,7 @@
   "settingsShortcuts": "Phím tắt",
   "settingsPlugins": "Plugin",
   "settingsAbout": "Giới thiệu",
+  "settingsAppIcon": "Biểu tượng ứng dụng",
   "settingsAppearance": "Giao diện",
   "settingsLyrics": "Lời bài hát",
   "settingsPlayback": "Phát nhạc",

@@ -62,7 +62,8 @@ class SignInPromptLayer extends StatelessWidget {
   }
 
   Widget _card(AppLocalizations l, SignInPrompt prompt, VoidCallback close) =>
-      Container(
+      GlassCard(
+        popup: true,
         width: 380,
         padding: const EdgeInsets.all(32),
         decoration: squircle(

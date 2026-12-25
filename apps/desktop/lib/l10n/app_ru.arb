@@ -1,5 +1,9 @@
 {
   "@@locale": "ru",
+  "liquidGlass": "Жидкое стекло",
+  "liquidGlassOff": "Выкл.",
+  "liquidGlassStandard": "Стандарт",
+  "liquidGlassUltra": "Ультра",
   "appName": "Sonara",
   "navHome": "Главная",
   "navDiscover": "Обзор",
@@ -145,6 +149,7 @@
   "settingsShortcuts": "Горячие клавиши",
   "settingsPlugins": "Плагины",
   "settingsAbout": "О программе",
+  "settingsAppIcon": "Значок приложения",
   "settingsAppearance": "Внешний вид",
   "settingsLyrics": "Тексты песен",
   "settingsPlayback": "Воспроизведение",

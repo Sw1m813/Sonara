@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart'
-    show Clipboard, ClipboardData, MethodChannel;
+    show Clipboard, ClipboardData, MethodChannel, rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -113,6 +113,7 @@ class LocalSyncResult {
 /// State for the whole UI: routing, music sources, player, settings.
 class AppState extends ChangeNotifier {
   AppState() {
+    if (appIcon != 3 || Platform.isAndroid) unawaited(_applyIcon(appIcon));
     ImageDiskCache.instance.setDir(p.join(_cacheRoot, 'images'));
     ImageDiskCache.instance.maxBytes = _cacheLimitBytes;
     final coverColorsPath = p.join(_cacheRoot, 'cover_colors.json');
@@ -5753,6 +5754,47 @@ class AppState extends ChangeNotifier {
 
   int get swatch => _swatch;
   Locale? get locale => AppLanguage.byCode(lang).locale;
+
+  static int iconFromPrefs(Object? value) =>
+      value is int && value >= 1 && value <= 12 ? value : 3;
+
+  int _appIcon = iconFromPrefs(_prefs()['appIcon']);
+  int get appIcon => _appIcon;
+  bool _changingIcon = false;
+
+  Future<bool> _applyIcon(int id) async {
+    try {
+      Object argument = id;
+      if (Platform.isLinux || Platform.isMacOS) {
+        final data = await rootBundle.load('assets/app_icons/$id.png');
+        argument = data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        );
+      }
+      await const MethodChannel('yesplaymusic/window')
+          .invokeMethod<void>('setAppIcon', argument);
+      return true;
+    } on Exception catch (error) {
+      debugPrint('setAppIcon: $error');
+      return false;
+    }
+  }
+
+  Future<bool> setAppIcon(int id) async {
+    if (id == _appIcon || _changingIcon) return true;
+    if (iconFromPrefs(id) != id) return false;
+    _changingIcon = true;
+    try {
+      if (!await _applyIcon(id)) return false;
+      _savePrefs({'appIcon': id});
+      _appIcon = id;
+      if (!_disposed) notifyListeners();
+      return true;
+    } finally {
+      _changingIcon = false;
+    }
+  }
 
   static bool _validSwatch(int index) =>
       index >= 0 && index < swatchKeys.length;

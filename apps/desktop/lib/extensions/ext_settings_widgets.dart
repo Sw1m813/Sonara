@@ -11,6 +11,7 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../ui/liquid_glass.dart';
 import '../ui/tap.dart';
 
 /// Shared responsive two-column container matching upstream `_GeneralTab` rhythm.
@@ -89,7 +90,7 @@ class ExtSectionCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        Container(
+        GlassCard(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
           decoration: squircle(
@@ -188,17 +189,25 @@ class ExtActionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = active ? accent : (danger ? const Color(0x28FF5C7A) : P.raised);
+    // Keep destructive actions legible even over bright glass backdrops.
+    final destructive = danger && !active;
+    final bg = active ? accent : P.raised;
     final fg = active
         ? (accent.computeLuminance() > 0.45 ? darkInk : white)
-        : (danger ? const Color(0xFFFF5C7A) : P.ink);
+        : (destructive ? white : P.ink);
     return Tap(
       onTap: onTap,
       builder: (_, h, p) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: squircle(
           10,
-          color: bg.withValues(alpha: p ? 0.78 : (h ? 0.92 : 1.0)),
+          color: destructive
+              ? (p
+                    ? const Color(0xFF862338)
+                    : h
+                    ? const Color(0xFFBF354F)
+                    : const Color(0xFFA82D46))
+              : bg.withValues(alpha: p ? 0.78 : (h ? 0.92 : 1.0)),
           side: BorderSide(
             color: active
                 ? const Color(0x00000000)
@@ -530,7 +539,8 @@ class PluginHomeCardsStrip extends StatelessWidget {
                           card.pluginId,
                           card.actionId,
                         ),
-                  builder: (_, h, _) => Container(
+                  builder: (_, h, _) => GlassCard(
+                    interactive: card.actionId.isNotEmpty,
                     constraints: const BoxConstraints(
                       minWidth: 160,
                       maxWidth: 260,

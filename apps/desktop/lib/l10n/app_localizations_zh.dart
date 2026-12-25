@@ -10,6 +10,18 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get liquidGlass => '液态玻璃';
+
+  @override
+  String get liquidGlassOff => '关闭';
+
+  @override
+  String get liquidGlassStandard => '标准';
+
+  @override
+  String get liquidGlassUltra => '超高';
+
+  @override
   String get appName => 'Sonara';
 
   @override
@@ -423,6 +435,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAbout => '关于';
+
+  @override
+  String get settingsAppIcon => '应用图标';
 
   @override
   String get settingsAppearance => '外观';
@@ -2162,6 +2177,18 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   AppLocalizationsZhHant() : super('zh_Hant');
 
   @override
+  String get liquidGlass => '液態玻璃';
+
+  @override
+  String get liquidGlassOff => '關閉';
+
+  @override
+  String get liquidGlassStandard => '標準';
+
+  @override
+  String get liquidGlassUltra => '極致';
+
+  @override
   String get appName => 'Sonara';
 
   @override
@@ -2575,6 +2602,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get settingsAbout => '關於';
+
+  @override
+  String get settingsAppIcon => '應用程式圖示';
 
   @override
   String get settingsAppearance => '外觀';

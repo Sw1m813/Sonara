@@ -3,9 +3,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/data.dart';
+import 'package:sonara/extensions/theme_controller.dart' show GlassMode;
 import 'package:sonara/l10n/l10n.dart';
 import 'package:sonara/pages/library.dart';
 import 'package:sonara/state.dart';
+import 'package:sonara/ui/liquid_glass.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -16,6 +18,62 @@ class _LibraryApp extends AppState {
 
 void main() {
   setUpAll(prepareEnv);
+
+  for (final count in [1, 2]) {
+    testWidgets('empty shelf edges preserve the backdrop ($count albums)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final app = _LibraryApp();
+      addTearDown(app.dispose);
+      app.library.albums = [
+        for (var i = 0; i < count; i++)
+          Album(
+            id: '$i',
+            title: 'Album $i',
+            artist: 'Artist',
+            cover: '',
+            year: 2025,
+            spine: 48,
+          ),
+      ];
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        appFor(
+          app,
+          child: RepaintBoundary(
+            key: key,
+            child: const GlassHost(
+              mode: GlassMode.ultra,
+              child: ColoredBox(
+                color: Color(0xff36a8cb),
+                child: LibraryPage(tab: 'albums'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Album 0'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(GlassCard),
+          matching: find.byType(GlassSurface),
+        ),
+        findsOneWidget,
+      );
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = boundary.toImageSync();
+      final bytes = await tester.runAsync(image.toByteData);
+      image.dispose();
+      for (final x in [12, 1427]) {
+        expect(bytes!.getUint32((400 * 1440 + x) * 4), 0x36a8cbff);
+      }
+    });
+  }
 
   testWidgets(
     'long album artist credits on record shelf spine do not overflow',

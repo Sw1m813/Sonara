@@ -1,5 +1,9 @@
 {
   "@@locale": "nl",
+  "liquidGlass": "Vloeibaar glas",
+  "liquidGlassOff": "Uit",
+  "liquidGlassStandard": "Standaard",
+  "liquidGlassUltra": "Ultra",
   "appName": "Sonara",
   "navHome": "Home",
   "navDiscover": "Ontdekken",
@@ -146,6 +150,7 @@
   "settingsShortcuts": "Sneltoetsen",
   "settingsPlugins": "Plug-ins",
   "settingsAbout": "Over",
+  "settingsAppIcon": "App-pictogram",
   "settingsAppearance": "Weergave",
   "settingsLyrics": "Songteksten",
   "settingsPlayback": "Afspelen",

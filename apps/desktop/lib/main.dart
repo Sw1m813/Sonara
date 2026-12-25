@@ -278,11 +278,7 @@ class _SonaraState extends State<Sonara> {
                   style: ts(14),
                   child: AppMenuBar(
                     app: state,
-                    child: Overlay(
-                      initialEntries: [
-                        OverlayEntry(builder: (_) => const Shell()),
-                      ],
-                    ),
+                    child: const AppGlassOverlay(child: Shell()),
                   ),
                 ),
               ),

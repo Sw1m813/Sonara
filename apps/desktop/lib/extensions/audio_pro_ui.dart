@@ -7,7 +7,9 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
-import '../ui/modal_depth.dart';
+import '../ui/dialog.dart';
+import '../ui/liquid_glass.dart';
+import '../ui/toggle.dart';
 import '../ui/tap.dart';
 import 'ext_settings_widgets.dart';
 
@@ -22,6 +24,9 @@ class _ProSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (GlassSurface.enabled(context)) {
+      return Toggle(value: value, onChanged: onChanged, compact: true);
+    }
     return Tap(
       onTap: () => onChanged(!value),
       builder: (_, _, _) => AnimatedContainer(
@@ -706,54 +711,13 @@ Future<void> showSignalPathDialog(BuildContext context, AppState app) async {
   await app.audioPro.refreshSignalPath();
   if (!context.mounted) return;
   final s = _extStrings();
-  final lease = AppModalLease()..acquire();
-  try {
-    await showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: s.actionClose,
-      barrierColor: const Color(0x99000000),
-      transitionDuration: const Duration(milliseconds: 160),
-      pageBuilder: (ctx, _, _) => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Container(
-              padding: const EdgeInsets.all(20),
-              decoration: squircle(
-                20,
-                color: P.surface,
-                side: BorderSide(color: P.line),
-              ),
-              child: ListenableBuilder(
-                listenable: app.audioPro,
-                builder: (_, _) => Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: tx(s.signalPathTitle, 18, w: w700, c: P.ink),
-                        ),
-                        ExtActionChip(
-                          label: s.actionClose,
-                          onTap: () => Navigator.of(ctx).pop(),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    SignalPathCompactCard(app: app),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  } finally {
-    lease.release();
-  }
+  showDialogCard(
+    context,
+    title: s.signalPathTitle,
+    width: 444,
+    body: (_) => ListenableBuilder(
+      listenable: app.audioPro,
+      builder: (_, _) => SignalPathCompactCard(app: app),
+    ),
+  );
 }

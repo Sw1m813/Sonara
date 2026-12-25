@@ -247,6 +247,22 @@ static void view_scale_factor_changed_cb(GObject* object, GParamSpec*,
 static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
                              gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
+  if (g_strcmp0(fl_method_call_get_name(call), "setAppIcon") == 0) {
+    FlValue* bytes = fl_method_call_get_args(call);
+    GtkWindow* window = gtk_application_get_active_window(GTK_APPLICATION(self));
+    if (window && fl_value_get_type(bytes) == FL_VALUE_TYPE_UINT8_LIST) {
+      g_autoptr(GInputStream) stream = g_memory_input_stream_new_from_data(
+          fl_value_get_uint8_list(bytes), fl_value_get_length(bytes), nullptr);
+      g_autoptr(GdkPixbuf) icon = gdk_pixbuf_new_from_stream(stream, nullptr, nullptr);
+      if (icon) {
+        gtk_window_set_icon(window, icon);
+        fl_method_call_respond_success(call, nullptr, nullptr);
+        return;
+      }
+    }
+    fl_method_call_respond_error(call, "invalid_icon", nullptr, nullptr, nullptr);
+    return;
+  }
   if (g_strcmp0(fl_method_call_get_name(call), "prefs") != 0) {
     fl_method_call_respond_not_implemented(call, nullptr);
     return;

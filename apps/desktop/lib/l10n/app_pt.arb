@@ -1,5 +1,9 @@
 {
   "@@locale": "pt",
+  "liquidGlass": "Vidro líquido",
+  "liquidGlassOff": "Desligado",
+  "liquidGlassStandard": "Padrão",
+  "liquidGlassUltra": "Ultra",
   "appName": "Sonara",
   "navHome": "Início",
   "navDiscover": "Explorar",
@@ -146,6 +150,7 @@
   "settingsShortcuts": "Atalhos",
   "settingsPlugins": "Plugins",
   "settingsAbout": "Sobre",
+  "settingsAppIcon": "Ícone do aplicativo",
   "settingsAppearance": "Aparência",
   "settingsLyrics": "Letras",
   "settingsPlayback": "Reprodução",

@@ -124,9 +124,14 @@ void main() {
       (w) =>
           w is Image &&
           w.image is AssetImage &&
-          (w.image as AssetImage).assetName == 'assets/icons/png/24/logo.png',
+          (w.image as AssetImage).assetName ==
+              'assets/app_icons/monochrome.png',
     );
     expect(logo, findsOneWidget);
+    expect(
+      t.widget<Image>(logo).color,
+      app.isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
+    );
     expect(find.ancestor(of: logo, matching: find.byType(Tap)), findsNothing);
     expect(
       t.getSize(

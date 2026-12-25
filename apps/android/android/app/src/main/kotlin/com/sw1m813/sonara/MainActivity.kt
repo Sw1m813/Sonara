@@ -1,6 +1,7 @@
 package com.sw1m813.sonara
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -155,6 +156,32 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yesplaymusic/window")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "setAppIcon" -> {
+                        val id = call.arguments as? Int
+                        if (id == null || id !in 1..12) {
+                            result.error("invalid_icon", null, null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            // Enable first so the launcher always has a valid entry.
+                            for (i in listOf(id) + (1..12).filter { it != id }) {
+                                val component = ComponentName(packageName, "$packageName.Icon$i")
+                                val current = packageManager.getComponentEnabledSetting(component)
+                                val enabled = current == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                                    (current == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && i == 3)
+                                if (enabled == (i == id)) continue
+                                packageManager.setComponentEnabledSetting(
+                                    component,
+                                    if (i == id) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                                    else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                    PackageManager.DONT_KILL_APP
+                                )
+                            }
+                            result.success(null)
+                        } catch (e: RuntimeException) {
+                            result.error("launcher_icon", e.message, null)
+                        }
+                    }
                     "moveToBack" -> {
                         moveTaskToBack(true)
                         result.success(null)

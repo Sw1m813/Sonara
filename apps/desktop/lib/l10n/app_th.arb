@@ -1,5 +1,9 @@
 {
   "@@locale": "th",
+  "liquidGlass": "กระจกเหลว",
+  "liquidGlassOff": "ปิด",
+  "liquidGlassStandard": "มาตรฐาน",
+  "liquidGlassUltra": "สูงสุด",
   "appName": "Sonara",
   "navHome": "หน้าหลัก",
   "navDiscover": "สำรวจ",
@@ -146,6 +150,7 @@
   "settingsShortcuts": "คีย์ลัด",
   "settingsPlugins": "ปลั๊กอิน",
   "settingsAbout": "เกี่ยวกับ",
+  "settingsAppIcon": "ไอคอนแอป",
   "settingsAppearance": "หน้าตาแอป",
   "settingsLyrics": "เนื้อเพลง",
   "settingsPlayback": "การเล่น",

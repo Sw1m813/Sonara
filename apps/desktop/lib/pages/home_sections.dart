@@ -252,7 +252,8 @@ class _CoversHero extends StatelessWidget {
               ),
             ),
       cursor: open == null ? MouseCursor.defer : SystemMouseCursors.click,
-      builder: (_, h, _) => AnimatedContainer(
+      builder: (_, h, _) => GlassCard(
+        interactive: open != null,
         duration: fast,
         decoration: squircle(20, color: h && open != null ? _cardHover : _card),
         clipBehavior: Clip.antiAlias,
@@ -396,7 +397,7 @@ class _StationHeroState extends State<_StationHero> {
       onMenu: t == null
           ? null
           : (p) => showMenu(context, p, trackMenu(context, t)),
-      builder: (_, _, _) => Container(
+      builder: (_, _, _) => GlassCard(
         decoration: squircle(20, color: _card),
         clipBehavior: Clip.antiAlias,
         child: Stack(
@@ -530,7 +531,8 @@ class _ModeRow extends StatelessWidget {
                     app.playPlaylist(src, mode.playlist, shuffled: true),
               ),
             ),
-      builder: (_, h, _) => AnimatedContainer(
+      builder: (_, h, _) => GlassCard(
+        interactive: true,
         duration: fast,
         padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
         decoration: squircle(16, color: h ? _cardHover : _card),
@@ -1067,7 +1069,8 @@ class _GroupCard extends StatelessWidget {
     builder: (_, h, p) => PressScale(
       pressed: p,
       down: 0.97,
-      child: AnimatedContainer(
+      child: GlassButton(
+        dark: on ? !P.dark : P.dark,
         duration: fast,
         height: CategoryCards.h,
         padding: const EdgeInsets.only(left: 16, right: 18),
@@ -1111,7 +1114,7 @@ class CategoryPanel extends StatelessWidget {
   final ValueChanged<m.Choice> onTap;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => GlassCard(
     width: double.infinity,
     padding: const EdgeInsets.fromLTRB(24, 24, 24, 4),
     decoration: squircle(20, color: P.dark ? wa(0.05) : ba(0.04)),
@@ -1176,7 +1179,8 @@ class CategoryChip extends StatelessWidget {
     builder: (_, h, p) => PressScale(
       pressed: p,
       down: 0.95,
-      child: AnimatedContainer(
+      child: GlassButton(
+        dark: selected ? !P.dark : P.dark,
         duration: fast,
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1560,7 +1564,8 @@ class _ChartCard extends StatelessWidget {
         meta: p.description.isNotEmpty ? p.description : p.subtitle,
       ),
     ),
-    builder: (_, h, _) => AnimatedContainer(
+    builder: (_, h, _) => GlassCard(
+      interactive: true,
       duration: fast,
       padding: const EdgeInsets.all(16),
       decoration: squircle(20, color: h ? _cardHover : _card),

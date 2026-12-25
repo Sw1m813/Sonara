@@ -21,6 +21,7 @@ import '../shell.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
+import '../ui/liquid_glass.dart' show CoverGlass, GlassSurface;
 import 'comments.dart';
 import 'common.dart' show askName;
 import 'links.dart';
@@ -146,10 +147,12 @@ class NowPlayingPage extends StatelessWidget {
                           await app.saveQueueAsPlaylist(name);
                         }
                       },
-                      builder: (_, h, _) => Container(
+                      builder: (_, h, _) => CoverGlass(
+                        radius: 14,
+                        hover: h,
                         height: 28,
                         padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: squircle(14, color: h ? wa(0.2) : wa(0.1)),
+                        color: h ? wa(0.2) : wa(0.1),
                         child: Center(
                           widthFactor: 1,
                           child: tx(
@@ -1452,11 +1455,12 @@ class _BottomBar extends StatelessWidget {
           tip: ExtStrings.of(context.l10n.localeName).connectButtonTooltip,
           tipOnCover: true,
           onTap: () => showConnectModal(context, app),
-          builder: (_, h, p) => AnimatedContainer(
+          builder: (_, h, p) => CoverGlass(
+            hover: h,
             duration: fast,
             width: 58,
             height: 72,
-            decoration: squircle(24, color: h ? ba(0.42) : ba(0.22)),
+            color: h ? ba(0.42) : ba(0.22),
             child: Center(
               child: PressScale(
                 pressed: p,
@@ -1525,11 +1529,12 @@ class _CoverSeg extends StatelessWidget {
       tip: tip,
       tipOnCover: true,
       onTap: onTap,
-      builder: (_, h, p) => AnimatedContainer(
+      builder: (_, h, p) => CoverGlass(
+        hover: h,
         duration: fast,
         width: 58,
         height: 72,
-        decoration: squircle(24, color: h ? ba(0.42) : ba(0.22)),
+        color: h ? ba(0.42) : ba(0.22),
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -1597,11 +1602,12 @@ class _WhiteControls extends StatelessWidget {
         ),
       ),
     );
-    return Container(
+    return CoverGlass(
       width: 174,
       height: 72,
-      clipBehavior: Clip.antiAlias,
-      decoration: squircle(24, color: white),
+      clip: true,
+      light: true,
+      color: white,
       child: Row(
         children: [
           b(
@@ -1638,6 +1644,7 @@ class _Progress extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     final c = app.connect;
+    final fill = GlassSurface.enabled(context) ? wa(.7) : white;
     if (c.shouldShowRemotePlayer) {
       return SizedBox(
         height: 72,
@@ -1687,7 +1694,8 @@ class _Progress extends StatelessWidget {
                 final shownProg = dragging && at != null ? at : prog;
                 return ClipRSuperellipse(
                   borderRadius: BorderRadius.circular(24),
-                  child: Container(
+                  child: CoverGlass(
+                    track: true,
                     color: ba(0.22),
                     child: Stack(
                       children: [
@@ -1696,7 +1704,7 @@ class _Progress extends StatelessWidget {
                           top: 0,
                           bottom: 0,
                           width: w * shownProg,
-                          child: Container(color: white),
+                          child: Container(color: fill),
                         ),
                         Positioned.fill(child: labels(white)),
                         Positioned(
@@ -1776,7 +1784,8 @@ class _Progress extends StatelessWidget {
                   dx: (at ?? 0) * w,
                   child: ClipRSuperellipse(
                     borderRadius: BorderRadius.circular(24),
-                    child: Container(
+                    child: CoverGlass(
+                      track: true,
                       color: ba(0.22),
                       child: Stack(
                         children: [
@@ -1820,7 +1829,7 @@ class _Progress extends StatelessWidget {
                               top: 0,
                               bottom: 0,
                               width: w * prog,
-                              child: Container(color: white),
+                              child: Container(color: fill),
                             ),
                           ],
                           if (at != null && !dragging && at > prog)

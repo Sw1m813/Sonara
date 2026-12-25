@@ -428,6 +428,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsAbout => 'Giới thiệu';
 
   @override
+  String get settingsAppIcon => 'Biểu tượng ứng dụng';
+
+  @override
   String get settingsAppearance => 'Giao diện';
 
   @override

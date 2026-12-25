@@ -887,12 +887,19 @@ class Rail extends StatelessWidget {
                   width: 40,
                   height: 40,
                   alignment: Alignment.center,
-                  decoration: squircle(14, color: P.ink),
+                  decoration: squircle(
+                    14,
+                    color: app.isDark
+                        ? const Color(0xFFFFFFFF)
+                        : const Color(0xFF000000),
+                  ),
                   child: Image.asset(
-                    'assets/icons/png/24/logo.png',
-                    width: 22,
-                    height: 22,
-                    color: P.ground,
+                    'assets/app_icons/monochrome.png',
+                    width: 40,
+                    height: 40,
+                    color: app.isDark
+                        ? const Color(0xFF000000)
+                        : const Color(0xFFFFFFFF),
                     colorBlendMode: BlendMode.srcIn,
                     filterQuality: FilterQuality.medium,
                     gaplessPlayback: true,

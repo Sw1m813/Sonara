@@ -425,6 +425,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsAbout => '关于';
 
   @override
+  String get settingsAppIcon => '应用图标';
+
+  @override
   String get settingsAppearance => '外观';
 
   @override
@@ -2584,6 +2587,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get settingsAbout => '關於';
+
+  @override
+  String get settingsAppIcon => '應用程式圖示';
 
   @override
   String get settingsAppearance => '外觀';

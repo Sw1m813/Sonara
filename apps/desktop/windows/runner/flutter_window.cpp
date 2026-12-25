@@ -271,7 +271,35 @@ bool FlutterWindow::OnCreate() {
                  result) {
         HWND hwnd = GetHandle();
         const std::string& method = call.method_name();
-        if (method == "startDrag") {
+        if (method == "setAppIcon") {
+          const auto* id = std::get_if<int32_t>(call.arguments());
+          if (!id || *id < 1 || *id > 12) {
+            result->Error("invalid_icon");
+            return;
+          }
+          const int resource = *id == 3 ? IDI_APP_ICON : 200 + *id;
+          auto load = [resource](int size) {
+            return static_cast<HICON>(LoadImage(GetModuleHandle(nullptr),
+                MAKEINTRESOURCE(resource), IMAGE_ICON, size, size, LR_SHARED));
+          };
+          HICON small_icon = load(GetSystemMetrics(SM_CXSMICON));
+          HICON large_icon = load(GetSystemMetrics(SM_CXICON));
+          if (!small_icon || !large_icon) {
+            result->Error("missing_icon");
+            return;
+          }
+          selected_icon_ = small_icon;
+          SendMessage(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(large_icon));
+          SendMessage(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small_icon));
+          if (tray_added_) {
+            NOTIFYICONDATA nid = {sizeof(nid)};
+            nid.hWnd = hwnd;
+            nid.uID = kTrayId;
+            nid.uFlags = NIF_ICON;
+            nid.hIcon = small_icon;
+            Shell_NotifyIcon(NIM_MODIFY, &nid);
+          }
+        } else if (method == "startDrag") {
           // Hands the drag to Windows, which also does Aero Snap.
           ReleaseCapture();
           SendMessage(hwnd, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
@@ -707,7 +735,7 @@ void FlutterWindow::AddTrayIcon() {
   nid.uID = kTrayId;
   nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
   nid.uCallbackMessage = kTrayMessage;
-  nid.hIcon = static_cast<HICON>(
+  nid.hIcon = selected_icon_ ? selected_icon_ : static_cast<HICON>(
       LoadImage(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON),
                 IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                 GetSystemMetrics(SM_CYSMICON), LR_SHARED));

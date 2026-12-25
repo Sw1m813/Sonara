@@ -427,6 +427,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsAbout => 'О программе';
 
   @override
+  String get settingsAppIcon => 'Значок приложения';
+
+  @override
   String get settingsAppearance => 'Внешний вид';
 
   @override

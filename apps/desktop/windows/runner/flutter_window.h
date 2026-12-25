@@ -81,6 +81,7 @@ class FlutterWindow : public Win32Window {
   bool keep_running_ = true;
   bool start_minimized_ = false;
   bool tray_added_ = false;
+  HICON selected_icon_ = nullptr;
   MediaPlaybackState playback_state_;
   std::wstring tray_tip_ = L"Sonara";
   std::wstring tray_show_label_ = L"Show window";

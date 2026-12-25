@@ -427,6 +427,9 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settingsAbout => 'Hakkında';
 
   @override
+  String get settingsAppIcon => 'Uygulama simgesi';
+
+  @override
   String get settingsAppearance => 'Görünüm';
 
   @override

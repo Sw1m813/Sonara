@@ -428,6 +428,9 @@ class AppLocalizationsNl extends AppLocalizations {
   String get settingsAbout => 'Over';
 
   @override
+  String get settingsAppIcon => 'App-pictogram';
+
+  @override
   String get settingsAppearance => 'Weergave';
 
   @override

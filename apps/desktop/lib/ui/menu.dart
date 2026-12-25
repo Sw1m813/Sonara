@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../l10n/l10n.dart';
 import '../theme.dart';
+import 'liquid_glass.dart';
 import 'modal_depth.dart';
 import 'icons.dart';
 import 'scroll_edge_fade.dart';
@@ -540,7 +541,8 @@ class _MenuPanelState extends State<_MenuPanel> {
         onHover: (e) {
           if (_hasPending) _handlePendingMove(e.position);
         },
-        child: Container(
+        child: GlassCard(
+          popup: true,
           width: 248,
           constraints: BoxConstraints(
             maxHeight:

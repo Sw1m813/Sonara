@@ -427,6 +427,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get settingsAbout => 'Acerca de';
 
   @override
+  String get settingsAppIcon => 'Icono de la aplicación';
+
+  @override
   String get settingsAppearance => 'Apariencia';
 
   @override

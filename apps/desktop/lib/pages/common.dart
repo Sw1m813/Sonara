@@ -57,7 +57,9 @@ class RoundBtn extends StatelessWidget {
         builder: (_, h, p) => PressScale(
           pressed: p,
           down: 0.9,
-          child: AnimatedContainer(
+          child: GlassButton(
+            dark: darkSurface,
+            enabled: onTap != null,
             duration: fast,
             width: spec.height,
             height: spec.height,
@@ -272,7 +274,7 @@ class SearchFieldBar extends StatelessWidget {
         : (focusNode.hasFocus ? ba(0.09) : ba(0.06));
     return GestureDetector(
       onTap: focusNode.requestFocus,
-      child: AnimatedContainer(
+      child: GlassCard(
         duration: fast,
         height: kSearchFieldBarHeight,
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -746,7 +748,9 @@ void _openActionDialog(
                     opacity: t,
                     child: Transform.scale(scale: 0.96 + 0.04 * t, child: c),
                   ),
-                  child: Container(
+                  child: GlassCard(
+                    popup: true,
+                    dark: true,
                     width: 400,
                     padding: const EdgeInsets.all(32),
                     decoration: squircle(

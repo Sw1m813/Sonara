@@ -1,5 +1,9 @@
 {
   "@@locale": "ja",
+  "liquidGlass": "リキッドグラス",
+  "liquidGlassOff": "オフ",
+  "liquidGlassStandard": "標準",
+  "liquidGlassUltra": "最高",
   "appName": "Sonara",
   "navHome": "ホーム",
   "navDiscover": "見つける",
@@ -145,6 +149,7 @@
   "settingsShortcuts": "ショートカット",
   "settingsPlugins": "プラグイン",
   "settingsAbout": "このアプリについて",
+  "settingsAppIcon": "アプリアイコン",
   "settingsAppearance": "外観",
   "settingsLyrics": "歌詞",
   "settingsPlayback": "再生",

@@ -92,8 +92,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -101,9 +100,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -126,6 +123,30 @@ abstract class AppLocalizations {
     Locale('zh'),
     Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
   ];
+
+  /// Floating surface glass quality setting: liquidGlass
+  ///
+  /// In zh, this message translates to:
+  /// **'液态玻璃'**
+  String get liquidGlass;
+
+  /// Floating surface glass quality setting: liquidGlassOff
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get liquidGlassOff;
+
+  /// Floating surface glass quality setting: liquidGlassStandard
+  ///
+  /// In zh, this message translates to:
+  /// **'标准'**
+  String get liquidGlassStandard;
+
+  /// Floating surface glass quality setting: liquidGlassUltra
+  ///
+  /// In zh, this message translates to:
+  /// **'超高'**
+  String get liquidGlassUltra;
 
   /// Localized application name used by the window title and system menus
   ///
@@ -948,6 +969,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'关于'**
   String get settingsAbout;
+
+  /// Heading for the application icon picker
+  ///
+  /// In zh, this message translates to:
+  /// **'应用图标'**
+  String get settingsAppIcon;
 
   /// No description provided for @settingsAppearance.
   ///

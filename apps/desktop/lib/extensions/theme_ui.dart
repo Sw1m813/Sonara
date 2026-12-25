@@ -594,6 +594,34 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                         ),
                       ),
                       const ExtDivider(),
+                      if (Platform.isWindows) ...[
+                        ExtSettingRow(
+                          label: context.l10n.liquidGlass,
+                          hint: prefs.reducedBlurMode ? s.reducedBlurLabel : '',
+                          trailing: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final mode in GlassMode.values)
+                                ExtActionChip(
+                                  label: switch (mode) {
+                                    GlassMode.off =>
+                                      context.l10n.liquidGlassOff,
+                                    GlassMode.standard =>
+                                      context.l10n.liquidGlassStandard,
+                                    GlassMode.ultra =>
+                                      context.l10n.liquidGlassUltra,
+                                  },
+                                  active: mode == prefs.glassMode,
+                                  onTap: () => controller.updatePrefs(
+                                    prefs.copyWith(glassMode: mode),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const ExtDivider(),
+                      ],
                       ExtSettingRow(
                         label: s.reducedBlurLabel,
                         hint: s.reducedBlurHint,
