@@ -17,6 +17,8 @@ Sonara 的 macOS 版本保留 Flutter 界面与播放器，窗口按钮使用 Ap
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 cd apps/desktop
 flutter pub get
+python3 -m venv .dart_tool/dmg-tools
+.dart_tool/dmg-tools/bin/pip install -r scripts/dmg-requirements.txt
 flutter analyze
 flutter test
 bash scripts/build-macos.sh arm64
@@ -34,7 +36,7 @@ build/macos/packages/arm64/Sonara-<version>-macos-arm64.dmg
 build/macos/packages/arm64/Sonara-<version>-macos-arm64.zip.sha256
 ```
 
-Intel 输出位于 `packages/x64/`。ZIP 使用 `ditto` 保留应用包中的符号链接和执行权限；分发或上传时使用 ZIP，不要把 `.app` 内的文件逐个上传。CI 的 `macos-release` artifact 包含当前 runner 架构的 ZIP 和校验文件。
+Intel 输出位于 `packages/x64/`。ZIP 使用 `ditto` 保留应用包中的符号链接和执行权限；分发或上传时使用 ZIP，不要把 `.app` 内的文件逐个上传。CI 的 `macos-release` artifact 包含当前 runner 架构的 ZIP、DMG 和校验文件。
 
 本地构建和 CI 包默认没有 Developer ID 签名或 Apple 公证。需要对外发布经过签名、公证的版本时，请配置自己的签名身份并使用 [发布文档](releasing.md) 中的签名流程；编译成功不代表已经公证。
 
@@ -58,13 +60,15 @@ From `apps/desktop`, run:
 
 ```sh
 flutter pub get
+python3 -m venv .dart_tool/dmg-tools
+.dart_tool/dmg-tools/bin/pip install -r scripts/dmg-requirements.txt
 flutter analyze
 flutter test
 bash scripts/build-macos.sh arm64
 # Intel: bash scripts/build-macos.sh x64
 ```
 
-The script validates the linked SDK, macOS 12.0 deployment target, executable architecture, and bundled native libraries. It writes `Sonara.app`, a versioned ZIP, and a SHA-256 checksum under `build/macos/packages/arm64/` (or `x64/`). ZIP packaging uses `ditto` to preserve bundle symlinks and executable modes. The `macos-release` CI artifact contains this ZIP and checksum for the runner's architecture.
+The script validates the linked SDK, macOS 12.0 deployment target, executable architecture, and bundled native libraries. It writes `Sonara.app`, a versioned ZIP, a styled DMG, and SHA-256 checksums under `build/macos/packages/arm64/` (or `x64/`). ZIP packaging uses `ditto` to preserve bundle symlinks and executable modes. The `macos-release` CI artifact contains the ZIP, DMG and checksums for the runner's architecture.
 
 These local/CI packages are not Developer ID signed or Apple notarized by default. For signed distribution, configure your own signing identity and follow [the release signing instructions](releasing.md).
 
@@ -75,3 +79,7 @@ Check traffic-light placement, close/background behavior, minimize, full-screen 
 DMG 安装：打开磁盘映像，将 Sonara 拖到 Applications，然后推出磁盘。
 
 DMG installation: open the disk image, drag Sonara to Applications, then eject it.
+
+The DMG uses `assets/installer/dmg-background.png` at 720 × 460 with Sonara and Applications aligned around the arrow. `DMGBUILD_PYTHON` can select an existing Python environment containing the pinned requirements.
+
+DMG 使用 `assets/installer/dmg-background.png` 的 720 × 460 背景，应用与 Applications 位于箭头两侧。可通过 `DMGBUILD_PYTHON` 指定已安装固定版本依赖的 Python 环境。

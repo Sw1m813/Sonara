@@ -21,6 +21,13 @@ if [ "${sdk%%.*}" -lt 26 ]; then
   echo "Select a newer Xcode with DEVELOPER_DIR before building." >&2
   exit 1
 fi
+dmg_python="${DMGBUILD_PYTHON:-.dart_tool/dmg-tools/bin/python}"
+if ! "$dmg_python" -c 'import dmgbuild' >/dev/null 2>&1; then
+  echo "Install DMG tools before building:" >&2
+  echo "python3 -m venv .dart_tool/dmg-tools" >&2
+  echo ".dart_tool/dmg-tools/bin/pip install -r scripts/dmg-requirements.txt" >&2
+  exit 1
+fi
 
 # Disable Flutter's ARM-only setting so it cannot override an Intel build.
 export FLUTTER_MACOS_ARM64_ONLY=false
@@ -59,15 +66,7 @@ ditto -c -k --sequesterRsrc --keepParent "$output" "$package_dir/$archive"
 echo "已生成 $package_arch 应用：$output"
 echo "已生成压缩包：$package_dir/$archive"
 
-# A drag-to-install disk image with an Applications shortcut.
-staging=$(mktemp -d "${TMPDIR:-/tmp}/sonara-dmg.XXXXXX")
-trap 'rm -rf "$staging"; rm -f "$staging.dmg"' EXIT
-ditto --norsrc --noextattr "$output" "$staging/Sonara.app"
-xattr -cr "$staging/Sonara.app"
-ln -s /Applications "$staging/Applications"
+# Build a styled disk image with the user-supplied installation artwork.
 dmg="Sonara-${version}-macos-${package_arch}.dmg"
-hdiutil create -volname Sonara -srcfolder "$staging" -ov -format UDZO "$staging.dmg"
-cp "$staging.dmg" "$package_dir/$dmg"
-hdiutil verify "$package_dir/$dmg"
-(cd "$package_dir" && shasum -a 256 "$dmg" > "$dmg.sha256")
-echo "Created disk image: $package_dir/$dmg"
+"$dmg_python" scripts/build-dmg.py \
+  --app "$output" --output "$package_dir/$dmg"

@@ -102,6 +102,10 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test test/native_glass_test.dart test/media_session_test.dart
+      - name: Install DMG packaging tools
+        run: |
+          python3 -m venv .dart_tool/dmg-tools
+          .dart_tool/dmg-tools/bin/pip install -r scripts/dmg-requirements.txt
       - name: Build and package macOS app
         run: bash scripts/build-macos.sh "$(uname -m)"
       - uses: actions/upload-artifact@v4

@@ -135,6 +135,8 @@ When changes under `landing/` land on `main`, or when you run `.github/workflows
 ## Build packages locally
 
 ```sh
+python3 -m venv .dart_tool/dmg-tools
+.dart_tool/dmg-tools/bin/pip install -r scripts/dmg-requirements.txt
 scripts/build-macos.sh arm64      # build/macos/packages/arm64/Sonara.app
 scripts/build-macos.sh x64        # build/macos/packages/x64/Sonara.app
 flutter build windows --release   # build\windows\x64\runner\Release\ (build\windows\arm64\runner\Release\ on arm64 machines)

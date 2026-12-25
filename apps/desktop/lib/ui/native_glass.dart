@@ -84,7 +84,9 @@ class _NativeGlassState extends State<NativeGlass> {
           ),
         ),
       ),
-      widget.child,
+      // Keep foreground display lists in an overlay above the AppKit surface,
+      // including cached icon images and animated transport controls.
+      RepaintBoundary(child: widget.child),
     ],
   );
 }
