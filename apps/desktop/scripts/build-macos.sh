@@ -61,12 +61,13 @@ echo "已生成压缩包：$package_dir/$archive"
 
 # A drag-to-install disk image with an Applications shortcut.
 staging=$(mktemp -d "${TMPDIR:-/tmp}/sonara-dmg.XXXXXX")
-trap 'rm -rf "$staging"' EXIT
-ditto "$output" "$staging/Sonara.app"
+trap 'rm -rf "$staging"; rm -f "$staging.dmg"' EXIT
+ditto --norsrc --noextattr "$output" "$staging/Sonara.app"
 xattr -cr "$staging/Sonara.app"
 ln -s /Applications "$staging/Applications"
 dmg="Sonara-${version}-macos-${package_arch}.dmg"
-hdiutil create -volname Sonara -srcfolder "$staging" -ov -format UDZO "$package_dir/$dmg"
+hdiutil create -volname Sonara -srcfolder "$staging" -ov -format UDZO "$staging.dmg"
+cp "$staging.dmg" "$package_dir/$dmg"
 hdiutil verify "$package_dir/$dmg"
 (cd "$package_dir" && shasum -a 256 "$dmg" > "$dmg.sha256")
 echo "Created disk image: $package_dir/$dmg"
