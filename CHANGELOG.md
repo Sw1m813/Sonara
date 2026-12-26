@@ -4,6 +4,44 @@
 
 ## [未发布 / Unreleased]
 
+## [v1.7.3] — 2026-12-26
+
+### 更流畅的液态玻璃，焕然一新的 Android
+
+#### 🪟 Windows
+
+- 优化标准与超高画质下的液态玻璃渲染，减少重复背景采样和模糊计算。
+- 改善高刷新率屏幕上的切页动画、播放页展开与收起，以及多个玻璃控件同时显示时的实时折射。
+- 首页与发现页按可见区域加载内容，降低大量歌单和封面的渲染开销。
+- 修复转场时玻璃闪烁、背景冻结和画面跳变，以及部分页面返回后滚动位置恢复异常的问题。
+
+#### 📱 Android
+
+- 新增标准与超高两档液态玻璃，支持实时折射、色散、高光和触控反馈。可在「设置 → 外观与主题」中开启。
+- 新增 iOS 风格悬浮底栏、独立搜索按钮和悬浮迷你播放器。
+- 首页、发现、音乐库、播放页、设置、卡片、弹窗及菜单适配液态玻璃。
+- 按需加载卡片，减少重复采样和被遮挡内容的绘制。
+- 修复自定义背景重启后丢失、冷启动不显示，以及部分主题和圆角设置未生效的问题。
+- 修复部分输入框无法长按粘贴的问题，为插件安装界面新增快捷粘贴按钮。
+
+### English · Smoother Liquid Glass and a fresh look for Android
+
+#### 🪟 Windows
+
+- Reduced redundant backdrop sampling and blur calculations in Standard and Ultra modes.
+- Smoothed page transitions and Now Playing animations on high-refresh-rate displays, and improved real-time refraction across multiple glass controls.
+- Home and Discover now load visible rows on demand to reduce rendering work in large collections.
+- Fixed glass flicker, frozen or jumping backdrops during transitions, and incorrect scroll positions when navigating back.
+
+#### 📱 Android
+
+- Introduced Standard and Ultra Liquid Glass with real-time refraction, dispersion, highlights, and touch feedback. Enable it in Settings → Appearance & Themes.
+- Added an iOS-inspired floating navigation bar, a dedicated search button, and a floating mini-player.
+- Extended Liquid Glass to Home, Discover, Library, Now Playing, settings, cards, dialogs, and menus.
+- Added on-demand card loading and reduced repeated sampling and rendering of hidden content.
+- Fixed missing custom backgrounds after restarts and on cold launches, and corrected theme and corner radius settings that failed to apply.
+- Restored long-press paste in text fields and added a Paste button to the plugin installer.
+
 ## [v1.7.2] — 2026-12-25
 
 ### 外观 / Appearance

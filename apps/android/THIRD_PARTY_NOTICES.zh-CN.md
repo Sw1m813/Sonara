@@ -8,6 +8,7 @@ YesPlayMusic 按 GNU 通用公共许可证第 3 版发布（见 [LICENSE](LICENS
 
 | 组件 | 位置 | 许可证 |
 | --- | --- | --- |
+| [prism_ui 0.1.3](https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f)（液态玻璃适配版） | [packages/prism_ui](../../packages/prism_ui/README.md) | [GPL-3.0](../../packages/prism_ui/LICENSE)、[NOTICE](../../packages/prism_ui/NOTICE) |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) v0.18.0 | `native/quickjs/` | MIT，见 [native/quickjs/LICENSE](native/quickjs/LICENSE) |
 | [Archivo](https://github.com/Omnibus-Type/Archivo) 字体 | `assets/fonts/` | SIL 开放字体许可证 1.1，见 [assets/fonts/OFL.txt](assets/fonts/OFL.txt) |
 

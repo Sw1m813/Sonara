@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../l10n/l10n.dart';
 import '../theme.dart';
+import 'liquid_glass.dart';
 import 'tap.dart';
 
 /// Small tag (Sketch component Tag: 28 high, capsule, white 8%, hover white 20%), tappable.
@@ -94,7 +95,9 @@ class CoverPill extends StatelessWidget {
       builder: (_, h, p) => PressScale(
         pressed: p && enabled,
         down: 0.95,
-        child: AnimatedContainer(
+        child: GlassButton(
+          enabled: enabled,
+          dark: !active,
           duration: const Duration(milliseconds: 160),
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 16),

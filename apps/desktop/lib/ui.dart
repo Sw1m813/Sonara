@@ -1,5 +1,7 @@
 // Common widgets. Organised by category under lib/ui/ and re-exported here, so pages keep importing 'ui.dart'.
 
+export 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
+
 export 'ui/buttons.dart';
 export 'ui/dialog.dart';
 export 'ui/frame_clock.dart';

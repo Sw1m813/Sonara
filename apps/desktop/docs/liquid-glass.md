@@ -12,9 +12,15 @@ Platform views carry more composition overhead than ordinary Flutter drawing; ch
 
 ## Windows renderer
 
+Windows glass sidebar pages retain the 320 ms horizontal slide and crossfade. Each page samples the live theme independently of its fading sibling. The rail and player sample the composite. Check both directions and interrupted transitions on a populated library.
+
+`LiquidGlassSiblings` marks a transparent grid or row of controls that can read the same background. During navigation, groups of at least three panes with matching scale and blur can use one atlas region. Each pane still maps the region using its current transform. The mini player reads the composite before its row, keeping both pages visible through the controls. Avoid this wrapper for overlapping controls or panels painted inside the row. Sparse groups and oversized regions use individual slots.
+
 Choose Liquid Glass in the theme settings. Off (the default) preserves the existing theme. Reduced blur takes priority over both glass modes. The effect covers the floating player and sidebar, expanded album and playlist cards, search bar and suggestions, home mode and chart cards, profile statistics and settings panels. The docked player, separate mini window, desktop lyrics and OS desktop stay outside this feature.
 
 Now Playing uses glass for its tabs, queue save action, transport controls, volume and local and remote seek bars. Cover artwork and lyrics remain sharp.
+
+During the slide, the library and its theme share one temporary snapshot at display resolution. A platform view can opt out. Now Playing stays live, drawing tinted rims until the slide ends, then restores refraction without replacing the controls. The snapshot is discarded when the animation stops. Test with a populated playlist grid and a custom background. `tool/now_playing_bench.dart` also measures six openings of the real shell with a sample queue, local artwork and synthetic lyrics. Run the release executable from `apps/desktop` for its artwork. `np-results.txt` counts raster completions in each 560 ms opening window; compare frame gaps separately from time to first completion. These engine timings do not measure display presentation.
 
 The playlist detail panel keeps its cover-derived tint and opts into `glassButtons` for the transport row. During navigation the host looks through opacity layers to sample the backdrop. Flutter still applies the page and card fades to the finished surface. The playlist regression test reads the actual atlas at 40, 160 and 400 ms after navigation.
 
@@ -52,9 +58,13 @@ The host replays preceding Flutter picture layers into a shared atlas during com
 
 The shader maps fragment coordinates into pane coordinates, converts to atlas texels using each slot's origin and step, clamps to texel centers and divides by atlas size. For inward distance `d` and fitted bevel `b`, `r = 1 - clamp(d/b, 0, 1)`. Positive refraction moves the sample inward along the outline normal by `min(refraction, halfMinor) * (1 - sqrt(1 - r*r))`. Superellipse correction aligns the directional rim with Flutter's clip. Ultra offsets red and blue near the edge and mixes near and wide slots. Standard uses a single 2.5 dp frost with no dispersion in the default preset; explicit styles with haze use Prism's standard reduction to the wide blur.
 
+Both shader entry points include `shaders/glass.glsl`. Ordinary rounded panes whose blur is already in the atlas use `glass_preblurred.frag`. It omits the extra frost kernel and the uniforms for joined shapes and custom rim profiles. It samples the same five points for contrast directly in the fragment shader, skipping a separate image and sampler. Held captures, extra rim blur, joined shapes and custom rim profiles use `liquid_glass.frag` and retain the separate contrast pass. Rebuild both assets when editing the shared source; Flutter's test cache may require touching both `.frag` files.
+
 ## Dense layouts and switches
 
 `Toggle`, the compact audio switch, lyric options and `Segmented` each draw a single glass track. The thumb stays in the foreground and keeps its animation. Disabled switches keep the original muted fill. Card content has its own repaint boundary so that unrelated captures can skip it. The atlas packs equal-blur slots into rows and can place a tall sidebar beside those rows. Large frosted panes (at least 24,000 square logical pixels, blur at least 1.5) can sample a lower-resolution backdrop; text, contours and the final optical shader still render at display resolution.
+
+Standard also applies the large-pane sampling target to ordinary rounded controls with at least 3 dp of frost. This lets controls share a blur band with larger panes of the same style. Only the background is downsampled; sharp controls and Ultra retain their existing sampling targets.
 
 For a repeatable Windows stress test, use a separate build directory with Sonara closed. Run `flutter build windows --release -t tool/glass_bench.dart` and start the generated executable from a writable directory. `SONARA_BENCH_MODE` accepts `off`, `standard`, or `ultra` (default). After 60 warm-up frames it measures 360 animated frames and appends Flutter frame throughput, build and raster timings to `glass-bench.txt`. These are engine timings, not a monitor presentation counter. Keep window size, display scaling and other GPU activity comparable. Build the normal app again with `flutter build windows --release -t lib/main.dart` before distributing it.
 

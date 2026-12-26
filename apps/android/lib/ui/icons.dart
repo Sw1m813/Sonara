@@ -113,7 +113,10 @@ class Cover extends StatelessWidget {
     );
     if (scale != 1) img = Transform.scale(scale: scale, child: img);
     final child = SizedBox(width: w, height: h, child: img);
-    final effR = resolveRadius(r);
+    final baseR = activeTheme.hasCoverRadiusOverride
+        ? (r * (activeTheme.coverRadius / 24.0)).clamp(0.0, 36.0)
+        : r;
+    final effR = resolveRadius(baseR);
     final useRect =
         !activeTheme.isDefault &&
         (activeTheme.shapeStyle == ThemeShapeStyle.sharp ||

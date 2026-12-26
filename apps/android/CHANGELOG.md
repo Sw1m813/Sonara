@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-26
+
+- 新增液态玻璃、悬浮底栏和独立搜索按钮，按需加载卡片。 / Added Liquid Glass, floating navigation, a dedicated search button and on-demand card loading.
+- 修复背景恢复、主题设置及粘贴问题。 / Fixed background restoration, theme settings and text pasting.
+
 ## [1.7.2] - 2026-12-25
 
 - 在「设置 → 外观 → 应用图标」中可选 12 款图标，默认使用 03，重启后保留选择。 / Choose from 12 app icons in Settings → Appearance → App icon. Sonara remembers your choice and defaults to 03.

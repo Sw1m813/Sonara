@@ -803,7 +803,7 @@ class _AlbumTrackRow extends StatelessWidget {
       onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
       builder: (_, h, _) => AnimatedContainer(
         duration: fast,
-        height: 46,
+        height: activeTheme.compactTrackList ? 40 : 46,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: squircle(
           12,

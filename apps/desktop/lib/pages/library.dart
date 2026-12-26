@@ -2416,31 +2416,37 @@ class _PlaylistsBodyState extends State<_PlaylistsBody> {
           duration: const Duration(milliseconds: 260),
           child: ScrollEdgeFade(
             key: ValueKey(_playlistTab),
-            child: GridView.builder(
-              controller: controller,
-              padding: const EdgeInsets.fromLTRB(40, 8, 40, 120),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio: cw / 314,
+            child: LiquidGlassSiblings(
+              child: GridView.builder(
+                controller: controller,
+                padding: const EdgeInsets.fromLTRB(40, 8, 40, 120),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  crossAxisSpacing: 16,
+                  mainAxisSpacing: 16,
+                  childAspectRatio: cw / 314,
+                ),
+                itemCount: list.length,
+                itemBuilder: (_, i) {
+                  final e = list[i];
+                  return FadeIn(
+                    delay: math.min(i, 10) * 40,
+                    dy: 16,
+                    child: _PlaylistCardView(
+                      card: e.card,
+                      playlist: e.playlist,
+                      source: source,
+                      width: cw,
+                      route: AppState.remoteRoute(
+                        'playlist',
+                        source,
+                        e.card.id,
+                      ),
+                      onPlay: () => app.playPlaylist(source, e.card.id),
+                    ),
+                  );
+                },
               ),
-              itemCount: list.length,
-              itemBuilder: (_, i) {
-                final e = list[i];
-                return FadeIn(
-                  delay: math.min(i, 10) * 40,
-                  dy: 16,
-                  child: _PlaylistCardView(
-                    card: e.card,
-                    playlist: e.playlist,
-                    source: source,
-                    width: cw,
-                    route: AppState.remoteRoute('playlist', source, e.card.id),
-                    onPlay: () => app.playPlaylist(source, e.card.id),
-                  ),
-                );
-              },
             ),
           ),
         );

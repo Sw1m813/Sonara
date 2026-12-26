@@ -133,6 +133,8 @@ class ActiveThemeStyle {
     this.hasLyricsLineHeightOverride = false,
     this.hasInactiveLyricsBlurOverride = false,
     this.hasCoverRadiusOverride = false,
+    this.hasShapeStyleOverride = false,
+    this.hasRadiusScaleOverride = false,
     // v3 full-app theme fields
     this.surfaceOpacity = 1.0,
     this.borderWidth = 0.0,
@@ -157,7 +159,7 @@ class ActiveThemeStyle {
     this.sidebarStyle = ThemeSidebarStyle.rail,
     this.sidebarWidth = 72.0,
     this.miniPlayerStyle = ThemeMiniPlayerStyle.floating,
-    this.mobileNavStyle = ThemeMobileNavStyle.docked,
+    this.mobileNavStyle = ThemeMobileNavStyle.floating,
     this.contentPaddingScale = 1.0,
     this.nowPlayingLayout = ThemeNowPlayingLayout.classic,
     this.scrubberStyle = ThemeScrubberStyle.bar,
@@ -223,6 +225,8 @@ class ActiveThemeStyle {
   final bool hasLyricsLineHeightOverride;
   final bool hasInactiveLyricsBlurOverride;
   final bool hasCoverRadiusOverride;
+  final bool hasShapeStyleOverride;
+  final bool hasRadiusScaleOverride;
 
   // v3 full-app theme fields
   final double surfaceOpacity;
@@ -413,15 +417,22 @@ double resolveRadius(
 }) {
   if (activeTheme.isDefault || base <= 0) return base;
   double r = base;
-  if (isButton && activeTheme.buttonRadius != null) {
+  final hasUserOverride =
+      activeTheme.hasShapeStyleOverride || activeTheme.hasRadiusScaleOverride;
+  if (!hasUserOverride && isButton && activeTheme.buttonRadius != null) {
     r = activeTheme.buttonRadius!;
-  } else if (isCard && activeTheme.cardRadius != null) {
+  } else if (!hasUserOverride && isCard && activeTheme.cardRadius != null) {
     r = activeTheme.cardRadius!;
   } else {
+    if (isButton && activeTheme.buttonRadius != null) {
+      r = activeTheme.buttonRadius!;
+    } else if (isCard && activeTheme.cardRadius != null) {
+      r = activeTheme.cardRadius!;
+    }
     r = switch (activeTheme.shapeStyle) {
-      ThemeShapeStyle.sharp => (base * 0.12).clamp(0.0, 4.0),
-      ThemeShapeStyle.pill => base * 1.35,
-      _ => base,
+      ThemeShapeStyle.sharp => (r * 0.12).clamp(0.0, 4.0),
+      ThemeShapeStyle.pill => r * 1.35,
+      _ => r,
     };
     r = (r * activeTheme.radiusScale).clamp(0.0, 64.0);
   }
@@ -501,7 +512,7 @@ ShapeDecoration squircle(
               effColor.a > 0.05 &&
               radius >= 8
           ? BorderSide(
-              color: P.border ?? P.line,
+              color: P.border ?? (P.dark ? wa(0.18) : ba(0.16)),
               width: activeTheme.borderWidth,
             )
           : BorderSide.none);

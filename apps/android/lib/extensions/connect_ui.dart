@@ -10,6 +10,7 @@ import '../data.dart';
 import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../ui/liquid_glass.dart';
 import '../ui/dialog.dart';
 import '../ui/tap.dart';
 import '../ui/toggle.dart';
@@ -52,7 +53,11 @@ class _ConnectGlyphPainter extends CustomPainter {
       Radius.circular(2.2 * s),
     );
     canvas.drawRRect(monitor, stroke);
-    canvas.drawLine(Offset(6.5 * s, 18.5 * s), Offset(12.5 * s, 18.5 * s), stroke);
+    canvas.drawLine(
+      Offset(6.5 * s, 18.5 * s),
+      Offset(12.5 * s, 18.5 * s),
+      stroke,
+    );
 
     final phone = RRect.fromRectAndRadius(
       Rect.fromLTWH(14.5 * s, 9.5 * s, 7 * s, 11 * s),
@@ -129,7 +134,10 @@ class ConnectActiveBanner extends StatelessWidget {
                 tip: s.connectStopRemote,
                 onTap: () => c.switchOutputToThisDevice(),
                 builder: (_, h, p) => Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: squircle(
                     8,
                     color: onAccent.withValues(alpha: h || p ? 0.24 : 0.14),
@@ -190,17 +198,17 @@ class ConnectVolumeSlider extends StatelessWidget {
             child: Stack(
               alignment: Alignment.centerLeft,
               children: [
-                Container(
-                  height: 4,
-                  decoration: squircle(2, color: track),
-                ),
+                Container(height: 4, decoration: squircle(2, color: track)),
                 Container(
                   height: 4,
                   width: w * v,
                   decoration: squircle(2, color: fill),
                 ),
                 Positioned(
-                  left: (w * v - 6).clamp(0.0, (w - 12).clamp(0.0, double.infinity)),
+                  left: (w * v - 6).clamp(
+                    0.0,
+                    (w - 12).clamp(0.0, double.infinity),
+                  ),
                   child: Container(
                     width: 12,
                     height: 12,
@@ -235,12 +243,16 @@ class ConnectPinPromptOverlay extends StatelessWidget {
         final formatted = code.length == 6
             ? '${code.substring(0, 3)} ${code.substring(3)}'
             : code;
-        final cardW = (MediaQuery.sizeOf(context).width - 40).clamp(280.0, 360.0);
+        final cardW = (MediaQuery.sizeOf(context).width - 40).clamp(
+          280.0,
+          360.0,
+        );
         return Positioned.fill(
           child: ColoredBox(
             color: const Color(0x99000000),
             child: Center(
-              child: Container(
+              child: GlassCard(
+                popup: true,
                 width: cardW,
                 padding: const EdgeInsets.all(22),
                 decoration: squircle(
@@ -253,10 +265,16 @@ class ConnectPinPromptOverlay extends StatelessWidget {
                   children: [
                     ConnectGlyph(size: 28, color: accent),
                     const SizedBox(height: 12),
-                    tx(ExtStrings.of(context.l10n.localeName).connectPinTitle, 17, w: w700, c: P.ink),
+                    tx(
+                      ExtStrings.of(context.l10n.localeName).connectPinTitle,
+                      17,
+                      w: w700,
+                      c: P.ink,
+                    ),
                     const SizedBox(height: 6),
                     tx(
-                      ExtStrings.of(context.l10n.localeName).connectPinBody(prompt.deviceName),
+                      ExtStrings.of(context.l10n.localeName)
+                          .connectPinBody(prompt.deviceName),
                       13,
                       w: w500,
                       c: P.muted,
@@ -274,25 +292,21 @@ class ConnectPinPromptOverlay extends StatelessWidget {
                         color: P.ground,
                         side: BorderSide(color: accent.withValues(alpha: 0.45)),
                       ),
-                      child: tx(
-                        formatted,
-                        32,
-                        w: w700,
-                        c: accent,
-                        tnum: true,
-                      ),
+                      child: tx(formatted, 32, w: w700, c: accent, tnum: true),
                     ),
                     const SizedBox(height: 18),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         _SmallBtn(
-                          label: ExtStrings.of(context.l10n.localeName).connectPinRefresh,
+                          label: ExtStrings.of(context.l10n.localeName)
+                              .connectPinRefresh,
                           onTap: connect.rotatePairingCode,
                         ),
                         const SizedBox(width: 10),
                         _SmallBtn(
-                          label: ExtStrings.of(context.l10n.localeName).connectPinReject,
+                          label: ExtStrings.of(context.l10n.localeName)
+                              .connectPinReject,
                           onTap: () => connect.dismissPairPrompt(reject: true),
                         ),
                       ],
@@ -362,7 +376,8 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
     setState(() {
       _pinBusy = false;
       if (err != null) {
-        _pinError = ExtStrings.of(context.l10n.localeName).connectPinTriggerFailed(err);
+        _pinError = ExtStrings.of(context.l10n.localeName)
+            .connectPinTriggerFailed(err);
       }
     });
   }
@@ -467,7 +482,8 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
         }
         final remote = c.remoteSnapshot;
         final controllingRemote = c.isControllingRemote;
-        final remotePlaying = c.isAnyPeerConnected && remote?.currentTrack != null;
+        final remotePlaying =
+            c.isAnyPeerConnected && remote?.currentTrack != null;
         final posSec = c.interpolatedRemotePositionMs / 1000.0;
         final durSec = (remote?.durationMs ?? 0) / 1000.0;
         final frac = durSec > 0 ? (posSec / durSec).clamp(0.0, 1.0) : 0.0;
@@ -509,13 +525,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     color: const Color(0x28F6C453),
                     side: const BorderSide(color: Color(0x66F6C453)),
                   ),
-                  child: tx(
-                    s.connectL3Notice,
-                    12,
-                    w: w500,
-                    c: P.ink,
-                    lines: 2,
-                  ),
+                  child: tx(s.connectL3Notice, 12, w: w500, c: P.ink, lines: 2),
                 ),
               ],
               if (remotePlaying) ...[
@@ -550,7 +560,10 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                           alignment: Alignment.centerLeft,
                           child: FractionallySizedBox(
                             widthFactor: frac,
-                            child: ColoredBox(color: accent, child: const SizedBox.expand()),
+                            child: ColoredBox(
+                              color: accent,
+                              child: const SizedBox.expand(),
+                            ),
                           ),
                         ),
                       ),
@@ -558,8 +571,20 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          tx(fmtTime(posSec), 11, w: w500, c: P.faint, tnum: true),
-                          tx(fmtTime(durSec), 11, w: w500, c: P.faint, tnum: true),
+                          tx(
+                            fmtTime(posSec),
+                            11,
+                            w: w500,
+                            c: P.faint,
+                            tnum: true,
+                          ),
+                          tx(
+                            fmtTime(durSec),
+                            11,
+                            w: w500,
+                            c: P.faint,
+                            tnum: true,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 10),
@@ -626,14 +651,16 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     padding: const EdgeInsets.only(bottom: 6),
                     child: _DeviceRowCard(
                       name: d.deviceName,
-                      subtitle: (controllingRemote && c.connectedPeerId == d.deviceId)
+                      subtitle:
+                          (controllingRemote && c.connectedPeerId == d.deviceId)
                           ? s.connectCurrentOutputDevice
                           : (c.connectedPeerId == d.deviceId
                                 ? s.connectConnectedTapSwitch
                                 : (onlineIds.contains(d.deviceId)
                                       ? s.connectOnlineTapSwitch
                                       : s.connectOffline)),
-                      active: controllingRemote && c.connectedPeerId == d.deviceId,
+                      active:
+                          controllingRemote && c.connectedPeerId == d.deviceId,
                       online: onlineIds.contains(d.deviceId),
                       onTap: () => c.switchOutputToPeer(d),
                       trailing: Row(
@@ -658,7 +685,14 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  Expanded(child: tx(s.connectNearbyCardTitle, 12, w: w600, c: P.muted)),
+                  Expanded(
+                    child: tx(
+                      s.connectNearbyCardTitle,
+                      12,
+                      w: w600,
+                      c: P.muted,
+                    ),
+                  ),
                   if (c.isServerRunning)
                     _SmallBtn(
                       label: s.actionRefresh,
@@ -711,12 +745,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     ),
                   ),
               const SizedBox(height: 14),
-              tx(
-                s.connectMoreSettingsHint,
-                11,
-                w: w500,
-                c: P.faint,
-              ),
+              tx(s.connectMoreSettingsHint, 11, w: w500, c: P.faint),
             ],
           ),
         );
@@ -770,21 +799,13 @@ class _DeviceRowCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                tx(
-                  name,
-                  13,
-                  w: w700,
-                  c: active ? accent : P.ink,
-                ),
+                tx(name, 13, w: w700, c: active ? accent : P.ink),
                 const SizedBox(height: 2),
                 tx(subtitle, 11, w: w500, c: P.muted, lines: 1),
               ],
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 8),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
       ),
     );
@@ -938,7 +959,10 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
               const SizedBox(height: 8),
               tx(s.connectManualHint, 12, w: w500, c: P.muted, lines: 2),
               const SizedBox(height: 8),
-              _TextInputField(controller: _uriCtrl, hint: 'ypmconnect://v1?...'),
+              _TextInputField(
+                controller: _uriCtrl,
+                hint: 'ypmconnect://v1?...',
+              ),
               const SizedBox(height: 8),
               _SmallBtn(
                 label: s.actionPair,
@@ -966,10 +990,7 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                 ],
               ),
               const SizedBox(height: 6),
-              _TextInputField(
-                controller: _fpCtrl,
-                hint: s.connectFingerprint,
-              ),
+              _TextInputField(controller: _fpCtrl, hint: s.connectFingerprint),
               const SizedBox(height: 8),
               _SmallBtn(
                 label: s.connectManualConnectBtn,
@@ -1031,7 +1052,10 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
               const SizedBox(height: 8),
               Container(
                 width: double.infinity,
-                constraints: const BoxConstraints(minHeight: 72, maxHeight: 140),
+                constraints: const BoxConstraints(
+                  minHeight: 72,
+                  maxHeight: 140,
+                ),
                 padding: const EdgeInsets.all(8),
                 decoration: squircle(
                   10,

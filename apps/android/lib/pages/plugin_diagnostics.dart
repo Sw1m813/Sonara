@@ -161,6 +161,8 @@ class _DiagnosticsViewState extends State<_DiagnosticsView> {
                         builder: (_, key) => EditableText(
                           key: key,
                           rendererIgnoresPointer: true,
+                          selectionControls: textHandles,
+                          contextMenuBuilder: editingToolbar,
                           controller: _text,
                           focusNode: _focus,
                           readOnly: true,

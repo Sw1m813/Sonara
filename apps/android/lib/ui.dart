@@ -1,6 +1,7 @@
 // Common widgets. Organised by category under lib/ui/ and re-exported here, so pages keep importing 'ui.dart'.
 
 export 'ui/buttons.dart';
+export 'ui/liquid_glass.dart';
 export 'ui/dialog.dart';
 export 'ui/frame_clock.dart';
 export 'ui/icons.dart';

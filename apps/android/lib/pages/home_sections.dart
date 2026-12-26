@@ -257,7 +257,8 @@ class _CoversHero extends StatelessWidget {
               ),
             ),
       cursor: open == null ? MouseCursor.defer : SystemMouseCursors.click,
-      builder: (_, h, _) => AnimatedContainer(
+      builder: (_, h, _) => GlassCard(
+        interactive: open != null,
         duration: fast,
         decoration: squircle(20, color: h && open != null ? _cardHover : _card),
         clipBehavior: Clip.antiAlias,
@@ -401,7 +402,7 @@ class _StationHeroState extends State<_StationHero> {
       onMenu: t == null
           ? null
           : (p) => showMenu(context, p, trackMenu(context, t)),
-      builder: (_, _, _) => Container(
+      builder: (_, _, _) => GlassCard(
         decoration: squircle(20, color: _card),
         clipBehavior: Clip.antiAlias,
         child: Stack(
@@ -535,7 +536,8 @@ class _ModeRow extends StatelessWidget {
                     app.playPlaylist(src, mode.playlist, shuffled: true),
               ),
             ),
-      builder: (_, h, _) => AnimatedContainer(
+      builder: (_, h, _) => GlassCard(
+        interactive: true,
         duration: fast,
         padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
         decoration: squircle(16, color: h ? _cardHover : _card),
@@ -845,7 +847,8 @@ class _ShelfCard extends StatelessWidget {
   Widget build(BuildContext context) => Tap(
     onTap: onTap,
     onMenu: onMenu,
-    builder: (_, h, _) => SizedBox(
+    builder: (_, h, _) => GlassArtworkCard(
+      enabled: !round,
       width: w,
       child: Column(
         crossAxisAlignment: round
@@ -857,9 +860,16 @@ class _ShelfCard extends StatelessWidget {
             scale: h ? 1.03 : 1,
             child: Stack(
               children: [
-                image.isEmpty
-                    ? Art('', size: w, round: round)
-                    : Cover(image, w: w, h: w, r: round ? w / 2 : 14),
+                LayoutBuilder(
+                  builder: (_, box) => image.isEmpty
+                      ? Art('', size: box.maxWidth, round: round)
+                      : Cover(
+                          image,
+                          w: box.maxWidth,
+                          h: box.maxWidth,
+                          r: round ? w / 2 : 14,
+                        ),
+                ),
                 if (plays > 0)
                   Positioned(top: 8, right: 8, child: PlaysPill(plays)),
               ],
@@ -1076,7 +1086,8 @@ class _GroupCard extends StatelessWidget {
     builder: (_, h, p) => PressScale(
       pressed: p,
       down: 0.97,
-      child: AnimatedContainer(
+      child: GlassCard(
+        enabled: !on,
         duration: fast,
         height: CategoryCards.h,
         padding: const EdgeInsets.only(left: 16, right: 18),
@@ -1120,7 +1131,7 @@ class CategoryPanel extends StatelessWidget {
   final ValueChanged<m.Choice> onTap;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => GlassCard(
     width: double.infinity,
     padding: const EdgeInsets.fromLTRB(24, 24, 24, 4),
     decoration: squircle(20, color: P.dark ? wa(0.05) : ba(0.04)),
@@ -1185,7 +1196,9 @@ class CategoryChip extends StatelessWidget {
     builder: (_, h, p) => PressScale(
       pressed: p,
       down: 0.95,
-      child: AnimatedContainer(
+      child: GlassButton(
+        enabled: !selected,
+        dark: P.dark,
         duration: fast,
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1224,9 +1237,52 @@ class CardGrid extends StatelessWidget {
 
   static const gap = 24.0;
 
+  Widget sliver() => SliverLayoutBuilder(
+    builder: (context, c) {
+      final width = c.crossAxisExtent;
+      final n = ((width + gap) / (180 + gap)).floor().clamp(
+        mobileLayout ? 2 : 3,
+        10,
+      );
+      final w = ((width - gap * (n - 1)) / n).floorToDouble();
+      final count =
+          section.playlists.length +
+          section.albums.length +
+          section.artists.length;
+      final rows = (count / n).ceil();
+      return SliverMainAxisGroup(
+        slivers: [
+          if (section.title.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _Head(section.title, sub: section.subtitle),
+              ),
+            ),
+          SliverList.builder(
+            itemCount: rows,
+            itemBuilder: (context, row) => Padding(
+              padding: EdgeInsets.only(
+                top: row == 0 ? 6 : 32,
+                bottom: row == rows - 1 ? 6 : 0,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: gap,
+                children: [
+                  for (int i = row * n; i < math.min(count, (row + 1) * n); i++)
+                    _card(context, i, w),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) {
-    final app = context.appRead;
     final s = section;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1243,60 +1299,13 @@ class CardGrid extends StatelessWidget {
             );
             final w = ((c.maxWidth - gap * (n - 1)) / n).floorToDouble();
             final cards = <Widget>[
-              for (final p in s.playlists)
-                _ShelfCard(
-                  w: w,
-                  image: p.imageUrl,
-                  title: p.name,
-                  sub: p.subtitle.isNotEmpty
-                      ? p.subtitle
-                      : (p.owner.isNotEmpty
-                            ? p.owner
-                            : (p.trackCount > 0
-                                  ? context.l10n.countTracks(p.trackCount)
-                                  : '')),
-                  plays: p.plays,
-                  onTap: () =>
-                      app.go(AppState.remoteRoute('playlist', src, p.id)),
-                  onMenu: (pos) => showMenu(
-                    context,
-                    pos,
-                    remotePlaylistMenu(context, src, p),
-                  ),
-                ),
-              for (final a in s.albums)
-                _ShelfCard(
-                  w: w,
-                  image: a.imageUrl,
-                  title: a.name,
-                  sub: a.artists.map((x) => x.name).join('、'),
-                  onTap: () => app.go(AppState.remoteRoute('album', src, a.id)),
-                  onMenu: (pos) =>
-                      showMenu(context, pos, remoteAlbumMenu(context, src, a)),
-                ),
-              for (final a in s.artists)
-                _ShelfCard(
-                  w: w,
-                  round: true,
-                  image: a.imageUrl,
-                  title: a.name,
-                  sub: '',
-                  onTap: () =>
-                      app.go(AppState.remoteRoute('artist', src, a.id)),
-                  onMenu: (pos) => showMenu(
-                    context,
-                    pos,
-                    remoteArtistMenu(
-                      context,
-                      src,
-                      id: a.id,
-                      name: a.name,
-                      cover: a.imageUrl,
-                    ),
-                  ),
-                ),
+              for (
+                int i = 0;
+                i < s.playlists.length + s.albums.length + s.artists.length;
+                i++
+              )
+                _card(context, i, w),
             ];
-            // Covers grow 3% on hover; leave room above and below
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Wrap(spacing: gap, runSpacing: 32, children: cards),
@@ -1304,6 +1313,63 @@ class CardGrid extends StatelessWidget {
           },
         ),
       ],
+    );
+  }
+
+  Widget _card(BuildContext context, int index, double w) {
+    final app = context.appRead;
+    final s = section;
+    if (index < s.playlists.length) {
+      final p = s.playlists[index];
+      return _ShelfCard(
+        w: w,
+        image: p.imageUrl,
+        title: p.name,
+        sub: p.subtitle.isNotEmpty
+            ? p.subtitle
+            : (p.owner.isNotEmpty
+                  ? p.owner
+                  : (p.trackCount > 0
+                        ? context.l10n.countTracks(p.trackCount)
+                        : '')),
+        plays: p.plays,
+        onTap: () => app.go(AppState.remoteRoute('playlist', src, p.id)),
+        onMenu: (pos) =>
+            showMenu(context, pos, remotePlaylistMenu(context, src, p)),
+      );
+    }
+    index -= s.playlists.length;
+    if (index < s.albums.length) {
+      final a = s.albums[index];
+      return _ShelfCard(
+        w: w,
+        image: a.imageUrl,
+        title: a.name,
+        sub: a.artists.map((x) => x.name).join('、'),
+        onTap: () => app.go(AppState.remoteRoute('album', src, a.id)),
+        onMenu: (pos) =>
+            showMenu(context, pos, remoteAlbumMenu(context, src, a)),
+      );
+    }
+    final a = s.artists[index - s.albums.length];
+    return _ShelfCard(
+      w: w,
+      round: true,
+      image: a.imageUrl,
+      title: a.name,
+      sub: '',
+      onTap: () => app.go(AppState.remoteRoute('artist', src, a.id)),
+      onMenu: (pos) => showMenu(
+        context,
+        pos,
+        remoteArtistMenu(
+          context,
+          src,
+          id: a.id,
+          name: a.name,
+          cover: a.imageUrl,
+        ),
+      ),
     );
   }
 }
@@ -1589,7 +1655,8 @@ class _ChartCard extends StatelessWidget {
         meta: p.description.isNotEmpty ? p.description : p.subtitle,
       ),
     ),
-    builder: (_, h, _) => AnimatedContainer(
+    builder: (_, h, _) => GlassCard(
+      interactive: true,
       duration: fast,
       padding: const EdgeInsets.all(16),
       decoration: squircle(20, color: h ? _cardHover : _card),

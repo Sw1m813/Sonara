@@ -1,5 +1,9 @@
 {
   "@@locale": "ko",
+  "liquidGlass": "리퀴드 글라스",
+  "liquidGlassOff": "끄기",
+  "liquidGlassStandard": "표준",
+  "liquidGlassUltra": "최고",
   "appName": "Sonara",
   "navHome": "홈",
   "navDiscover": "탐색",

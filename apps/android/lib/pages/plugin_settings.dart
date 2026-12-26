@@ -402,9 +402,8 @@ class _PluginSettingsState extends State<_PluginSettings> {
                       trailing: Toggle(
                         value: _policy.allowPlayerControl,
                         onChanged: (v) => setState(
-                          () => _policy = _policy.copyWith(
-                            allowPlayerControl: v,
-                          ),
+                          () =>
+                              _policy = _policy.copyWith(allowPlayerControl: v),
                         ),
                       ),
                     ),
@@ -428,7 +427,8 @@ class _PluginSettingsState extends State<_PluginSettings> {
                     PermRow(
                       icon: 'sparkles',
                       title: s.pluginPermUiSlots,
-                      detail: '${s.pluginPermUiSlotsDetail} (${_mf.ui.join(", ")})',
+                      detail:
+                          '${s.pluginPermUiSlotsDetail} (${_mf.ui.join(", ")})',
                       trailing: Toggle(
                         value: _policy.allowUi,
                         onChanged: (v) => setState(
@@ -460,9 +460,8 @@ class _PluginSettingsState extends State<_PluginSettings> {
                       trailing: Toggle(
                         value: _policy.allowThemeOverride,
                         onChanged: (v) => setState(
-                          () => _policy = _policy.copyWith(
-                            allowThemeOverride: v,
-                          ),
+                          () =>
+                              _policy = _policy.copyWith(allowThemeOverride: v),
                         ),
                       ),
                     ),
@@ -762,6 +761,8 @@ class _PluginSettingsState extends State<_PluginSettings> {
                   builder: (_, key) => EditableText(
                     key: key,
                     rendererIgnoresPointer: true,
+                    selectionControls: textHandles,
+                    contextMenuBuilder: editingToolbar,
                     controller: _text[s.key]!,
                     focusNode: _focus[s.key]!,
                     obscureText: secret && !shown,

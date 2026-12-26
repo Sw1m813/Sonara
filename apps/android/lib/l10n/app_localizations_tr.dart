@@ -10,6 +10,18 @@ class AppLocalizationsTr extends AppLocalizations {
   AppLocalizationsTr([String locale = 'tr']) : super(locale);
 
   @override
+  String get liquidGlass => 'Sıvı cam';
+
+  @override
+  String get liquidGlassOff => 'Kapalı';
+
+  @override
+  String get liquidGlassStandard => 'Standart';
+
+  @override
+  String get liquidGlassUltra => 'Ultra';
+
+  @override
   String get appName => 'Sonara';
 
   @override

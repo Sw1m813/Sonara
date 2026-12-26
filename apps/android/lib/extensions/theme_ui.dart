@@ -172,9 +172,9 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                       const ExtDivider(),
                       ExtRangeStepper(
                         label: s.backgroundBlurLabel,
-                        value: prefs.backgroundBlur,
+                        value: activeTheme.backgroundBlur,
                         spec: ExtConfig.backgroundBlur,
-                        valueText: '${prefs.backgroundBlur.round()} px',
+                        valueText: '${activeTheme.backgroundBlur.round()} px',
                         onChanged: (v) => controller.updatePrefs(
                           prefs.copyWith(backgroundBlur: v),
                         ),
@@ -182,9 +182,9 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                       const ExtDivider(),
                       ExtRangeStepper(
                         label: s.backgroundDimLabel,
-                        value: prefs.backgroundDim,
+                        value: activeTheme.backgroundDim,
                         spec: ExtConfig.backgroundDim,
-                        valueText: '${(prefs.backgroundDim * 100).round()}%',
+                        valueText: '${(activeTheme.backgroundDim * 100).round()}%',
                         onChanged: (v) => controller.updatePrefs(
                           prefs.copyWith(backgroundDim: v),
                         ),
@@ -591,6 +591,45 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                           onChanged: (v) => controller.updatePrefs(
                             prefs.copyWith(dynamicPaletteOverride: v),
                           ),
+                        ),
+                      ),
+                      const ExtDivider(),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            tx(context.l10n.liquidGlass, 15, w: w600, c: P.ink),
+                            if (prefs.reducedBlurMode)
+                              tx(s.reducedBlurLabel, 12, c: P.muted),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final mode in GlassMode.values)
+                                  ExtActionChip(
+                                    label: switch (mode) {
+                                      GlassMode.off =>
+                                        context.l10n.liquidGlassOff,
+                                      GlassMode.standard =>
+                                        context.l10n.liquidGlassStandard,
+                                      GlassMode.ultra =>
+                                        context.l10n.liquidGlassUltra,
+                                    },
+                                    active: mode == prefs.effectiveGlassMode,
+                                    onTap: () => controller.updatePrefs(
+                                      prefs.copyWith(
+                                        glassMode: mode,
+                                        reducedBlurMode:
+                                            mode == GlassMode.off &&
+                                            prefs.reducedBlurMode,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
                       const ExtDivider(),

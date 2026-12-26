@@ -209,14 +209,8 @@ class Art extends StatelessWidget {
 
 /// Page scaffold: scrollable, horizontal margins, room at the bottom for the player bar.
 class _Scroll extends StatelessWidget {
-  const _Scroll({
-    required this.children,
-    this.restorationKey = '',
-    this.restoreToken,
-  });
+  const _Scroll({required this.children});
   final List<Widget> children;
-  final String restorationKey;
-  final Object? restoreToken;
 
   @override
   Widget build(BuildContext context) {
@@ -226,15 +220,7 @@ class _Scroll extends StatelessWidget {
     );
     const padding = EdgeInsets.fromLTRB(40, 20, 40, 140);
     return ScrollEdgeFade(
-      child: restorationKey.isEmpty
-          ? SingleChildScrollView(padding: padding, child: body)
-          : RestoredSingleChildScrollView(
-              store: context.appRead.scrollMemory,
-              restorationKey: restorationKey,
-              restoreToken: restoreToken,
-              padding: padding,
-              child: body,
-            ),
+      child: SingleChildScrollView(padding: padding, child: body),
     );
   }
 }
@@ -672,18 +658,73 @@ class _BrowseBody extends StatelessWidget {
   final List<Widget> head;
 
   @override
-  Widget build(BuildContext context) => _Scroll(
+  Widget build(BuildContext context) => _BrowseList(
     restorationKey: restorationKey,
-    children: [
-      ...head,
-      ...browseSections(
-        context,
-        source,
-        layoutKey,
-        browse,
-        restorationPrefix: ['home', source],
+    header: head,
+    sections: (context, width) => browseSections(
+      context,
+      source,
+      layoutKey,
+      browse,
+      width: width,
+      restorationPrefix: ['home', source],
+    ),
+  );
+}
+
+class _BrowseList extends StatefulWidget {
+  const _BrowseList({
+    required this.restorationKey,
+    required this.header,
+    required this.sections,
+    this.restoreToken,
+  });
+  final String restorationKey;
+  final Object? restoreToken;
+  final List<Widget> header;
+  final List<Widget> Function(BuildContext context, double width) sections;
+
+  @override
+  State<_BrowseList> createState() => _BrowseListState();
+}
+
+class _BrowseListState extends State<_BrowseList> {
+  late final _controller = RestoredScrollController(
+    store: context.appRead.scrollMemory,
+    restorationKey: widget.restorationKey,
+    token: widget.restoreToken,
+  );
+
+  @override
+  void didUpdateWidget(_BrowseList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _controller.retune(
+      widget.restorationKey,
+      restoreToken: widget.restoreToken,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollEdgeFade(
+    child: LayoutBuilder(
+      builder: (context, box) => ListView(
+        controller: _controller,
+        padding: const EdgeInsets.fromLTRB(40, 20, 40, 140),
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: widget.header,
+          ),
+          ...widget.sections(context, box.maxWidth - 80),
+        ],
       ),
-    ],
+    ),
   );
 }
 
@@ -693,6 +734,7 @@ List<Widget> browseSections(
   String source,
   String layoutKey,
   m.Browse browse, {
+  required double width,
   String? family,
   List<String> restorationPrefix = const [],
 }) {
@@ -729,12 +771,18 @@ List<Widget> browseSections(
                   ]),
           )
           case final w?)
-        Padding(
-          padding: EdgeInsets.only(top: x == secs.first ? 32 : 48),
-          child: w,
-        )
+        if (w is CardGrid)
+          ...w.rows(width, i == 0 ? 32 : 48)
+        else
+          Padding(
+            padding: EdgeInsets.only(top: x == secs.first ? 32 : 48),
+            child: w,
+          )
       else
-        ..._section(context, source, x),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: _section(context, source, x),
+        ),
   ];
 }
 
@@ -957,29 +1005,7 @@ class _DiscoverState extends State<_Discover> {
     }
     final cur = _cur, err = _error;
     final loading = cur == null && err == null;
-    final Widget body;
-    if (err != null) {
-      body = Notice(
-        errorText(err),
-        action: context.l10n.actionRetry,
-        onAction: () => setState(_load),
-      );
-    } else if (cur == null) {
-      body = SkeletonSections(_layoutOf(_layoutKey, _familyKey));
-    } else {
-      body = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: browseSections(
-          context,
-          widget.source,
-          _layoutKey,
-          cur,
-          family: _familyKey,
-          restorationPrefix: ['discover', widget.source, _page],
-        ),
-      );
-    }
-    return _Scroll(
+    return _BrowseList(
       restorationKey: scrollRestoreKey([
         'discover',
         widget.source,
@@ -989,19 +1015,27 @@ class _DiscoverState extends State<_Discover> {
       restoreToken: cur != null
           ? identityHashCode(cur)
           : (err != null ? 'error' : 'loading'),
-      children: [
-        ...widget.head,
-        _bars(loading),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
-          switchInCurve: Curves.easeOut,
-          layoutBuilder: (cur, prev) =>
-              Stack(alignment: Alignment.topLeft, children: [...prev, ?cur]),
-          child: KeyedSubtree(
-            key: ValueKey(cur != null ? _cacheKey : (err != null ? 2 : 0)),
-            child: body,
-          ),
-        ),
+      header: [...widget.head, _bars(loading)],
+      sections: (context, width) => [
+        if (err != null)
+          Notice(
+            errorText(err),
+            action: context.l10n.actionRetry,
+            onAction: () => setState(_load),
+          )
+        else if (cur == null)
+          SkeletonSections(_layoutOf(_layoutKey, _familyKey))
+        else
+          for (final (i, section) in browseSections(
+            context,
+            widget.source,
+            _layoutKey,
+            cur,
+            width: width,
+            family: _familyKey,
+            restorationPrefix: ['discover', widget.source, _page],
+          ).indexed)
+            KeyedSubtree(key: ValueKey((_cacheKey, i)), child: section),
       ],
     );
   }

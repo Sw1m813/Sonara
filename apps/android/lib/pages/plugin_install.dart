@@ -6,6 +6,7 @@
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
@@ -294,6 +295,35 @@ class _InstallFlowState extends State<_InstallFlow> {
                     onSubmitted: (_) => _fetch(),
                   ),
                 ),
+                if (!has && mobileLayout)
+                  Tap(
+                    onTap: () async {
+                      final ClipboardData? data = await Clipboard.getData(
+                        Clipboard.kTextPlain,
+                      );
+                      final link = data?.text?.trim() ?? '';
+                      if (!mounted || link.isEmpty || _url.text.isNotEmpty) {
+                        return;
+                      }
+                      _url.value = TextEditingValue(
+                        text: link,
+                        selection: TextSelection.collapsed(offset: link.length),
+                      );
+                      _focus.requestFocus();
+                    },
+                    builder: (_, _, _) => Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 10,
+                      ),
+                      child: tx(
+                        WidgetsLocalizations.of(context).pasteButtonLabel,
+                        14,
+                        w: w600,
+                        c: accent,
+                      ),
+                    ),
+                  ),
                 if (has) ...[
                   const SizedBox(width: 8),
                   Tap(
@@ -521,7 +551,9 @@ class _InstallFlowState extends State<_InstallFlow> {
                       decoration: squircle(
                         12,
                         color: errorColor.withValues(alpha: 0.12),
-                        side: BorderSide(color: errorColor.withValues(alpha: 0.45)),
+                        side: BorderSide(
+                          color: errorColor.withValues(alpha: 0.45),
+                        ),
                       ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -548,7 +580,9 @@ class _InstallFlowState extends State<_InstallFlow> {
                       decoration: squircle(
                         12,
                         color: errorColor.withValues(alpha: 0.12),
-                        side: BorderSide(color: errorColor.withValues(alpha: 0.45)),
+                        side: BorderSide(
+                          color: errorColor.withValues(alpha: 0.45),
+                        ),
                       ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -629,7 +663,8 @@ class _InstallFlowState extends State<_InstallFlow> {
                     PermRow(
                       icon: 'sparkles',
                       title: s.pluginPermUiSlots,
-                      detail: '${s.pluginPermUiSlotsDetail} (${mf.ui.join(", ")})',
+                      detail:
+                          '${s.pluginPermUiSlotsDetail} (${mf.ui.join(", ")})',
                     ),
                   ],
                   if (mf.theme.contains('read')) ...[

@@ -1006,13 +1006,15 @@ class _CategoryCardsState extends State<CategoryCards> {
               child: SingleChildScrollView(
                 controller: _c,
                 scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final (i, c) in _cards().indexed) ...[
-                      if (i > 0) const SizedBox(width: g),
-                      c,
+                child: LiquidGlassSiblings(
+                  child: Row(
+                    children: [
+                      for (final (i, c) in _cards().indexed) ...[
+                        if (i > 0) const SizedBox(width: g),
+                        c,
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1219,85 +1221,105 @@ class CardGrid extends StatelessWidget {
 
   static const gap = 24.0;
 
-  @override
-  Widget build(BuildContext context) {
-    final app = context.appRead;
-    final s = section;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (s.title.isNotEmpty) ...[
-          _Head(s.title, sub: s.subtitle),
-          const SizedBox(height: 10),
-        ],
-        LayoutBuilder(
-          builder: (context, c) {
-            final n = ((c.maxWidth + gap) / (180 + gap)).floor().clamp(3, 10);
-            final w = ((c.maxWidth - gap * (n - 1)) / n).floorToDouble();
-            final cards = <Widget>[
-              for (final p in s.playlists)
-                _ShelfCard(
-                  w: w,
-                  image: p.imageUrl,
-                  title: p.name,
-                  sub: p.subtitle.isNotEmpty
-                      ? p.subtitle
-                      : (p.owner.isNotEmpty
-                            ? p.owner
-                            : (p.trackCount > 0
-                                  ? context.l10n.countTracks(p.trackCount)
-                                  : '')),
-                  plays: p.plays,
-                  onTap: () =>
-                      app.go(AppState.remoteRoute('playlist', src, p.id)),
-                  onMenu: (pos) => showMenu(
-                    context,
-                    pos,
-                    remotePlaylistMenu(context, src, p),
-                  ),
-                ),
-              for (final a in s.albums)
-                _ShelfCard(
-                  w: w,
-                  image: a.imageUrl,
-                  title: a.name,
-                  sub: a.artists.map((x) => x.name).join('、'),
-                  onTap: () => app.go(AppState.remoteRoute('album', src, a.id)),
-                  onMenu: (pos) =>
-                      showMenu(context, pos, remoteAlbumMenu(context, src, a)),
-                ),
-              for (final a in s.artists)
-                _ShelfCard(
-                  w: w,
-                  round: true,
-                  image: a.imageUrl,
-                  title: a.name,
-                  sub: '',
-                  onTap: () =>
-                      app.go(AppState.remoteRoute('artist', src, a.id)),
-                  onMenu: (pos) => showMenu(
-                    context,
-                    pos,
-                    remoteArtistMenu(
-                      context,
-                      src,
-                      id: a.id,
-                      name: a.name,
-                      cover: a.imageUrl,
-                    ),
-                  ),
-                ),
-            ];
-            // Covers grow 3% on hover; leave room above and below
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Wrap(spacing: gap, runSpacing: 32, children: cards),
-            );
-          },
+  // Each row is a separate lazy list item. Construct only the cards in the
+  // requested row, keeping the original variable title and subtitle heights.
+  Iterable<Widget> rows(double width, double top) sync* {
+    final n = ((width + gap) / (180 + gap)).floor().clamp(3, 10);
+    final w = ((width - gap * (n - 1)) / n).floorToDouble();
+    final count =
+        section.playlists.length +
+        section.albums.length +
+        section.artists.length;
+    if (section.title.isNotEmpty) {
+      yield Padding(
+        padding: EdgeInsets.only(top: top, bottom: 10),
+        child: _Head(section.title, sub: section.subtitle),
+      );
+    }
+    for (var start = 0; start < count; start += n) {
+      final first = start;
+      final end = math.min(count, first + n);
+      yield Builder(
+        builder: (context) => Padding(
+          padding: EdgeInsets.only(
+            top: first == 0 ? 6 + (section.title.isEmpty ? top : 0) : 32,
+            bottom: end == count ? 6 : 0,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: gap,
+            children: [
+              for (var i = first; i < end; i++) _cardAt(context, i, w),
+            ],
+          ),
         ),
-      ],
+      );
+    }
+  }
+
+  Widget _cardAt(BuildContext context, int index, double w) {
+    final app = context.appRead;
+    if (index < section.playlists.length) {
+      final p = section.playlists[index];
+      return _ShelfCard(
+        w: w,
+        image: p.imageUrl,
+        title: p.name,
+        sub: p.subtitle.isNotEmpty
+            ? p.subtitle
+            : p.owner.isNotEmpty
+            ? p.owner
+            : p.trackCount > 0
+            ? context.l10n.countTracks(p.trackCount)
+            : '',
+        plays: p.plays,
+        onTap: () => app.go(AppState.remoteRoute('playlist', src, p.id)),
+        onMenu: (pos) =>
+            showMenu(context, pos, remotePlaylistMenu(context, src, p)),
+      );
+    }
+    index -= section.playlists.length;
+    if (index < section.albums.length) {
+      final a = section.albums[index];
+      return _ShelfCard(
+        w: w,
+        image: a.imageUrl,
+        title: a.name,
+        sub: a.artists.map((x) => x.name).join('、'),
+        onTap: () => app.go(AppState.remoteRoute('album', src, a.id)),
+        onMenu: (pos) =>
+            showMenu(context, pos, remoteAlbumMenu(context, src, a)),
+      );
+    }
+    final a = section.artists[index - section.albums.length];
+    return _ShelfCard(
+      w: w,
+      round: true,
+      image: a.imageUrl,
+      title: a.name,
+      sub: '',
+      onTap: () => app.go(AppState.remoteRoute('artist', src, a.id)),
+      onMenu: (pos) => showMenu(
+        context,
+        pos,
+        remoteArtistMenu(
+          context,
+          src,
+          id: a.id,
+          name: a.name,
+          cover: a.imageUrl,
+        ),
+      ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, box) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: rows(box.maxWidth, 0).toList(),
+    ),
+  );
 }
 
 // ───── Songs: paged grid ─────

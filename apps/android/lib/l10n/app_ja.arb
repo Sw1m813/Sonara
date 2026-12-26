@@ -1,5 +1,9 @@
 {
   "@@locale": "ja",
+  "liquidGlass": "リキッドグラス",
+  "liquidGlassOff": "オフ",
+  "liquidGlassStandard": "標準",
+  "liquidGlassUltra": "最高",
   "appName": "Sonara",
   "navHome": "ホーム",
   "navDiscover": "見つける",

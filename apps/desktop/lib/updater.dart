@@ -21,7 +21,7 @@ import 'state.dart';
 import 'system.dart';
 
 const _repo = 'Sw1m813/Sonara';
-const forkReleaseTag = 'v1.7.2';
+const forkReleaseTag = 'v1.7.3';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
 
 /// Compares two semantic release tags (supports `v` prefix and `-rc.N` / `-beta.N` prereleases).

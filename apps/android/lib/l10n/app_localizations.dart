@@ -124,6 +124,30 @@ abstract class AppLocalizations {
     Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
   ];
 
+  /// Floating surface glass quality setting: liquidGlass
+  ///
+  /// In zh, this message translates to:
+  /// **'液态玻璃'**
+  String get liquidGlass;
+
+  /// Floating surface glass quality setting: liquidGlassOff
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get liquidGlassOff;
+
+  /// Floating surface glass quality setting: liquidGlassStandard
+  ///
+  /// In zh, this message translates to:
+  /// **'标准'**
+  String get liquidGlassStandard;
+
+  /// Floating surface glass quality setting: liquidGlassUltra
+  ///
+  /// In zh, this message translates to:
+  /// **'超高'**
+  String get liquidGlassUltra;
+
   /// Localized application name used by the window title and system menus
   ///
   /// In zh, this message translates to:

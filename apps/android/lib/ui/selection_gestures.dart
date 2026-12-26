@@ -1,4 +1,13 @@
 import 'package:flutter/widgets.dart';
+// Use the SDK toolbar with the matching SDK localization delegate.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart'
+    show AdaptiveTextSelectionToolbar, materialTextSelectionHandleControls;
+
+final textHandles = materialTextSelectionHandleControls;
+
+Widget editingToolbar(BuildContext context, EditableTextState state) =>
+    AdaptiveTextSelectionToolbar.editableText(editableTextState: state);
 
 /// Adds the platform-standard selection gestures (mouse drag, double-click
 /// word selection) to a bare [EditableText], which has none of them on its own.

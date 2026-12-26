@@ -1,5 +1,9 @@
 {
   "@@locale": "th",
+  "liquidGlass": "กระจกเหลว",
+  "liquidGlassOff": "ปิด",
+  "liquidGlassStandard": "มาตรฐาน",
+  "liquidGlassUltra": "สูงสุด",
   "appName": "Sonara",
   "navHome": "หน้าหลัก",
   "navDiscover": "สำรวจ",

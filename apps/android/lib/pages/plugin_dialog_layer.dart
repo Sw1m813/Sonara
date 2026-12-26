@@ -118,7 +118,9 @@ class _PluginDialog extends StatelessWidget {
                     opacity: t,
                     child: Transform.scale(scale: 0.96 + 0.04 * t, child: c),
                   ),
-                  child: Container(
+                  child: GlassCard(
+                    popup: true,
+                    dark: true,
                     width: 400,
                     constraints: BoxConstraints(
                       maxHeight: MediaQuery.sizeOf(context).height - 64,

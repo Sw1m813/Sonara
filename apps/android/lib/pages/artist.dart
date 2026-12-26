@@ -382,7 +382,8 @@ class _ArtistPageState extends State<ArtistPage> {
               child: AnimatedSlide(
                 duration: const Duration(milliseconds: 180),
                 offset: Offset(0, _sticky ? 0 : -12 / 80),
-                child: Container(
+                child: GlassCard(
+                  enabled: _sticky,
                   decoration: BoxDecoration(
                     color: activeTheme.hasBackdrop
                         ? P.floating.withValues(
@@ -700,7 +701,7 @@ class _HotRow extends StatelessWidget {
     return LayoutBuilder(
       // Hover background extends 12 on each side, as in the design; the height must be fixed, or it's vertically unbounded in a scroll view
       builder: (context, box) => SizedBox(
-        height: 52,
+        height: activeTheme.compactTrackList ? 44 : 52,
         child: OverflowBox(
           alignment: Alignment.center,
           maxWidth: box.maxWidth + 24,
@@ -712,7 +713,7 @@ class _HotRow extends StatelessWidget {
             onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
             builder: (_, h, _) => AnimatedContainer(
               duration: fast,
-              height: 52,
+              height: activeTheme.compactTrackList ? 44 : 52,
               padding: const EdgeInsets.fromLTRB(28, 0, 16, 0),
               decoration: squircle(
                 14,

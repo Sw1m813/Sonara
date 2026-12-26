@@ -10,6 +10,7 @@ listed below, which remain under their own licenses.
 
 | Component | Location | License |
 | --- | --- | --- |
+| [prism_ui 0.1.3](https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f) (adapted Liquid Glass subset) | [packages/prism_ui](../../packages/prism_ui/README.md) | [GPL-3.0](../../packages/prism_ui/LICENSE), [NOTICE](../../packages/prism_ui/NOTICE) |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) v0.18.0 | `native/quickjs/` | MIT — see [native/quickjs/LICENSE](native/quickjs/LICENSE) |
 | [Archivo](https://github.com/Omnibus-Type/Archivo) font family | `assets/fonts/` | SIL Open Font License 1.1 — see [assets/fonts/OFL.txt](assets/fonts/OFL.txt) |
 | [apple-like-waves](https://github.com/kmgcc/apple-like-waves) (Dart/Swift port & golden vector fixture) | `lib/music/spectrum.dart`, `macos/Runner/Spectrum.swift`, `test/music/fixtures/alwave_short_pulse_6bands.json` | MIT — see [below](#apple-like-waves-mit-license) |

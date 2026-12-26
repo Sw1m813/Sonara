@@ -492,7 +492,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
       ),
     );
 
-    return Container(
+    return GlassCard(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: squircle(
@@ -1127,7 +1127,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
                                   int.tryParse(t.$2) ?? 0,
                                 ),
                               ),
-                              builder: (_, h, _) => AnimatedContainer(
+                              builder: (_, h, _) => GlassCard(
                                 duration: fast,
                                 height: 30,
                                 padding: const EdgeInsets.symmetric(
@@ -1424,7 +1424,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
       children: [
         GestureDetector(
           onTap: _focus.requestFocus,
-          child: AnimatedContainer(
+          child: GlassCard(
             duration: fast,
             height: 42,
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1621,7 +1621,9 @@ class _Panel extends StatelessWidget {
     final base = d.tags.isEmpty ? 5 : 3;
     final descLines = titleLines > 2 ? math.max(1, base - 2) : base;
     // Card height floats slightly with the content: the button is 24 from the bottom, same as from the left
-    return Container(
+    return GlassCard(
+      dark: true,
+      glassButtons: true,
       width: cardW,
       constraints: const BoxConstraints(minHeight: 600),
       padding: const EdgeInsets.all(pad),

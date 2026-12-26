@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-26
+
+- Windows：优化液态玻璃、切页和播放页动画，首页与发现页按需加载卡片。 / Windows: improved Liquid Glass and navigation animations, with on-demand card loading in Home and Discover.
+- 修复转场闪烁、背景跳变和滚动位置恢复异常。 / Fixed flicker, backdrop jumps and scroll restoration during navigation.
+
 ## [1.7.2] - 2026-12-25
 
 - 在「设置 → 外观 → 应用图标」中可选 12 款图标，默认使用 03。侧栏波形标志随主题自动反色。 / Choose from 12 icons in Settings → Appearance → App icon (default: 03). The sidebar waveform logo adapts to light and dark themes.

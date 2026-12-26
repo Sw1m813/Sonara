@@ -1,5 +1,9 @@
 {
   "@@locale": "de",
+  "liquidGlass": "Flüssigglas",
+  "liquidGlassOff": "Aus",
+  "liquidGlassStandard": "Standard",
+  "liquidGlassUltra": "Ultra",
   "appName": "Sonara",
   "navHome": "Startseite",
   "navDiscover": "Entdecken",

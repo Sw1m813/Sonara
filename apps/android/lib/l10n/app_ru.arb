@@ -1,5 +1,9 @@
 {
   "@@locale": "ru",
+  "liquidGlass": "Жидкое стекло",
+  "liquidGlassOff": "Выкл.",
+  "liquidGlassStandard": "Стандарт",
+  "liquidGlassUltra": "Ультра",
   "appName": "Sonara",
   "navHome": "Главная",
   "navDiscover": "Обзор",

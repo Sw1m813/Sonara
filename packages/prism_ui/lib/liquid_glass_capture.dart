@@ -75,6 +75,123 @@ class LiquidGlassHost extends StatelessWidget {
   }
 }
 
+/// Isolate sibling pages during a crossfade while sampling the live backdrop.
+class LiquidGlassPage extends SingleChildRenderObjectWidget {
+  const LiquidGlassPage({
+    super.key,
+    required this.moving,
+    required super.child,
+  });
+  final bool moving;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderGlassPage(moving);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderGlassPage renderObject,
+  ) {
+    renderObject.moving = moving;
+  }
+}
+
+class _GlassPageLayer extends ContainerLayer {}
+
+/// Sibling controls on a transparent row or grid all see the backdrop painted
+/// before the row. Do not wrap overlapping panes or a painted panel in this.
+class LiquidGlassSiblings extends SingleChildRenderObjectWidget {
+  const LiquidGlassSiblings({super.key, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSiblings();
+}
+
+class _SiblingsLayer extends ContainerLayer {}
+
+class _RenderSiblings extends RenderProxyBox {
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    context.pushLayer(layer ??= _SiblingsLayer(), super.paint, offset);
+  }
+}
+
+class _RenderGlassPage extends RenderProxyBox {
+  _RenderGlassPage(this._moving);
+  bool _moving;
+  set moving(bool value) {
+    if (_moving == value) return;
+    _moving = value;
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_moving) {
+      layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    context.pushLayer(layer ??= _GlassPageLayer(), super.paint, offset);
+  }
+}
+
+/// Temporarily draw the normal tinted rim fallback without detaching controls.
+class LiquidGlassFallback extends SingleChildRenderObjectWidget {
+  const LiquidGlassFallback({
+    super.key,
+    required this.enabled,
+    required super.child,
+  });
+  final bool enabled;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFallback(enabled);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderFallback renderObject,
+  ) {
+    renderObject.enabled = enabled;
+  }
+}
+
+class _FallbackLayer extends ContainerLayer {}
+
+class _RenderFallback extends RenderProxyBox {
+  _RenderFallback(this._enabled);
+  bool _enabled;
+  set enabled(bool value) {
+    if (value == _enabled) return;
+    _enabled = value;
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => _enabled;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_enabled) {
+      layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    final fallback = layer ??= _FallbackLayer();
+    context.pushLayer(fallback, super.paint, offset);
+  }
+}
+
 /// Fades [child] as [FadeTransition] does, but as Core Animation fades a layer:
 /// the panes within still bend what lies behind it, and fade with the rest.
 class LiquidGlassFade extends SingleChildRenderObjectWidget {
@@ -459,6 +576,10 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       for (final (index, entry) in placed.indexed) {
         final group = entry.pane.group;
         for (final before in placed.take(index)) {
+          if (entry.page != null &&
+              before.page != null &&
+              entry.page != before.page)
+            continue;
           if ((identical(entry.root, this) ||
                   before.ancestors.contains(entry.root)) &&
               (group == null || !identical(before.pane.group, group)) &&
@@ -489,6 +610,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
         entry.atlas = atlas;
         Offset? contrastUv;
         if (contrastImage != null &&
+            !entry.pane.preblurred &&
             entry.pane.program != null &&
             entry.style.contrast != 0) {
           contrastUv = Offset((contrastIndex + 0.5) / contrastImage.width, 0.5);
@@ -540,6 +662,8 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     chain.add(layer);
     for (Layer? child = layer.firstChild; child != null;) {
       switch (child) {
+        case _FallbackLayer():
+          break;
         case final _LiquidGlassLayer pane:
           final style = switch (quality) {
             LiquidGlassQuality.standard => pane.style._standard,
@@ -615,7 +739,14 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     // which the fragment shader still evaluates at full display resolution.
     final dense =
         !hazed && captured >= 1.5 && device.width * device.height >= 24000;
-    final frostTarget = dense ? 1.0 : _captureFrost;
+    // Standard controls already have a broad frost. Keep their small slots
+    // in the same blur band as larger panes with the same style.
+    final standard =
+        quality == LiquidGlassQuality.standard &&
+        !hazed &&
+        captured >= 3 &&
+        pane.preblurred;
+    final frostTarget = dense || standard ? 1.0 : _captureFrost;
     final physicalBlur = captured * stretch * devicePixelRatio;
     final divisor = math.max(
       math.min(_maxDivisor, math.max(1, (physicalBlur / frostTarget).floor())),
@@ -668,7 +799,64 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     return true;
   }
 
+  // Flat cards on a sliding page share the theme behind the row. Pack one
+  // backdrop per blur and scale, then map each pane into it independently.
+  // The player samples the page composite once for each blur and scale.
   ({ui.Image atlas, bool taken, int kept}) _snapshot(
+    int level,
+    List<_Behind> members,
+  ) {
+    if (level != 0 || !members.any((e) => e.page != null)) {
+      return _pack(level, members);
+    }
+    final groups = <(_SiblingsLayer, Object, double, double), List<_Behind>>{};
+    for (final e in members) {
+      final row = e.siblings;
+      final group = e.pane.group;
+      if (row == null || e.root != this || e.blurSigma == 0 || group == null) {
+        continue;
+      }
+      (groups[(row, group, e.texelsPerDp, e.blurSigma)] ??= []).add(e);
+    }
+    final aliases = <_Behind, _Behind>{};
+    for (final group in groups.values) {
+      if (group.length < 3) continue;
+      final first = group.first;
+      final scale = first.texelsPerDp;
+      var area = 0.0;
+      var region = first.slot;
+      for (final e in group) {
+        area += e.slot.width * e.slot.height;
+        region = region.expandToInclude(e.slot);
+      }
+      if (region.width * region.height > area * 1.6 ||
+          region.longestSide * scale > _maxCaptureSide) {
+        continue;
+      }
+      first.sharedTheme = true;
+      first.slot = region;
+      first.texels = Size(
+        (region.width * scale).roundToDouble(),
+        (region.height * scale).roundToDouble(),
+      );
+      for (final e in group.skip(1)) {
+        aliases[e] = first;
+      }
+    }
+    if (aliases.isEmpty) return _pack(level, members);
+    final result = _pack(
+      level,
+      members.where((e) => !aliases.containsKey(e)).toList(),
+    );
+    aliases.forEach((e, first) {
+      e.slot = first.slot;
+      e.place = first.place;
+      e.veil = first.veil;
+    });
+    return result;
+  }
+
+  ({ui.Image atlas, bool taken, int kept}) _pack(
     int level,
     List<_Behind> members,
   ) {
@@ -860,7 +1048,10 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     }
     final targets = <_Behind>[
       for (final entry in members)
-        if (entry.pane.program != null && entry.style.contrast != 0) entry,
+        if (!entry.pane.preblurred &&
+            entry.pane.program != null &&
+            entry.style.contrast != 0)
+          entry,
     ];
     final existing = _contrasts[level];
     if (targets.isEmpty) {
@@ -1092,9 +1283,16 @@ class _Behind {
   final ContainerLayer root;
   final Matrix4 rootToHost;
   final Set<ContainerLayer> ancestors;
+  late final _SiblingsLayer? siblings = ancestors
+      .whereType<_SiblingsLayer>()
+      .lastOrNull;
+  late final _GlassPageLayer? page = ancestors
+      .whereType<_GlassPageLayer>()
+      .firstOrNull;
 
   /// Captures the backdrop again for the pane's [LiquidGlassStyle.haze].
   final bool hazed;
+  bool sharedTheme = false;
 
   late final Rect device = MatrixUtils.transformRect(toHost, pane.rect);
 
@@ -1200,6 +1398,11 @@ class _Replay {
       switch (child) {
         case _ when identical(child, entry.pane):
           reached = true;
+        case _SiblingsLayer() when entry.sharedTheme && child == entry.siblings:
+          reached = true;
+        // Each page refracts the theme independently of its fading sibling.
+        case _GlassPageLayer() when entry.page != null && child != entry.page:
+          break;
         case final _LiquidGlassLayer pane
             when pane._capturedPass == _LiquidGlassHostLayer._pass:
           if (pane._captured case final picture? when _shows(pane.rect)) {

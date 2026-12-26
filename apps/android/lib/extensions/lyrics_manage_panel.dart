@@ -9,6 +9,7 @@ import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui/dialog.dart';
+import '../ui/liquid_glass.dart';
 import '../ui/misc.dart' show showToast;
 import '../ui/tap.dart';
 
@@ -37,22 +38,39 @@ class _LyricsManageBody extends StatelessWidget {
     required VoidCallback onTap,
   }) => Tap(
     onTap: onTap,
-    builder: (_, hover, _) => Container(
-      constraints: const BoxConstraints(minHeight: 44),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: squircle(
-        12,
-        color: active
-            ? accent
-            : hover
-            ? P.hover
-            : P.raised,
-      ),
-      child: Center(
-        widthFactor: 1,
-        child: tx(label, 13, w: w600, c: active ? white : P.ink, lines: 1),
-      ),
-    ),
+    builder: (context, hover, _) {
+      final glass = GlassSurface.enabled(context);
+      final tint = active
+          ? accent
+          : hover
+          ? P.hover
+          : P.raised;
+      final body = Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: glass ? null : squircle(12, color: tint),
+        child: Center(
+          widthFactor: 1,
+          child: tx(
+            label,
+            13,
+            w: w600,
+            c: active
+                ? (accent.computeLuminance() > .32 ? darkInk : white)
+                : P.ink,
+            lines: 1,
+          ),
+        ),
+      );
+      if (!glass) return body;
+      return GlassSwitchTrack(
+        tint: tint,
+        amount: active ? 1 : 0,
+        height: 44,
+        radius: 12,
+        child: body,
+      );
+    },
   );
 
   Widget _stepBtn({required String label, required VoidCallback onTap}) => Tap(

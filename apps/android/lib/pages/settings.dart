@@ -539,7 +539,7 @@ class _Section extends StatelessWidget {
         children: [
           tx(title, 20, w: w700, f: F.semi),
           const SizedBox(height: 10),
-          Container(
+          GlassCard(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 24),
             decoration: squircle(24, color: P.surface),
@@ -795,49 +795,66 @@ class _Appearance extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 10, bottom: 10),
-          child: _row(
-            52,
-            l.settingsAccentColor,
-            Row(
-              children: [
-                for (final (i, col)
-                    in (app.isDark ? swatchesDark : swatchesLight).indexed) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  Tap(
-                    tip: swatchNames[i],
-                    onTap: () => app.setSwatch(i),
-                    builder: (_, h, _) => AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          width: 2,
-                          color: app.swatch == i
-                              ? P.ink
-                              : P.ink.withValues(alpha: 0),
-                        ),
+          child: ListenableBuilder(
+            listenable: app.themeEngine,
+            builder: (context, _) {
+              final prefs = app.themeEngine.prefs;
+              final hasThemeAccent =
+                  activeTheme.customAccent != null && !activeTheme.isDefault;
+              return _row(
+                52,
+                l.settingsAccentColor,
+                Row(
+                  children: [
+                    for (final (i, col)
+                        in (app.isDark ? swatchesDark : swatchesLight)
+                            .indexed) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      Builder(
+                        builder: (_) {
+                          final selected =
+                              prefs.userAccentColorValue == null &&
+                              app.swatch == i &&
+                              (!hasThemeAccent || prefs.preferUserSwatch);
+                          return Tap(
+                            tip: swatchNames[i],
+                            onTap: () => app.setSwatch(i),
+                            builder: (_, h, _) => AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              width: 32,
+                              height: 32,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  width: 2,
+                                  color: selected
+                                      ? P.ink
+                                      : P.ink.withValues(alpha: 0),
+                                ),
+                              ),
+                              child: AnimatedScale(
+                                scale: h && !selected ? 1.12 : 1,
+                                duration: const Duration(milliseconds: 260),
+                                curve: bouncy,
+                                child: Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    color: col,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                      child: AnimatedScale(
-                        scale: h && app.swatch != i ? 1.12 : 1,
-                        duration: const Duration(milliseconds: 260),
-                        curve: bouncy,
-                        child: Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            color: col,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ),
         _rule(),
@@ -1624,7 +1641,7 @@ class _About extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final u = Updater.instance;
-    return Container(
+    return GlassCard(
       padding: const EdgeInsets.all(24),
       decoration: squircle(24, color: P.surface),
       child: ListenableBuilder(
@@ -2183,7 +2200,8 @@ class _PluginSafeModeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = ExtStrings.of(context.l10n.localeName);
     final active = app.pluginSafeMode;
-    return Container(
+    return GlassCard(
+      enabled: !active,
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       decoration: squircle(
@@ -2572,7 +2590,7 @@ class _OfficialCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = plugin;
     final desc = o.descOf(context.l10n);
-    return Container(
+    return GlassCard(
       // Tighter on phones, where two cards share the width
       padding: EdgeInsets.all(mobileLayout ? 16 : 24),
       decoration: squircle(mobileLayout ? 16 : 24, color: P.surface),
@@ -2924,7 +2942,7 @@ class _PluginCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final sc = status.color ?? P.faint;
     final pad = mobileLayout ? 16.0 : 24.0;
-    return Container(
+    return GlassCard(
       decoration: squircle(mobileLayout ? 16 : 24, color: P.surface),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3552,7 +3570,7 @@ class _EmptyCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    return Container(
+    return GlassCard(
       padding: EdgeInsets.all(mobileLayout ? 16 : 24),
       decoration: squircle(
         mobileLayout ? 16 : 24,

@@ -10,6 +10,18 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get liquidGlass => '液态玻璃';
+
+  @override
+  String get liquidGlassOff => '关闭';
+
+  @override
+  String get liquidGlassStandard => '标准';
+
+  @override
+  String get liquidGlassUltra => '超高';
+
+  @override
   String get appName => 'Sonara';
 
   @override
@@ -2172,6 +2184,18 @@ class AppLocalizationsZh extends AppLocalizations {
 /// The translations for Chinese, using the Han script (`zh_Hant`).
 class AppLocalizationsZhHant extends AppLocalizationsZh {
   AppLocalizationsZhHant() : super('zh_Hant');
+
+  @override
+  String get liquidGlass => '液態玻璃';
+
+  @override
+  String get liquidGlassOff => '關閉';
+
+  @override
+  String get liquidGlassStandard => '標準';
+
+  @override
+  String get liquidGlassUltra => '極致';
 
   @override
   String get appName => 'Sonara';

@@ -32,6 +32,156 @@ import 'pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
 void main() {
   setUpAll(prepareEnv);
+  testWidgets(
+    'sliding cards share the theme but keep distinct sample positions',
+    (tester) async {
+      final app = AppState();
+      addTearDown(app.dispose);
+      final shift = ValueNotifier<double>(0);
+      addTearDown(shift.dispose);
+      await tester.pumpWidget(
+        appFor(
+          app,
+          child: GlassHost(
+            mode: GlassMode.standard,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xff000000), Color(0xffffffff)],
+                ),
+              ),
+              child: ValueListenableBuilder<double>(
+                valueListenable: shift,
+                builder: (_, x, child) =>
+                    Transform.translate(offset: Offset(x, 0), child: child),
+                child: LiquidGlassPage(
+                  moving: true,
+                  child: LiquidGlassSiblings(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      spacing: 12,
+                      children: [
+                        for (var i = 0; i < 4; i++)
+                          const SizedBox(
+                            width: 140,
+                            height: 120,
+                            child: GlassSurface(
+                              tint: Color(0xff123456),
+                              dark: true,
+                              cornerRadius: 14,
+                              child: SizedBox.expand(),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final before = LiquidGlassDebug.lastCapture!.panes;
+      expect(before, hasLength(4));
+      expect(before.map((p) => p.place).toSet(), hasLength(1));
+      shift.value = 12;
+      await tester.pump();
+      final after = LiquidGlassDebug.lastCapture!.panes;
+      final pixels = await tester.runAsync(after.first.atlas.toByteData);
+      int red(int i) {
+        final p = after[i];
+        expect(p.pane.left, before[i].pane.left + 12);
+        final point =
+            p.place.topLeft + (p.pane.center - p.slot.topLeft) * p.scale;
+        return pixels!.getUint8(
+          (point.dy.floor() * p.atlas.width + point.dx.floor()) * 4,
+        );
+      }
+
+      expect(red(3) - red(0), greaterThan(100));
+    },
+  );
+  testWidgets('glass pages retain the original slide, fade and reversal', (
+    tester,
+  ) async {
+    final app = AppState();
+    addTearDown(app.dispose);
+    final page = ValueNotifier(0);
+    addTearDown(page.dispose);
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: GlassHost(
+          mode: GlassMode.ultra,
+          child: ColoredBox(
+            color: const Color(0xff1886b8),
+            child: ValueListenableBuilder<int>(
+              valueListenable: page,
+              builder: (_, index, _) => PageTransitionSwitcher(
+                back: false,
+                isolatePageGlass: true,
+                child: Center(
+                  key: ValueKey(index),
+                  child: const SizedBox(
+                    width: 140,
+                    height: 100,
+                    child: GlassSurface(
+                      tint: Color(0xff123456),
+                      dark: true,
+                      cornerRadius: 14,
+                      child: SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final held = LiquidGlassDebug.heldCaptures;
+    expect(LiquidGlassDebug.lastCapture!.panes, hasLength(1));
+    page.value = 1;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    void checkAt(int ms) {
+      final t = ms / 320;
+      final incoming = Curves.easeOutCubic.transform(t);
+      final outgoing = Curves.easeInCubic.transform(1 - t);
+      final panes = LiquidGlassDebug.lastCapture!.panes;
+      expect(panes, hasLength(2));
+      expect(
+        panes.first.pane.center.dx,
+        closeTo(400 - 24 * (1 - outgoing), .01),
+      );
+      expect(
+        panes.last.pane.center.dx,
+        closeTo(400 + 24 * (1 - incoming), .01),
+      );
+      for (final (index, alpha) in [outgoing, incoming].indexed) {
+        final fade = find
+            .ancestor(
+              of: find.byKey(ValueKey(index)),
+              matching: find.byType(Opacity),
+            )
+            .first;
+        expect(tester.widget<Opacity>(fade).opacity, closeTo(alpha, .001));
+      }
+    }
+
+    checkAt(40);
+    await tester.pump(const Duration(milliseconds: 120));
+    checkAt(160);
+    page.value = 0;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    checkAt(100);
+    await tester.pumpAndSettle();
+    expect(LiquidGlassDebug.lastCapture!.panes, hasLength(1));
+    expect(LiquidGlassDebug.heldCaptures, held);
+  });
   testWidgets('playlist panel samples the background during page entry', (
     tester,
   ) async {
@@ -569,6 +719,23 @@ void main() {
     expect(LiquidGlassDebug.lastCapture!.panes.map((p) => p.level).toSet(), {
       0,
     });
+    // Navigation must never switch the stationary rail and player to frost.
+    for (final path in ['/settings', '/library/albums']) {
+      app.open(path);
+      await tester.pump();
+      for (final ms in [32, 110, 140, 100]) {
+        await tester.pump(Duration(milliseconds: ms));
+        final panes = LiquidGlassDebug.lastCapture!.panes;
+        expect(
+          panes.any((p) => p.pane.height > 700 && p.pane.left < 50),
+          isTrue,
+        );
+        expect(
+          panes.where((p) => p.pane.bottom > 710).length,
+          greaterThanOrEqualTo(6),
+        );
+      }
+    }
     if (const bool.fromEnvironment('GLASS_SCREENSHOTS')) {
       final assets = tester
           .widgetList<Image>(find.byType(Image))
@@ -594,6 +761,13 @@ void main() {
     tester.view.physicalSize = const Size(1360, 720);
     await tester.pump();
     app.openNowPlaying(NpTab.lyrics);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(LiquidGlassDebug.lastCapture!.panes, isEmpty);
+    final slideRecorders = LiquidGlassDebug.atlasRecorders;
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(LiquidGlassDebug.atlasRecorders, slideRecorders);
+    expect(find.byType(NowPlayingPage), findsOneWidget);
     for (final tab in [NpTab.lyrics, NpTab.queue]) {
       app.setNpTab(tab);
       for (var i = 0; i < 12; i++) {
@@ -611,6 +785,17 @@ void main() {
         greaterThanOrEqualTo(10),
       );
     }
+    app.closeNowPlaying();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(LiquidGlassDebug.lastCapture!.panes, isEmpty);
+    app.openNowPlaying();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 650));
+    expect(
+      LiquidGlassDebug.lastCapture!.panes.length,
+      greaterThanOrEqualTo(10),
+    );
     app.closeNowPlaying();
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -672,6 +857,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final first = LiquidGlassDebug.lastCapture!.panes.single;
+    expect(first.scale, lessThan(tester.view.devicePixelRatio));
     scroll.jumpTo(36);
     await tester.pump();
     final second = LiquidGlassDebug.lastCapture!.panes.single;
@@ -820,6 +1006,19 @@ void main() {
       'flat',
     );
     final bent = await render(scene(GlassMode.ultra, style: clear), 'bent');
+    // Reuse the same layers across both shader layouts and back again.
+    final frosted = await render(
+      scene(GlassMode.ultra, style: clear.copyWith(rimBlur: 4)),
+      'rim-frost',
+    );
+    final restored = await render(
+      scene(GlassMode.ultra, style: clear),
+      'restored',
+    );
+    expect([
+      for (int x = 41; x < 55; x++) pixel(frosted, x, 100),
+    ], isNot([for (int x = 41; x < 55; x++) pixel(bent, x, 100)]));
+    expect(restored.buffer.asUint8List(), bent.buffer.asUint8List());
     expect(pixel(bent, 96, 100), pixel(flat, 96, 100));
     expect(pixel(bent, 160, 105), 0xff00ffff); // RGBA magenta
     expect(
@@ -829,8 +1028,10 @@ void main() {
       ].length,
       greaterThan(2),
     );
+    final bakes = LiquidGlassDebug.contrastBakes;
     final standard = await render(scene(GlassMode.standard), 'standard');
     final ultra = await render(scene(GlassMode.ultra), 'ultra');
+    expect(LiquidGlassDebug.contrastBakes, bakes);
     expect(pixel(standard, 96, 100), isNot(pixel(ultra, 96, 100)));
     final panes = LiquidGlassDebug.lastCapture!.panes;
     expect(panes, hasLength(2));

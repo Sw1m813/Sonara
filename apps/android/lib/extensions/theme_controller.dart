@@ -15,6 +15,8 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../state.dart';
 import '../theme.dart';
 
+enum GlassMode { off, standard, ultra }
+
 /// Persisted Theme Engine preferences stored under `<supportDir>/themes/prefs.json`.
 class ThemeEnginePrefs {
   const ThemeEnginePrefs({
@@ -22,6 +24,7 @@ class ThemeEnginePrefs {
     this.activeUiThemeId = '',
     this.activeLyricsThemeId = '',
     this.reducedBlurMode = false,
+    this.glassMode = GlassMode.off,
     this.dynamicPaletteOverride,
     this.preferUserSwatch = false,
     this.userAccentColorValue,
@@ -66,6 +69,9 @@ class ThemeEnginePrefs {
   final String activeUiThemeId;
   final String activeLyricsThemeId;
   final bool reducedBlurMode;
+  final GlassMode glassMode;
+  GlassMode get effectiveGlassMode =>
+      reducedBlurMode ? GlassMode.off : glassMode;
   final bool? dynamicPaletteOverride;
   final bool preferUserSwatch;
   final int? userAccentColorValue;
@@ -110,6 +116,8 @@ class ThemeEnginePrefs {
       (backgroundImagePath != null && backgroundImagePath!.isNotEmpty) ||
       (lyricsBackgroundImagePath != null &&
           lyricsBackgroundImagePath!.isNotEmpty) ||
+      (backgroundBlur - ExtConfig.backgroundBlur.defaultValue).abs() > 0.01 ||
+      (backgroundDim - ExtConfig.backgroundDim.defaultValue).abs() > 0.01 ||
       glassBlurOverride != null ||
       glassOpacityOverride != null ||
       radiusMdOverride != null ||
@@ -150,6 +158,7 @@ class ThemeEnginePrefs {
     String? activeUiThemeId,
     String? activeLyricsThemeId,
     bool? reducedBlurMode,
+    GlassMode? glassMode,
     bool? dynamicPaletteOverride,
     bool clearDynamicPalette = false,
     bool? preferUserSwatch,
@@ -226,6 +235,7 @@ class ThemeEnginePrefs {
     activeUiThemeId: activeUiThemeId ?? this.activeUiThemeId,
     activeLyricsThemeId: activeLyricsThemeId ?? this.activeLyricsThemeId,
     reducedBlurMode: reducedBlurMode ?? this.reducedBlurMode,
+    glassMode: glassMode ?? this.glassMode,
     dynamicPaletteOverride: clearDynamicPalette
         ? null
         : (dynamicPaletteOverride ?? this.dynamicPaletteOverride),
@@ -366,6 +376,7 @@ class ThemeEnginePrefs {
     'activeUiThemeId': activeUiThemeId,
     'activeLyricsThemeId': activeLyricsThemeId,
     'reducedBlurMode': reducedBlurMode,
+    'glassMode': glassMode.name,
     if (dynamicPaletteOverride != null)
       'dynamicPaletteOverride': dynamicPaletteOverride,
     'preferUserSwatch': preferUserSwatch,
@@ -440,6 +451,8 @@ class ThemeEnginePrefs {
       activeUiThemeId: uiId,
       activeLyricsThemeId: lyricsId,
       reducedBlurMode: (json['reducedBlurMode'] as bool?) ?? false,
+      glassMode:
+          GlassMode.values.asNameMap()[json['glassMode']] ?? GlassMode.off,
       dynamicPaletteOverride: json['dynamicPaletteOverride'] as bool?,
       preferUserSwatch: (json['preferUserSwatch'] as bool?) ?? false,
       userAccentColorValue: (json['userAccentColorValue'] as num?)?.toInt(),
@@ -656,6 +669,18 @@ class ThemeController extends ChangeNotifier {
       }
 
       prefs = await _loadPrefs();
+      // Older versions stored the picker's temporary cache paths.
+      for (final lyrics in [false, true]) {
+        final path = lyrics
+            ? prefs.lyricsBackgroundImagePath
+            : prefs.backgroundImagePath;
+        if (path == null || path.isEmpty || _managed(path)) continue;
+        try {
+          if (await File(path).exists()) await _storeBackground(path, lyrics);
+        } on FileSystemException catch (e) {
+          statusMessage = '$e';
+        }
+      }
       await _refreshInstalled();
       await _restoreCustomUserFonts();
 
@@ -773,13 +798,21 @@ class ThemeController extends ChangeNotifier {
     return const ThemeEnginePrefs();
   }
 
-  Future<void> _savePrefs() async {
-    try {
+  Future<void>? _pendingSave;
+
+  Future<void> _savePrefs({bool requiredWrite = false}) {
+    final snapshot = prefs;
+    final write = (_pendingSave ?? Future<void>.value()).then((_) async {
       await _themesDir.create(recursive: true);
-      await _prefsFile.writeAsString(
-        const JsonEncoder.withIndent('  ').convert(prefs.toJson()),
+      final tmp = File('${_prefsFile.path}.tmp');
+      await tmp.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(snapshot.toJson()),
+        flush: true,
       );
-    } catch (_) {}
+      await tmp.rename(_prefsFile.path);
+    });
+    _pendingSave = write.catchError((Object _) {});
+    return requiredWrite ? write : _pendingSave!;
   }
 
   Future<void> _refreshInstalled() async {
@@ -1013,13 +1046,66 @@ class ThemeController extends ChangeNotifier {
     }
   }
 
-  Future<void> setBackgroundImage(String? path) async {
-    if (path == null || path.trim().isEmpty) {
-      prefs = prefs.copyWith(clearBackgroundImage: true);
-    } else {
-      prefs = prefs.copyWith(backgroundImagePath: path.trim());
+  Directory get _backgrounds =>
+      Directory(p.join(_themesDir.path, 'backgrounds'));
+
+  bool _managed(String path) =>
+      p.equals(p.dirname(path), _backgrounds.path) &&
+      RegExp(r'^(home|lyrics)-\d+\.[a-zA-Z0-9]+$').hasMatch(p.basename(path));
+
+  Future<void> _removeUnused(String? path) async {
+    if (path == null ||
+        !_managed(path) ||
+        path == prefs.backgroundImagePath ||
+        path == prefs.lyricsBackgroundImagePath) {
+      return;
     }
-    await _savePrefs();
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      /* Already removed or in use. */
+    }
+  }
+
+  Future<void> _storeBackground(String? path, bool lyrics) async {
+    String? saved;
+    if (path != null && path.trim().isNotEmpty) {
+      await _backgrounds.create(recursive: true);
+      final ext = p.extension(path);
+      final suffix = RegExp(r'^\.[a-zA-Z0-9]+$').hasMatch(ext) ? ext : '.img';
+      // Unique names also prevent Flutter from reusing the previous FileImage.
+      saved = p.join(
+        _backgrounds.path,
+        '${lyrics ? 'lyrics' : 'home'}-${DateTime.now().microsecondsSinceEpoch}$suffix',
+      );
+      await File(path).copy(saved);
+    }
+    final previous = prefs;
+    prefs = lyrics
+        ? prefs.copyWith(
+            lyricsBackgroundImagePath: saved,
+            clearLyricsBackgroundImage: saved == null,
+          )
+        : prefs.copyWith(
+            backgroundImagePath: saved,
+            clearBackgroundImage: saved == null,
+          );
+    try {
+      await _savePrefs(requiredWrite: true);
+    } catch (_) {
+      prefs = previous;
+      await _removeUnused(saved);
+      rethrow;
+    }
+    await _removeUnused(
+      lyrics
+          ? previous.lyricsBackgroundImagePath
+          : previous.backgroundImagePath,
+    );
+  }
+
+  Future<void> setBackgroundImage(String? path) async {
+    await _storeBackground(path, false);
     _applyActiveStyle();
     _bump();
   }
@@ -1043,12 +1129,7 @@ class ThemeController extends ChangeNotifier {
   }
 
   Future<void> setLyricsBackgroundImage(String? path) async {
-    if (path == null || path.trim().isEmpty) {
-      prefs = prefs.copyWith(clearLyricsBackgroundImage: true);
-    } else {
-      prefs = prefs.copyWith(lyricsBackgroundImagePath: path.trim());
-    }
-    await _savePrefs();
+    await _storeBackground(path, true);
     _applyActiveStyle();
     _bump();
   }
@@ -1078,6 +1159,50 @@ class ThemeController extends ChangeNotifier {
     }
   }
 
+  Directory get _fontsDir => Directory(p.join(_themesDir.path, 'fonts'));
+
+  bool _managedFont(String path) =>
+      p.equals(p.dirname(path), _fontsDir.path) &&
+      RegExp(
+        r'^(ui|ui-cjk|lyrics|lyrics-cjk)-\d+\.[a-zA-Z0-9]+$',
+      ).hasMatch(p.basename(path));
+
+  Future<void> _removeUnusedFont(String? path) async {
+    if (path == null ||
+        !_managedFont(path) ||
+        path == prefs.customUiFontPath ||
+        path == prefs.customUiCjkFontPath ||
+        path == prefs.customLyricsFontPath ||
+        path == prefs.customLyricsCjkFontPath) {
+      return;
+    }
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      /* Already removed or in use. */
+    }
+  }
+
+  Future<String> _persistCustomFont(
+    String sourcePath, {
+    required bool forLyrics,
+    required bool forCjk,
+  }) async {
+    if (_managedFont(sourcePath)) return sourcePath;
+    await _fontsDir.create(recursive: true);
+    final ext = p.extension(sourcePath).toLowerCase();
+    final suffix = RegExp(r'^\.[a-zA-Z0-9]+$').hasMatch(ext) ? ext : '.ttf';
+    final slot = forLyrics
+        ? (forCjk ? 'lyrics-cjk' : 'lyrics')
+        : (forCjk ? 'ui-cjk' : 'ui');
+    final saved = p.join(
+      _fontsDir.path,
+      '$slot-${DateTime.now().microsecondsSinceEpoch}$suffix',
+    );
+    await File(sourcePath).copy(saved);
+    return saved;
+  }
+
   Future<bool> setCustomFont({
     required bool forLyrics,
     bool forCjk = false,
@@ -1087,31 +1212,39 @@ class ThemeController extends ChangeNotifier {
     final prefix = forLyrics
         ? (forCjk ? 'ypm_user_lyrics_cjk' : 'ypm_user_lyrics')
         : (forCjk ? 'ypm_user_ui_cjk' : 'ypm_user_ui');
+    final oldPath = forLyrics
+        ? (forCjk ? prefs.customLyricsCjkFontPath : prefs.customLyricsFontPath)
+        : (forCjk ? prefs.customUiCjkFontPath : prefs.customUiFontPath);
     if (filePath != null && filePath.isNotEmpty) {
       final loadedFamily = await _loadLocalFontFile(filePath, prefix: prefix);
       if (loadedFamily == null) return false;
+      final savedFontPath = await _persistCustomFont(
+        filePath,
+        forLyrics: forLyrics,
+        forCjk: forCjk,
+      );
       if (forLyrics && forCjk) {
         _loadedUserLyricsCjkFontFamily = loadedFamily;
         prefs = prefs.copyWith(
-          customLyricsCjkFontPath: filePath,
+          customLyricsCjkFontPath: savedFontPath,
           clearCustomLyricsCjkFontFamily: true,
         );
       } else if (forLyrics) {
         _loadedUserLyricsFontFamily = loadedFamily;
         prefs = prefs.copyWith(
-          customLyricsFontPath: filePath,
+          customLyricsFontPath: savedFontPath,
           clearCustomLyricsFontFamily: true,
         );
       } else if (forCjk) {
         _loadedUserUiCjkFontFamily = loadedFamily;
         prefs = prefs.copyWith(
-          customUiCjkFontPath: filePath,
+          customUiCjkFontPath: savedFontPath,
           clearCustomUiCjkFontFamily: true,
         );
       } else {
         _loadedUserUiFontFamily = loadedFamily;
         prefs = prefs.copyWith(
-          customUiFontPath: filePath,
+          customUiFontPath: savedFontPath,
           clearCustomUiFontFamily: true,
         );
       }
@@ -1169,6 +1302,7 @@ class ThemeController extends ChangeNotifier {
       }
     }
     await _savePrefs();
+    await _removeUnusedFont(oldPath);
     _applyActiveStyle();
     _bump();
     return true;
@@ -1668,8 +1802,15 @@ class ThemeController extends ChangeNotifier {
     _loadedUserLyricsFontFamily = null;
     _loadedUserLyricsCjkFontFamily = null;
     _dynamicAccentCache.clear();
+    final old = prefs;
     prefs = ThemeEnginePrefs(reducedBlurMode: prefs.reducedBlurMode);
-    await _savePrefs();
+    await _savePrefs(requiredWrite: true);
+    await _removeUnused(old.backgroundImagePath);
+    await _removeUnused(old.lyricsBackgroundImagePath);
+    await _removeUnusedFont(old.customUiFontPath);
+    await _removeUnusedFont(old.customUiCjkFontPath);
+    await _removeUnusedFont(old.customLyricsFontPath);
+    await _removeUnusedFont(old.customLyricsCjkFontPath);
     _applyActiveStyle();
     statusMessage = '';
     _bump();
@@ -1876,12 +2017,19 @@ class ThemeController extends ChangeNotifier {
       backgroundBlur: prefs.reducedBlurMode
           ? 0.0
           : ExtConfig.backgroundBlur.clamp(
-              (prefs.backgroundImagePath?.isNotEmpty == true)
+              (prefs.backgroundImagePath?.isNotEmpty == true ||
+                      (prefs.backgroundBlur -
+                                  ExtConfig.backgroundBlur.defaultValue)
+                              .abs() >
+                          0.01)
                   ? prefs.backgroundBlur
                   : (uiM?.background.blur ?? prefs.backgroundBlur),
             ),
       backgroundDim: ExtConfig.backgroundDim.clamp(
-        (prefs.backgroundImagePath?.isNotEmpty == true)
+        (prefs.backgroundImagePath?.isNotEmpty == true ||
+                (prefs.backgroundDim - ExtConfig.backgroundDim.defaultValue)
+                        .abs() >
+                    0.01)
             ? prefs.backgroundDim
             : (uiM?.background.dim ?? prefs.backgroundDim),
       ),
@@ -1967,6 +2115,8 @@ class ThemeController extends ChangeNotifier {
       hasLyricsLineHeightOverride: prefs.lyricsLineHeightOverride != null,
       hasInactiveLyricsBlurOverride: prefs.inactiveLyricsBlurOverride != null,
       hasCoverRadiusOverride: prefs.coverRadiusOverride != null,
+      hasShapeStyleOverride: prefs.shapeStyleOverride != null,
+      hasRadiusScaleOverride: prefs.radiusScaleOverride != null,
       // v3 resolved UI fields
       surfaceOpacity: ExtConfig.surfaceOpacity.clamp(
         prefs.surfaceOpacityOverride ?? (tokens?.surfaceOpacity ?? 1.0),
@@ -2030,7 +2180,9 @@ class ThemeController extends ChangeNotifier {
       sidebarStyle: prefs.sidebarStyleOverride ?? layout.sidebarStyle,
       sidebarWidth: ExtConfig.sidebarWidth.clamp(layout.sidebarWidth),
       miniPlayerStyle: prefs.miniPlayerStyleOverride ?? layout.miniPlayerStyle,
-      mobileNavStyle: prefs.mobileNavStyleOverride ?? layout.mobileNavStyle,
+      mobileNavStyle:
+          prefs.mobileNavStyleOverride ??
+          (uiM == null ? ThemeMobileNavStyle.floating : layout.mobileNavStyle),
       contentPaddingScale: layout.contentPaddingScale,
       nowPlayingLayout: prefs.nowPlayingLayoutOverride ?? np.layoutStyle,
       scrubberStyle: prefs.scrubberStyleOverride ?? np.scrubberStyle,

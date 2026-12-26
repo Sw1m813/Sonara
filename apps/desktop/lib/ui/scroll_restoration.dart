@@ -181,6 +181,12 @@ class RestoredScrollController extends ScrollController {
         .clamp(metrics.minScrollExtent, metrics.maxScrollExtent)
         .toDouble();
     _restoredPixels = null;
+    // A newly loaded list with no stored position needs no correction at the
+    // top. Accept the first user scroll immediately, even on an idle page.
+    if (saved == 0 && metrics.pixels == target) {
+      _captureSuspended = false;
+      return;
+    }
     _applyingRestore = true;
     try {
       if ((metrics.pixels - target).abs() > 0.5) {

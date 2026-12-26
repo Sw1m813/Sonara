@@ -10,6 +10,16 @@ import '../theme.dart';
 
 // ───────────── Misc ─────────────
 
+/// Pages already moving as a unit can skip staggered item entrances.
+class PageEntrance extends InheritedWidget {
+  const PageEntrance({super.key, required this.grouped, required super.child});
+  final bool grouped;
+
+  @override
+  bool updateShouldNotify(PageEntrance oldWidget) =>
+      grouped != oldWidget.grouped;
+}
+
 /// A slight rise and fade-in when the page enters (for staggered list items).
 class FadeIn extends StatefulWidget {
   const FadeIn({super.key, required this.child, this.delay = 0, this.dy = 12});
@@ -31,6 +41,13 @@ class _FadeInState extends State<FadeIn> {
     // show directly; otherwise rows revealed during fast scrolling would all be transparent and look like a black void.
     // Decided only the first time and never changed, so rows aren't torn down and rebuilt.
     if (_animate == null) {
+      // The page transition already moves the list as a unit. Staggering
+      // individual rows keeps invalidating the glass after the page settles.
+      if (context.dependOnInheritedWidgetOfExactType<PageEntrance>()?.grouped ==
+          true) {
+        _animate = false;
+        return;
+      }
       final pos = Scrollable.maybeOf(context)?.position;
       _animate =
           pos == null ||

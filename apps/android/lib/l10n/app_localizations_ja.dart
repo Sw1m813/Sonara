@@ -10,6 +10,18 @@ class AppLocalizationsJa extends AppLocalizations {
   AppLocalizationsJa([String locale = 'ja']) : super(locale);
 
   @override
+  String get liquidGlass => 'リキッドグラス';
+
+  @override
+  String get liquidGlassOff => 'オフ';
+
+  @override
+  String get liquidGlassStandard => '標準';
+
+  @override
+  String get liquidGlassUltra => '最高';
+
+  @override
   String get appName => 'Sonara';
 
   @override

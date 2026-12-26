@@ -10,6 +10,18 @@ class AppLocalizationsPt extends AppLocalizations {
   AppLocalizationsPt([String locale = 'pt']) : super(locale);
 
   @override
+  String get liquidGlass => 'Vidro líquido';
+
+  @override
+  String get liquidGlassOff => 'Desligado';
+
+  @override
+  String get liquidGlassStandard => 'Padrão';
+
+  @override
+  String get liquidGlassUltra => 'Ultra';
+
+  @override
   String get appName => 'Sonara';
 
   @override

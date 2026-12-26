@@ -1,5 +1,13 @@
 {
   "@@locale": "zh",
+  "liquidGlass": "液态玻璃",
+  "@liquidGlass": {"description": "Floating surface glass quality setting: liquidGlass"},
+  "liquidGlassOff": "关闭",
+  "@liquidGlassOff": {"description": "Floating surface glass quality setting: liquidGlassOff"},
+  "liquidGlassStandard": "标准",
+  "@liquidGlassStandard": {"description": "Floating surface glass quality setting: liquidGlassStandard"},
+  "liquidGlassUltra": "超高",
+  "@liquidGlassUltra": {"description": "Floating surface glass quality setting: liquidGlassUltra"},
   "appName": "Sonara",
   "@appName": {"description": "Localized application name used by the window title and system menus"},
   "navHome": "首页",

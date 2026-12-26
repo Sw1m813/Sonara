@@ -14,10 +14,11 @@ const _black = Color(0xff000000);
 const _white = Color(0xffffffff);
 
 const _shaderAsset = 'packages/prism_ui/shaders/liquid_glass.frag';
+const _preblurredAsset = 'packages/prism_ui/shaders/glass_preblurred.frag';
 const _glowIn = Duration(milliseconds: 120);
 const _glowOut = Duration(milliseconds: 360);
 const double _glowSpread = 3;
-// kLine in shaders/liquid_glass.frag.
+// kLine in shaders/glass.glsl.
 const double _hairlineWidth = 0.67;
 // kPartReach, past kLine + kRimTail, and kCornerGap in liquid_glass.frag.
 const double _rimReach = 10;
@@ -42,12 +43,12 @@ const _shineBands = [
   (depth: 11 / 3, width: 2 / 3, lit: 0.045),
   (depth: 13 / 3, width: 2 / 3, lit: 0.035),
 ];
-// The size of uShineEnds in shaders/liquid_glass.frag.
+// The size of uShineEnds in shaders/glass.glsl.
 const _shineSlots = 12;
 final _noShine = List<double>.unmodifiable(
   List<double>.filled(2 * (_shineAround.length + 2) + 2 * _shineSlots, 0),
 );
-// The size of uPills in shaders/liquid_glass.frag.
+// The size of uPills in shaders/glass.glsl.
 const _gooPills = 6;
 final _noGoo = List<double>.unmodifiable(
   List<double>.filled(10 * _gooPills + 8, 0),
@@ -1035,8 +1036,19 @@ class LiquidGlassPane {
     }
     final pane = _layer.layer ??= _LiquidGlassLayer();
     final placed = shape._placed(rect);
+    // Without a held slot or extra rim blur the atlas already contains the
+    // full frost. Ordinary corners need neither goo nor a custom rim profile.
+    final simple =
+        placed.geometry.pills == null &&
+        placed.geometry.rim == null &&
+        hold == null &&
+        style.rimBlur == 0;
+    final program = (simple ? _GlassProgram.preblurred : _GlassProgram.full)
+        .request(onReady);
+    if (pane.program != program) pane._dropCaptured();
     pane
-      ..program = _GlassProgram.request(onReady)
+      ..program = program
+      ..preblurred = simple
       ..rect = rect
       ..shape = placed
       ..style = style
@@ -1057,7 +1069,8 @@ class LiquidGlassPane {
   void clear() => _layer.layer = null;
 
   void dispose() {
-    _GlassProgram.forget(onReady);
+    _GlassProgram.full.forget(onReady);
+    _GlassProgram.preblurred.forget(onReady);
     clear();
   }
 
@@ -1095,23 +1108,27 @@ class LiquidGlassPane {
   }
 }
 
-abstract final class _GlassProgram {
-  static ui.FragmentProgram? _program;
-  static Future<void>? _loading;
+final class _GlassProgram {
+  _GlassProgram(this.asset);
+  static final full = _GlassProgram(_shaderAsset);
+  static final preblurred = _GlassProgram(_preblurredAsset);
+  final String asset;
+  ui.FragmentProgram? _program;
+  Future<void>? _loading;
 
   /// Final: a bundled shader that failed once fails again, and every attempt
   /// loads synchronously on the UI isolate.
-  static var _failed = false;
-  static final _waiting = <VoidCallback>{};
+  var _failed = false;
+  final _waiting = <VoidCallback>{};
 
-  static ui.FragmentProgram? request(VoidCallback onLoaded) {
+  ui.FragmentProgram? request(VoidCallback onLoaded) {
     // The atlas is sampled by Paint.shader, not ImageFilter.shader. Skia
     // supports the former even when the latter is unavailable.
     if (_program != null || _failed) {
       return _program;
     }
     _waiting.add(onLoaded);
-    _loading ??= _load().then(
+    _loading ??= ui.FragmentProgram.fromAsset(asset).then(
       (program) {
         _program = program;
         final waiting = _waiting.toList();
@@ -1129,16 +1146,14 @@ abstract final class _GlassProgram {
     return null;
   }
 
-  static void forget(VoidCallback onLoaded) => _waiting.remove(onLoaded);
-
-  static Future<ui.FragmentProgram> _load() =>
-      ui.FragmentProgram.fromAsset(_shaderAsset);
+  void forget(VoidCallback onLoaded) => _waiting.remove(onLoaded);
 }
 
 class _LiquidGlassLayer extends Layer {
   static int _skipped = 0;
 
   ui.FragmentProgram? program;
+  bool preblurred = false;
   Rect rect = Rect.zero;
   late _PlacedShape shape;
   LiquidGlassStyle style = const LiquidGlassStyle(tint: _transparent);
@@ -1204,6 +1219,7 @@ class _LiquidGlassLayer extends Layer {
     style: style,
     glow: glow,
     skipsRim: !kDebugMode || LiquidGlassDebug.skipRimOverride != false,
+    preblurred: preblurred,
   );
 
   List<double> _cachedLook(_LookInput input) {
@@ -1257,18 +1273,18 @@ class _LiquidGlassLayer extends Layer {
       final uniforms = <double>[
         ..._uniformsToShape(atlas, -rect.topLeft, mapping, rect.size, style),
         ..._cachedLook(look),
-        contrastUv?.dx ?? 0,
-        contrastUv?.dy ?? 0,
+        if (!preblurred) ...[contrastUv?.dx ?? 0, contrastUv?.dy ?? 0],
         fade,
       ];
       final shader = _captureShader ??= program.fragmentShader();
-      shader
-        ..setImageSampler(0, atlas, filterQuality: FilterQuality.low)
-        ..setImageSampler(
+      shader.setImageSampler(0, atlas, filterQuality: FilterQuality.low);
+      if (!preblurred) {
+        shader.setImageSampler(
           1,
           contrastImage ?? atlas,
           filterQuality: FilterQuality.none,
         );
+      }
       for (final (index, value) in uniforms.indexed) {
         shader.setFloat(index, value);
       }
@@ -1400,10 +1416,11 @@ typedef _LookInput = ({
   LiquidGlassStyle style,
   LiquidGlassGlow glow,
   bool skipsRim,
+  bool preblurred,
 });
 
 List<double> _look(_LookInput input) {
-  final (:size, :geometry, :style, :glow, :skipsRim) = input;
+  final (:size, :geometry, :style, :glow, :skipsRim, :preblurred) = input;
   final (:corners, :rim, :inscribed, :pills) = geometry;
   final inner = !skipsRim || inscribed == null
       ? Rect.zero
@@ -1446,9 +1463,11 @@ List<double> _look(_LookInput input) {
     style.rimFocus,
     style.rimAdded,
     style._hairlineSide,
-    pills == null ? 0.0 : 1.0,
-    ...rim?._uniforms(size, corners.topLeft.x) ?? _noShine,
-    ...pills?.values ?? _noGoo,
+    if (!preblurred) ...[
+      pills == null ? 0.0 : 1.0,
+      ...rim?._uniforms(size, corners.topLeft.x) ?? _noShine,
+      ...pills?.values ?? _noGoo,
+    ],
     inner.left,
     inner.top,
     inner.right,

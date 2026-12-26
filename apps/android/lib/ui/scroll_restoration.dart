@@ -181,6 +181,10 @@ class RestoredScrollController extends ScrollController {
         .clamp(metrics.minScrollExtent, metrics.maxScrollExtent)
         .toDouble();
     _restoredPixels = null;
+    if (saved == 0 && metrics.pixels == target) {
+      _captureSuspended = false;
+      return;
+    }
     _applyingRestore = true;
     try {
       if ((metrics.pixels - target).abs() > 0.5) {
@@ -218,6 +222,7 @@ class RestoredSingleChildScrollView extends StatefulWidget {
     this.scrollDirection = Axis.vertical,
     this.padding,
     this.physics,
+    this.sliver = false,
   });
 
   final ScrollRestorationStore store;
@@ -227,6 +232,9 @@ class RestoredSingleChildScrollView extends StatefulWidget {
   final EdgeInsetsGeometry? padding;
   final ScrollPhysics? physics;
   final Widget child;
+
+  /// The child is a sliver, laid out lazily in the restored viewport.
+  final bool sliver;
 
   @override
   State<RestoredSingleChildScrollView> createState() =>
@@ -263,11 +271,23 @@ class _RestoredSingleChildScrollViewState
   }
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    controller: _controller,
-    scrollDirection: widget.scrollDirection,
-    padding: widget.padding,
-    physics: widget.physics,
-    child: widget.child,
-  );
+  Widget build(BuildContext context) => widget.sliver
+      ? CustomScrollView(
+          controller: _controller,
+          physics: widget.physics,
+          scrollDirection: widget.scrollDirection,
+          slivers: [
+            SliverPadding(
+              padding: widget.padding ?? EdgeInsets.zero,
+              sliver: widget.child,
+            ),
+          ],
+        )
+      : SingleChildScrollView(
+          controller: _controller,
+          scrollDirection: widget.scrollDirection,
+          padding: widget.padding,
+          physics: widget.physics,
+          child: widget.child,
+        );
 }

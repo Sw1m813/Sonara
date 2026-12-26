@@ -118,7 +118,8 @@ class LocalSyncResult {
 
 /// Phones (the Android build) use the mobile shell: bottom navigation and a
 /// compact player bar instead of the desktop rail and floating player bar.
-final bool mobileLayout = Platform.isAndroid;
+final bool mobileLayout =
+    Platform.isAndroid || const bool.fromEnvironment('SONARA_TEST_PHONE');
 
 /// State for the whole UI: routing, music sources, player, settings.
 class AppState extends ChangeNotifier {

@@ -1,5 +1,9 @@
 {
   "@@locale": "nl",
+  "liquidGlass": "Vloeibaar glas",
+  "liquidGlassOff": "Uit",
+  "liquidGlassStandard": "Standaard",
+  "liquidGlassUltra": "Ultra",
   "appName": "Sonara",
   "navHome": "Home",
   "navDiscover": "Ontdekken",

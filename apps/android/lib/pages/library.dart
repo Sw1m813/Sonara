@@ -440,20 +440,22 @@ class _AlbumsGrid extends StatelessWidget {
         return Tap(
           onTap: () => app.go(AppState.albumRoute(a.id)),
           onMenu: (pos) => showMenu(context, pos, albumMenu(context, a)),
-          builder: (_, h, p) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, c) =>
-                      Cover(a.cover, w: c.maxWidth, h: c.maxHeight, r: 14),
+          builder: (_, h, p) => GlassArtworkCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, c) =>
+                        Cover(a.cover, w: c.maxWidth, h: c.maxHeight, r: 14),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              tx(a.title, 14, w: w700, f: F.semi, lines: 2, h: 1.3),
-              const SizedBox(height: 2),
-              tx(a.artist, 12, w: w500, c: P.muted),
-            ],
+                const SizedBox(height: 10),
+                tx(a.title, 14, w: w700, f: F.semi, lines: 2, h: 1.3),
+                const SizedBox(height: 2),
+                tx(a.artist, 12, w: w500, c: P.muted),
+              ],
+            ),
           ),
         );
       },
@@ -1133,7 +1135,9 @@ class _ShelfItem extends StatelessWidget {
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
             offset: Offset(0, h && still && o == 0 ? -10 / hgt : 0),
-            child: Container(
+            child: GlassCard(
+              enabled: o > .01,
+              dark: fg.computeLuminance() > .5,
               width: math.max(w, 1),
               height: hgt,
               margin: EdgeInsets.symmetric(horizontal: 8 * o),
@@ -1697,7 +1701,7 @@ class TicksPainter extends CustomPainter {
 
 const _songsTopPad = 28.0;
 const _songsBottomPad = 200.0;
-const _songRowH = 52.0;
+double get _songRowH => activeTheme.compactTrackList ? 44.0 : 52.0;
 const _firstMonthH = 36.0;
 const _monthH = 58.0;
 
@@ -1721,6 +1725,7 @@ class _SongsBodyState extends State<_SongsBody> {
   bool? _rowsDescending;
   String? _rowsLocale;
   String? _rowsDay;
+  bool? _rowsCompact;
   _SongRowsData? _rowsData;
 
   String _restorationKey(AppState app) => scrollRestoreKey([
@@ -1768,7 +1773,8 @@ class _SongsBodyState extends State<_SongsBody> {
         sort == _rowsSort &&
         descending == _rowsDescending &&
         localeKey == _rowsLocale &&
-        day == _rowsDay) {
+        day == _rowsDay &&
+        activeTheme.compactTrackList == _rowsCompact) {
       return cached;
     }
 
@@ -1799,6 +1805,7 @@ class _SongsBodyState extends State<_SongsBody> {
     _rowsDescending = descending;
     _rowsLocale = localeKey;
     _rowsDay = day;
+    _rowsCompact = activeTheme.compactTrackList;
     return _rowsData = _SongRowsData(
       rows: rows,
       sectionRows: sectionRows,
@@ -2177,7 +2184,7 @@ class _SongRowView extends StatelessWidget {
       onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
       builder: (_, h, _) => AnimatedContainer(
         duration: fast,
-        height: 52,
+        height: _songRowH,
         decoration: squircle(
           14,
           color: playing || h ? P.surface : P.surface.withValues(alpha: 0),
@@ -2575,7 +2582,7 @@ class _PlaylistTabs extends StatelessWidget {
                 await app.createEmptyPlaylist(app.sourceId, name);
               }
             },
-            builder: (_, h, _) => Container(
+            builder: (_, h, _) => GlassCard(
               constraints: const BoxConstraints(minWidth: 44, minHeight: 36),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: squircle(16, color: h ? P.hover : P.surface),
@@ -2757,7 +2764,9 @@ class _PlaylistCardView extends StatelessWidget {
             duration: const Duration(milliseconds: 240),
             curve: Curves.easeOutCubic,
             offset: Offset(0, h ? -6 / 314 : 0),
-            child: AnimatedContainer(
+            child: GlassCard(
+              dark: fg.computeLuminance() > .5,
+              interactive: true,
               duration: const Duration(milliseconds: 240),
               width: width,
               height: mobileLayout ? 250 : 314,

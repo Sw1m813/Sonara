@@ -454,6 +454,8 @@ class _CommentField extends StatelessWidget {
                     builder: (_, key) => EditableText(
                       key: key,
                       rendererIgnoresPointer: true,
+                      selectionControls: textHandles,
+                      contextMenuBuilder: editingToolbar,
                       controller: controller,
                       focusNode: focus,
                       autofocus: true,

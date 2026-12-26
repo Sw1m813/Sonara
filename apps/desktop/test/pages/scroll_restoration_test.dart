@@ -66,6 +66,14 @@ class _RestoreSource extends Source {
         title: page == 'genres' ? 'Genres Content' : 'Featured Content',
         tracks: [for (var i = 0; i < 60; i++) _remoteTrack(i)],
       ),
+      m.Section(
+        title: 'Large grid',
+        style: 'grid',
+        playlists: [
+          for (var i = 0; i < 180; i++)
+            m.Playlist(id: 'grid$i', name: 'Grid item $i'),
+        ],
+      ),
     ],
   );
 
@@ -264,6 +272,20 @@ void main() {
 
     expect(find.text('Genres Content'), findsOneWidget);
     expect(_controller(t, _restoredVertical()).offset, closeTo(260, 0.5));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('discover mounts grid rows only near the viewport', (t) async {
+    final app = await _bootRemote(t);
+    app.open('/discover');
+    await _frames(t);
+    expect(find.text('Grid item 179'), findsNothing);
+    final scroll = _controller(t, _restoredVertical());
+    for (var i = 0; i < 4; i++) {
+      await _jump(t, scroll, scroll.position.maxScrollExtent);
+    }
+    expect(find.text('Grid item 179'), findsOneWidget);
+    expect(find.text('Grid item 0'), findsNothing);
     expect(t.takeException(), isNull);
   });
 

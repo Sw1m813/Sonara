@@ -3,19 +3,29 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme.dart';
+import 'liquid_glass.dart';
 import 'tap.dart';
 
 // ───────────── Switch / segments ─────────────
 
 /// A 44×26 switch whose knob moves with a spring and stretches when pressed.
 class Toggle extends StatelessWidget {
-  const Toggle({super.key, required this.value, required this.onChanged});
+  const Toggle({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.compact = false,
+  });
   final bool value;
   final ValueChanged<bool>? onChanged;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final cb = onChanged;
+    final glass = GlassSurface.enabled(context) && cb != null;
+    final inset = compact ? 2.0 : 3.0;
+    final height = 20 + 2 * inset;
     return Tap(
       onTap: cb == null ? null : () => cb(!value),
       toggled: value,
@@ -28,27 +38,36 @@ class Toggle extends StatelessWidget {
           builder: (_, k, _) {
             final kc = k.clamp(0.0, 1.0);
             final w = p && cb != null ? 24.0 : 20.0;
-            return Container(
+            final tint = Color.lerp(P.raised, accent, kc)!;
+            final track = Container(
               width: 44,
-              height: 26,
-              decoration: squircle(13, color: Color.lerp(P.raised, accent, kc)),
+              height: height,
+              decoration: glass ? null : squircle(height / 2, color: tint),
               child: Stack(
                 children: [
                   Positioned(
-                    top: 3,
-                    left: 3 + (18 + 20 - w) * k,
+                    top: inset,
+                    left: inset + (44 - 2 * inset - w) * k,
                     child: AnimatedContainer(
                       duration: fast,
                       width: w,
                       height: 20,
                       decoration: squircle(
                         10,
-                        color: Color.lerp(
-                          P.dark ? P.muted : white,
-                          P.dark ? P.ground : white,
-                          kc,
-                        ),
-                        shadows: P.dark
+                        color: glass
+                            ? Color.lerp(
+                                white,
+                                accent.computeLuminance() > .32
+                                    ? darkInk
+                                    : white,
+                                kc,
+                              )
+                            : Color.lerp(
+                                P.dark ? P.muted : white,
+                                P.dark ? P.ground : white,
+                                kc,
+                              ),
+                        shadows: P.dark && !glass
                             ? null
                             : [
                                 BoxShadow(
@@ -62,6 +81,13 @@ class Toggle extends StatelessWidget {
                   ),
                 ],
               ),
+            );
+            if (!glass) return track;
+            return GlassSwitchTrack(
+              tint: tint,
+              amount: kc,
+              height: height,
+              child: track,
             );
           },
         ),
@@ -88,10 +114,11 @@ class Segmented extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cw = (width - 8) / labels.length;
-    return Container(
+    final glass = GlassSurface.enabled(context);
+    final track = Container(
       width: width,
       height: height,
-      decoration: squircle(height / 2, color: P.raised),
+      decoration: glass ? null : squircle(height / 2, color: P.raised),
       child: Stack(
         children: [
           AnimatedPositioned(
@@ -104,7 +131,7 @@ class Segmented extends StatelessWidget {
             child: Container(
               decoration: squircle(
                 (height - 8) / 2,
-                color: P.thumb,
+                color: glass ? white.withValues(alpha: .78) : P.thumb,
                 shadows: [
                   BoxShadow(
                     color: ba(0.25),
@@ -144,6 +171,13 @@ class Segmented extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (!glass) return track;
+    return GlassSwitchTrack(
+      tint: P.raised,
+      amount: 0,
+      height: height,
+      child: track,
     );
   }
 }

@@ -1,5 +1,9 @@
 {
   "@@locale": "zh_Hant",
+  "liquidGlass": "液態玻璃",
+  "liquidGlassOff": "關閉",
+  "liquidGlassStandard": "標準",
+  "liquidGlassUltra": "極致",
   "appName": "Sonara",
   "navHome": "首頁",
   "navDiscover": "探索",

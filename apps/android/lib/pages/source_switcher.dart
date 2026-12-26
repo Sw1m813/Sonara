@@ -90,7 +90,8 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    return Container(
+    return GlassCard(
+      popup: true,
       width: 300,
       padding: const EdgeInsets.all(8),
       decoration: squircle(

@@ -10,6 +10,18 @@ class AppLocalizationsRu extends AppLocalizations {
   AppLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
+  String get liquidGlass => 'Жидкое стекло';
+
+  @override
+  String get liquidGlassOff => 'Выкл.';
+
+  @override
+  String get liquidGlassStandard => 'Стандарт';
+
+  @override
+  String get liquidGlassUltra => 'Ультра';
+
+  @override
   String get appName => 'Sonara';
 
   @override

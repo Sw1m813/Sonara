@@ -27,7 +27,7 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 
 ## 简体中文
 
-> **[v1.7.2 更新日志](./CHANGELOG.md)**：Windows 新增液态玻璃，桌面端和 Android 可选 12 款应用图标。<br>
+> **[v1.7.3 更新日志](./CHANGELOG.md)**：Windows 液态玻璃更流畅，Android 新增液态玻璃与悬浮底栏。<br>
 > **AI 开发指南 / 统一主题与插件 Skill**：[`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
 
 ### 液态玻璃 · Windows
@@ -131,7 +131,7 @@ macOS 12+ 可运行；macOS 26+ 使用系统 `NSGlassEffectView` 液态玻璃，
 
 ## English
 
-> **[What's new in v1.7.2](./CHANGELOG.md)**: Liquid Glass for Windows and 12 app icons to choose from on desktop and Android.<br>
+> **[What's new in v1.7.3](./CHANGELOG.md)**: Smoother Liquid Glass on Windows, plus Liquid Glass and floating navigation on Android.<br>
 > **Theme & Plugin Development Skill**: [`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
 
 ### Liquid Glass for Windows

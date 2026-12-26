@@ -446,7 +446,8 @@ VoidCallback showPluginDialog(
                   child: AnimatedSize(
                     duration: const Duration(milliseconds: 200),
                     curve: Curves.easeOutCubic,
-                    child: Container(
+                    child: GlassCard(
+                      popup: true,
                       width: width,
                       constraints: BoxConstraints(
                         maxHeight: MediaQuery.sizeOf(ctx).height - 64,

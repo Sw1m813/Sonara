@@ -36,6 +36,8 @@ Widget appFor(
   localizationsDelegates: const [
     AppLocalizations.delegate,
     GlobalWidgetsLocalizations.delegate,
+    // ignore: deprecated_member_use
+    GlobalMaterialLocalizations.delegate,
   ],
   builder: (context, _) {
     syncGlobalL10n(context);

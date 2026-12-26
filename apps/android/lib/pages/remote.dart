@@ -236,7 +236,23 @@ class _Scroll extends StatelessWidget {
               restorationKey: restorationKey,
               restoreToken: restoreToken,
               padding: padding,
-              child: body,
+              sliver: mobileLayout,
+              child: mobileLayout
+                  ? SliverMainAxisGroup(
+                      slivers: [
+                        for (final item in children)
+                          if (item is CardGrid)
+                            item.sliver()
+                          else
+                            SliverToBoxAdapter(
+                              child: Align(
+                                alignment: AlignmentDirectional.topStart,
+                                child: item,
+                              ),
+                            ),
+                      ],
+                    )
+                  : body,
             ),
     );
   }
@@ -422,7 +438,8 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) => Tap(
     onTap: onTap,
     onMenu: onMenu,
-    builder: (_, h, _) => SizedBox(
+    builder: (_, h, _) => GlassArtworkCard(
+      enabled: !round,
       width: width,
       child: Column(
         crossAxisAlignment: round
@@ -432,7 +449,9 @@ class _Card extends StatelessWidget {
           AnimatedScale(
             duration: fast,
             scale: h ? 1.03 : 1,
-            child: Art(image, size: width, round: round),
+            child: LayoutBuilder(
+              builder: (_, box) => Art(image, size: box.maxWidth, round: round),
+            ),
           ),
           const SizedBox(height: 10),
           tx(title, 14, w: w700, lines: 2, h: 1.3, c: h ? accent : P.ink),
@@ -745,10 +764,14 @@ List<Widget> browseSections(
                   ]),
           )
           case final w?)
-        Padding(
-          padding: EdgeInsets.only(top: x == secs.first ? 32 : 48),
-          child: w,
-        )
+        if (mobileLayout && w is CardGrid) ...[
+          SizedBox(height: i == 0 ? 32 : 48),
+          w,
+        ] else
+          Padding(
+            padding: EdgeInsets.only(top: x == secs.first ? 32 : 48),
+            child: w,
+          )
       else
         ..._section(context, source, x),
   ];
@@ -973,6 +996,16 @@ class _DiscoverState extends State<_Discover> {
     }
     final cur = _cur, err = _error;
     final loading = cur == null && err == null;
+    final sections = cur == null || err != null
+        ? const <Widget>[]
+        : browseSections(
+            context,
+            widget.source,
+            _layoutKey,
+            cur,
+            family: _familyKey,
+            restorationPrefix: ['discover', widget.source, _page],
+          );
     final Widget body;
     if (err != null) {
       body = Notice(
@@ -985,14 +1018,7 @@ class _DiscoverState extends State<_Discover> {
     } else {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: browseSections(
-          context,
-          widget.source,
-          _layoutKey,
-          cur,
-          family: _familyKey,
-          restorationPrefix: ['discover', widget.source, _page],
-        ),
+        children: sections,
       );
     }
     return _Scroll(
@@ -1008,16 +1034,19 @@ class _DiscoverState extends State<_Discover> {
       children: [
         ...widget.head,
         _bars(loading),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
-          switchInCurve: Curves.easeOut,
-          layoutBuilder: (cur, prev) =>
-              Stack(alignment: Alignment.topLeft, children: [...prev, ?cur]),
-          child: KeyedSubtree(
-            key: ValueKey(cur != null ? _cacheKey : (err != null ? 2 : 0)),
-            child: body,
+        if (sections.any((item) => item is CardGrid))
+          ...sections
+        else
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            switchInCurve: Curves.easeOut,
+            layoutBuilder: (cur, prev) =>
+                Stack(alignment: Alignment.topLeft, children: [...prev, ?cur]),
+            child: KeyedSubtree(
+              key: ValueKey(cur != null ? _cacheKey : (err != null ? 2 : 0)),
+              child: body,
+            ),
           ),
-        ),
       ],
     );
   }

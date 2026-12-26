@@ -31,6 +31,7 @@ import 'ui/frame_clock.dart';
 import 'updater.dart';
 import 'version.dart';
 import 'theme.dart';
+import 'ui/liquid_glass.dart';
 
 Future<void> main() async {
   AppBinding.init();
@@ -101,8 +102,10 @@ class Sonara extends StatefulWidget {
 class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
   final state = AppState();
   late int _swatch = state.swatch;
-  late int _themeRev = state.themeRevision;
+  late int _themeRev;
   late String _lang = state.lang;
+  late bool _isDark = state.isDark;
+  late String _themeMode = state.themeMode;
   late int _accentArgb = accent.toARGB32();
   late String _coverKey = state.track.cover;
   late final _keys = ShortcutHandler(state);
@@ -153,6 +156,8 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // Capture the baseline before async restoration can issue its first bump.
+    _themeRev = state.themeRevision;
     WidgetsBinding.instance.addObserver(this);
     state.addListener(_onState);
     state.themeEngine.addListener(_onThemeChanged);
@@ -204,7 +209,10 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     if (!mounted) return;
     if (state.themeRevision == _themeRev) return;
     _themeRev = state.themeRevision;
+    _isDark = state.isDark;
+    _themeMode = state.themeMode;
     state.applyTheme();
+    _accentArgb = accent.toARGB32();
     _markTreeNeedsBuild();
   }
 
@@ -221,6 +229,8 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
   void _onState() {
     final swatchChanged = state.swatch != _swatch;
     final themeChanged = state.themeRevision != _themeRev;
+    final darkChanged =
+        state.isDark != _isDark || state.themeMode != _themeMode;
     final langChanged = state.lang != _lang;
     final coverChanged = state.track.cover != _coverKey;
     var accentChanged = false;
@@ -235,13 +245,19 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     } else if (coverChanged) {
       _coverKey = state.track.cover;
     }
-    if (!swatchChanged && !themeChanged && !langChanged && !accentChanged) {
+    if (!swatchChanged &&
+        !themeChanged &&
+        !darkChanged &&
+        !langChanged &&
+        !accentChanged) {
       return;
     }
     _swatch = state.swatch;
     _themeRev = state.themeRevision;
+    _isDark = state.isDark;
+    _themeMode = state.themeMode;
     _lang = state.lang;
-    if (swatchChanged || themeChanged) {
+    if (swatchChanged || themeChanged || darkChanged) {
       state.applyTheme();
       _accentArgb = accent.toARGB32();
     }
@@ -313,11 +329,14 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
       localizationsDelegates: const [
         AppLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
+        // SDK selection toolbar labels.
+        // ignore: deprecated_member_use
+        GlobalMaterialLocalizations.delegate,
       ],
       builder: (context, _) {
         syncGlobalL10n(context);
         return ListenableBuilder(
-          listenable: state,
+          listenable: Listenable.merge([state, state.themeEngine]),
           builder: (context, _) {
             state.applyTheme();
             return KeyedSubtree(
@@ -327,10 +346,13 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
                   style: ts(14),
                   child: AppMenuBar(
                     app: state,
-                    child: Overlay(
-                      initialEntries: [
-                        OverlayEntry(builder: (_) => const Shell()),
-                      ],
+                    child: GlassHost(
+                      mode: state.themeEngine.prefs.effectiveGlassMode,
+                      child: Overlay(
+                        initialEntries: [
+                          OverlayEntry(builder: (_) => const Shell()),
+                        ],
+                      ),
                     ),
                   ),
                 ),

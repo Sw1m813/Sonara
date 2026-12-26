@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart'
+    show LiquidGlassHost, LiquidGlassFallback, LiquidGlassPage;
 
 import 'data.dart';
 import 'l10n/l10n.dart';
@@ -490,10 +492,18 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                   key: const Key('now-playing-underlay'),
                   visible: !culled,
                   maintainState: true,
-                  child: child!,
+                  child: _UnderlaySnapshot(
+                    status: _npController.status,
+                    child: child!,
+                  ),
                 );
               },
-              child: underlay,
+              child: RepaintBoundary(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [const ThemeBackdropLayer(), underlay],
+                ),
+              ),
             ),
           ),
           Positioned.fill(child: NowPlayingHost(controller: _npController)),
@@ -666,6 +676,7 @@ class PageTransitionSwitcher extends StatefulWidget {
     super.key,
     required this.child,
     required this.back,
+    this.isolatePageGlass = false,
     this.duration = const Duration(milliseconds: 320),
   });
 
@@ -674,6 +685,7 @@ class PageTransitionSwitcher extends StatefulWidget {
 
   /// Whether the latest navigation was backwards.
   final bool back;
+  final bool isolatePageGlass;
 
   /// The time a full uninterrupted transition takes.
   final Duration duration;
@@ -837,9 +849,18 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
   Widget _page(_TransitionPage page, double opacity, double x) {
     return KeyedSubtree(
       key: ObjectKey(page),
-      child: Opacity(
-        opacity: _unit(opacity),
-        child: Transform.translate(offset: Offset(x, 0), child: page.child),
+      child: IgnorePointer(
+        ignoring: !page.isSamePage(widget.child),
+        child: Opacity(
+          opacity: _unit(opacity),
+          child: Transform.translate(
+            offset: Offset(x, 0),
+            child: LiquidGlassPage(
+              moving: widget.isolatePageGlass && _incoming != null,
+              child: RepaintBoundary(child: page.child),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -963,10 +984,15 @@ class PageHost extends StatelessWidget {
       behavior: const NoBars(),
       child: PageTransitionSwitcher(
         back: back,
+        isolatePageGlass:
+            (bySource || path == '/settings') && GlassSurface.enabled(context),
         // Not clipped: pages can show through to the left under the sidebar; Shell's _BleedLeft clips them all
         child: KeyedSubtree(
           key: ValueKey(key),
-          child: _page(context, app, path),
+          child: PageEntrance(
+            grouped: bySource && GlassSurface.enabled(context),
+            child: _page(context, app, path),
+          ),
         ),
       ),
     );
@@ -1285,88 +1311,90 @@ class _MiniPlayerState extends State<MiniPlayer> {
         final effRepeat = isRemote ? c.remoteRepeatMode : app.repeatMode;
         // Hidden when the queue is empty (final · empty state); Coverflow keeps the collapse button
         if (!showBar && !widget.collapse) return const SizedBox();
-        final barRow = Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (!showBar)
-              collapseSeg
-            else ...[
-              if (widget.collapse) ...[collapseSeg, const SizedBox(width: 6)],
-              _NowSeg(onDark: onDark),
-              const SizedBox(width: 6),
-              // Progress repaints stay inside this section
-              RepaintBoundary(child: _LyricSeg(onDark: onDark)),
-              const SizedBox(width: 6),
-              _IconSeg(
-                icon: 'shuffle',
-                tip: effShuffle
-                    ? context.l10n.miniShuffleOn
-                    : context.l10n.actionShuffle,
-                color: effShuffle ? accent : pal.muted,
-                dot: effShuffle,
-                onDark: onDark,
-                onTap: isRemote ? c.remoteToggleShuffle : app.toggleShuffle,
-              ),
-              const SizedBox(width: 6),
-              _ControlsSeg(onDark: onDark),
-              const SizedBox(width: 6),
-              _IconSeg(
-                icon: effRepeat == LoopMode.one ? 'repeat-one' : 'repeat',
-                tip: switch (effRepeat) {
-                  LoopMode.all => context.l10n.miniRepeatOn,
-                  LoopMode.one => context.l10n.miniRepeatOne,
-                  LoopMode.off => context.l10n.miniRepeatOff,
-                },
-                color: effRepeat != LoopMode.off ? accent : pal.muted,
-                dot: effRepeat != LoopMode.off,
-                onDark: onDark,
-                onTap: isRemote ? c.remoteToggleRepeat : app.toggleRepeat,
-              ),
-              const SizedBox(width: 6),
-              VolumeSeg(
-                width: 52,
-                base: 64,
-                radius: resolveRadius(22, isButton: true),
-                bg: pal.floating,
-                fill: pal.dark ? wa(0.18) : ba(0.1),
-                shadow: !isDocked,
-                forceDark: onDark,
-              ),
-              const SizedBox(width: 6),
-              _IconSeg(
-                icon: 'queue',
-                tip: context.l10n.miniQueue,
-                color: pal.ink,
-                onDark: onDark,
-                onTap: () => app.openNowPlaying(NpTab.queue),
-              ),
-              const SizedBox(width: 6),
-              Tap(
-                tip: ExtStrings.of(context.l10n.localeName).connectTooltip,
-                onTap: () => showConnectModal(context, app),
-                builder: (_, h, p) => _Seg(
-                  width: 52,
-                  hover: h,
+        final barRow = LiquidGlassSiblings(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (!showBar)
+                collapseSeg
+              else ...[
+                if (widget.collapse) ...[collapseSeg, const SizedBox(width: 6)],
+                _NowSeg(onDark: onDark),
+                const SizedBox(width: 6),
+                // Progress repaints stay inside this section
+                RepaintBoundary(child: _LyricSeg(onDark: onDark)),
+                const SizedBox(width: 6),
+                _IconSeg(
+                  icon: 'shuffle',
+                  tip: effShuffle
+                      ? context.l10n.miniShuffleOn
+                      : context.l10n.actionShuffle,
+                  color: effShuffle ? accent : pal.muted,
+                  dot: effShuffle,
                   onDark: onDark,
-                  child: Center(
-                    child: PressScale(
-                      pressed: p,
-                      down: 0.86,
-                      child: ConnectGlyph(
-                        size: 20,
-                        color: c.isControllingRemote
-                            ? accent
-                            : (c.isAnyPeerConnected
-                                  ? accent.withValues(alpha: 0.65)
-                                  : pal.muted),
+                  onTap: isRemote ? c.remoteToggleShuffle : app.toggleShuffle,
+                ),
+                const SizedBox(width: 6),
+                _ControlsSeg(onDark: onDark),
+                const SizedBox(width: 6),
+                _IconSeg(
+                  icon: effRepeat == LoopMode.one ? 'repeat-one' : 'repeat',
+                  tip: switch (effRepeat) {
+                    LoopMode.all => context.l10n.miniRepeatOn,
+                    LoopMode.one => context.l10n.miniRepeatOne,
+                    LoopMode.off => context.l10n.miniRepeatOff,
+                  },
+                  color: effRepeat != LoopMode.off ? accent : pal.muted,
+                  dot: effRepeat != LoopMode.off,
+                  onDark: onDark,
+                  onTap: isRemote ? c.remoteToggleRepeat : app.toggleRepeat,
+                ),
+                const SizedBox(width: 6),
+                VolumeSeg(
+                  width: 52,
+                  base: 64,
+                  radius: resolveRadius(22, isButton: true),
+                  bg: pal.floating,
+                  fill: pal.dark ? wa(0.18) : ba(0.1),
+                  shadow: !isDocked,
+                  forceDark: onDark,
+                ),
+                const SizedBox(width: 6),
+                _IconSeg(
+                  icon: 'queue',
+                  tip: context.l10n.miniQueue,
+                  color: pal.ink,
+                  onDark: onDark,
+                  onTap: () => app.openNowPlaying(NpTab.queue),
+                ),
+                const SizedBox(width: 6),
+                Tap(
+                  tip: ExtStrings.of(context.l10n.localeName).connectTooltip,
+                  onTap: () => showConnectModal(context, app),
+                  builder: (_, h, p) => _Seg(
+                    width: 52,
+                    hover: h,
+                    onDark: onDark,
+                    child: Center(
+                      child: PressScale(
+                        pressed: p,
+                        down: 0.86,
+                        child: ConnectGlyph(
+                          size: 20,
+                          color: c.isControllingRemote
+                              ? accent
+                              : (c.isAnyPeerConnected
+                                    ? accent.withValues(alpha: 0.65)
+                                    : pal.muted),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         );
         return SizedBox(
           height: 260,
@@ -2351,6 +2379,44 @@ class _VolumeSegState extends State<VolumeSeg> {
 
 // ───────────── Now Playing: rises from the bottom ─────────────
 
+// Composite the stationary library once per slide. Opening can reuse the last
+// painted glass. Closing needs a fresh capture after the library was offstage.
+class _UnderlaySnapshot extends StatefulWidget {
+  const _UnderlaySnapshot({required this.status, required this.child});
+  final AnimationStatus status;
+  final Widget child;
+
+  @override
+  State<_UnderlaySnapshot> createState() => _UnderlaySnapshotState();
+}
+
+class _UnderlaySnapshotState extends State<_UnderlaySnapshot> {
+  final _snapshot = SnapshotController();
+
+  @override
+  void dispose() {
+    _snapshot.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _snapshot.allowSnapshotting =
+        GlassSurface.enabled(context) && widget.status.isAnimating;
+    return SnapshotWidget(
+      controller: _snapshot,
+      mode: SnapshotMode.permissive,
+      autoresize: true,
+      child: LiquidGlassHost(
+        enabled:
+            _snapshot.allowSnapshotting &&
+            widget.status == AnimationStatus.reverse,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 class NowPlayingHost extends StatefulWidget {
   const NowPlayingHost({super.key, required this.controller});
 
@@ -2387,7 +2453,10 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
             : const SpringCurve(bounce: 0.04).transform(_c.value);
         return FractionalTranslation(
           translation: Offset(0, 1 - t),
-          child: child,
+          child: LiquidGlassFallback(
+            enabled: _c.isAnimating && GlassSurface.enabled(context),
+            child: child!,
+          ),
         );
       },
       child: Shortcuts(
@@ -2400,7 +2469,9 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
               onInvoke: (_) => context.appRead.closeNowPlaying(),
             ),
           },
-          child: const Focus(autofocus: true, child: NowPlayingPage()),
+          child: const RepaintBoundary(
+            child: Focus(autofocus: true, child: NowPlayingPage()),
+          ),
         ),
       ),
     );

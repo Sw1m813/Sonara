@@ -7,6 +7,8 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../ui/liquid_glass.dart';
+import '../ui/toggle.dart';
 import '../ui/modal_depth.dart';
 import '../ui/tap.dart';
 import 'ext_settings_widgets.dart';
@@ -21,6 +23,9 @@ class _ProSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (GlassSurface.enabled(context)) {
+      return Toggle(value: value, onChanged: onChanged, compact: true);
+    }
     return Tap(
       onTap: () => onChanged(!value),
       builder: (_, _, _) => AnimatedContainer(
@@ -243,7 +248,8 @@ Future<void> showSignalPathDialog(BuildContext context, AppState app) async {
           constraints: const BoxConstraints(maxWidth: 460),
           child: Padding(
             padding: const EdgeInsets.all(20),
-            child: Container(
+            child: GlassCard(
+              popup: true,
               padding: const EdgeInsets.all(20),
               decoration: squircle(
                 20,

@@ -339,59 +339,79 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     return ListenableBuilder(
       listenable: app.connect,
       builder: (context, _) {
-        const navH = MobileNavBar.height;
+        final navH = MobileNavBar.extent;
         final showBanner = app.connect.isControllingRemote;
         final bannerH = showBanner ? 32.0 : 0.0;
         final showMini = app.hasQueue || app.connect.shouldShowRemotePlayer;
-        final barH = showMini ? MobileMiniPlayer.height : 0.0;
+        final barH = showMini ? MobileMiniPlayer.extent : 0.0;
         final chrome = navH + insets.bottom + bannerH + barH;
         return Container(
           color: P.ground,
           child: Stack(
             children: [
-              const Positioned.fill(child: ThemeBackdropLayer()),
               Positioned.fill(
-                child: Padding(
-                  // Below the status bar, above the bars - or above the keyboard,
-                  // which covers them while typing.
-                  padding: EdgeInsets.only(
-                    top: insets.top,
-                    bottom: ime > chrome ? ime : chrome,
+                child: AnimatedBuilder(
+                  animation: _npController,
+                  builder: (context, child) => Visibility(
+                    key: const ValueKey('phone-underlay'),
+                    visible: !app.npOpen || !_npController.isCompleted,
+                    maintainState: true,
+                    child: child!,
                   ),
-                  child: NotificationListener<ScrollStartNotification>(
-                    // Dragging the page while typing puts the keyboard away, like a phone app
-                    onNotification: (n) {
-                      if (n.dragDetails != null) {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                      }
-                      return false;
-                    },
-                    child: const RepaintBoundary(child: PageHost()),
+                  child: Stack(
+                    children: [
+                      const Positioned.fill(
+                        child: RepaintBoundary(child: ThemeBackdropLayer()),
+                      ),
+                      Positioned.fill(
+                        child: Padding(
+                          // Below the status bar, above the bars - or above the keyboard,
+                          // which covers them while typing.
+                          padding: EdgeInsets.only(
+                            top: insets.top,
+                            bottom: ime > chrome ? ime : chrome,
+                          ),
+                          child: NotificationListener<ScrollStartNotification>(
+                            // Dragging the page while typing puts the keyboard away, like a phone app
+                            onNotification: (n) {
+                              if (n.dragDetails != null) {
+                                FocusManager.instance.primaryFocus?.unfocus();
+                              }
+                              return false;
+                            },
+                            child: const RepaintBoundary(child: PageHost()),
+                          ),
+                        ),
+                      ),
+                      if (showMini && ime < chrome)
+                        Positioned(
+                          left: insets.left,
+                          right: insets.right,
+                          bottom: navH + insets.bottom + bannerH,
+                          child: const TipScope(
+                            child: RepaintBoundary(child: MobileMiniPlayer()),
+                          ),
+                        ),
+                      if (showBanner && ime < navH + insets.bottom + bannerH)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: navH + insets.bottom,
+                          child: ConnectActiveBanner(app: app),
+                        ),
+                      // Avoid capturing the bars hidden behind the keyboard.
+                      if (ime < navH + insets.bottom)
+                        Positioned(
+                          left: insets.left,
+                          right: insets.right,
+                          bottom: 0,
+                          child: RepaintBoundary(
+                            child: MobileNavBar(bottomInset: insets.bottom),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              ),
-              if (showMini)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: navH + insets.bottom + bannerH,
-                  child: const TipScope(
-                    child: RepaintBoundary(child: MobileMiniPlayer()),
-                  ),
-                ),
-              if (showBanner)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: navH + insets.bottom,
-                  child: ConnectActiveBanner(app: app),
-                ),
-              // Bars stay at the bottom, so the keyboard covers them while typing
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: MobileNavBar(bottomInset: insets.bottom),
               ),
               Positioned.fill(child: NowPlayingHost(controller: _npController)),
               const Positioned.fill(child: PluginDialogLayer()),
@@ -722,7 +742,10 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
       key: ObjectKey(page),
       child: Opacity(
         opacity: _unit(opacity),
-        child: Transform.translate(offset: Offset(x, 0), child: page.child),
+        child: Transform.translate(
+          offset: Offset(x, 0),
+          child: RepaintBoundary(child: page.child),
+        ),
       ),
     );
   }
@@ -1930,12 +1953,99 @@ class _VolumeSegState extends State<VolumeSeg> {
 
 // ───────────── Phone navigation and player bar ─────────────
 
+/// Keep the player and tab bar aligned, including on tablets and in landscape.
+class _PhoneBarFrame extends StatelessWidget {
+  const _PhoneBarFrame({required this.child, required this.bottom});
+  final Widget child;
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(14, 0, 14, bottom),
+    child: Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _PhoneCapsule extends StatelessWidget {
+  const _PhoneCapsule({required this.child, required this.height});
+  final Widget child;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = height / 2;
+    final shadows = [
+      BoxShadow(
+        color: ba(P.dark ? .18 : .10),
+        blurRadius: 12,
+        offset: const Offset(0, 3),
+      ),
+    ];
+    final content = SizedBox(height: height, child: child);
+    if (GlassSurface.enabled(context)) {
+      return GlassSurface(
+        tint: P.floating,
+        dark: P.dark,
+        cornerRadius: radius,
+        shadows: shadows,
+        interactive: false,
+        child: content,
+      );
+    }
+    final blur =
+        !activeTheme.isDefault &&
+        !activeTheme.reducedBlurMode &&
+        !appRenderPaused &&
+        activeTheme.glassBlur > .1;
+    final useGlassAlpha =
+        blur || (!activeTheme.isDefault && activeTheme.glassOpacity < .999);
+    final fill = ColoredBox(
+      color: useGlassAlpha
+          ? P.floating.withValues(
+              alpha: activeTheme.glassOpacity.clamp(.35, 1.0),
+            )
+          : P.floating,
+      child: content,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: shadows,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: blur
+            ? BackdropFilter(
+                filter: ui.ImageFilter.blur(
+                  sigmaX: activeTheme.glassBlur,
+                  sigmaY: activeTheme.glassBlur,
+                ),
+                child: fill,
+              )
+            : fill,
+      ),
+    );
+  }
+}
+
 /// Bottom navigation for phones: the same destinations as the desktop rail.
 class MobileNavBar extends StatefulWidget {
   const MobileNavBar({super.key, this.bottomInset = 0});
 
   /// Bar height without the system gesture area.
   static const height = 56.0;
+  static const capsuleHeight = 62.0;
+  static const bottomGap = 8.0;
+  static double get extent =>
+      activeTheme.mobileNavStyle == ThemeMobileNavStyle.floating
+      ? capsuleHeight + bottomGap
+      : height;
 
   final double bottomInset;
 
@@ -2004,6 +2114,124 @@ class _MobileNavBarState extends State<MobileNavBar>
       ),
     ];
     final selected = tabs.indexWhere((t) => t.$3);
+    if (activeTheme.mobileNavStyle == ThemeMobileNavStyle.floating) {
+      final search = tabs.removeAt(
+        tabs.indexWhere((tab) => tab.$1 == 'search'),
+      );
+      final index = tabs.indexWhere((t) => t.$3);
+      const h = MobileNavBar.capsuleHeight;
+      final duration = MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : themeDuration(const Duration(milliseconds: 320));
+      return _PhoneBarFrame(
+        bottom: widget.bottomInset + MobileNavBar.bottomGap,
+        child: Row(
+          children: [
+            Expanded(
+              child: _PhoneCapsule(
+                height: h,
+                child: Padding(
+                  padding: const EdgeInsets.all(5),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (index >= 0)
+                        AnimatedAlign(
+                          duration: duration,
+                          curve: Curves.easeOutCubic,
+                          alignment: AlignmentDirectional(
+                            2 * index / (tabs.length - 1) - 1,
+                            0,
+                          ),
+                          child: FractionallySizedBox(
+                            widthFactor: 1 / tabs.length,
+                            heightFactor: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: P.dark ? wa(.13) : ba(.075),
+                                borderRadius: BorderRadius.circular(h / 2),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Row(
+                        children: [
+                          for (final tab in tabs)
+                            Expanded(
+                              child: Tap(
+                                key: ValueKey('mnav-${tab.$1}'),
+                                semanticLabel: tab.$2,
+                                selected: tab.$3,
+                                onTap: tab.$4,
+                                builder: (_, _, pressed) => SizedBox.expand(
+                                  child: PressScale(
+                                    pressed: pressed,
+                                    down: .92,
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Ico(
+                                          tab.$1,
+                                          size: 24,
+                                          color: tab.$3 ? accent : P.ink,
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 3,
+                                          ),
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: tx(
+                                              tab.$2,
+                                              11,
+                                              w: tab.$3 ? w700 : w600,
+                                              c: tab.$3 ? accent : P.ink,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Tap(
+              key: const ValueKey('mnav-search'),
+              semanticLabel: search.$2,
+              selected: search.$3,
+              onTap: search.$4,
+              builder: (_, _, pressed) => PressScale(
+                pressed: pressed,
+                down: .92,
+                child: SizedBox(
+                  width: h,
+                  child: _PhoneCapsule(
+                    height: h,
+                    child: Center(
+                      child: Ico(
+                        search.$1,
+                        size: 26,
+                        color: search.$3 ? accent : P.ink,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     if (selected >= 0 && selected != _to) {
       // First paint just puts the pill in place; later changes slide it over
       if (_placed) {
@@ -2015,34 +2243,22 @@ class _MobileNavBarState extends State<MobileNavBar>
     }
     // The icon only turns light once the pill has arrived under it
     final landed = !_c.isAnimating;
-    final isNavFloating =
-        activeTheme.mobileNavStyle == ThemeMobileNavStyle.floating;
     final useBlur =
         !activeTheme.isDefault &&
         !activeTheme.reducedBlurMode &&
         !appRenderPaused &&
         activeTheme.glassBlur > 0.1;
-    final barBg = useBlur
-        ? P.ground.withValues(alpha: activeTheme.glassOpacity.clamp(0.68, 1.0))
+    final useGlassAlpha =
+        useBlur || (!activeTheme.isDefault && activeTheme.glassOpacity < 0.999);
+    final barBg = useGlassAlpha
+        ? P.ground.withValues(alpha: activeTheme.glassOpacity.clamp(0.35, 1.0))
         : P.ground;
+    final glass = GlassSurface.enabled(context);
     final navBody = Container(
-      height: isNavFloating
-          ? MobileNavBar.height
-          : MobileNavBar.height + widget.bottomInset,
-      padding: isNavFloating
-          ? EdgeInsets.zero
-          : EdgeInsets.only(bottom: widget.bottomInset),
-      decoration: isNavFloating
-          ? squircle(
-              24,
-              color: useBlur
-                  ? P.floating.withValues(
-                      alpha: activeTheme.glassOpacity.clamp(0.68, 1.0),
-                    )
-                  : P.floating,
-              side: BorderSide(color: P.border ?? P.line),
-              shadows: [_segShadow(P.dark)],
-            )
+      height: MobileNavBar.height + widget.bottomInset,
+      padding: EdgeInsets.only(bottom: widget.bottomInset),
+      decoration: glass
+          ? null
           : BoxDecoration(
               color: barBg,
               border: Border(top: BorderSide(color: P.border ?? P.line)),
@@ -2091,32 +2307,23 @@ class _MobileNavBarState extends State<MobileNavBar>
       ),
     );
     Widget wrapped = navBody;
-    if (useBlur) {
-      wrapped = isNavFloating
-          ? ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(resolveRadius(24)),
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(
-                  sigmaX: activeTheme.glassBlur,
-                  sigmaY: activeTheme.glassBlur,
-                ),
-                child: navBody,
-              ),
-            )
-          : ClipRect(
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(
-                  sigmaX: activeTheme.glassBlur,
-                  sigmaY: activeTheme.glassBlur,
-                ),
-                child: navBody,
-              ),
-            );
-    }
-    if (isNavFloating) {
-      return Padding(
-        padding: EdgeInsets.fromLTRB(14, 0, 14, widget.bottomInset + 8),
-        child: wrapped,
+    if (glass) {
+      wrapped = GlassSurface(
+        tint: P.ground,
+        dark: P.dark,
+        cornerRadius: 0,
+        interactive: false,
+        child: navBody,
+      );
+    } else if (useBlur) {
+      wrapped = ClipRect(
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(
+            sigmaX: activeTheme.glassBlur,
+            sigmaY: activeTheme.glassBlur,
+          ),
+          child: navBody,
+        ),
       );
     }
     return wrapped;
@@ -2187,6 +2394,13 @@ class MobileMiniPlayer extends StatelessWidget {
   const MobileMiniPlayer({super.key});
 
   static const height = 64.0;
+  static const floatingHeight = 58.0;
+  static const gap = 8.0;
+  static double get extent => switch (activeTheme.miniPlayerStyle) {
+    ThemeMiniPlayerStyle.floating => floatingHeight + gap,
+    ThemeMiniPlayerStyle.compact => 52.0,
+    ThemeMiniPlayerStyle.docked => height,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -2226,20 +2440,22 @@ class MobileMiniPlayer extends StatelessWidget {
             !activeTheme.reducedBlurMode &&
             !appRenderPaused &&
             activeTheme.glassBlur > 0.1;
+        final useGlassAlpha =
+            useBlur ||
+            (!activeTheme.isDefault && activeTheme.glassOpacity < 0.999);
         final isMiniFloating =
-            activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.floating &&
-            !activeTheme.isDefault;
-        final isMiniCompact =
-            activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.compact;
-        final barH = isMiniCompact ? 52.0 : height;
-        final barBg = useBlur
+            activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.floating;
+        final barH = isMiniFloating ? floatingHeight : extent;
+        final narrow = MediaQuery.sizeOf(context).width < 360;
+        final barBg = useGlassAlpha
             ? P.floating.withValues(
-                alpha: activeTheme.glassOpacity.clamp(0.72, 1.0),
+                alpha: activeTheme.glassOpacity.clamp(0.35, 1.0),
               )
             : P.floating;
         final coverR = activeTheme.isDefault
             ? 12.0
             : resolveRadius(activeTheme.radiusMd * 0.85, isButton: false);
+        final glass = GlassSurface.enabled(context);
         final bar = GestureDetector(
           behavior: HitTestBehavior.translucent,
           onVerticalDragStart: (_) {},
@@ -2252,13 +2468,8 @@ class MobileMiniPlayer extends StatelessWidget {
           },
           child: Container(
             height: barH,
-            decoration: isMiniFloating
-                ? squircle(
-                    18,
-                    color: barBg,
-                    side: BorderSide(color: P.border ?? P.line),
-                    shadows: [_segShadow(P.dark)],
-                  )
+            decoration: glass || isMiniFloating
+                ? null
                 : BoxDecoration(
                     color: barBg,
                     border: Border(top: BorderSide(color: P.border ?? P.line)),
@@ -2267,9 +2478,9 @@ class MobileMiniPlayer extends StatelessWidget {
               children: [
                 // Played part of the current song, as a thin line along the top edge
                 Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
+                  left: isMiniFloating ? 30 : 0,
+                  right: isMiniFloating ? 30 : 0,
+                  top: isMiniFloating ? barH - 5 : 0,
                   child: SizedBox(
                     height: 2,
                     child: isRemote
@@ -2314,7 +2525,9 @@ class MobileMiniPlayer extends StatelessWidget {
                 ),
                 Positioned.fill(
                   child: Padding(
-                    padding: const EdgeInsets.only(left: 4, right: 4, top: 2),
+                    padding: isMiniFloating
+                        ? const EdgeInsets.only(left: 5, right: 10)
+                        : const EdgeInsets.only(left: 4, right: 4, top: 2),
                     child: Row(
                       children: [
                         Expanded(
@@ -2333,8 +2546,23 @@ class MobileMiniPlayer extends StatelessWidget {
                               padding: const EdgeInsets.all(4),
                               child: Row(
                                 children: [
-                                  Cover(coverId, w: 44, h: 44, r: coverR),
-                                  const SizedBox(width: 10),
+                                  if (!narrow || coverId.isNotEmpty) ...[
+                                    Cover(
+                                      coverId,
+                                      w: narrow
+                                          ? 32
+                                          : isMiniFloating
+                                          ? 40
+                                          : 44,
+                                      h: narrow
+                                          ? 32
+                                          : isMiniFloating
+                                          ? 40
+                                          : 44,
+                                      r: coverR,
+                                    ),
+                                    SizedBox(width: narrow ? 6 : 10),
+                                  ],
                                   Expanded(
                                     child: Column(
                                       mainAxisAlignment:
@@ -2407,33 +2635,30 @@ class MobileMiniPlayer extends StatelessWidget {
             ),
           ),
         );
-        Widget out = bar;
-        if (useBlur) {
-          out = isMiniFloating
-              ? ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(resolveRadius(18)),
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(
-                      sigmaX: activeTheme.glassBlur,
-                      sigmaY: activeTheme.glassBlur,
-                    ),
-                    child: bar,
-                  ),
-                )
-              : ClipRect(
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(
-                      sigmaX: activeTheme.glassBlur,
-                      sigmaY: activeTheme.glassBlur,
-                    ),
-                    child: bar,
-                  ),
-                );
-        }
         if (isMiniFloating) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-            child: out,
+          return _PhoneBarFrame(
+            bottom: gap,
+            child: _PhoneCapsule(height: barH, child: bar),
+          );
+        }
+        Widget out = bar;
+        if (glass) {
+          out = GlassSurface(
+            tint: P.floating,
+            dark: P.dark,
+            cornerRadius: 0,
+            interactive: false,
+            child: bar,
+          );
+        } else if (useBlur) {
+          out = ClipRect(
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(
+                sigmaX: activeTheme.glassBlur,
+                sigmaY: activeTheme.glassBlur,
+              ),
+              child: bar,
+            ),
           );
         }
         return out;

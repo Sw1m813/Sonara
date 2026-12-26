@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../l10n/l10n.dart';
 import '../theme.dart';
 import 'icons.dart';
+import 'liquid_glass.dart';
 import 'tap.dart';
 
 // ───────────── Buttons (Sketch component spec: L 48 / M 40 / S 32 × primary / secondary) ─────────────
@@ -140,7 +141,9 @@ class Btn extends StatelessWidget {
       builder: (_, h, p) => PressScale(
         pressed: p && active,
         down: 0.95,
-        child: AnimatedContainer(
+        child: GlassButton(
+          enabled: active && kind != BtnKind.danger && kind != BtnKind.accent,
+          dark: c.fg.computeLuminance() > .5,
           duration: themeDuration(fast),
           height: size.height,
           padding: EdgeInsets.symmetric(horizontal: size.padH),
@@ -226,7 +229,9 @@ class IconBtn extends StatelessWidget {
       tipOnCover: tipOnCover || onCover,
       builder: (_, h, p) => PressScale(
         pressed: p && active,
-        child: AnimatedContainer(
+        child: GlassButton(
+          enabled: active && kind != BtnKind.danger && kind != BtnKind.accent,
+          dark: c.fg.computeLuminance() > .5,
           duration: fast,
           width: size.height,
           height: size.height,

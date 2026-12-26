@@ -10,3 +10,4 @@ dependencies:
 flutter:
   shaders:
     - shaders/liquid_glass.frag
+    - shaders/glass_preblurred.frag

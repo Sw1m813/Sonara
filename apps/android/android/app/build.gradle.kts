@@ -38,6 +38,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Flutter passes a single target when running on an x64 emulator.
+    val emulatorX64 = project.findProperty("target-platform") == "android-x64"
     defaultConfig {
         applicationId = "com.sw1m813.sonara"
         // You can update the following values to match your application needs.
@@ -51,9 +53,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         ndk {
-            // Phones only: arm64 covers current devices and cuts two thirds of
-            // the native libraries (armv7 and x86_64 emulator builds are dropped)
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += if (emulatorX64) "x86_64" else "arm64-v8a"
         }
     }
 
@@ -87,8 +87,9 @@ android {
 
     packaging {
         jniLibs {
-            // libmpv ships every ABI inside its AAR; a phone only needs arm64
-            excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+            // Keep libmpv and Flutter on the same ABI.
+            excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**")
+            excludes += if (emulatorX64) "lib/arm64-v8a/**" else "lib/x86_64/**"
         }
     }
 }

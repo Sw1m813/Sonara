@@ -1126,15 +1126,13 @@ class _LyricRow extends StatelessWidget {
           // Scale only the painting, not the layout: line breaks always match the current line
           final km = small + (1 - small) * k;
           final ks = subSmall + (1 - subSmall) * k;
-          final effAlign =
-              activeTheme.hasLyricsPackage || activeTheme.hasLyricsAlignOverride
-              ? (activeTheme.hasLyricsAlignOverride
-                    ? activeTheme.lyricsAlign
-                    : (activeTheme.nowPlayingLayout ==
-                              ThemeNowPlayingLayout.centered
-                          ? TextAlign.center
-                          : activeTheme.lyricsAlign))
-              : align;
+          final effAlign = activeTheme.hasLyricsAlignOverride
+              ? activeTheme.lyricsAlign
+              : (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
+                    ? TextAlign.center
+                    : (activeTheme.hasLyricsPackage
+                          ? activeTheme.lyricsAlign
+                          : align));
           final effOrigin = switch (effAlign) {
             TextAlign.center => Alignment.topCenter,
             TextAlign.right => Alignment.topRight,
@@ -2304,12 +2302,14 @@ class _PhoneBigInfo extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: Center(
                     widthFactor: 1,
-                    child: Container(
+                    child: CoverGlass(
+                      radius: 12,
+                      color: h ? wa(0.22) : wa(0.12),
+                      hover: h,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 4,
                       ),
-                      decoration: squircle(12, color: h ? wa(0.22) : wa(0.12)),
                       child: tx(
                         ExtStrings.of(context.l10n.localeName).signalPathLabel,
                         11,
@@ -2420,10 +2420,13 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
         ? line.trans
         : line.text;
     final secondary = mode == LyricMode.both && hasTrans ? line.trans : null;
-    final effAlign =
-        activeTheme.hasLyricsPackage || activeTheme.hasLyricsAlignOverride
+    final effAlign = activeTheme.hasLyricsAlignOverride
         ? activeTheme.lyricsAlign
-        : TextAlign.left;
+        : (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
+              ? TextAlign.center
+              : (activeTheme.hasLyricsPackage
+                    ? activeTheme.lyricsAlign
+                    : TextAlign.left));
     final scaleAlign = switch (effAlign) {
       TextAlign.center => Alignment.center,
       TextAlign.right => Alignment.centerRight,
@@ -2485,10 +2488,13 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     final showSub =
         mode == LyricMode.both && lines.any((l) => l.trans.isNotEmpty);
     final rowH = showSub ? 40.0 : _rowHeight;
-    final effAlign =
-        activeTheme.hasLyricsPackage || activeTheme.hasLyricsAlignOverride
+    final effAlign = activeTheme.hasLyricsAlignOverride
         ? activeTheme.lyricsAlign
-        : TextAlign.left;
+        : (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
+              ? TextAlign.center
+              : (activeTheme.hasLyricsPackage
+                    ? activeTheme.lyricsAlign
+                    : TextAlign.left));
     final slotAlign = switch (effAlign) {
       TextAlign.center => Alignment.center,
       TextAlign.right => Alignment.centerRight,
@@ -2774,7 +2780,9 @@ class _PhoneControls extends StatelessWidget {
                 builder: (_, h, p) => PressScale(
                   pressed: p,
                   down: 0.9,
-                  child: Container(
+                  child: GlassButton(
+                    dark: false,
+                    duration: Duration.zero,
                     width: 60,
                     height: 60,
                     alignment: Alignment.center,
@@ -2813,7 +2821,9 @@ class _PhoneControls extends StatelessWidget {
                     .connectSwitchOutputTooltip,
                 tipOnCover: true,
                 onTap: () => showConnectModal(context, app),
-                builder: (_, h, p) => Container(
+                builder: (_, h, p) => GlassCard(
+                  dark: true,
+                  enabled: !c.isControllingRemote,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
@@ -2988,7 +2998,8 @@ class _QueueSheetState extends State<_QueueSheet> {
               offset: Offset(0, (1 - t) * 40),
               child: Opacity(opacity: t, child: child),
             ),
-            child: Container(
+            child: GlassCard(
+              popup: true,
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.68,
               ),
@@ -3280,9 +3291,12 @@ class _PhoneProgress extends StatelessWidget {
                     return Stack(
                       alignment: Alignment.centerLeft,
                       children: [
-                        Container(
+                        CoverGlass(
+                          track: true,
                           height: 4,
-                          decoration: squircle(2, color: wa(0.25)),
+                          radius: 2,
+                          color: wa(.25),
+                          child: const SizedBox.expand(),
                         ),
                         Container(
                           height: 4,
@@ -3350,7 +3364,10 @@ class _PhoneProgress extends StatelessWidget {
                       return Stack(
                         alignment: Alignment.centerLeft,
                         children: [
-                          Container(
+                          CoverGlass(
+                            track: true,
+                            radius: 3,
+                            color: wa(.25),
                             height:
                                 activeTheme.scrubberStyle ==
                                     ThemeScrubberStyle.thin
@@ -3359,7 +3376,7 @@ class _PhoneProgress extends StatelessWidget {
                                           ThemeScrubberStyle.pill
                                       ? 6
                                       : 4),
-                            decoration: squircle(3, color: wa(0.25)),
+                            child: const SizedBox.expand(),
                           ),
                           Container(
                             height:
@@ -3452,7 +3469,13 @@ class _PhoneIcon extends StatelessWidget {
       tip: tip,
       tipOnCover: true,
       onTap: onTap,
-      builder: (_, h, p) => SizedBox(
+      builder: (_, h, p) => GlassButton(
+        dark: true,
+        duration: Duration.zero,
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          color: Color(0x00131420),
+        ),
         width: 44,
         height: 44,
         child: Center(

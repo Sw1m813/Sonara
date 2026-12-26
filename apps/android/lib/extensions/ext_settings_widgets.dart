@@ -11,6 +11,7 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../ui/liquid_glass.dart';
 import '../ui/tap.dart';
 
 /// Shared responsive two-column container matching upstream `_GeneralTab` rhythm.
@@ -89,16 +90,18 @@ class ExtSectionCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        Container(
+        GlassCard(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
           decoration: squircle(
             24,
-            color: P.surface.withValues(
-              alpha: activeTheme.hasBackgroundImage
-                  ? (activeTheme.glassOpacity * 0.92).clamp(0.55, 0.96)
-                  : 1.0,
-            ),
+            color: activeTheme.hasBackdrop
+                ? P.surface.withValues(
+                    alpha: (activeTheme.glassOpacity *
+                            activeTheme.surfaceOpacity)
+                        .clamp(0.2, 1.0),
+                  )
+                : P.surface,
           ),
           child: child,
         ),
@@ -271,7 +274,12 @@ class ThemeBackdropLayer extends StatelessWidget {
   const ThemeBackdropLayer({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: context.appRead.themeEngine,
+    builder: (context, _) => _backdrop(),
+  );
+
+  Widget _backdrop() {
     final isDark = P.dark;
     final gradColors = isDark
         ? activeTheme.backgroundGradient
@@ -377,7 +385,12 @@ class LyricsThemeBackdropLayer extends StatelessWidget {
   const LyricsThemeBackdropLayer({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: context.appRead.themeEngine,
+    builder: (context, _) => _backdrop(),
+  );
+
+  Widget _backdrop() {
     final gradColors = activeTheme.lyricsBackgroundGradient;
     final hasGradient = gradColors != null && gradColors.length >= 2;
 
@@ -530,7 +543,8 @@ class PluginHomeCardsStrip extends StatelessWidget {
                           card.pluginId,
                           card.actionId,
                         ),
-                  builder: (_, h, _) => Container(
+                  builder: (_, h, _) => GlassCard(
+                    interactive: true,
                     constraints: const BoxConstraints(
                       minWidth: 160,
                       maxWidth: 260,
