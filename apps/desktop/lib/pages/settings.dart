@@ -26,6 +26,8 @@ import '../updater.dart';
 import '../version.dart';
 import '../theme.dart';
 import '../ui.dart';
+import '../ui/liquid_glass.dart' show GlassSurface;
+import '../ui/native_glass.dart';
 import 'common.dart';
 import 'plugin_diagnostics.dart';
 import '../extensions/audio_pro_ui.dart';
@@ -124,6 +126,8 @@ class _SettingsPageState extends State<SettingsPage> {
       (SettingsTab.about, 'info', l.settingsAbout),
     ];
     final currentNav = _nav.value;
+    final native = NativeGlass.supported && GlassSurface.enabled(context);
+    final hover = native ? P.ink.withValues(alpha: .09) : P.surface;
     return Stack(
       children: [
         Positioned(left: 40, top: 20, child: BackBtn(onTap: app.back)),
@@ -156,11 +160,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Tap(
+                    selected: currentNav == tab,
                     onTap: () => _selectNav(tab),
                     builder: (_, h, _) {
                       final sel = currentNav == tab;
                       final fg = sel || h ? P.ink : P.muted;
-                      return AnimatedContainer(
+                      return GlassButton(
+                        enabled: native && sel,
+                        dark: P.dark,
                         duration: fast,
                         height: 40,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -168,9 +175,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           20,
                           color: sel
                               ? P.raised
-                              : (h
-                                    ? P.surface
-                                    : P.surface.withValues(alpha: 0)),
+                              : (h ? hover : hover.withValues(alpha: 0)),
                         ),
                         child: Row(
                           children: [

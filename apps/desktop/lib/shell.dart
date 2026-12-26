@@ -25,6 +25,7 @@ import 'extensions/ext_settings_widgets.dart';
 import 'extensions/mini_player_view.dart';
 import 'extensions/theme_controller.dart' show GlassMode;
 import 'ui/liquid_glass.dart';
+import 'ui/native_glass.dart';
 import 'pages/settings.dart';
 import 'pages/sign_in_dialog.dart';
 import 'pages/source_switcher.dart';
@@ -2041,6 +2042,8 @@ class _ControlsSeg extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     final pal = onDark ? Palette.darkPalette : P;
+    // The three controls share one AppKit pane. Keep it visible on hover.
+    final native = NativeGlass.supported && _playerGlass(context, onDark);
     Widget btn(String icon, String tip, double size, VoidCallback onTap) => Tap(
       tip: tip,
       onTap: onTap,
@@ -2051,7 +2054,11 @@ class _ControlsSeg extends StatelessWidget {
         alignment: Alignment.center,
         decoration: squircle(
           22,
-          color: h ? pal.hover : const Color(0x00000000),
+          color: !h
+              ? const Color(0x00000000)
+              : native
+              ? pal.ink.withValues(alpha: p ? .18 : .11)
+              : pal.hover,
         ),
         child: PressScale(
           pressed: p,

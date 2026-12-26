@@ -1,14 +1,26 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/liquid_glass.dart';
+import 'package:sonara/data.dart';
 import 'package:sonara/extensions/theme_controller.dart';
+import 'package:sonara/extensions/theme_ui.dart' show ThemeGlyph;
+import 'package:sonara/music/models.dart' as m;
+import 'package:sonara/pages/settings.dart';
+import 'package:sonara/shell.dart';
+import 'package:sonara/state.dart';
+import 'package:sonara/ui/icons.dart';
 import 'package:sonara/ui/liquid_glass.dart';
 import 'package:sonara/ui/native_glass.dart';
 
+import 'pages/pages_smoke_test.dart' show appFor, prepareEnv;
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(prepareEnv);
 
   test('Mac defaults use glass and retain explicit saved choices', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -29,35 +41,9 @@ void main() {
   testWidgets(
     'native glass retains layout, taps and view identity across themes',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      final messenger = tester.binding.defaultBinaryMessenger;
       final calls = <MethodCall>[];
       final configurations = <Map<Object?, Object?>>[];
-      final channels = <MethodChannel>[];
-      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
-        call,
-      ) async {
-        calls.add(call);
-        if (call.method == 'create') {
-          final args = call.arguments as Map<Object?, Object?>;
-          expect(args['viewType'], 'sonara/native-glass');
-          final channel = MethodChannel('sonara/native-glass/${args['id']}');
-          channels.add(channel);
-          messenger.setMockMethodCallHandler(channel, (call) async {
-            expect(call.method, 'configure');
-            configurations.add(call.arguments as Map<Object?, Object?>);
-            return null;
-          });
-        }
-        return null;
-      });
-      addTearDown(() {
-        messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
-        for (final channel in channels) {
-          messenger.setMockMethodCallHandler(channel, null);
-        }
-      });
+      _mockGlass(tester, calls: calls, configurations: configurations);
       var taps = 0;
       Widget scene({bool dark = true, GlassMode mode = GlassMode.standard}) =>
           Directionality(
@@ -121,4 +107,106 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('Mac selection and transport hover keep their live backdrops', (
+    tester,
+  ) async {
+    _mockGlass(tester);
+    tester.view.physicalSize = const Size(1280, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    addTearDown(app.dispose);
+    app.index = 0;
+    app.queue = [
+      Track.of(const m.Track(id: 'fixture', source: 'local', name: 'Sonara')),
+    ];
+    openSettings(app);
+    addTearDown(() => openSettings(app));
+    final mode = ValueNotifier(GlassMode.standard);
+    addTearDown(mode.dispose);
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: ValueListenableBuilder<GlassMode>(
+          valueListenable: mode,
+          builder: (_, value, child) => GlassHost(mode: value, child: child!),
+          child: const Stack(
+            children: [
+              Positioned.fill(child: SettingsPage()),
+              Positioned(left: 0, right: 0, bottom: 0, child: MiniPlayer()),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    Finder pane(Finder child) =>
+        find.ancestor(of: child, matching: find.byType(NativeGlass));
+    final appearance = find.byType(ThemeGlyph).first;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    expect(pane(appearance), findsNothing);
+    await tester.tap(appearance);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(pane(appearance), findsOneWidget);
+    expect(tester.getSize(pane(appearance)), const Size(200, 40));
+    for (final name in ['previous', 'play', 'next']) {
+      final icon = find.byWidgetPredicate((w) => w is Ico && w.name == name);
+      await mouse.moveTo(tester.getCenter(icon));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(pane(icon), findsOneWidget);
+      expect(tester.getSize(pane(icon)), const Size(156, 64));
+      final surface = find
+          .ancestor(of: icon, matching: find.byType(AnimatedContainer))
+          .first;
+      final decoration =
+          tester.widget<AnimatedContainer>(surface).decoration
+              as ShapeDecoration;
+      expect(decoration.color!.a, inExclusiveRange(0, .3));
+    }
+    await mouse.moveTo(Offset.zero);
+    mode.value = GlassMode.off;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(NativeGlass), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
+void _mockGlass(
+  WidgetTester tester, {
+  List<MethodCall>? calls,
+  List<Map<Object?, Object?>>? configurations,
+}) {
+  debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+  addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  final messenger = tester.binding.defaultBinaryMessenger;
+  final channels = <MethodChannel>[];
+  messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+    call,
+  ) async {
+    calls?.add(call);
+    if (call.method == 'create') {
+      final args = call.arguments as Map<Object?, Object?>;
+      expect(args['viewType'], 'sonara/native-glass');
+      final channel = MethodChannel('sonara/native-glass/${args['id']}');
+      channels.add(channel);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'configure');
+        configurations?.add(call.arguments as Map<Object?, Object?>);
+        return null;
+      });
+    }
+    return null;
+  });
+  addTearDown(() {
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+    for (final channel in channels) {
+      messenger.setMockMethodCallHandler(channel, null);
+    }
+  });
 }
