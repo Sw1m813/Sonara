@@ -6,7 +6,7 @@ import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../music/models.dart' as m;
 import '../music/source.dart';
-import '../shell.dart' show MiniPlayer;
+import '../shell.dart' show MiniPlayer, PageHost;
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
@@ -93,15 +93,14 @@ class _AlbumPageState extends State<AlbumPage> {
       for (final t in app.albumTracks(al.id) ?? const <Track>[]) (t, ''),
     ];
     final minutes = (rows.fold(0, (a, r) => a + r.$1.seconds) / 60).round();
+    final backdrop = PageHost.backdropInsetsOf(context);
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // Extend 96 to the left (sidebar 72 + page slide 24) and 24 to the right: the background reaches the window's
-        // left edge, shows under the translucent sidebar, and fades and slides with the page, so no edge shows during page changes.
         Positioned(
-          left: -96,
-          right: -24,
-          top: 0,
+          left: -backdrop.left,
+          right: -backdrop.right,
+          top: -backdrop.top,
           bottom: 0,
           child: CoverWash(coverId: al.cover),
         ),

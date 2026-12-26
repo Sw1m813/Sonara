@@ -355,6 +355,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         : (activeTheme.sidebarStyle == ThemeSidebarStyle.floating
               ? railW + 16.0
               : railW);
+    final pageInsets = EdgeInsets.only(left: contentLeft, top: _titlebarHeight);
     final underlay = Stack(
       children: [
         if (full) ...[
@@ -372,16 +373,19 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         ] else ...[
           // Page, sidebar and player bar each get a RepaintBoundary, so the
           // player bar's progress updates don't re-record the whole page.
-          // Don't clip the left side of the page: cover shadows etc. can extend under the sidebar instead of being cut at x72.
-          // The sidebar is painted above the page, so icons are unaffected.
+          // Only the backdrop extends under the rail and native title bar.
+          // Keep the content and its hit targets inside the original bounds.
           Positioned(
             left: contentLeft,
             top: 0,
             right: 0,
             bottom: 0,
             child: ClipRect(
-              clipper: _BleedLeft(contentLeft),
-              child: const RepaintBoundary(child: PageHost()),
+              clipper: _PageClip(pageInsets),
+              child: _PageInsets(
+                insets: pageInsets,
+                child: const RepaintBoundary(child: PageHost()),
+              ),
             ),
           ),
           // Full-width bottom fade below the sidebar so content dissolves
@@ -649,14 +653,23 @@ class _Avatar extends StatelessWidget {
   }
 }
 
-/// Clips only the top, right and bottom; the left extends under the sidebar by [bleed].
-class _BleedLeft extends CustomClipper<Rect> {
-  const _BleedLeft(this.bleed);
-  final double bleed;
+class _PageInsets extends InheritedWidget {
+  const _PageInsets({required this.insets, required super.child});
+  final EdgeInsets insets;
+
   @override
-  Rect getClip(Size size) => Rect.fromLTRB(-bleed, 0, size.width, size.height);
+  bool updateShouldNotify(_PageInsets oldWidget) => oldWidget.insets != insets;
+}
+
+class _PageClip extends CustomClipper<Rect> {
+  const _PageClip(this.insets);
+  final EdgeInsets insets;
+
   @override
-  bool shouldReclip(_BleedLeft old) => old.bleed != bleed;
+  Rect getClip(Size size) => insets.inflateRect(Offset.zero & size);
+
+  @override
+  bool shouldReclip(_PageClip old) => old.insets != insets;
 }
 
 // ───────────── Page transitions ─────────────
@@ -912,6 +925,15 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
 class PageHost extends StatelessWidget {
   const PageHost({super.key});
 
+  /// Include the full slide on both sides so neither endpoint reveals a seam.
+  static EdgeInsets backdropInsetsOf(BuildContext context) {
+    final insets =
+        context.dependOnInheritedWidgetOfExactType<_PageInsets>()?.insets ??
+        EdgeInsets.zero;
+    return insets +
+        const EdgeInsets.symmetric(horizontal: PageTransitionSwitcher._slide);
+  }
+
   Widget _page(BuildContext context, AppState app, String path) {
     final seg = path.split('/');
     // Plugin albums, artists, playlists: /album/@<source>/<id>
@@ -986,7 +1008,6 @@ class PageHost extends StatelessWidget {
         back: back,
         isolatePageGlass:
             (bySource || path == '/settings') && GlassSurface.enabled(context),
-        // Not clipped: pages can show through to the left under the sidebar; Shell's _BleedLeft clips them all
         child: KeyedSubtree(
           key: ValueKey(key),
           child: PageEntrance(
