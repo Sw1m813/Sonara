@@ -15,25 +15,31 @@ import '../extensions/connect_ui.dart';
 import '../extensions/explicit_badge.dart';
 import '../extensions/ext_settings_widgets.dart';
 import '../extensions/karaoke_lyric_text.dart';
-import '../music/phone_spectrum.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../shell.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
-import '../ui/modal_depth.dart';
+import '../ui/smooth_scroll.dart' show WheelGlide;
+import '../ui/modal_depth.dart' show AppModalLease, BackDismissRegistry;
+import '../ui/now_playing_glass.dart';
 import 'comments.dart';
 import 'common.dart' show askName;
 import 'links.dart';
 import 'lyrics_geometry.dart';
 
 class NowPlayingPage extends StatelessWidget {
-  const NowPlayingPage({super.key});
+  const NowPlayingPage({super.key, this.phoneController});
+  final AnimationController? phoneController;
 
   @override
   Widget build(BuildContext context) {
-    if (mobileLayout) return const _PhoneNowPlaying();
+    if (mobileLayout) {
+      return PhonePlaybackGlassHost(
+        child: _PhoneNowPlaying(controller: phoneController),
+      );
+    }
     final app = context.app;
     final t = app.track;
     final mv = t.mv;
@@ -642,14 +648,7 @@ class _Lyrics extends StatefulWidget {
     this.center = false,
   });
 
-  /// Current-line font size, translation size and spacing between rows (smaller on phones).
-  final double big, subBig, gap;
-
-  /// Where the sung line sits vertically: 0.30 leaves the desktop's track info
-  /// above it, 0.5 centres it on the phone.
-  final double anchorRatio;
-
-  /// Centre the lines horizontally (the phone page); desktop lyrics are left-aligned.
+  final double big, subBig, gap, anchorRatio;
   final bool center;
 
   @override
@@ -664,26 +663,18 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
   double _abs = 0;
   Timer? _back;
 
-  /// Whether the lines are still moving (finger, wheel or momentum). Then the
-  /// anchor shows a hairline over the target row; once the input stops the row
-  /// keeps a band until the view returns to the sung line.
+  // Keep translated rows inside the hit-test bounds between updates of
+  // the visible window. This must stay smaller than the overscan.
+  static const _travel = 180.0;
   bool _dragging = false;
-  Timer? _settle;
-
-  /// When browsing started: for the first 520ms the current line is shrinking, and line positions follow with the same duration so they don't overlap.
-  DateTime _since = DateTime(0);
-  bool get _settling =>
-      DateTime.now().difference(_since) < const Duration(milliseconds: 520);
-
-  /// The last input was a mouse wheel: one notch jumps far, so the position tweens over 90ms; trackpad and momentum follow directly.
-  bool _wheel = false;
-
-  /// The touch pointer currently dragging the lines (touch screens).
-  int? _touch;
+  final _browseOffset = ValueNotifier<double>(0);
+  LyricsGeometry? _geometry;
+  double _phoneAnchor = 0, _laidOutOffset = 0;
+  int _selected = -1;
 
   // Trackpad momentum after release: decelerate with friction from the velocity before release.
   late final Ticker _fling = createTicker(_onFling);
-  FrictionSimulation? _sim;
+  Simulation? _sim;
   double _vel = 0; // px/s, smoothed from the last few moves
   DateTime _lastMove = DateTime(0);
   double _min = 0, _max = 0;
@@ -698,10 +689,15 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final app = context.app;
+    if (_scrolling && !identical(app.lyricLines, _posLines)) {
+      _back?.cancel();
+      _stopFling();
+      _scrolling = _dragging = false;
+    }
     if (identical(app, _posApp)) return;
-    _posApp?.pos.removeListener(_onPosition);
+    _posApp?.uiPos.removeListener(_onPosition);
     _posApp = app;
-    app.pos.addListener(_onPosition);
+    app.uiPos.addListener(_onPosition);
   }
 
   void _onPosition() {
@@ -717,11 +713,39 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
-    _posApp?.pos.removeListener(_onPosition);
+    _posApp?.uiPos.removeListener(_onPosition);
     _back?.cancel();
-    _settle?.cancel();
     _fling.dispose();
+    _browseOffset.dispose();
     super.dispose();
+  }
+
+  void _moveTo(double offset, {bool entering = false}) {
+    _abs = offset;
+    // Translate the row layer between window changes. On phones the seek
+    // indication additionally needs an update when a new line is selected.
+    _browseOffset.value = offset;
+    final geometry = mobileLayout ? _geometry : null;
+    if (!entering &&
+        (offset - _laidOutOffset).abs() < _travel &&
+        (geometry == null ||
+            _rowAtAnchor(
+                  geometry,
+                  offset + _phoneAnchor,
+                  -1,
+                  geometry.spec.small,
+                ) ==
+                _selected)) {
+      return;
+    }
+    setState(() {});
+  }
+
+  void _scheduleResume() {
+    _back?.cancel();
+    if (_scrolling && !_dragging && _sim == null) {
+      _back = Timer(const Duration(seconds: 3), _resume);
+    }
   }
 
   void _onFling(Duration t) {
@@ -729,22 +753,13 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
     if (sim == null || !mounted) return;
     final s = t.inMicroseconds / 1e6;
     final x = sim.x(s).clamp(_min, _max).toDouble();
-    final done = sim.isDone(s) || x == _min || x == _max;
-    setState(() => _abs = x);
-    _back?.cancel();
-    _back = Timer(const Duration(seconds: 3), _resume);
-    _keepDragging();
-    if (done) _stopFling();
-  }
-
-  /// Marks the lines as moving; called on every scroll input (including
-  /// momentum). A short pause in the input switches the row to its band.
-  void _keepDragging() {
-    _settle?.cancel();
-    _settle = Timer(const Duration(milliseconds: 160), () {
-      if (mounted && _dragging) setState(() => _dragging = false);
-    });
-    if (!_dragging) setState(() => _dragging = true);
+    final done =
+        sim.isDone(s) || (sim is! WheelGlide && (x == _min || x == _max));
+    _moveTo(x);
+    if (done) {
+      _stopFling();
+      _scheduleResume();
+    }
   }
 
   void _stopFling() {
@@ -760,56 +775,75 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
     _lastMove = now;
     final v = dt > 0 && dt < 0.1 ? dy / dt : 0.0;
     _vel = _vel * 0.4 + v * 0.6;
-    _wheel = false;
     scroll(dy);
   }
 
-  void _panEnd() {
+  void _panEnd([double? velocity]) {
+    _dragging = false;
     // Pausing for a moment before releasing doesn't count as a fling
     final idle = DateTime.now().difference(_lastMove).inMilliseconds > 80;
-    if (!_scrolling || idle || _vel.abs() < 80) return;
+    _vel = velocity ?? (idle ? 0 : _vel);
+    if (!_scrolling ||
+        _vel.abs() < 80 ||
+        MediaQuery.disableAnimationsOf(context)) {
+      _scheduleResume();
+      return;
+    }
     // Decelerate a bit faster; stop below 20px/s so the tail doesn't drag on
     _sim = FrictionSimulation(
       0.03,
       _abs,
-      _vel,
+      _vel.clamp(-4800.0, 4800.0),
       tolerance: const Tolerance(velocity: 20, distance: 0.5),
     );
     _vel = 0;
     _fling.start();
   }
 
-  void _scrollBy(double dy, double from, double min, double max) {
+  void _scrollBy(
+    double dy,
+    double from,
+    double min,
+    double max, {
+    bool wheel = false,
+  }) {
     _back?.cancel();
     _min = min;
     _max = max;
-    setState(() {
-      if (!_scrolling) {
-        _abs = from;
-        _since = DateTime.now();
+    final entering = !_scrolling;
+    if (entering) _abs = from.clamp(min, max);
+    _scrolling = true;
+    if (wheel && !MediaQuery.disableAnimationsOf(context)) {
+      final sim = _sim;
+      final base = sim is WheelGlide && (sim.target - _abs) * dy > 0
+          ? sim.target
+          : _abs;
+      final target = (base + dy).clamp(min, max);
+      if (sim is WheelGlide && target == sim.target) return;
+      if (target != _abs) {
+        if (entering) _moveTo(_abs, entering: true);
+        if (sim is WheelGlide && sim.canContinue) {
+          sim.retarget(_abs, target);
+        } else {
+          _stopFling();
+          _sim = WheelGlide(_abs, target);
+          _fling.start();
+        }
+        return;
       }
-      _scrolling = true;
-      _abs = (_abs + dy).clamp(min, max).toDouble();
-    });
-    _back = Timer(const Duration(seconds: 3), _resume);
-    _keepDragging();
+    }
+    _stopFling();
+    _moveTo((_abs + dy).clamp(min, max), entering: entering);
+    if (!_dragging) _scheduleResume();
   }
 
   void _resume() {
     _back?.cancel();
     _stopFling();
-    _settle?.cancel();
-    if (mounted) {
-      setState(() {
-        _scrolling = false;
-        _dragging = false;
-      });
-    }
+    _dragging = false;
+    if (mounted) setState(() => _scrolling = false);
   }
 
-  /// Row whose text centre is nearest [y]. [LyricsGeometry.rowAt] picks the
-  /// row above whenever the anchor falls in the gap under it, which made the
-  /// arrow seek to the line above the one the user was pointing at.
   int _rowAtAnchor(
     LyricsGeometry geometry,
     double y,
@@ -859,6 +893,10 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           lines: ls,
           mode: mode,
           maxWidth: maxW,
+          maxActiveHeight: mobileLayout
+              ? double.infinity
+              : box.maxHeight * (_LyricMask.fadeEnd - _LyricMask.fadeStart) -
+                    _LyricMask.bottomInset,
           textScaler: MediaQuery.textScalerOf(context),
           locale: Localizations.maybeLocaleOf(context),
           big: effBig,
@@ -868,6 +906,9 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           lineHeight: useCustomLineHeight ? activeTheme.lyricsLineHeight : 1.1,
           fontFamily: activeTheme.lyricsFontFamily ?? activeTheme.uiFontFamily,
           fontFamilyFallback: activeTheme.resolvedLyricsFontFallback,
+          fontScale: activeTheme.fontScale,
+          letterSpacing: activeTheme.letterSpacingOffset,
+          weightOffset: activeTheme.weightOffset,
           gap: useCustomLineHeight
               ? (widget.gap * (activeTheme.lyricsLineHeight / 1.28)).clamp(
                   12.0,
@@ -875,51 +916,88 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
                 )
               : widget.gap,
         );
-        final geometry = lyricsGeometryFor(spec);
-        final activeRow = _scrolling ? -1 : playing;
         final lastLine = playing >= 0 ? playing : app.lyricAnchorIndex;
         final anchorRow = math.max(0, lastLine);
-        // The current line sits at the anchor: 30% on desktop, centred on the phone
+        // Keep the gesture's coordinate system even if playback seeks to
+        // another verse. On release follow the new active line directly.
+        final previous = _geometry;
+        final geometry = _geometry = _scrolling && previous?.spec == spec
+            ? previous!
+            : lyricsGeometryFor(spec, anchor: anchorRow);
+        final activeRow = _scrolling ? -1 : playing;
+        // A wrapped translation can be taller than the space below the
+        // usual anchor. Keep the active block out of both edge fades.
         final anchor = box.maxHeight * widget.anchorRatio;
-        // Rows are laid out by their top, so half the line's height goes above
-        // the anchor to centre the text on it — the same spot the seek row
-        // holds while browsing, which keeps a seek from shifting the lyrics
-        final follow =
-            geometry.top(anchorRow, activeRow: playing) +
-            geometry.mainHeight(anchorRow) / 2 -
-            anchor;
-        // Scroll up at most until the first line rests at the anchor (so the
-        // start of a song stays reachable with a centred anchor), down at most
-        // until the last line does
-        final minOff = math.min(
-          geometry.top(0, activeRow: -1) - anchor,
-          -(box.maxHeight * 0.08 + 24),
+        final followAnchor = mobileLayout || _scrolling || playing < 0
+            ? anchor
+            : (box.maxHeight * _LyricMask.fadeEnd -
+                      geometry.height(anchorRow, activeRow: playing) -
+                      _LyricMask.bottomInset)
+                  .clamp(box.maxHeight * _LyricMask.fadeStart, anchor);
+        final requested = _scrolling
+            ? _abs
+            : geometry.top(anchorRow, activeRow: playing) +
+                  (mobileLayout ? geometry.mainHeight(anchorRow) / 2 : 0) -
+                  followAnchor;
+        const margin = 280.0;
+        geometry.cover(
+          requested - margin,
+          requested + box.maxHeight + margin,
+          activeRow: activeRow,
         );
-        final maxOff = math.max(
+        final minOff = geometry.atStart
+            ? geometry.top(0, activeRow: -1) +
+                  (mobileLayout
+                      ? geometry.mainHeight(0) * spec.small / 2 - anchor
+                      : -(box.maxHeight * _LyricMask.fadeStart + 24))
+            : double.negativeInfinity;
+        final last = geometry.lineCount - 1;
+        var maxOff = double.infinity;
+        if (geometry.atEnd) {
+          final lastTop = geometry.top(last, activeRow: -1);
+          // A long final translation can extend below the fade even in
+          // browse mode. Allow scrolling all the way to the last word.
+          final end = mobileLayout
+              ? lastTop + geometry.mainHeight(last) * spec.small / 2 - anchor
+              : math.max(
+                  lastTop - anchor,
+                  lastTop +
+                      geometry.height(last, activeRow: -1) -
+                      box.maxHeight * _LyricMask.fadeEnd +
+                      _LyricMask.bottomInset,
+                );
+          maxOff = math.max(minOff, end);
+        }
+        final offset = _scrolling ? requested.clamp(minOff, maxOff) : requested;
+        if (_scrolling) {
+          _abs = offset;
+          _min = minOff;
+          _max = maxOff;
+        }
+        final hoverRow = mobileLayout && _scrolling
+            ? _rowAtAnchor(geometry, offset + anchor, activeRow, spec.small)
+            : 0;
+        _laidOutOffset = offset;
+        if (mobileLayout) {
+          _phoneAnchor = anchor;
+          _selected = hoverRow;
+        }
+        void scroll(double dy, {bool wheel = false}) => _scrollBy(
+          dy,
+          _scrolling
+              ? _abs
+              : geometry.top(anchorRow, activeRow: -1) +
+                    (mobileLayout
+                        ? geometry.mainHeight(anchorRow) * spec.small / 2
+                        : 0) -
+                    followAnchor,
           minOff,
-          geometry.top(geometry.lineCount - 1, activeRow: -1) +
-              geometry.mainHeight(geometry.lineCount - 1) * spec.small / 2 -
-              anchor,
+          maxOff,
+          wheel: wheel,
         );
-        final offset = _scrolling ? _abs : follow;
-        // While browsing, the row nearest the anchor is the one the arrow
-        // seeks to; it is also the row shown with a hairline / band, so it
-        // always matches what the arrow would jump to.
-        final hoverRow = _rowAtAnchor(
-          geometry,
-          offset + anchor,
-          activeRow,
-          spec.small,
-        );
-        // When scrolling starts the current line shrinks but stays in place, and
-        // the lines below move up; [follow] is the offset on screen right now,
-        // so starting from it doesn't jerk the lyrics
-        void scroll(double dy) => _scrollBy(dy, follow, minOff, maxOff);
 
-        // Build only the rows that can be painted. The extra margin keeps springing rows alive
-        // until active-line size changes can no longer carry them into the visible viewport.
         final overscan = math.max(
-          280.0,
+          margin,
           geometry.maxActiveDelta + geometry.maxBrowseHeight + spec.gap + 80,
         );
         final window = geometry.visibleWindow(
@@ -929,138 +1007,248 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           overscan: overscan,
         );
 
-        return GestureDetector(
-          // Claim vertical drags: the phone page sits in a PageView, whose
-          // horizontal recognizer otherwise won diagonal swipes and flipped the
-          // page while the lyrics were being scrolled. The lines themselves are
-          // still moved by the raw pointer handlers below.
-          behavior: HitTestBehavior.opaque,
-          onVerticalDragStart: (_) {},
-          onVerticalDragUpdate: (_) {},
-          onVerticalDragEnd: (_) {},
-          child: Listener(
-            // Touch screens: drag the lines with a finger (wheel and trackpad are handled below)
-            onPointerDown: (e) {
-              if (e.kind == PointerDeviceKind.touch) _touch = e.pointer;
-            },
-            onPointerMove: (e) {
-              if (e.pointer != _touch) return;
-              _pan(-e.delta.dy, scroll);
-            },
-            onPointerUp: (e) {
-              if (e.pointer != _touch) return;
-              _touch = null;
-              _panEnd();
-            },
-            onPointerCancel: (e) {
-              if (e.pointer != _touch) return;
-              _touch = null;
-              _panEnd();
-            },
-            onPointerSignal: (e) {
-              // One mouse wheel notch is too small, so scale it up; the trackpad goes through panZoom below and follows the finger unscaled
-              if (e is PointerScrollEvent) {
-                _stopFling();
-                _wheel = true;
-                scroll(e.scrollDelta.dy * 2.5);
-              }
-            },
-            // Trackpad: finger movement doubled, with momentum after release
-            onPointerPanZoomUpdate: (e) => _pan(-e.panDelta.dy * 2, scroll),
-            onPointerPanZoomEnd: (_) => _panEnd(),
-            child: ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (r) => LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [ba(0), black, black, ba(0)],
-                stops: const [0, 0.08, 0.86, 1],
-              ).createShader(r),
-              child: ClipRect(
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // The whole block catches scrolling, so the gaps between lines scroll too
-                    const Positioned.fill(
-                      child: ColoredBox(color: Color(0x00000000)),
+        // Let the glow and lifted glyphs paint into the page margins without
+        // changing line breaks, alignment, or the scroll gesture area.
+        final glowBleed = app.karaokeGlowEnabled
+            ? KaraokeLyricText.glowBleed(app.karaokeGlowRadius)
+            : 0.0;
+        final gutter = mobileLayout
+            ? 24.0
+            : math.max(40.0, glowBleed - (box.maxWidth - maxW));
+        final maskWidth = box.maxWidth + 2 * gutter;
+        final browsing = mobileLayout && _scrolling;
+        final selectedTop = browsing
+            ? _travel + geometry.top(hoverRow, activeRow: -1) - offset
+            : 0.0;
+        final align = _lyricAlignment;
+        final seekWidth = math.min(
+          82.0,
+          maxW * (align == TextAlign.center ? .22 : .36),
+        );
+        final cue = browsing ? app.lyricSeekTime(hoverRow) : null;
+        final rows = Stack(
+          clipBehavior: Clip.none,
+          children: [
+            const Positioned.fill(child: ColoredBox(color: Color(0x00000000))),
+            if (browsing)
+              Positioned(
+                left: -10,
+                right: -10,
+                top: selectedTop - 9,
+                height: geometry.height(hoverRow, activeRow: -1) + 18,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: TransportBackdrop.foreground(context)
+                          .withValues(alpha: .075),
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                    for (var i = window.start; i < window.end; i++)
-                      AnimatedPositioned(
-                        key: ValueKey(i),
-                        // Follow the finger when scrolling manually, use a spring when following automatically
-                        duration: Duration(
-                          milliseconds: !_scrolling
-                              ? 700
-                              : (_settling ? 520 : (_wheel ? 90 : 0)),
-                        ),
-                        curve: !_scrolling
-                            ? const SpringCurve(bounce: 0.08)
-                            : (_settling ? Curves.easeOutCubic : Curves.linear),
-                        left: 0,
-                        width: maxW,
-                        top: geometry.top(i, activeRow: activeRow) - offset,
-                        child: _LyricRow(
-                          line: ls[i],
-                          main: geometry.mainText(i),
-                          sub: geometry.subText(i),
-                          distance: playing >= 0
-                              ? (i - playing).abs()
-                              : (i - anchorRow).abs() + 1,
-                          current: i == playing && !_scrolling,
-                          browsing: _scrolling,
-                          hover: _scrolling && i == hoverRow,
-                          center: widget.center,
-                          size: spec.big,
-                          subSize: spec.subBig,
-                          small: spec.small,
-                          subSmall: spec.subSmall,
-                          mainHeight: geometry.mainHeight(i),
-                        ),
-                      ),
-                    // Seek row: the line under the anchor, with its time on the
-                    // left and the arrow that jumps there on the right. A hairline
-                    // while the lines move, a band once they settle; both go away
-                    // when the view returns to the sung line (or the arrow is used).
-                    Positioned(
-                      left: 0,
-                      width: maxW,
-                      top:
-                          geometry.top(hoverRow, activeRow: activeRow) -
-                          offset +
-                          geometry.mainHeight(hoverRow) * spec.small / 2 -
-                          20,
-                      height: 40,
-                      child: IgnorePointer(
-                        ignoring: !_scrolling,
-                        child: AnimatedOpacity(
-                          duration: fast,
-                          opacity: _scrolling ? 1 : 0,
-                          child: _SeekRow(
-                            time: formatSleepLeft(
-                              Duration(milliseconds: ls[hoverRow].start),
-                            ),
-                            dragging: _dragging,
-                            onSeek: () {
-                              // Seek first: resuming computes the follow
-                              // position from the line being sung, so doing it
-                              // the other way round aimed the view at the old
-                              // line for a frame and it visibly swung back.
-                              app.seekLyric(hoverRow);
-                              _resume();
-                            },
-                          ),
-                        ),
-                      ),
+                  ),
+                ),
+              ),
+            for (var i = window.start; i < window.end; i++)
+              _LyricPosition(
+                key: ValueKey(i),
+                browsing: _scrolling,
+                width: maxW,
+                top: _travel + geometry.top(i, activeRow: activeRow) - offset,
+                child: _LyricRow(
+                  line: ls[i],
+                  main: geometry.mainText(i),
+                  sub: geometry.subText(i),
+                  distance: playing >= 0
+                      ? (i - playing).abs()
+                      : (i - anchorRow).abs() + 1,
+                  current: i == playing && !_scrolling,
+                  browsing: _scrolling,
+                  selected: browsing && i == hoverRow,
+                  size: spec.big,
+                  subSize: spec.subBig,
+                  small: spec.small,
+                  subSmall: spec.subSmall,
+                  activeScale: geometry.activeScale(i),
+                  subGap: spec.subGap,
+                  onTap: () {
+                    _resume();
+                    app.seekLyric(i);
+                  },
+                ),
+              ),
+            if (cue != null)
+              Positioned(
+                left: align == TextAlign.right ? 0 : null,
+                right: align == TextAlign.right ? null : 0,
+                width: seekWidth,
+                top:
+                    selectedTop +
+                    geometry.mainHeight(hoverRow) * spec.small / 2 -
+                    22,
+                height: 44,
+                child: _SeekRow(
+                  time: fmtTime(cue),
+                  onSeek: () {
+                    app.seekLyric(hoverRow);
+                    _resume();
+                  },
+                ),
+              ),
+          ],
+        );
+        final list = OverflowBox(
+          minWidth: maskWidth,
+          maxWidth: maskWidth,
+          // Include the glow in both cached layers, even during a scroll.
+          child: RepaintBoundary(
+            child: _LyricMask(
+              child: OverflowBox(
+                minHeight: box.maxHeight + 2 * _travel,
+                maxHeight: box.maxHeight + 2 * _travel,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _browseOffset,
+                  builder: (_, current, child) => Transform.translate(
+                    offset: Offset(
+                      0,
+                      _scrolling ? offset - current.clamp(minOff, maxOff) : 0,
                     ),
-                  ],
+                    child: child,
+                  ),
+                  child: RepaintBoundary(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: gutter),
+                      child: rows,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         );
+        // Let PageView win horizontal swipes. On desktop, leave the mouse and
+        // trackpad to the wheel and pan-zoom handlers below.
+        final interactive = GestureDetector(
+          key: mobileLayout ? const ValueKey('np-phone-lyrics') : null,
+          supportedDevices: mobileLayout
+              ? null
+              : const {PointerDeviceKind.touch},
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onVerticalDragDown: (_) {
+            _stopFling();
+            _back?.cancel();
+          },
+          onVerticalDragStart: (_) {
+            _dragging = true;
+          },
+          onVerticalDragUpdate: (d) {
+            if (d.delta.dy != 0) scroll(-d.delta.dy);
+          },
+          onVerticalDragEnd: (d) => _panEnd(-(d.primaryVelocity ?? 0)),
+          onVerticalDragCancel: () => _panEnd(0),
+          child: list,
+        );
+        if (mobileLayout) return interactive;
+        return Listener(
+          onPointerSignal: (e) {
+            if (e is PointerScrollEvent && e.scrollDelta.dy != 0) {
+              final dy = e.scrollDelta.dy;
+              scroll(dy * 2.5, wheel: dy.abs() >= 24);
+            }
+          },
+          onPointerPanZoomUpdate: (e) => _pan(-e.panDelta.dy * 2, scroll),
+          onPointerPanZoomEnd: (_) => _panEnd(),
+          child: interactive,
+        );
       },
     );
   }
+}
+
+/// Move a line during follow/seek transitions without laying out the entire
+/// stack on every frame. During a drag, moving the window's origin is just
+/// a coordinate change; carry over the current animation without a jump.
+class _LyricPosition extends ImplicitlyAnimatedWidget {
+  _LyricPosition({
+    required super.key,
+    required this.top,
+    required this.width,
+    required this.browsing,
+    required this.child,
+  }) : super(
+         duration: Duration(
+           milliseconds: browsing ? (mobileLayout ? 0 : 520) : 700,
+         ),
+         curve: browsing ? Curves.easeOutCubic : const SpringCurve(bounce: .08),
+       );
+
+  final double top, width;
+  final bool browsing;
+  final Widget child;
+
+  @override
+  AnimatedWidgetBaseState<_LyricPosition> createState() =>
+      _LyricPositionState();
+}
+
+class _LyricPositionState extends AnimatedWidgetBaseState<_LyricPosition> {
+  Tween<double>? _y;
+
+  @override
+  void didUpdateWidget(_LyricPosition oldWidget) {
+    if (oldWidget.browsing && widget.browsing && _y != null) {
+      _y!.begin = _y!.begin! + widget.top - oldWidget.top;
+      _y!.end = widget.top;
+    }
+    super.didUpdateWidget(oldWidget);
+  }
+
+  @override
+  void forEachTween(TweenVisitor<dynamic> visitor) {
+    _y = visitor(
+      _y,
+      widget.top,
+      (v) => Tween<double>(begin: v as double),
+    ) as Tween<double>?;
+  }
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    top: 0,
+    left: 0,
+    width: widget.width,
+    child: Transform.translate(
+      offset: Offset(0, _y!.evaluate(animation)),
+      child: widget.child,
+    ),
+  );
+}
+
+class _LyricMask extends StatelessWidget {
+  const _LyricMask({required this.child});
+
+  static const fadeStart = .08;
+  static const fadeEnd = .86;
+  static const bottomInset = 4.0;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (r) => LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [ba(0), black, black, ba(0)],
+      stops: const [0, fadeStart, fadeEnd, 1],
+    ).createShader(r),
+    child: ClipRect(child: child),
+  );
+}
+
+TextAlign? get _lyricAlignment {
+  if (activeTheme.hasLyricsAlignOverride) return activeTheme.lyricsAlign;
+  if (!activeTheme.hasLyricsPackage) return null;
+  return activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
+      ? TextAlign.center
+      : activeTheme.lyricsAlign;
 }
 
 class _LyricRow extends StatelessWidget {
@@ -1071,13 +1259,14 @@ class _LyricRow extends StatelessWidget {
     required this.distance,
     required this.current,
     required this.browsing,
-    required this.hover,
-    required this.center,
+    required this.selected,
     required this.size,
     required this.subSize,
     required this.small,
     required this.subSmall,
-    required this.mainHeight,
+    required this.activeScale,
+    required this.subGap,
+    required this.onTap,
   });
 
   final LyricLine? line;
@@ -1085,240 +1274,218 @@ class _LyricRow extends StatelessWidget {
   final String? sub;
   final int distance;
 
-  /// [current]: the enlarged current line. [browsing]: the user is scrolling;
-  /// the row under the anchor ([hover]) is fully bright, the others uniformly
-  /// semi-transparent, so they stay readable when scrolled far.
-  final bool current, browsing, hover;
-
-  /// Centre the text instead of aligning it to the left (the phone page).
-  final bool center;
+  /// [current] grows during playback. [selected] marks the mobile seek target.
+  final bool current, browsing, selected;
 
   /// Font size of the current line; other lines use the same layout, with lyrics scaled to [small] and translations to [subSmall].
-  final double size, subSize, small, subSmall;
+  final double size, subSize, small, subSmall, activeScale;
 
-  /// Height of the lyrics laid out at [size], used to put the translation right below the scaled-down lyrics.
-  final double mainHeight;
+  /// Fixed space between the main text and its translation.
+  final double subGap;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final base = browsing
-        ? (hover ? 1.0 : 0.35)
+    final preview = mobileLayout && browsing;
+    final base = preview
+        ? (selected
+              ? 1.0
+              : distance == 0
+              ? .78
+              : .56)
+        : browsing
+        ? (distance == 0 ? 1.0 : 0.45)
         : switch (distance) {
             0 => 1.0,
             1 => 0.5,
             2 => 0.3,
             _ => 0.18,
           };
-    // Centre-aligned text has to scale around its middle, or the line drifts
-    // sideways while it grows
-    final origin = center ? Alignment.topCenter : Alignment.topLeft;
-    final align = center ? TextAlign.center : null;
-    // Lines aren't tappable: seeking happens through the arrow shown while scrolling.
-    return AnimatedOpacity(
-      duration: const Duration(milliseconds: 260),
-      opacity: base,
-      child: TweenAnimationBuilder<double>(
-        // 0 = other lines, 1 = current line
-        tween: Tween(end: current ? 1 : 0),
-        duration: const Duration(milliseconds: 520),
-        curve: Curves.easeOutCubic,
-        builder: (_, k, _) {
-          // Scale only the painting, not the layout: line breaks always match the current line
-          final km = small + (1 - small) * k;
-          final ks = subSmall + (1 - subSmall) * k;
-          final effAlign = activeTheme.hasLyricsAlignOverride
-              ? activeTheme.lyricsAlign
-              : (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
-                    ? TextAlign.center
-                    : (activeTheme.hasLyricsPackage
-                          ? activeTheme.lyricsAlign
-                          : align));
-          final effOrigin = switch (effAlign) {
-            TextAlign.center => Alignment.topCenter,
-            TextAlign.right => Alignment.topRight,
-            _ => origin,
-          };
-          final lineHeight =
-              activeTheme.hasLyricsPackage ||
-                  activeTheme.hasLyricsLineHeightOverride
-              ? activeTheme.lyricsLineHeight
-              : 1.15;
-          final effLyricsAccent = activeTheme.lyricsAccentColor ?? accent;
-          final baseLyricText = activeTheme.lyricsTextColor ?? white;
-          final hl = activeTheme.lyricHighlightStyle;
-          final lyricColor = (current && hl == ThemeLyricHighlight.accent)
-              ? effLyricsAccent
-              : baseLyricText;
-          final lyricShadows = (current && hl == ThemeLyricHighlight.glow)
-              ? [
-                  Shadow(
-                    color: effLyricsAccent.withValues(alpha: 0.72),
-                    blurRadius: 18,
-                  ),
-                ]
-              : null;
-          final lyricStyle = tsLyrics(
-            size,
-            w: w900,
-            f: F.wide,
-            c: lyricColor,
-            h: lineHeight,
-          ).copyWith(shadows: lyricShadows);
-          final lyricLine = line;
-          final lyric = SizedBox(
-            width: double.infinity,
-            child: _crispScale(
-              scale: km,
-              alignment: effOrigin,
-              child: current && lyricLine != null
-                  ? KaraokeLyricText(
-                      line: lyricLine,
-                      text: main,
-                      textAlign: effAlign,
-                      style: lyricStyle,
-                      activeColor: lyricColor,
-                      inactiveColor: baseLyricText.withValues(alpha: 0.42),
-                    )
-                  : CjkText(main, textAlign: effAlign, style: lyricStyle),
+    final align = _lyricAlignment;
+    final lineHeight =
+        activeTheme.hasLyricsPackage || activeTheme.hasLyricsLineHeightOverride
+        ? activeTheme.lyricsLineHeight
+        : 1.1;
+    final scaleOrigin = switch (align) {
+      TextAlign.center => Alignment.topCenter,
+      TextAlign.right => Alignment.topRight,
+      _ => Alignment.topLeft,
+    };
+    final ink = TransportBackdrop.foreground(context);
+    final effLyricsAccent =
+        activeTheme.lyricsAccentColor ??
+        TransportBackdrop.accentForeground(context);
+    final baseLyricText = activeTheme.lyricsTextColor ?? ink;
+    final hl = activeTheme.lyricHighlightStyle;
+    final lyricColor = (current && hl == ThemeLyricHighlight.accent)
+        ? effLyricsAccent
+        : baseLyricText;
+    final lyricShadows = (current && hl == ThemeLyricHighlight.glow)
+        ? [
+            Shadow(
+              color: effLyricsAccent.withValues(alpha: 0.72),
+              blurRadius: 18,
+            ),
+          ]
+        : null;
+    final lyricStyle = tsLyrics(
+      size,
+      w: w900,
+      f: F.wide,
+      c: lyricColor,
+      h: lineHeight,
+    ).copyWith(shadows: lyricShadows);
+    final lyricLine = line;
+    final text = current && lyricLine != null
+        ? KaraokeLyricText(
+            line: lyricLine,
+            text: main,
+            textAlign: align,
+            style: lyricStyle,
+            activeColor: lyricColor,
+            inactiveColor: baseLyricText.withValues(alpha: 0.42),
+          )
+        : CjkText(main, textAlign: align, style: lyricStyle);
+    final s = sub;
+    final translation = s == null
+        ? null
+        : CjkText(
+            s,
+            textAlign: align,
+            style: tsLyrics(
+              subSize,
+              w: w700,
+              c:
+                  activeTheme.lyricsSecondaryTextColor ??
+                  ink.withValues(alpha: .85),
+              h: 1.3,
             ),
           );
-          final maxBlur =
-              activeTheme.hasLyricsPackage ||
-                  activeTheme.hasInactiveLyricsBlurOverride
-              ? activeTheme.inactiveLyricsBlur
-              : (mobileLayout ? 3.5 : 0.0);
-          final blurSigma =
-              !current &&
-                  !browsing &&
-                  !appRenderPaused &&
-                  !activeTheme.reducedBlurMode &&
-                  maxBlur > 0.1
-              ? maxBlur * (distance.clamp(0, 3) / 3.0)
-              : 0.0;
-          final s = sub;
-          Widget content = s == null
-              ? lyric
-              : Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    lyric,
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: mainHeight * km + 8,
-                      child: _crispScale(
-                        scale: ks,
-                        alignment: effOrigin,
-                        child: CjkText(
-                          s,
-                          textAlign: effAlign,
-                          style: tsLyrics(
-                            subSize,
-                            w: w700,
-                            c: activeTheme.lyricsSecondaryTextColor ?? wa(0.85),
-                            h: 1.3,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-          if (blurSigma > 0.1) {
-            content = ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: blurSigma,
-                sigmaY: blurSigma,
-              ),
-              child: content,
-            );
-          }
-          return content;
-        },
+    final maxBlur =
+        activeTheme.hasLyricsPackage ||
+            activeTheme.hasInactiveLyricsBlurOverride
+        ? activeTheme.inactiveLyricsBlur
+        : (mobileLayout ? 3.5 : 0.0);
+    final rawBlurSigma =
+        !current &&
+            !browsing &&
+            !appRenderPaused &&
+            !activeTheme.reducedBlurMode &&
+            maxBlur > 0.1
+        ? maxBlur * (distance.clamp(0, 3) / 3.0)
+        : 0.0;
+    final blurSigma = (rawBlurSigma * 2).round() / 2.0;
+    final blur = blurSigma > 0.1
+        ? ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma)
+        : null;
+
+    // Reuse both text widgets and their layout while the scale changes.
+    final row = TweenAnimationBuilder<double>(
+      tween: Tween(end: current ? 1 : 0),
+      duration: preview ? Duration.zero : const Duration(milliseconds: 520),
+      curve: Curves.easeOutCubic,
+      builder: (_, k, _) {
+        final km = small + (activeScale - small) * k;
+        final animating = k > 0 && k < 1;
+        // Transform changes the ink size only. Account for that scale in
+        // layout too, so the translation stays inside the hit and blur bounds.
+        Widget scaled(Widget child, double scale) => Align(
+          alignment: scaleOrigin,
+          heightFactor: scale,
+          child: _crispScale(
+            scale: scale,
+            animating: animating,
+            alignment: scaleOrigin,
+            child: child,
+          ),
+        );
+        final lyric = scaled(text, km);
+        final content = translation == null
+            ? lyric
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  lyric,
+                  SizedBox(height: subGap),
+                  scaled(translation, subSmall + (activeScale - subSmall) * k),
+                ],
+              );
+        if (blur == null) return content;
+        return RepaintBoundary(
+          child: ImageFiltered(imageFilter: blur, child: content),
+        );
+      },
+    );
+    return Tap(
+      onTap: onTap,
+      builder: (_, h, _) => AnimatedOpacity(
+        duration: Duration(milliseconds: preview ? 100 : 260),
+        opacity: h && distance != 0 ? math.max(base, 0.75) : base,
+        child: row,
       ),
     );
   }
 }
 
-/// The line under the anchor while the lyrics are browsed: its time on the
-/// left, the arrow that jumps there on the right. While the lines move it is
-/// a hairline crossing the row; once the scroll settles the row keeps a band.
-class _SeekRow extends StatelessWidget {
-  const _SeekRow({
-    required this.time,
-    required this.dragging,
-    required this.onSeek,
-  });
-
-  final String time;
-  final bool dragging;
-  final VoidCallback onSeek;
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (dragging)
-          Align(
-            child: Padding(
-              // Stop short of the time on the left and the arrow on the right
-              padding: const EdgeInsets.only(left: 56, right: 48),
-              child: SizedBox(
-                height: 1,
-                width: double.infinity,
-                child: ColoredBox(color: wa(0.3)),
-              ),
-            ),
-          )
-        else
-          DecoratedBox(decoration: squircle(10, color: wa(0.1))),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: tx(time, 12, w: w700, c: wa(0.85), tnum: true),
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Tap(
-            key: const ValueKey('lyric-seek-pill'),
-            onTap: onSeek,
-            builder: (_, h, p) => SizedBox(
-              width: 40,
-              height: 40,
-              child: Center(
-                child: PressScale(
-                  pressed: p,
-                  down: 0.86,
-                  child: const Ico('play', size: 16, color: white),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ───────────── Queue / Similar songs ─────────────
-
-/// Avoids offscreen scaling artifacts on resting lyric lines (`scale ≈ 1.0`) and
-/// applies high-quality filtering while animating between sizes.
+/// Keep the karaoke state mounted at full size. Resting text can be drawn
+/// directly without the intermediate image used to filter a moving line.
 Widget _crispScale({
   required double scale,
   required Alignment alignment,
   required Widget child,
+  bool animating = true,
 }) {
-  if ((scale - 1.0).abs() <= 0.001) return child;
+  final fullSize = (scale - 1.0).abs() <= 0.001;
   return Transform.scale(
-    scale: scale,
+    scale: fullSize ? 1.0 : scale,
     alignment: alignment,
-    filterQuality: FilterQuality.high,
+    filterQuality: animating && !fullSize ? FilterQuality.high : null,
     child: child,
   );
 }
+
+class _SeekRow extends StatelessWidget {
+  const _SeekRow({required this.time, required this.onSeek});
+
+  final String time;
+  final VoidCallback onSeek;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    key: const ValueKey('lyric-seek-pill'),
+    semanticLabel: '${context.l10n.actionPlay} $time',
+    onTap: onSeek,
+    builder: (_, h, p) => Center(
+      child: PressScale(
+        pressed: p,
+        down: .94,
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: BoxDecoration(
+            color: ba(.57),
+            border: Border.all(color: wa(.25)),
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                tx(time, 12, w: w700, c: white, tnum: true),
+                const SizedBox(width: 6),
+                const Ico('play', size: 14, color: white),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+// ───────────── Queue / Similar songs ─────────────
 
 class _NpList extends StatelessWidget {
   const _NpList({
@@ -1864,166 +2031,273 @@ class _Progress extends StatelessWidget {
 
 // ───────────── Phone layout ─────────────
 
-/// Phone Now Playing: a compact track header, the cover / lyrics / comments /
-/// similar pages that swipe left and right, and the transport controls.
-class _PhoneNowPlaying extends StatefulWidget {
-  const _PhoneNowPlaying();
+Track _remoteTrack(dynamic rt) => Track(
+  title: rt.title,
+  artist: rt.artist,
+  album: rt.album,
+  cover: rt.coverUrl,
+  seconds: (rt.durationMs / 1000).round(),
+);
 
-  @override
-  State<_PhoneNowPlaying> createState() => _PhoneNowPlayingState();
+Future<void> _saveQueueFlow(
+  BuildContext context,
+  AppState app,
+  ExtStrings es,
+) async {
+  final name = await askName(
+    context,
+    title: es.saveQueueAsPlaylistTitle,
+    placeholder: es.newPlaylistPlaceholder,
+    action: es.saveQueueAsPlaylist,
+    icon: 'plus',
+  );
+  if (name != null && name.trim().isNotEmpty) {
+    await app.saveQueueAsPlaylist(name);
+  }
 }
 
-class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
-  /// Page on screen; 0 is the cover, the others follow the list in [build].
-  int _page = 0;
-
-  /// Vertical offset while pulling down on the top drag handle / header.
-  double _dragOffset = 0;
-
-  void _onHeaderDragUpdate(DragUpdateDetails d) {
-    final next = (_dragOffset + d.delta.dy).clamp(0.0, 260.0);
-    if (next != _dragOffset) setState(() => _dragOffset = next);
-  }
-
-  void _onHeaderDragEnd(DragEndDetails d, AppState app) {
-    final vy = d.primaryVelocity ?? 0;
-    if (_dragOffset > 72 || vy > 350) {
-      setState(() => _dragOffset = 0);
-      app.closeNowPlaying();
-    } else if (_dragOffset != 0) {
-      setState(() => _dragOffset = 0);
-    }
-  }
+class _PhoneNowPlaying extends StatelessWidget {
+  const _PhoneNowPlaying({this.controller});
+  final AnimationController? controller;
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    final l = context.l10n;
     final t = app.track;
-    return ListenableBuilder(
-      listenable: app.connect,
-      builder: (context, _) {
-        final c = app.connect;
-        final isRemote = c.shouldShowRemotePlayer;
-        final rt = c.remoteTrack;
-        final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
-        final mv = !isRemote && t.mv;
-        final similar = isRemote ? null : app.similarTo(t);
-        final pages = <Widget>[
-          const _PhoneCoverPage(),
-          // Songs without lyrics (and MVs) keep the single cover page
-          if (!isRemote && !mv && (app.hasLyrics || app.lyricsLoading))
-            const _PhoneLyrics(),
-          if (!isRemote && app.canComments)
-            Padding(
+    // The controls listen separately to volume and position changes.
+    return connectSelection(
+      app.connect,
+      select: (c) {
+        final remote = c.shouldShowRemotePlayer ? c.remoteTrack : null;
+        if (remote == null) return null;
+        return (
+          title: remote.title,
+          artist: remote.artist,
+          coverUrl: remote.coverUrl,
+          device: c.remoteDeviceLabel,
+          playing: c.remotePlaying,
+        );
+      },
+      builder: (remote) {
+        final isRemote = remote != null;
+        final coverId = remote?.coverUrl ?? t.cover;
+        final lyrics =
+            !isRemote && !t.mv && (app.hasLyrics || app.lyricsLoading);
+        final comments = !isRemote && app.canComments;
+        final similar = !isRemote && app.canSimilar;
+        final pages = <PhonePlayerTab, Widget>{
+          PhonePlayerTab.cover: _PhoneCoverPage(isRemote: isRemote),
+          if (lyrics) PhonePlayerTab.lyrics: const _PhoneLyrics(),
+          if (comments)
+            PhonePlayerTab.comments: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: CommentsPanel(track: t),
             ),
-          if (!isRemote && app.canSimilar)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: _NpList(
-                label: l.npSimilarTo(t.title),
-                items: similar ?? const [],
-                empty: similar == null ? l.stateLoading : l.npNoSimilar,
-                showDur: true,
-                onTap: (i) => app.playTrack(similar![i]),
-              ),
-            ),
-        ];
-        final page = _page.clamp(0, pages.length - 1);
-
-        // The background uses the current song cover's dominant color, like desktop
-        return CoverTone(
+          if (similar) PhonePlayerTab.similar: const _PhoneSimilar(),
+        };
+        return _NpBackdrop(
           coverId: coverId,
-          duration: const Duration(milliseconds: 1200),
-          curve: Curves.easeInOut,
-          builder: (context, pal) {
-            final baseBg =
-                activeTheme.lyricsBackgroundColor ??
-                (activeTheme.hasUiPackage ? P.ground : null);
-            return ColoredBox(
-              color: baseBg == null
-                  ? pal.deep
-                  : (Color.lerp(
-                          baseBg,
-                          pal.deep,
-                          activeTheme.paletteMixStrength,
-                        ) ??
-                        pal.deep),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (activeTheme.hasLyricsBackdrop)
-                    const Positioned.fill(child: LyricsThemeBackdropLayer()),
-                  if (activeTheme.nowPlayingLayout ==
-                          ThemeNowPlayingLayout.immersive &&
-                      coverId.isNotEmpty)
-                    IgnorePointer(
-                      child: _PhoneImmersiveBackdrop(coverId: coverId),
-                    ),
-                  SafeArea(
-                    child: AnimatedContainer(
-                      duration: _dragOffset > 0
-                          ? Duration.zero
-                          : const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      transform: Matrix4.translationValues(0, _dragOffset, 0),
-                      child: Column(
-                        children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onVerticalDragUpdate: _onHeaderDragUpdate,
-                            onVerticalDragEnd: (d) => _onHeaderDragEnd(d, app),
-                            onVerticalDragCancel: () {
-                              if (_dragOffset != 0) {
-                                setState(() => _dragOffset = 0);
-                              }
-                            },
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 8),
-                                  child: Container(
-                                    width: 38,
-                                    height: 4,
-                                    decoration: squircle(2, color: wa(0.35)),
-                                  ),
-                                ),
-                                _PhoneHeader(page: page, count: pages.length),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: PageView(
-                              // The page count changes when lyrics arrive (or the next song
-                              // has none), so rebuild the view instead of keeping a
-                              // controller that may point past the end.
-                              key: ValueKey('np-pages-${pages.length}'),
-                              onPageChanged: (i) => setState(() => _page = i),
-                              children: pages,
-                            ),
-                          ),
-                          const _PhoneControls(),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
+          child: _PhonePager(
+            dismissController: controller,
+            pages: pages,
+            preferred: app.phonePlayerTab,
+            remote: isRemote,
+          ),
         );
       },
     );
   }
 }
 
+class _PhoneSimilar extends StatelessWidget {
+  const _PhoneSimilar();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final l = context.l10n;
+    final t = app.track;
+    final recommendations = app.similarTo(t);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: _NpList(
+        label: l.npSimilarTo(t.title),
+        items: recommendations ?? const [],
+        empty: recommendations == null ? l.stateLoading : l.npNoSimilar,
+        showDur: true,
+        onTap: (i) => app.playTrack(recommendations![i]),
+      ),
+    );
+  }
+}
+
+class _PhonePager extends StatefulWidget {
+  const _PhonePager({
+    required this.pages,
+    required this.preferred,
+    required this.remote,
+    required this.dismissController,
+  });
+
+  final Map<PhonePlayerTab, Widget> pages;
+  final PhonePlayerTab preferred;
+  final bool remote;
+  final AnimationController? dismissController;
+
+  @override
+  State<_PhonePager> createState() => _PhonePagerState();
+}
+
+class _PhonePagerState extends State<_PhonePager> {
+  late List<PhonePlayerTab> _tabs;
+  late PageController _pages;
+  final _indicator = ValueNotifier<int>(0);
+  bool _pageChanged = false;
+  double? _dragStart;
+  double _drag = 0;
+
+  void _resetPages() {
+    _tabs = widget.pages.keys.toList(growable: false);
+    final initial = math.max(0, _tabs.indexOf(widget.preferred));
+    _pageChanged = false;
+    _indicator.value = initial;
+    _pages = PageController(initialPage: initial, keepPage: false);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _resetPages();
+  }
+
+  @override
+  void didUpdateWidget(_PhonePager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.pages.length == _tabs.length &&
+        _tabs.every(widget.pages.containsKey)) {
+      return;
+    }
+    // Lyrics can finish loading, or a new track can lose a page mid-drag.
+    // Keep the dismiss gesture mounted and reset only the horizontal pager.
+    _finishDrag();
+    _pages.dispose();
+    _resetPages();
+  }
+
+  @override
+  void dispose() {
+    _indicator.dispose();
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _startDrag(DragStartDetails details) {
+    final controller = widget.dismissController;
+    if (controller != null && !context.appRead.npOpen) return;
+    _drag = 0;
+    _dragStart = controller?.value ?? 1;
+    controller?.stop();
+  }
+
+  void _moveDrag(DragUpdateDetails details) {
+    final start = _dragStart;
+    if (start == null || !context.appRead.npOpen) return;
+    final h = MediaQuery.sizeOf(context).height;
+    if (h <= 0) return;
+    _drag = (_drag + details.delta.dy).clamp(0.0, h);
+    widget.dismissController?.value = (start - _drag / h).clamp(.01, 1.0);
+  }
+
+  void _finishDrag([DragEndDetails? details]) {
+    if (_dragStart == null) return;
+    _dragStart = null;
+    final app = context.appRead;
+    if (!app.npOpen) return;
+    final velocity = details?.primaryVelocity ?? 0;
+    final threshold = (MediaQuery.sizeOf(context).height * .14).clamp(
+      64.0,
+      120.0,
+    );
+    if (details != null &&
+        ((_drag >= threshold && velocity > -350) ||
+            (velocity > 650 && _drag > 8))) {
+      app.closeNowPlaying();
+    } else {
+      widget.dismissController?.animateTo(
+        1,
+        duration: const Duration(milliseconds: 190),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  Widget _dismissArea(Widget child) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    dragStartBehavior: DragStartBehavior.down,
+    onVerticalDragStart: _startDrag,
+    onVerticalDragUpdate: _moveDrag,
+    onVerticalDragEnd: _finishDrag,
+    onVerticalDragCancel: _finishDrag,
+    child: child,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.appRead;
+    return Column(
+      children: [
+        _dismissArea(
+          ValueListenableBuilder<int>(
+            valueListenable: _indicator,
+            builder: (_, page, _) =>
+                _PhoneHeader(page: page, count: _tabs.length),
+          ),
+        ),
+        Expanded(
+          child: NotificationListener<ScrollEndNotification>(
+            onNotification: (n) {
+              if (_pageChanged &&
+                  n.depth == 0 &&
+                  n.metrics.axis == Axis.horizontal) {
+                _pageChanged = false;
+                app.rememberPhonePlayerTab(_tabs[_indicator.value]);
+              }
+              return false;
+            },
+            child: PageView(
+              key: ObjectKey(_pages),
+              controller: _pages,
+              onPageChanged: (i) {
+                if (_indicator.value == i) return;
+                _indicator.value = i;
+                _pageChanged = true;
+              },
+              children: [
+                for (final tab in _tabs)
+                  if (tab == PhonePlayerTab.cover)
+                    _dismissArea(widget.pages[tab]!)
+                  else
+                    Column(
+                      children: [
+                        _dismissArea(const _PhoneTrackHeading()),
+                        Expanded(child: widget.pages[tab]!),
+                      ],
+                    ),
+              ],
+            ),
+          ),
+        ),
+        ListenableBuilder(
+          listenable: app.connect,
+          builder: (_, _) => _PhoneControls(isRemote: widget.remote),
+        ),
+      ],
+    );
+  }
+}
+
 class _PhoneHeader extends StatelessWidget {
   const _PhoneHeader({required this.page, required this.count});
-
-  /// Page on screen and the number of pages, shown as dots under the title.
   final int page, count;
 
   @override
@@ -2031,51 +2305,29 @@ class _PhoneHeader extends StatelessWidget {
     final app = context.app;
     final c = app.connect;
     final isRemote = c.shouldShowRemotePlayer;
-    final rt = c.remoteTrack;
+    final ink = TransportBackdrop.foreground(context);
     final l = context.l10n;
-    final t = app.track;
     final headerTitle = isRemote
         ? ExtStrings.of(context.l10n.localeName)
               .connectActiveOn(c.remoteDeviceLabel)
         : (app.queueName.isEmpty ? l.npTitle : app.queueName);
-    final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
-    final dispTitle = isRemote && rt != null ? rt.title : t.title;
-    final dispArtist = isRemote && rt != null ? rt.artist : t.artist;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       child: Column(
         children: [
-          // The queue name is centered on screen, not in the space left between
-          // the buttons: the two sides don't have the same number of them.
           SizedBox(
-            height: 44,
+            height: 52,
             child: Stack(
-              alignment: Alignment.center,
+              alignment: Alignment.bottomCenter,
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 96),
-                  child: tx(
-                    headerTitle,
-                    12,
-                    w: w600,
-                    c: isRemote ? accent : wa(0.6),
-                    lines: 1,
-                    align: TextAlign.center,
-                  ),
-                ),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    _PhoneIcon(
-                      'chevron-down',
-                      l.actionCollapse,
-                      app.closeNowPlaying,
-                    ),
-                    const Spacer(),
                     _PhoneIcon(
                       app.isLiked ? 'heart-filled' : 'heart',
                       app.isLiked ? l.actionUnlike : l.actionLike,
                       app.toggleLike,
-                      color: app.isLiked ? heart : wa(0.85),
+                      color: app.isLiked ? heart : ink.withValues(alpha: .85),
                     ),
                     Builder(
                       builder: (ctx) => _PhoneIcon('more', l.actionMore, () {
@@ -2085,15 +2337,54 @@ class _PhoneHeader extends StatelessWidget {
                           box.localToGlobal(Offset(0, box.size.height + 4)),
                           npMoreMenu(ctx),
                         );
-                      }, color: wa(0.85)),
+                      }, color: ink.withValues(alpha: .85)),
                     ),
                   ],
+                ),
+                Positioned.fill(
+                  left: 92,
+                  right: 92,
+                  child: Semantics(
+                    button: true,
+                    label: l.actionCollapse,
+                    child: GestureDetector(
+                      key: const ValueKey('np-phone-grip'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: app.closeNowPlaying,
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 4,
+                            decoration: squircle(
+                              2,
+                              color: ink.withValues(alpha: .4),
+                            ),
+                          ),
+                          Expanded(
+                            child: Center(
+                              child: tx(
+                                headerTitle,
+                                12,
+                                w: w600,
+                                c: isRemote
+                                    ? TransportBackdrop.accentForeground(
+                                        context,
+                                      )
+                                    : ink.withValues(alpha: .65),
+                                align: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 4),
-          // Swipe pages: a dot per page, the current one widened
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -2103,50 +2394,56 @@ class _PhoneHeader extends StatelessWidget {
                   width: i == page ? 16 : 6,
                   height: 6,
                   margin: const EdgeInsets.symmetric(horizontal: 3),
-                  decoration: squircle(3, color: i == page ? white : wa(0.3)),
+                  decoration: squircle(
+                    3,
+                    color: i == page ? ink : ink.withValues(alpha: .3),
+                  ),
                 ),
             ],
           ),
-          // The cover page shows the title under the artwork already
-          if (page != 0) ...[
-            const SizedBox(height: 10),
-            Row(
+        ],
+      ),
+    );
+  }
+}
+
+class _PhoneTrackHeading extends StatelessWidget {
+  const _PhoneTrackHeading();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.app.track;
+    final ink = TransportBackdrop.foreground(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+      child: Row(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Cover(t.cover, w: 44, h: 44, r: 12),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: Cover(coverId, w: 44, h: 44, r: 12),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: tx(
-                              dispTitle,
-                              16,
-                              w: w800,
-                              f: F.wide,
-                              c: white,
-                            ),
-                          ),
-                          if (!isRemote && (t.ref?.explicit ?? false)) ...[
-                            const SizedBox(width: 6),
-                            const ExplicitBadge(onDark: true),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      tx(dispArtist, 12, w: w600, c: wa(0.7)),
+                Row(
+                  children: [
+                    Flexible(
+                      child: tx(t.title, 16, w: w800, f: F.wide, c: ink),
+                    ),
+                    if (t.ref?.explicit ?? false) ...[
+                      const SizedBox(width: 6),
+                      ExplicitBadge(onDark: ink == white),
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(height: 3),
+                tx(t.artist, 12, w: w600, c: ink.withValues(alpha: .7)),
               ],
             ),
-          ],
+          ),
+          const SizedBox(width: 12),
         ],
       ),
     );
@@ -2160,9 +2457,6 @@ class _PhoneLyrics extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     if (app.hasLyrics) {
-      // Phone: immersive left-aligned lyrics by default, with current line
-      // slightly above centre (0.36) and progressive blur on inactive lines.
-      // Alignment, size, line height and blur can all be tuned in settings.
       return const Padding(
         padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
         child: _Lyrics(
@@ -2179,32 +2473,27 @@ class _PhoneLyrics extends StatelessWidget {
   }
 }
 
-/// Cover page: artwork and title pulled up under the header, the sung line
-/// under them, then the beat bars.
 class _PhoneCoverPage extends StatelessWidget {
-  const _PhoneCoverPage();
+  const _PhoneCoverPage({required this.isRemote});
+  final bool isRemote;
 
   @override
   Widget build(BuildContext context) {
-    final app = context.app;
-    final c = app.connect;
-    final isRemote = c.shouldShowRemotePlayer;
-    final playing = isRemote ? c.remotePlaying : app.playing;
     return LayoutBuilder(
       builder: (context, box) {
-        // Width sets the artwork, and the height left over after the lyrics
-        // and the bars caps it, so short screens still fit everything.
+        // Balanced vertical rhythm without the removed Android beat bars.
         final art = math
-            .min(box.maxWidth - 80, box.maxHeight - 350)
-            .clamp(120.0, 300.0);
+            .min(box.maxWidth - 80, box.maxHeight - 260)
+            .clamp(130.0, 320.0);
         return Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const SizedBox(height: 28),
-            _PhoneBigInfo(size: art),
-            const SizedBox(height: 26),
-            if (!isRemote) const _PhoneLyricPeek(),
-            const SizedBox(height: 40),
-            _PhoneBeatBars(playing: playing),
+            Flexible(child: _PhoneBigInfo(size: art)),
+            if (!isRemote) ...[
+              const SizedBox(height: 30),
+              const _PhoneLyricPeek(),
+            ],
+            const SizedBox(height: 12),
           ],
         );
       },
@@ -2212,11 +2501,8 @@ class _PhoneCoverPage extends StatelessWidget {
   }
 }
 
-/// Cover and track info shown in place of lyrics when the song has none.
 class _PhoneBigInfo extends StatelessWidget {
   const _PhoneBigInfo({this.size});
-
-  /// Fixed artwork size; null fills the space and centres the block.
   final double? size;
 
   @override
@@ -2229,6 +2515,7 @@ class _PhoneBigInfo extends StatelessWidget {
     final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
     final title = isRemote && rt != null ? rt.title : t.title;
     final artist = isRemote && rt != null ? rt.artist : t.artist;
+    final ink = TransportBackdrop.foreground(context);
     return LayoutBuilder(
       builder: (context, box) {
         final art =
@@ -2243,29 +2530,30 @@ class _PhoneBigInfo extends StatelessWidget {
         final isVinyl =
             activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.vinyl;
         final isPlaying = isRemote ? c.remotePlaying : app.playing;
+        final artwork = isVinyl
+            ? _VinylDisc(coverId: coverId, size: art, playing: isPlaying)
+            : Container(
+                decoration: squircle(
+                  radius,
+                  shadows: [
+                    BoxShadow(
+                      color: ba(0.5),
+                      blurRadius: 48,
+                      offset: const Offset(0, 20),
+                      spreadRadius: -8,
+                    ),
+                  ],
+                ),
+                child: Cover(coverId, w: art, h: art, r: radius),
+              );
         return Column(
+          mainAxisSize: size == null ? MainAxisSize.max : MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            isVinyl
-                ? _PhoneVinylDisc(
-                    coverId: coverId,
-                    size: art,
-                    playing: isPlaying,
-                  )
-                : Container(
-                    decoration: squircle(
-                      radius,
-                      shadows: [
-                        BoxShadow(
-                          color: ba(0.5),
-                          blurRadius: 48,
-                          offset: const Offset(0, 20),
-                          spreadRadius: -8,
-                        ),
-                      ],
-                    ),
-                    child: Cover(coverId, w: art, h: art, r: radius),
-                  ),
+            // Translations and wrapped titles need more vertical space.
+            Flexible(
+              child: FittedBox(fit: BoxFit.scaleDown, child: artwork),
+            ),
             const SizedBox(height: 26),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -2278,20 +2566,20 @@ class _PhoneBigInfo extends StatelessWidget {
                       22,
                       w: w900,
                       f: F.wide,
-                      c: white,
+                      c: ink,
                       lines: 2,
                       align: TextAlign.center,
                     ),
                   ),
                   if (!isRemote && (t.ref?.explicit ?? false)) ...[
                     const SizedBox(width: 8),
-                    const ExplicitBadge(onDark: true),
+                    ExplicitBadge(onDark: ink == white),
                   ],
                 ],
               ),
             ),
             const SizedBox(height: 8),
-            tx(artist, 13, w: w600, c: wa(0.7)),
+            tx(artist, 13, w: w600, c: ink.withValues(alpha: .7)),
             if (!isRemote) ...[
               const SizedBox(height: 6),
               Tap(
@@ -2302,10 +2590,11 @@ class _PhoneBigInfo extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: Center(
                     widthFactor: 1,
-                    child: CoverGlass(
-                      radius: 12,
-                      color: h ? wa(0.22) : wa(0.12),
-                      hover: h,
+                    child: Container(
+                      decoration: squircle(
+                        12,
+                        color: ink.withValues(alpha: h ? .22 : .12),
+                      ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 4,
@@ -2314,7 +2603,7 @@ class _PhoneBigInfo extends StatelessWidget {
                         ExtStrings.of(context.l10n.localeName).signalPathLabel,
                         11,
                         w: w700,
-                        c: wa(0.9),
+                        c: ink.withValues(alpha: .9),
                       ),
                     ),
                   ),
@@ -2328,7 +2617,6 @@ class _PhoneBigInfo extends StatelessWidget {
   }
 }
 
-/// The line being sung, with the one before and the one after it, under the cover.
 class _PhoneLyricPeek extends StatefulWidget {
   const _PhoneLyricPeek();
 
@@ -2336,19 +2624,21 @@ class _PhoneLyricPeek extends StatefulWidget {
   State<_PhoneLyricPeek> createState() => _PhoneLyricPeekState();
 }
 
+TextAlign _effLyricsAlign() => activeTheme.hasLyricsAlignOverride
+    ? activeTheme.lyricsAlign
+    : (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
+          ? TextAlign.center
+          : (activeTheme.hasLyricsPackage
+                ? activeTheme.lyricsAlign
+                : TextAlign.left));
+
 class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     with SingleTickerProviderStateMixin {
-  /// Height of one preview row; three of them are visible.
   static const _rowHeight = 30.0;
-
-  // The position updates about 10 times per second; rebuild only when the
-  // sung line changes (same trick as _Lyrics).
   AppState? _app;
   int? _index;
   List<LyricLine>? _lines;
 
-  /// Scrolls from one line to the next like the lyrics page, instead of
-  /// swapping the three rows instantly.
   late final AnimationController _move = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 380),
@@ -2358,8 +2648,6 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     CurveTween(curve: Curves.easeInOutCubic),
   );
   double _from = 0, _to = 0;
-
-  /// Line at the top edge of the three-row window, fractional while moving.
   double get _scroll => _from + (_to - _from) * _ease.value;
 
   @override
@@ -2367,14 +2655,13 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     super.didChangeDependencies();
     final app = context.app;
     if (!identical(app, _app)) {
-      _app?.pos.removeListener(_onPosition);
+      _app?.uiPos.removeListener(_onPosition);
       _app = app;
-      app.pos.addListener(_onPosition);
+      app.uiPos.addListener(_onPosition);
       _index = app.lyricIndex;
       _lines = app.lyricLines;
       _from = _to = _index!.toDouble();
     } else if (app.lyricIndex != _index || !identical(app.lyricLines, _lines)) {
-      // Sync immediately when offset or lyrics change while playback is paused.
       _index = app.lyricIndex;
       _lines = app.lyricLines;
       _from = _to = _index!.toDouble();
@@ -2394,7 +2681,6 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
       _lines = lines;
     });
     _to = index.toDouble();
-    // A seek or a new song jumps instead of scrolling through every line
     if ((_to - from).abs() > 1.5) {
       _from = _to;
       _move.value = 1;
@@ -2406,13 +2692,12 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
 
   @override
   void dispose() {
-    _app?.pos.removeListener(_onPosition);
+    _app?.uiPos.removeListener(_onPosition);
     _move.dispose();
     super.dispose();
   }
 
-  /// One preview row; follows the active lyrics alignment and translation mode.
-  Widget _row(LyricLine line, LyricMode mode, double scroll, int k) {
+  Widget _row(LyricLine line, LyricMode mode, double scroll, int k, Color ink) {
     final near = (1 - (k - scroll).abs()).clamp(0.0, 1.0);
     final e = near * near * (3 - 2 * near);
     final hasTrans = line.trans.isNotEmpty;
@@ -2420,13 +2705,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
         ? line.trans
         : line.text;
     final secondary = mode == LyricMode.both && hasTrans ? line.trans : null;
-    final effAlign = activeTheme.hasLyricsAlignOverride
-        ? activeTheme.lyricsAlign
-        : (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
-              ? TextAlign.center
-              : (activeTheme.hasLyricsPackage
-                    ? activeTheme.lyricsAlign
-                    : TextAlign.left));
+    final effAlign = _effLyricsAlign();
     final scaleAlign = switch (effAlign) {
       TextAlign.center => Alignment.center,
       TextAlign.right => Alignment.centerRight,
@@ -2453,9 +2732,9 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: effAlign,
-                style: tsLyrics(13.5, w: w700, c: white, h: 1.15),
-                activeColor: activeTheme.lyricsAccentColor ?? white,
-                inactiveColor: wa(0.45),
+                style: tsLyrics(13.5, w: w700, c: ink, h: 1.15),
+                activeColor: activeTheme.lyricsAccentColor ?? ink,
+                inactiveColor: ink.withValues(alpha: .45),
               )
             else
               Text(
@@ -2463,7 +2742,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: effAlign,
-                style: tsLyrics(13.5, w: w700, c: white, h: 1.15),
+                style: tsLyrics(13.5, w: w700, c: ink, h: 1.15),
               ),
             if (secondary != null)
               Text(
@@ -2471,7 +2750,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: effAlign,
-                style: ts(11, w: w600, c: wa(0.75), h: 1.15),
+                style: ts(11, w: w600, c: ink.withValues(alpha: .75), h: 1.15),
               ),
           ],
         ),
@@ -2488,14 +2767,8 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     final showSub =
         mode == LyricMode.both && lines.any((l) => l.trans.isNotEmpty);
     final rowH = showSub ? 40.0 : _rowHeight;
-    final effAlign = activeTheme.hasLyricsAlignOverride
-        ? activeTheme.lyricsAlign
-        : (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
-              ? TextAlign.center
-              : (activeTheme.hasLyricsPackage
-                    ? activeTheme.lyricsAlign
-                    : TextAlign.left));
-    final slotAlign = switch (effAlign) {
+    final ink = TransportBackdrop.foreground(context);
+    final slotAlign = switch (_effLyricsAlign()) {
       TextAlign.center => Alignment.center,
       TextAlign.right => Alignment.centerRight,
       _ => Alignment.centerLeft,
@@ -2508,7 +2781,6 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
             animation: _ease,
             builder: (context, _) {
               final scroll = _scroll;
-              // One row above the window so it slides in from the top edge
               final first = scroll.floor() - 1;
               return Stack(
                 children: [
@@ -2521,10 +2793,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
                         height: rowH,
                         child: Align(
                           alignment: slotAlign,
-                          // The emphasis follows the distance from the middle
-                          // row continuously, so the line grows and lights up
-                          // as it slides in instead of snapping when it arrives
-                          child: _row(lines[k], mode, scroll, k),
+                          child: _row(lines[k], mode, scroll, k, ink),
                         ),
                       ),
                 ],
@@ -2537,212 +2806,26 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
   }
 }
 
-/// Beat bars under the lyrics: a row of capsules, tallest in the middle.
-/// There is no tap on the audio Android is playing, so the motion is a
-/// simulated groove — a pulse at [_bpm] running out from the centre, with a
-/// little flutter per bar — while the song plays, and a flat row on pause.
-class _PhoneBeatBars extends StatefulWidget {
-  const _PhoneBeatBars({required this.playing});
-
-  final bool playing;
-
-  @override
-  State<_PhoneBeatBars> createState() => _PhoneBeatBarsState();
-}
-
-class _PhoneBeatBarsState extends State<_PhoneBeatBars> {
-  /// Bars in the row; odd, so one sits on the centre line.
-  static const _count = 33;
-
-  /// Simulated tempo of the pulse.
-  static const _bpm = 112.0;
-
-  static const _height = 46.0;
-
-  final _levels = List<double>.filled(_count, 0.06);
-  final _paint = _BeatPaint();
-  double _time = 0;
-  bool _running = false;
-  bool _enabled = true;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.playing) _run();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Offstage / muted subtrees (TickerMode off) don't animate
-    _enabled = TickerMode.valuesOf(context).enabled;
-    if (!_enabled) {
-      _stop();
-    } else if (widget.playing) {
-      _run();
-    }
-  }
-
-  @override
-  void didUpdateWidget(_PhoneBeatBars old) {
-    super.didUpdateWidget(old);
-    // Pausing still animates: the bars fall back to the flat row, then stop
-    if (widget.playing) _run();
-  }
-
-  void _run() {
-    if (_running || !_enabled) return;
-    _running = true;
-    // Real spectrum when Android allows reading the sound, simulation otherwise
-    unawaited(PhoneSpectrum.instance.attach());
-    FrameClock.instance.add(_tick);
-  }
-
-  void _stop() {
-    if (!_running) return;
-    _running = false;
-    PhoneSpectrum.instance.detach();
-    FrameClock.instance.remove(_tick);
-  }
-
-  /// Height (0–1) bar [i] heads for: a flat row when paused, the measured band
-  /// when the real spectrum is available, otherwise a cosine envelope from the
-  /// centre with a beat pulse travelling outward.
-  double _target(int i) {
-    final mid = (_count - 1) / 2;
-    final d = (i - mid).abs() / mid;
-    final env = math.pow(math.cos(d * math.pi / 2), 1.4).toDouble();
-    if (!widget.playing) return 0.05 + 0.07 * env;
-    final live = PhoneSpectrum.instance.levels;
-    if (live != null) {
-      // Low frequencies sit in the middle, the row mirrors them outwards
-      final band = (d * (live.length - 1)).round();
-      return (0.12 + 0.88 * live[band]).clamp(0.0, 1.0);
-    }
-    final pulse =
-        0.5 + 0.5 * math.sin((_time * _bpm / 60 - d * 0.22) * 2 * math.pi);
-    final flutter = 0.72 + 0.28 * math.sin(_time * 6.1 + i * 1.9);
-    final level = math.pow(pulse, 4) * flutter;
-    return (0.12 + 0.88 * env * level).clamp(0.0, 1.0);
-  }
-
-  void _tick(Duration now, double dt) {
-    _time += dt;
-    _watchLive(dt);
-    var moved = false;
-    var settled = true;
-    for (var i = 0; i < _count; i++) {
-      final target = _target(i);
-      final cur = _levels[i];
-      // Fast on the way up, slower on the way down, like a level meter
-      final next = cur + (target - cur) * (target > cur ? 0.5 : 0.14);
-      _levels[i] = next;
-      if ((next - target).abs() > 0.01) settled = false;
-      if ((next - cur).abs() > 0.002) moved = true;
-    }
-    if (moved) _paint.notify();
-    if (!widget.playing && settled) _stop();
-  }
-
-  /// How long the measured bands have been silent. Some ROMs hand out an empty
-  /// spectrum for the global session; after a couple of seconds of that the
-  /// bars go back to their simulated groove instead of sitting flat.
-  double _silent = 0;
-
-  void _watchLive(double dt) {
-    final live = PhoneSpectrum.instance.levels;
-    if (live == null) return;
-    var peak = 0.0;
-    for (final v in live) {
-      if (v > peak) peak = v;
-    }
-    _silent = peak < 0.02 ? _silent + dt : 0;
-    if (_silent > 2) {
-      _silent = 0;
-      PhoneSpectrum.instance.giveUp();
-    }
-  }
-
-  @override
-  void dispose() {
-    _stop();
-    _paint.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 64),
-        child: SizedBox(
-          height: _height,
-          width: double.infinity,
-          child: CustomPaint(
-            painter: _BeatBarsPainter(
-              _levels,
-              activeTheme.spectrumColor ??
-                  activeTheme.lyricsAccentColor ??
-                  wa(0.85),
-              _paint,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BeatPaint extends ChangeNotifier {
-  void notify() => notifyListeners();
-}
-
-class _BeatBarsPainter extends CustomPainter {
-  _BeatBarsPainter(this.levels, this.color, Listenable repaint)
-    : super(repaint: repaint);
-
-  /// Levels as last painted; [repaint] fires when they move.
-  final List<double> levels;
-  final Color color;
-
-  static const _barW = 3.0;
-  static const _minH = 4.0;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final n = levels.length;
-    final gap = (size.width - _barW * n) / (n - 1);
-    if (gap <= 0) return;
-    final paint = Paint()..color = color;
-    const r = Radius.circular(_barW / 2);
-    for (var i = 0; i < n; i++) {
-      // Bars stand on the baseline and grow upward
-      final h = math.max(_minH, size.height * levels[i]);
-      final x = i * (_barW + gap);
-      canvas.drawRRect(
-        RRect.fromLTRBR(x, size.height - h, x + _barW, size.height, r),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BeatBarsPainter old) => false;
-}
-
 class _PhoneControls extends StatelessWidget {
-  const _PhoneControls();
+  const _PhoneControls({required this.isRemote});
+  final bool isRemote;
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final c = app.connect;
-    final isRemote = c.shouldShowRemotePlayer;
     final l = context.l10n;
     final effShuffle = isRemote ? c.remoteShuffle : app.shuffle;
     final effRepeat = isRemote ? c.remoteRepeatMode : app.repeatMode;
     final effPlaying = isRemote ? c.remotePlaying : app.playing;
-    // One button for the play mode: it cycles through the modes on tap
+    final glass = NowPlayingGlass.enabled(context);
+    final ink = TransportBackdrop.foreground(context);
+    final activeInk = TransportBackdrop.accentForeground(context);
+    final playIcon = Ico(
+      effPlaying ? 'pause' : 'play',
+      size: 30,
+      color: glass ? ink : darkInk,
+    );
     final mode = effShuffle
         ? (icon: 'shuffle', tip: l.miniShuffleOn)
         : switch (effRepeat) {
@@ -2754,7 +2837,7 @@ class _PhoneControls extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: Column(
         children: [
-          const _PhoneProgress(),
+          _PhoneProgress(remote: isRemote),
           const SizedBox(height: 2),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2764,13 +2847,16 @@ class _PhoneControls extends StatelessWidget {
                 mode.tip,
                 isRemote ? c.remoteCyclePlayMode : () => _cycleMode(app),
                 size: 20,
-                color: effShuffle || effRepeat != LoopMode.off ? accent : white,
+                color: effShuffle || effRepeat != LoopMode.off
+                    ? activeInk
+                    : ink,
               ),
               _PhoneIcon(
                 'previous',
                 l.actionPrev,
                 isRemote ? c.remotePrev : app.prev,
                 size: 30,
+                color: ink,
               ),
               Tap(
                 key: const ValueKey('np-phone-play'),
@@ -2778,24 +2864,28 @@ class _PhoneControls extends StatelessWidget {
                 tipOnCover: true,
                 onTap: isRemote ? c.remoteTogglePlay : app.togglePlay,
                 builder: (_, h, p) => PressScale(
-                  pressed: p,
+                  pressed: !glass && p,
                   down: 0.9,
-                  child: GlassButton(
-                    dark: false,
-                    duration: Duration.zero,
-                    width: 60,
-                    height: 60,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                      color: white,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Ico(
-                      effPlaying ? 'pause' : 'play',
-                      size: 30,
-                      color: darkInk,
-                    ),
-                  ),
+                  child: glass
+                      ? SizedBox.square(
+                          dimension: 60,
+                          child: NowPlayingGlass(
+                            radius: 30,
+                            child: Center(child: playIcon),
+                          ),
+                        )
+                      : GlassButton(
+                          dark: false,
+                          duration: Duration.zero,
+                          width: 60,
+                          height: 60,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            color: white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: playIcon,
+                        ),
                 ),
               ),
               _PhoneIcon(
@@ -2803,13 +2893,14 @@ class _PhoneControls extends StatelessWidget {
                 l.actionNext,
                 isRemote ? c.remoteNext : app.next,
                 size: 30,
+                color: ink,
               ),
               _PhoneIcon(
                 'queue',
                 l.miniQueue,
                 () => showQueueSheet(context),
                 size: 20,
-                color: wa(0.85),
+                color: ink.withValues(alpha: .85),
               ),
             ],
           ),
@@ -2821,9 +2912,7 @@ class _PhoneControls extends StatelessWidget {
                     .connectSwitchOutputTooltip,
                 tipOnCover: true,
                 onTap: () => showConnectModal(context, app),
-                builder: (_, h, p) => GlassCard(
-                  dark: true,
-                  enabled: !c.isControllingRemote,
+                builder: (_, h, p) => Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
@@ -2831,12 +2920,12 @@ class _PhoneControls extends StatelessWidget {
                   decoration: squircle(
                     14,
                     color: c.isControllingRemote
-                        ? accent.withValues(alpha: 0.24)
-                        : wa(0.12),
+                        ? activeInk.withValues(alpha: 0.24)
+                        : ink.withValues(alpha: .12),
                     side: BorderSide(
                       color: c.isControllingRemote
-                          ? accent.withValues(alpha: 0.65)
-                          : wa(0.18),
+                          ? activeInk.withValues(alpha: 0.65)
+                          : ink.withValues(alpha: .18),
                     ),
                   ),
                   child: Row(
@@ -2844,18 +2933,31 @@ class _PhoneControls extends StatelessWidget {
                     children: [
                       ConnectGlyph(
                         size: 14,
-                        color: c.isControllingRemote ? accent : white,
+                        color: c.isControllingRemote ? activeInk : ink,
                       ),
                       const SizedBox(width: 6),
-                      tx(
-                        c.isControllingRemote
-                            ? c.remoteDeviceLabel
-                            : ExtStrings.of(context.l10n.localeName)
-                                  .connectThisDeviceShort,
-                        12,
-                        w: w700,
-                        c: c.isControllingRemote ? accent : white,
-                      ),
+                      if (c.isControllingRemote)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth:
+                                MediaQuery.sizeOf(context).width * .4 - 40,
+                          ),
+                          child: tx(
+                            c.remoteDeviceLabel,
+                            12,
+                            w: w700,
+                            c: activeInk,
+                            lines: 1,
+                          ),
+                        )
+                      else
+                        tx(
+                          ExtStrings.of(context.l10n.localeName)
+                              .connectThisDeviceShort,
+                          12,
+                          w: w700,
+                          c: ink,
+                        ),
                     ],
                   ),
                 ),
@@ -2863,23 +2965,15 @@ class _PhoneControls extends StatelessWidget {
               if (c.isControllingRemote) ...[
                 const SizedBox(width: 12),
                 Expanded(
-                  child: ConnectVolumeSlider(
-                    value: c.remoteVolume,
-                    onChanged: c.remoteSetVolume,
-                    activeColor: white,
-                    trackColor: wa(0.25),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 34,
-                  child: tx(
-                    '${(c.remoteVolume * 100).round()}%',
-                    11,
-                    w: w600,
-                    c: wa(0.78),
-                    tnum: true,
-                    align: TextAlign.right,
+                  child: MobileConnectVolume(
+                    key: ValueKey(c.connectedPeerId),
+                    connect: c,
+                    coverReadout: (text) => _PhoneReadoutInk.label(
+                      context,
+                      text,
+                      .78,
+                      align: TextAlign.right,
+                    ),
                   ),
                 ),
               ],
@@ -2890,7 +2984,6 @@ class _PhoneControls extends StatelessWidget {
     );
   }
 
-  /// 不循环 → 列表循环 → 单曲循环 → 随机播放, then back to 不循环.
   void _cycleMode(AppState app) {
     if (app.shuffle) {
       app
@@ -2913,12 +3006,15 @@ class _PhoneControls extends StatelessWidget {
 
 OverlayEntry? _queueEntry;
 AppModalLease? _queueLease;
+VoidCallback? _queueBackUnreg;
 
 /// Closes the phone queue sheet; false when it isn't open.
 bool closeQueueSheet() {
   final entry = _queueEntry;
   if (entry == null) return false;
   _queueEntry = null;
+  _queueBackUnreg?.call();
+  _queueBackUnreg = null;
   _queueLease?.release();
   _queueLease = null;
   entry.remove();
@@ -2933,6 +3029,7 @@ void showQueueSheet(BuildContext context) {
   }
   closeQueueSheet();
   _queueLease = AppModalLease()..acquire();
+  _queueBackUnreg = BackDismissRegistry.register(closeQueueSheet);
   _queueEntry = OverlayEntry(
     builder: (_) => _QueueSheet(onClose: closeQueueSheet),
   );
@@ -3014,19 +3111,8 @@ class _QueueSheetState extends State<_QueueSheet> {
                 builder: (context, _) {
                   final c = app.connect;
                   final isRemote = c.isControllingRemote;
-                  final remoteItems = c.remoteQueue;
                   final items = isRemote
-                      ? remoteItems
-                            .map(
-                              (r) => Track(
-                                title: r.title,
-                                artist: r.artist,
-                                album: r.album,
-                                cover: r.coverUrl,
-                                seconds: (r.durationMs / 1000).round(),
-                              ),
-                            )
-                            .toList(growable: false)
+                      ? c.remoteQueue.map(_remoteTrack).toList(growable: false)
                       : app.queue;
                   final activeIdx = isRemote ? c.remoteQueueIndex : app.index;
                   final title = isRemote
@@ -3064,18 +3150,7 @@ class _QueueSheetState extends State<_QueueSheet> {
                               _PhoneIcon(
                                 'plus',
                                 es.saveQueueAsPlaylist,
-                                () async {
-                                  final name = await askName(
-                                    context,
-                                    title: es.saveQueueAsPlaylistTitle,
-                                    placeholder: es.newPlaylistPlaceholder,
-                                    action: es.saveQueueAsPlaylist,
-                                    icon: 'plus',
-                                  );
-                                  if (name != null && name.trim().isNotEmpty) {
-                                    await app.saveQueueAsPlaylist(name);
-                                  }
-                                },
+                                () => _saveQueueFlow(context, app, es),
                                 size: 19,
                                 color: P.muted,
                               ),
@@ -3259,195 +3334,194 @@ class _QueueRow extends StatelessWidget {
   }
 }
 
+/// Only the seek times and the remote volume readout use this ink.
+class _PhoneReadoutInk extends InheritedWidget {
+  const _PhoneReadoutInk({required this.color, required super.child});
+  final Color? color;
+
+  static Widget label(
+    BuildContext context,
+    String text,
+    double opacity, {
+    TextAlign? align,
+  }) {
+    final ink = context
+        .dependOnInheritedWidgetOfExactType<_PhoneReadoutInk>()
+        ?.color;
+    if (ink == null) {
+      return tx(text, 11, c: wa(opacity), tnum: true, align: align);
+    }
+    final textured =
+        activeTheme.hasLyricsBackdrop ||
+        activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.immersive;
+    return CjkText(
+      text,
+      textAlign: align,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: ts(11, c: ink, tnum: true).copyWith(
+        shadows: textured
+            ? [Shadow(color: ink == white ? darkInk : white, blurRadius: 3)]
+            : null,
+      ),
+    );
+  }
+
+  @override
+  bool updateShouldNotify(_PhoneReadoutInk oldWidget) =>
+      oldWidget.color != color;
+}
+
+class _GlassSeekTarget extends StatelessWidget {
+  const _GlassSeekTarget({required this.height, this.tint});
+  final double height;
+  final Color? tint;
+  static const phoneTrackArea = 24.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    return RepaintBoundary(
+      child: LayoutBuilder(
+        builder: (_, box) => PlaybackProgressBuilder(
+          width: box.maxWidth,
+          showTime: false,
+          builder: (_) => Scrubber(
+            retainHoverOnRelease: false,
+            onChanged: app.scrub,
+            onCancel: app.cancelScrub,
+            onCommit: app.seek,
+            builder: (_, at, dragging) => Align(
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                height: phoneTrackArea,
+                child: GlassSeekRail(
+                  fraction: dragging && at != null ? at : app.progress,
+                  height: height,
+                  tint: tint,
+                  dragging: dragging,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PhoneProgress extends StatelessWidget {
-  const _PhoneProgress();
+  const _PhoneProgress({required this.remote});
+  final bool remote;
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final c = app.connect;
-    if (c.shouldShowRemotePlayer) {
+    final style = remote ? ThemeScrubberStyle.bar : activeTheme.scrubberStyle;
+    final height = switch (style) {
+      ThemeScrubberStyle.thin => 2.0,
+      ThemeScrubberStyle.pill => 6.0,
+      ThemeScrubberStyle.bar => 5.0,
+    };
+    final glass = NowPlayingGlass.enabled(context);
+    if (remote) {
       final duration = c.remoteDurationSec;
-      return Scrubber(
-        onChanged: (_) {},
-        onCommit: (at) {
-          if (duration > 0) c.remoteSeek(at * duration);
-        },
-        builder: (_, at, dragging) {
-          final prog = (dragging && at != null ? at : c.remoteProgress).clamp(
-            0.0,
-            1.0,
-          );
-          final elapsed = dragging && at != null
-              ? at * duration
-              : c.remotePositionSec;
-          return Column(
-            children: [
-              SizedBox(
-                height: 24,
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final w = box.maxWidth;
-                    return Stack(
-                      alignment: Alignment.centerLeft,
-                      children: [
-                        CoverGlass(
-                          track: true,
-                          height: 4,
-                          radius: 2,
-                          color: wa(.25),
-                          child: const SizedBox.expand(),
-                        ),
-                        Container(
-                          height: 4,
-                          width: w * prog,
-                          decoration: squircle(2, color: white),
-                        ),
-                        Positioned(
-                          left: (w * prog - 6).clamp(
-                            0.0,
-                            math.max(0.0, w - 12),
-                          ),
-                          child: Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: white,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: ba(0.3),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              Row(
-                children: [
-                  tx(fmtTime(elapsed), 11, w: w600, c: wa(0.7), tnum: true),
-                  const Spacer(),
-                  tx(fmtTime(duration), 11, w: w600, c: wa(0.5), tnum: true),
-                ],
-              ),
-            ],
-          );
-        },
-      );
-    }
-    return ValueListenableBuilder<double>(
-      valueListenable: app.pos,
-      builder: (context, _, _) {
-        final duration = app.playbackDuration;
-        return Scrubber(
-          onChanged: app.scrub,
-          onCancel: app.cancelScrub,
-          onCommit: app.seek,
-          builder: (_, at, dragging) {
-            final prog = (dragging && at != null ? at : app.progress).clamp(
-              0.0,
-              1.0,
-            );
+      return RepaintBoundary(
+        child: Scrubber(
+          retainHoverOnRelease: false,
+          onChanged: (_) {},
+          onCommit: (at) {
+            if (duration > 0) c.remoteSeek(at * duration);
+          },
+          builder: (context, at, dragging) {
+            final preview = dragging && at != null;
             return Column(
               children: [
                 SizedBox(
-                  height: 24,
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      final w = box.maxWidth;
-                      return Stack(
-                        alignment: Alignment.centerLeft,
-                        children: [
-                          CoverGlass(
-                            track: true,
-                            radius: 3,
-                            color: wa(.25),
-                            height:
-                                activeTheme.scrubberStyle ==
-                                    ThemeScrubberStyle.thin
-                                ? 2
-                                : (activeTheme.scrubberStyle ==
-                                          ThemeScrubberStyle.pill
-                                      ? 6
-                                      : 4),
-                            child: const SizedBox.expand(),
-                          ),
-                          Container(
-                            height:
-                                activeTheme.scrubberStyle ==
-                                    ThemeScrubberStyle.thin
-                                ? 2
-                                : (activeTheme.scrubberStyle ==
-                                          ThemeScrubberStyle.pill
-                                      ? 6
-                                      : 4),
-                            width: w * prog,
-                            decoration: squircle(
-                              3,
-                              color:
-                                  activeTheme.scrubberStyle ==
-                                      ThemeScrubberStyle.pill
-                                  ? accent
-                                  : white,
-                            ),
-                          ),
-                          Positioned(
-                            left: (w * prog - 6).clamp(
-                              0.0,
-                              math.max(0.0, w - 12),
-                            ),
-                            child: Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: white,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ba(0.3),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
+                  width: double.infinity,
+                  height: _GlassSeekTarget.phoneTrackArea,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (glass) PhoneSeekLens(height: height),
+                      GlassSeekRail(
+                        fraction: preview ? at : c.remoteProgress,
+                        height: height,
+                        dragging: dragging,
+                      ),
+                    ],
                   ),
                 ),
                 Row(
                   children: [
-                    tx(
-                      fmtTime(
-                        dragging && at != null ? at * duration : app.position,
-                      ),
-                      11,
-                      w: w600,
-                      c: wa(0.7),
-                      tnum: true,
+                    _PhoneReadoutInk.label(
+                      context,
+                      fmtTime(preview ? at * duration : c.remotePositionSec),
+                      .7,
                     ),
                     const Spacer(),
-                    tx(fmtTime(duration), 11, w: w600, c: wa(0.5), tnum: true),
+                    _PhoneReadoutInk.label(context, fmtTime(duration), .5),
                   ],
                 ),
               ],
             );
           },
-        );
-      },
+        ),
+      );
+    }
+    const area = _GlassSeekTarget.phoneTrackArea;
+    return Stack(
+      children: [
+        if (glass)
+          SizedBox(
+            height: area,
+            child: PhoneSeekLens(height: height),
+          ),
+        // The duration sizes the row for the current font and text scale.
+        Padding(
+          padding: const EdgeInsets.only(top: area),
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: _PhoneReadoutInk.label(
+              context,
+              fmtTime(app.playbackDuration),
+              .5,
+            ),
+          ),
+        ),
+        Positioned.fill(
+          top: area,
+          child: RepaintBoundary(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              // Limit the changing picture to the digits, outside the
+              // neighboring play button's backdrop sample.
+              child: RepaintBoundary(
+                child: PlaybackProgressBuilder(
+                  width: 0,
+                  builder: (context) => _PhoneReadoutInk.label(
+                    context,
+                    fmtTime(app.position),
+                    .7,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: _GlassSeekTarget(
+            height: height,
+            tint: style == ThemeScrubberStyle.pill ? accent : null,
+          ),
+        ),
+      ],
     );
   }
 }
 
-/// Round 44×44 icon button for the cover-color surfaces of the phone layout.
 class _PhoneIcon extends StatelessWidget {
   const _PhoneIcon(
     this.icon,
@@ -3469,13 +3543,8 @@ class _PhoneIcon extends StatelessWidget {
       tip: tip,
       tipOnCover: true,
       onTap: onTap,
-      builder: (_, h, p) => GlassButton(
-        dark: true,
-        duration: Duration.zero,
-        decoration: const BoxDecoration(
-          shape: BoxShape.circle,
-          color: Color(0x00131420),
-        ),
+      // Reserve refraction for the central transport and progress rails.
+      builder: (_, h, p) => SizedBox(
         width: 44,
         height: 44,
         child: Center(
@@ -3490,45 +3559,97 @@ class _PhoneIcon extends StatelessWidget {
   }
 }
 
-class _PhoneImmersiveBackdrop extends StatelessWidget {
-  const _PhoneImmersiveBackdrop({required this.coverId});
+class _NpBackdrop extends StatelessWidget {
+  const _NpBackdrop({required this.coverId, required this.child});
+  final String coverId;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CoverTone(
+    coverId: coverId,
+    duration: const Duration(milliseconds: 1200),
+    curve: Curves.easeInOut,
+    builder: (context, pal) {
+      final baseBg =
+          activeTheme.lyricsBackgroundColor ??
+          (activeTheme.hasUiPackage ? P.ground : null);
+      final bg = baseBg == null
+          ? pal.deep
+          : (Color.lerp(baseBg, pal.deep, activeTheme.paletteMixStrength) ??
+                pal.deep);
+      final light = bg.computeLuminance() > .18;
+      final layers = <Widget>[
+        if (activeTheme.hasLyricsBackdrop)
+          const Positioned.fill(child: LyricsThemeBackdropLayer()),
+        if (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.immersive &&
+            coverId.isNotEmpty)
+          Positioned.fill(
+            child: IgnorePointer(child: _ImmersiveBackdrop(coverId: coverId)),
+          ),
+        SafeArea(
+          child: _PhoneReadoutInk(color: light ? black : white, child: child),
+        ),
+      ];
+      return TransportBackdrop(
+        // Phone controls sit directly on the artwork and follow its contrast.
+        light: light,
+        child: ColoredBox(
+          color: bg,
+          child: Stack(fit: StackFit.expand, children: layers),
+        ),
+      );
+    },
+  );
+}
+
+class _ImmersiveBackdrop extends StatelessWidget {
+  const _ImmersiveBackdrop({required this.coverId});
   final String coverId;
 
   @override
   Widget build(BuildContext context) {
     final blur = !activeTheme.reducedBlurMode && !appRenderPaused;
+    // Downsample before sigma=44 blur: visually identical, ~40-100x less GPU bandwidth.
     Widget img = Image(
-      image: coverImage(coverId),
+      image: ResizeImage.resizeIfNeeded(
+        160,
+        null,
+        coverImage(coverId, px: 160),
+      ),
       fit: BoxFit.cover,
+      color: const Color(0x6BFFFFFF),
+      colorBlendMode: BlendMode.modulate,
       filterQuality: FilterQuality.low,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
     );
     if (blur) {
       img = ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+        imageFilter: ImageFilter.blur(sigmaX: 44, sigmaY: 44),
         child: img,
       );
     }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Opacity(opacity: 0.45, child: img),
-        ColoredBox(
-          color: P.ground.withValues(
-            alpha: (1.0 - activeTheme.paletteMixStrength * 0.4).clamp(
-              0.3,
-              0.72,
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          img,
+          ColoredBox(
+            color: P.ground.withValues(
+              alpha: (1.0 - activeTheme.paletteMixStrength * 0.4).clamp(
+                0.3,
+                0.72,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _PhoneVinylDisc extends StatefulWidget {
-  const _PhoneVinylDisc({
+class _VinylDisc extends StatefulWidget {
+  const _VinylDisc({
     required this.coverId,
     required this.size,
     required this.playing,
@@ -3538,10 +3659,10 @@ class _PhoneVinylDisc extends StatefulWidget {
   final bool playing;
 
   @override
-  State<_PhoneVinylDisc> createState() => _PhoneVinylDiscState();
+  State<_VinylDisc> createState() => _VinylDiscState();
 }
 
-class _PhoneVinylDiscState extends State<_PhoneVinylDisc>
+class _VinylDiscState extends State<_VinylDisc>
     with SingleTickerProviderStateMixin {
   late final AnimationController _spin = AnimationController(
     vsync: this,
@@ -3555,7 +3676,7 @@ class _PhoneVinylDiscState extends State<_PhoneVinylDisc>
   }
 
   @override
-  void didUpdateWidget(covariant _PhoneVinylDisc old) {
+  void didUpdateWidget(covariant _VinylDisc old) {
     super.didUpdateWidget(old);
     _syncSpin();
   }
@@ -3578,58 +3699,63 @@ class _PhoneVinylDiscState extends State<_PhoneVinylDisc>
   Widget build(BuildContext context) {
     final s = widget.size;
     final label = s * 0.44;
-    return RotationTransition(
-      turns: _spin,
-      child: Container(
-        width: s,
-        height: s,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: const RadialGradient(
-            colors: [
-              Color(0xFF22201E),
-              Color(0xFF100F0E),
-              Color(0xFF1F1C19),
-              Color(0xFF0A0908),
-            ],
-            stops: [0.0, 0.45, 0.72, 1.0],
-          ),
-          border: Border.all(color: wa(0.12), width: 2),
-          boxShadow: [
-            BoxShadow(
-              color: ba(0.55),
-              blurRadius: 48,
-              offset: const Offset(0, 20),
-              spreadRadius: -8,
-            ),
+    final disc = Container(
+      width: s,
+      height: s,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const RadialGradient(
+          colors: [
+            Color(0xFF22201E),
+            Color(0xFF100F0E),
+            Color(0xFF1F1C19),
+            Color(0xFF0A0908),
           ],
+          stops: [0.0, 0.45, 0.72, 1.0],
         ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            for (final frac in const [0.88, 0.76, 0.64, 0.54])
-              Container(
-                width: s * frac,
-                height: s * frac,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: wa(0.055), width: 1),
-                ),
-              ),
-            ClipOval(
-              child: Cover(widget.coverId, w: label, h: label, r: label / 2),
-            ),
+        border: Border.all(color: wa(0.12), width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: ba(0.55),
+            blurRadius: 56,
+            offset: const Offset(0, 24),
+            spreadRadius: -8,
+          ),
+        ],
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          for (final frac in const [0.88, 0.76, 0.64, 0.54])
             Container(
-              width: s * 0.055,
-              height: s * 0.055,
+              width: s * frac,
+              height: s * frac,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0xFF0D0C0B),
-                border: Border.all(color: wa(0.28), width: 1.5),
+                border: Border.all(color: wa(0.055), width: 1),
               ),
             ),
-          ],
-        ),
+          ClipOval(
+            child: Cover(widget.coverId, w: label, h: label, r: label / 2),
+          ),
+          Container(
+            width: s * 0.055,
+            height: s * 0.055,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0xFF0D0C0B),
+              border: Border.all(color: wa(0.28), width: 1.5),
+            ),
+          ),
+        ],
+      ),
+    );
+    // Only the transform changes. Keep the cover, grooves and shadow in
+    // their own retained layer and isolate the rotation from the page.
+    return RepaintBoundary(
+      child: RotationTransition(
+        turns: _spin,
+        child: RepaintBoundary(child: disc),
       ),
     );
   }

@@ -1,6 +1,6 @@
 # Sonara for iOS 和 iPadOS
 
-iPhone 和 iPad 使用同一个 `Runner` 目标，最低系统版本为 26.0。界面位于 [Runner/Native](Runner/Native)，使用 SwiftUI、系统导航和 Liquid Glass 控件。[Dart 宿主](../lib/ios) 通过 Flutter 通道连接移动端共享的音乐库、播放状态和插件运行时。版本和构建号取自 [移动端 pubspec.yaml](../pubspec.yaml)，当前为 `1.7.3+19`。
+iPhone 和 iPad 使用同一个 `Runner` 目标，最低系统版本为 26.0。界面位于 [Runner/Native](Runner/Native)，使用 SwiftUI、系统导航和 Liquid Glass 控件。[Dart 宿主](../lib/ios) 通过 Flutter 通道连接移动端共享的音乐库、播放状态和插件运行时。版本和构建号取自 [移动端 pubspec.yaml](../pubspec.yaml)，当前为 `1.7.4+20`。
 
 ## 从源码构建
 

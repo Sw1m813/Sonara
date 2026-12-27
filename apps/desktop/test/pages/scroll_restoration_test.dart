@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -274,6 +275,44 @@ void main() {
     expect(_controller(t, _restoredVertical()).offset, closeTo(260, 0.5));
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'Discover Featured eases wheel steps and restores the settled position',
+    (t) async {
+      final app = await _bootRemote(t);
+      app.open('/discover');
+      await _frames(t);
+      expect(find.text('Featured Content'), findsOneWidget);
+
+      final list = _restoredVertical();
+      final scroll = _controller(t, list);
+      expect(scroll.offset, 0);
+      expect(scroll.position.maxScrollExtent, greaterThan(120));
+
+      await t.sendEventToBinding(
+        PointerScrollEvent(
+          position: t.getCenter(list),
+          scrollDelta: const Offset(0, 120),
+        ),
+      );
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 40));
+      expect(scroll.offset, inExclusiveRange(0, 120));
+      await t.pump(const Duration(milliseconds: 180));
+      expect(scroll.offset, 120);
+      expect(scroll.position.isScrollingNotifier.value, isFalse);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(scroll.offset, 120);
+
+      app.open('/settings');
+      await _frames(t);
+      app.back();
+      await _frames(t);
+      expect(find.text('Featured Content'), findsOneWidget);
+      expect(_controller(t, _restoredVertical()).offset, 120);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets('discover mounts grid rows only near the viewport', (t) async {
     final app = await _bootRemote(t);

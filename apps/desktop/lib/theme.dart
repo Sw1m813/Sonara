@@ -5,11 +5,12 @@ import 'package:flutter/widgets.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'l10n/l10n.dart';
+import 'ui/frame_clock.dart';
 
-/// True while the window/app is hidden or backgrounded to suppress expensive GPU blur passes.
-bool appRenderPaused = false;
+/// True while hidden/backgrounded to suppress expensive GPU blur passes.
+final appRenderPause = RenderPause();
+bool get appRenderPaused => appRenderPause.value;
 
-/// The design's "Color Tokens · dark / light".
 class Palette {
   const Palette({
     required this.dark,
@@ -133,6 +134,8 @@ class ActiveThemeStyle {
     this.hasLyricsLineHeightOverride = false,
     this.hasInactiveLyricsBlurOverride = false,
     this.hasCoverRadiusOverride = false,
+    this.hasShapeStyleOverride = false,
+    this.hasRadiusScaleOverride = false,
     // v3 full-app theme fields
     this.surfaceOpacity = 1.0,
     this.borderWidth = 0.0,
@@ -224,6 +227,8 @@ class ActiveThemeStyle {
   final bool hasLyricsLineHeightOverride;
   final bool hasInactiveLyricsBlurOverride;
   final bool hasCoverRadiusOverride;
+  final bool hasShapeStyleOverride;
+  final bool hasRadiusScaleOverride;
 
   // v3 full-app theme fields
   final double surfaceOpacity;
@@ -414,23 +419,22 @@ double resolveRadius(
   bool isCard = false,
 }) {
   if (activeTheme.isDefault || base <= 0) return base;
-  double r = base;
-  if (isButton && activeTheme.buttonRadius != null) {
-    r = activeTheme.buttonRadius!;
-  } else if (isCard && activeTheme.cardRadius != null) {
-    r = activeTheme.cardRadius!;
-  } else {
+  final explicit = isButton
+      ? activeTheme.buttonRadius
+      : (isCard ? activeTheme.cardRadius : null);
+  var r = explicit ?? base;
+  if (explicit == null ||
+      activeTheme.hasShapeStyleOverride ||
+      activeTheme.hasRadiusScaleOverride) {
     r = switch (activeTheme.shapeStyle) {
-      ThemeShapeStyle.sharp => (base * 0.12).clamp(0.0, 4.0),
-      ThemeShapeStyle.pill => base * 1.35,
-      _ => base,
+      ThemeShapeStyle.pill => r * 1.35,
+      _ => r,
     };
     r = (r * activeTheme.radiusScale).clamp(0.0, 64.0);
   }
   return r;
 }
 
-/// Scales an animation [Duration] by [ActiveThemeStyle.motionSpeed].
 Duration themeDuration(Duration base) {
   if (activeTheme.isDefault) return base;
   final speed = activeTheme.motionSpeed;
@@ -503,7 +507,7 @@ ShapeDecoration squircle(
               effColor.a > 0.05 &&
               radius >= 8
           ? BorderSide(
-              color: P.border ?? P.line,
+              color: P.border ?? (P.dark ? wa(0.18) : ba(0.16)),
               width: activeTheme.borderWidth,
             )
           : BorderSide.none);
@@ -530,8 +534,7 @@ ShapeDecoration squircle(
   }
   final useRect =
       !activeTheme.isDefault &&
-      (activeTheme.shapeStyle == ThemeShapeStyle.sharp ||
-          activeTheme.shapeStyle == ThemeShapeStyle.rounded);
+      activeTheme.shapeStyle == ThemeShapeStyle.rounded;
   return ShapeDecoration(
     color: effColor,
     gradient: gradient,

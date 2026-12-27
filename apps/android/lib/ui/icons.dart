@@ -119,8 +119,7 @@ class Cover extends StatelessWidget {
     final effR = resolveRadius(baseR);
     final useRect =
         !activeTheme.isDefault &&
-        (activeTheme.shapeStyle == ThemeShapeStyle.sharp ||
-            activeTheme.shapeStyle == ThemeShapeStyle.rounded);
+        activeTheme.shapeStyle == ThemeShapeStyle.rounded;
     if (useRect) {
       return ClipRRect(borderRadius: BorderRadius.circular(effR), child: child);
     }

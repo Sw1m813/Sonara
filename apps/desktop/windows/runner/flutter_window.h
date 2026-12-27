@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -73,7 +74,9 @@ class FlutterWindow : public Win32Window {
   bool normal_maximized_ = false;
   RECT normal_rect_{};
 
-  void SendWindowState(bool active);
+  void SendWindowState(bool active,
+                       std::optional<bool> force_minimized = std::nullopt,
+                       std::optional<bool> force_hidden = std::nullopt);
   void OnPlaybackStateChanged(const MediaPlaybackState& state);
 
   // Settings → "keep running after closing the window" (sent by Dart as

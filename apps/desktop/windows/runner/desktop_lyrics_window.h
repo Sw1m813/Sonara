@@ -7,10 +7,12 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Gdiplus {
 class Bitmap;
 class Font;
+class FontFamily;
 class Graphics;
 class RectF;
 class StringFormat;
@@ -45,8 +47,21 @@ class DesktopLyricsWindow {
     double corner_radius = 18.0;
     double cover_radius = 12.0;
     std::wstring font_family;
-    bool glow = false;
+    std::wstring font_path;
+    std::wstring cjk_font_family;
+    std::wstring cjk_font_path;
+    bool glow = true;
+    double glow_radius = 16.0;
+    double glow_intensity = 0.70;
+    bool word_float = true;
     bool is_dark = true;
+  };
+
+  struct WordSlice {
+    std::wstring text;
+    float frac = 0.0f;
+    float lift = 0.0f;
+    float glow = 0.0f;
   };
 
   using StateCallback =
@@ -78,11 +93,19 @@ class DesktopLyricsWindow {
   void UpdateLyrics(const std::wstring& primary,
                     const std::wstring& translation,
                     const std::wstring& subtitle, bool playing,
-                    double song_progress, double karaoke_progress);
+                    double song_progress, double karaoke_progress,
+                    std::vector<WordSlice> words = {});
   void Configure(const Config& cfg);
   void SetCoverBytes(const uint8_t* data, size_t len);
 
+  // Probe fonts without creating or showing the overlay.
+  static bool CanLoadFontFile(const std::wstring& path);
+  static std::vector<std::wstring> AvailableFontFamilies(
+      const std::vector<std::wstring>& candidates);
+
  private:
+  friend struct DesktopLyricsWindowTest;
+
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp,
                                   LPARAM lp) noexcept;
   LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp) noexcept;
@@ -101,11 +124,14 @@ class DesktopLyricsWindow {
   void Render();
   void RenderClassic(Gdiplus::Graphics& g, float scale);
   void RenderCard(Gdiplus::Graphics& g, float scale);
+  void ClearFontCache();
+  const Gdiplus::FontFamily* FontFamilyFor(bool cjk);
   void DrawKaraokeText(Gdiplus::Graphics& g, const std::wstring& text,
                        const Gdiplus::Font& font, const Gdiplus::RectF& rect,
                        const Gdiplus::StringFormat& fmt, uint32_t active_argb,
                        uint32_t inactive_argb, double karaoke_progress,
-                       bool glow, float scale);
+                       bool glow, float scale, bool center_align,
+                       float lift_scale);
   void LoadPosition();
   void SavePosition();
   void ShowContextMenu(POINT screen_pt);
@@ -139,9 +165,38 @@ class DesktopLyricsWindow {
   std::wstring subtitle_;
   double song_progress_ = 0.0;
   double karaoke_progress_ = -1.0;
+  std::vector<WordSlice> words_;
+  std::vector<float> word_widths_;
+  float word_scale_ = 0;
+  std::vector<uint32_t> blur_scratch_;
 
+  struct FontFace;
+  std::unique_ptr<FontFace> primary_font_;
+  std::unique_ptr<FontFace> cjk_font_;
   Config cfg_;
   Gdiplus::Bitmap* cover_bitmap_ = nullptr;
+  uint64_t cover_gen_ = 0;
+
+  // Cached last rendered snapshot to skip redundant GDI+ layout & UpdateLayeredWindow.
+  struct RenderSnapshot {
+    bool valid = false;
+    UINT dpi = 0;
+    int win_w = 0;
+    int win_h = 0;
+    bool locked = false;
+    bool hovered = false;
+    HitZone hover_zone = HitZone::kNone;
+    bool playing = false;
+    int song_prog_q = -1;
+    int karaoke_prog_q = -2;
+    uint64_t cover_gen = 0;
+    std::wstring primary;
+    std::wstring translation;
+    std::wstring subtitle;
+    std::vector<WordSlice> words;
+    Config cfg;
+  };
+  RenderSnapshot last_render_;
 
   // Cached hit rectangles (client pixels) updated during RenderCard.
   RECT rc_prev_{};

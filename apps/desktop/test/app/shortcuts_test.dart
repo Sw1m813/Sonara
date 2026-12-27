@@ -38,6 +38,73 @@ void main() {
       );
     });
 
+    for (final mac in [false, true]) {
+      final platform = mac ? 'macOS' : 'Windows/Linux';
+      final defaults = ShortcutConfig.defaults(mac: mac);
+      final down = KeyBinding(
+        key: 'ArrowDown',
+        ctrl: !mac,
+        meta: mac,
+        alt: true,
+      );
+      final mute = KeyBinding(key: 'M', ctrl: !mac, meta: mac, shift: true);
+      final legacy = defaults.withBinding(
+        ShortcutScope.app,
+        ShortcutAction.mute,
+        down,
+      );
+
+      test('$platform mute is independent of global volume down', () {
+        expect(defaults.appBindings[ShortcutAction.mute], mute);
+        expect(defaults.globalBindings[ShortcutAction.volumeDown], down);
+        expect(defaults.globalBindings.containsValue(mute), isFalse);
+        expect(defaults.appBindings.containsValue(down), isFalse);
+      });
+
+      test('$platform upgrades only the conflicting legacy mute binding', () {
+        final customized = legacy.withBinding(
+          ShortcutScope.app,
+          ShortcutAction.search,
+          const KeyBinding(key: 'F8'),
+        );
+        final expected = customized.withBinding(
+          ShortcutScope.app,
+          ShortcutAction.mute,
+          mute,
+        );
+        final raw = customized.toJson()..['version'] = 1;
+        expect(ShortcutConfig.fromJson(raw, mac: mac), expected);
+        raw.remove('version');
+        expect(ShortcutConfig.fromJson(raw, mac: mac), expected);
+        // A new explicit choice must survive a later restart.
+        expect(ShortcutConfig.fromJson(legacy.toJson(), mac: mac), legacy);
+      });
+
+      test('$platform keeps working or customized legacy shortcuts', () {
+        const custom = KeyBinding(key: 'F9', ctrl: true);
+        for (final cfg in [
+          legacy.withGlobalEnabled(false),
+          legacy.withBinding(ShortcutScope.app, ShortcutAction.mute, null),
+          legacy.withBinding(ShortcutScope.app, ShortcutAction.mute, custom),
+          legacy.withBinding(
+            ShortcutScope.global,
+            ShortcutAction.volumeDown,
+            null,
+          ),
+          legacy.withBinding(
+            ShortcutScope.global,
+            ShortcutAction.volumeDown,
+            custom,
+          ),
+          legacy.withBinding(ShortcutScope.app, ShortcutAction.search, mute),
+          legacy.withBinding(ShortcutScope.global, ShortcutAction.search, mute),
+        ]) {
+          final raw = cfg.toJson()..['version'] = 1;
+          expect(ShortcutConfig.fromJson(raw, mac: mac), cfg, reason: '$raw');
+        }
+      });
+    }
+
     test('KeyBinding serialization round-trips across all key categories', () {
       const cases = [
         KeyBinding(key: 'Space'),
@@ -288,6 +355,45 @@ void main() {
   });
 
   group('ShortcutHandler dynamic in-app dispatch', () {
+    testWidgets('Windows mute fires once and volume keys repeat by one step', (
+      t,
+    ) async {
+      final app = AppState()
+        ..shortcuts = ShortcutConfig.defaults(mac: false)
+        ..volume = .8
+        ..muted = false;
+      final handler = ShortcutHandler(app)..attach();
+      addTearDown(() {
+        handler.detach();
+        app.dispose();
+      });
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.keyM);
+      expect(app.muted, isTrue);
+      await t.sendKeyRepeatEvent(LogicalKeyboardKey.keyM);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.keyM);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(app.muted, isTrue);
+      expect(app.volume, .8);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      expect(app.effectiveVolume, 0);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+      expect(app.effectiveVolume, closeTo(.1, .0001));
+      await t.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+      expect(app.effectiveVolume, closeTo(.2, .0001));
+
+      // Ctrl+Alt+Down belongs to the registered global shortcut only.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(app.effectiveVolume, closeTo(.2, .0001));
+      await t.pump(const Duration(seconds: 1));
+    });
+
     testWidgets('uses customized in-app binding and respects editingShortcut', (
       t,
     ) async {

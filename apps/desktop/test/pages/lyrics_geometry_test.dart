@@ -15,16 +15,24 @@ void main() {
     List<LyricLine> lines, {
     LyricMode mode = LyricMode.both,
     double maxWidth = 760,
+    double maxActiveHeight = double.infinity,
     TextScaler textScaler = TextScaler.noScaling,
     Locale? locale,
     double big = 40,
+    double fontScale = 1,
+    double letterSpacing = 0,
+    int weightOffset = 0,
   }) => LyricsGeometrySpec(
     lines: lines,
     mode: mode,
     maxWidth: maxWidth,
+    maxActiveHeight: maxActiveHeight,
     textScaler: textScaler,
     locale: locale,
     big: big,
+    fontScale: fontScale,
+    letterSpacing: letterSpacing,
+    weightOffset: weightOffset,
   );
 
   test(
@@ -51,6 +59,7 @@ void main() {
         ], locale: const Locale('zh')),
         specFor(lines, mode: LyricMode.original, locale: const Locale('zh')),
         specFor(lines, maxWidth: 500, locale: const Locale('zh')),
+        specFor(lines, maxActiveHeight: 300, locale: const Locale('zh')),
         specFor(
           lines,
           textScaler: const TextScaler.linear(1.4),
@@ -58,10 +67,42 @@ void main() {
         ),
         specFor(lines, locale: const Locale('en')),
         specFor(lines, big: 38, locale: const Locale('zh')),
+        specFor(lines, fontScale: 1.2, locale: const Locale('zh')),
+        specFor(lines, letterSpacing: 1, locale: const Locale('zh')),
+        specFor(lines, weightOffset: -100, locale: const Locale('zh')),
       ];
       for (final spec in missed) {
         expect(identical(cached, lyricsGeometryFor(spec)), isFalse);
       }
+    },
+  );
+
+  test(
+    'a height limit fits only the active block without moving browse rows',
+    () {
+      const lines = [
+        LyricLine('short', '', 0),
+        LyricLine('one\ntwo\nthree\nfour', '第一行\n第二行', 1000),
+        LyricLine('next', '', 2000),
+      ];
+      final normal = lyricsGeometryFor(specFor(lines));
+      final limit = normal.height(1, activeRow: 1) * .93;
+      final fitted = lyricsGeometryFor(specFor(lines, maxActiveHeight: limit));
+      expect(fitted.activeScale(0), 1);
+      expect(fitted.activeScale(1), inExclusiveRange(.8, 1));
+      expect(fitted.height(1, activeRow: 1), closeTo(limit, .01));
+      expect(fitted.top(2, activeRow: -1), normal.top(2, activeRow: -1));
+      expect(
+        fitted.top(2, activeRow: 1) - fitted.top(1, activeRow: 1),
+        closeTo(limit + fitted.spec.gap, .01),
+      );
+      final tiny = lyricsGeometryFor(specFor(lines, maxActiveHeight: 20));
+      expect(tiny.activeScale(1), tiny.spec.subSmall);
+      expect(
+        tiny.height(1, activeRow: 1),
+        greaterThan(tiny.height(1, activeRow: -1)),
+      );
+      expect(normal.activeScale(1), 1);
     },
   );
 
@@ -159,6 +200,69 @@ void main() {
         }
       }
     }
+  });
+
+  test('a long song opens near playback without measuring skipped verses', () {
+    final spec = specFor([
+      for (var i = 0; i < 10000; i++)
+        LyricLine('Line $i', 'Translation $i', i * 1000),
+    ]);
+    final view = lyricsGeometryFor(spec, anchor: 7300);
+    final visible = view.visibleWindow(
+      activeRow: 7300,
+      offset: -150,
+      viewportHeight: 560,
+      overscan: 280,
+    );
+    expect(visible.start, lessThan(7300));
+    expect(visible.end, greaterThan(7300));
+    expect(view.measuredRows, lessThan(40));
+    expect(view.atStart, isFalse);
+    expect(view.atEnd, isFalse);
+    expect(lyricsGeometryFor(spec, anchor: 7301), same(view));
+    final seek = lyricsGeometryFor(spec, anchor: 8900);
+    expect(seek, isNot(same(view)));
+    expect(seek.measuredRows, 1);
+    expect(seek.rowAt(0, activeRow: -1), 8900);
+    expect(view.measuredRows, lessThan(40));
+  });
+
+  test('lazy positions agree with full layout across both edges and seeks', () {
+    final spec = specFor([
+      for (var i = 0; i < 190; i++)
+        LyricLine(
+          i % 3 == 1 ? 'Line $i with wrapping words' : 'Line $i',
+          i.isOdd ? 'Translation $i' : '',
+          i * 3000,
+        ),
+    ], maxWidth: 320);
+    final full = LyricsGeometry.measure(spec);
+    final view = lyricsGeometryFor(spec, anchor: 90);
+    final start = full.top(90, activeRow: -1);
+    for (final row in [90, 89, 95, 120, 187, 189, 24, 0, 90]) {
+      for (final active in [-1, row]) {
+        final y = full.top(row, activeRow: active) - 140;
+        LyricsWindow visible(LyricsGeometry g, double offset) =>
+            g.visibleWindow(
+              activeRow: active,
+              offset: offset,
+              viewportHeight: 530,
+              overscan: 280,
+            );
+        expect(visible(view, y - start), visible(full, y));
+        expect(
+          view.rowAt(y - start + 102, activeRow: active),
+          full.rowAt(y + 102, activeRow: active),
+        );
+        expect(view.top(90, activeRow: -1), 0);
+        expect(
+          view.top(row, activeRow: active) + start,
+          closeTo(full.top(row, activeRow: active), .001),
+        );
+      }
+    }
+    expect(view.atStart && view.atEnd, isTrue);
+    expect(lyricsGeometryFor(spec).top(0, activeRow: -1), 0);
   });
 
   test('text scaling participates in measurement', () {

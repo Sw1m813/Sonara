@@ -349,7 +349,7 @@ class ShortcutConfig {
   }) : appBindings = Map.unmodifiable(appBindings),
        globalBindings = Map.unmodifiable(globalBindings);
 
-  static const int currentVersion = 1;
+  static const int currentVersion = 2;
 
   final bool globalEnabled;
   final Map<ShortcutAction, KeyBinding?> appBindings;
@@ -357,8 +357,8 @@ class ShortcutConfig {
 
   factory ShortcutConfig.defaults({bool? mac}) {
     final isMac = mac ?? Platform.isMacOS;
-    KeyBinding primary(String key, {bool alt = false}) =>
-        KeyBinding(key: key, meta: isMac, ctrl: !isMac, alt: alt);
+    KeyBinding primary(String key, {bool shift = false}) =>
+        KeyBinding(key: key, meta: isMac, ctrl: !isMac, shift: shift);
     KeyBinding globalMod(String key) =>
         KeyBinding(key: key, alt: true, meta: isMac, ctrl: !isMac);
 
@@ -370,7 +370,7 @@ class ShortcutConfig {
         ShortcutAction.prev: primary('ArrowLeft'),
         ShortcutAction.volumeUp: primary('ArrowUp'),
         ShortcutAction.volumeDown: primary('ArrowDown'),
-        ShortcutAction.mute: primary('ArrowDown', alt: true),
+        ShortcutAction.mute: primary('M', shift: true),
         ShortcutAction.likeCurrent: primary('L'),
         ShortcutAction.search: primary('F'),
       },
@@ -420,18 +420,31 @@ class ShortcutConfig {
       return out;
     }
 
+    final app = parseScope(raw['app'], def.appBindings, requireModifier: false);
+    final global = parseScope(
+      raw['global'],
+      def.globalBindings,
+      requireModifier: true,
+    );
+
+    // In v1, the default global volume-down chord intercepted in-app mute.
+    // Keep working bindings and never displace a user's custom shortcut.
+    final version = raw['version'];
+    final oldMute = def.globalBindings[ShortcutAction.volumeDown]!;
+    final newMute = def.appBindings[ShortcutAction.mute]!;
+    if ((version == null || version == 1) &&
+        enabled &&
+        app[ShortcutAction.mute] == oldMute &&
+        global[ShortcutAction.volumeDown] == oldMute &&
+        !app.containsValue(newMute) &&
+        !global.containsValue(newMute)) {
+      app[ShortcutAction.mute] = newMute;
+    }
+
     return ShortcutConfig(
       globalEnabled: enabled,
-      appBindings: parseScope(
-        raw['app'],
-        def.appBindings,
-        requireModifier: false,
-      ),
-      globalBindings: parseScope(
-        raw['global'],
-        def.globalBindings,
-        requireModifier: true,
-      ),
+      appBindings: app,
+      globalBindings: global,
     );
   }
 

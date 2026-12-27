@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 
 import 'cache/image_cache.dart';
+import 'windows_artwork.dart';
 
 const _maxOriginalBytes = 1024 * 1024;
 const _maxArtworkEdge = 512;
@@ -25,6 +26,9 @@ Future<Uint8List> loadPlaybackArtwork(
   }
   if (_isJpegOrPng(bytes) && bytes.length <= maxOriginalBytes) {
     return bytes;
+  }
+  if (Platform.isWindows) {
+    return (await windowsArtworkPng(bytes, maxEdge: _maxArtworkEdge))!;
   }
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   try {

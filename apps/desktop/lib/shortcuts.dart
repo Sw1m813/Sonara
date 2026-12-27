@@ -53,67 +53,82 @@ bool _do(void Function() f) {
   return true;
 }
 
+AppShortcut _builtin(
+  String id,
+  ShortcutGroup group,
+  String Function(AppLocalizations l) label,
+  List<String?> keys,
+  List<SingleActivator> activators,
+  bool Function(AppState app) run, {
+  bool whileTyping = false,
+  bool inMenu = true,
+  bool repeatable = false,
+}) => AppShortcut(
+  id: id,
+  group: group,
+  label: label,
+  keys: keys,
+  activators: activators,
+  run: run,
+  whileTyping: whileTyping,
+  inMenu: inMenu,
+  repeatable: repeatable,
+);
+
 /// Built-in non-customizable shortcuts that remain active alongside
 /// user-customizable [ShortcutAction] bindings.
 final List<AppShortcut> builtInShortcuts = [
-  // ───── Playback ─────
-  AppShortcut(
-    id: 'seekForward',
-    group: ShortcutGroup.playback,
-    label: (l) => l.shortcutSeekForward,
-    keys: const ['⇧', '→'],
-    activators: const [
-      SingleActivator(LogicalKeyboardKey.arrowRight, shift: true),
-    ],
-    run: (a) => _do(() => a.seekBy(5)),
+  _builtin(
+    'seekForward',
+    ShortcutGroup.playback,
+    (l) => l.shortcutSeekForward,
+    const ['⇧', '→'],
+    const [SingleActivator(LogicalKeyboardKey.arrowRight, shift: true)],
+    (a) => _do(() => a.seekBy(5)),
     inMenu: false,
     repeatable: true,
   ),
-  AppShortcut(
-    id: 'seekBackward',
-    group: ShortcutGroup.playback,
-    label: (l) => l.shortcutSeekBackward,
-    keys: const ['⇧', '←'],
-    activators: const [
-      SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true),
-    ],
-    run: (a) => _do(() => a.seekBy(-5)),
+  _builtin(
+    'seekBackward',
+    ShortcutGroup.playback,
+    (l) => l.shortcutSeekBackward,
+    const ['⇧', '←'],
+    const [SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true)],
+    (a) => _do(() => a.seekBy(-5)),
     inMenu: false,
     repeatable: true,
   ),
-  AppShortcut(
-    id: 'shuffle',
-    group: ShortcutGroup.playback,
-    label: (l) => l.actionShuffle,
-    keys: const ['⌘', 'S'],
-    activators: [_cmd(LogicalKeyboardKey.keyS)],
-    run: (a) => _do(a.toggleShuffle),
+  _builtin(
+    'shuffle',
+    ShortcutGroup.playback,
+    (l) => l.actionShuffle,
+    const ['⌘', 'S'],
+    [_cmd(LogicalKeyboardKey.keyS)],
+    (a) => _do(a.toggleShuffle),
   ),
-  AppShortcut(
-    id: 'repeat',
-    group: ShortcutGroup.playback,
-    label: (l) => l.shortcutRepeat,
-    keys: const ['⌘', 'R'],
-    activators: [_cmd(LogicalKeyboardKey.keyR)],
-    run: (a) => _do(a.toggleRepeat),
+  _builtin(
+    'repeat',
+    ShortcutGroup.playback,
+    (l) => l.shortcutRepeat,
+    const ['⌘', 'R'],
+    [_cmd(LogicalKeyboardKey.keyR)],
+    (a) => _do(a.toggleRepeat),
   ),
-  // ───── Interface ─────
-  AppShortcut(
-    id: 'nowPlaying',
-    group: ShortcutGroup.ui,
-    label: (l) => l.miniOpenNowPlaying,
-    keys: const ['⌘', 'P'],
-    activators: [_cmd(LogicalKeyboardKey.keyP)],
-    run: (a) => _do(() => a.npOpen ? a.closeNowPlaying() : a.openNowPlaying()),
+  _builtin(
+    'nowPlaying',
+    ShortcutGroup.ui,
+    (l) => l.miniOpenNowPlaying,
+    const ['⌘', 'P'],
+    [_cmd(LogicalKeyboardKey.keyP)],
+    (a) => _do(() => a.npOpen ? a.closeNowPlaying() : a.openNowPlaying()),
   ),
-  AppShortcut(
-    id: 'dismiss',
-    group: ShortcutGroup.ui,
-    label: (l) => l.shortcutDismissOverlay,
-    keys: const ['Esc'],
-    activators: const [SingleActivator(LogicalKeyboardKey.escape)],
-    // Only handles Now Playing; dialogs take Esc themselves (passed on to them when unhandled)
-    run: (a) {
+  _builtin(
+    'dismiss',
+    ShortcutGroup.ui,
+    (l) => l.shortcutDismissOverlay,
+    const ['Esc'],
+    const [SingleActivator(LogicalKeyboardKey.escape)],
+    (a) {
       if (!a.npOpen) return false;
       a.closeNowPlaying();
       return true;
@@ -121,46 +136,40 @@ final List<AppShortcut> builtInShortcuts = [
     whileTyping: true,
     inMenu: false,
   ),
-  AppShortcut(
-    id: 'back',
-    group: ShortcutGroup.ui,
-    label: (l) => l.shortcutBack,
-    keys: const ['⌘', '['],
-    activators: [_cmd(LogicalKeyboardKey.bracketLeft)],
-    run: (a) => _do(a.back),
+  _builtin(
+    'back',
+    ShortcutGroup.ui,
+    (l) => l.shortcutBack,
+    const ['⌘', '['],
+    [_cmd(LogicalKeyboardKey.bracketLeft)],
+    (a) => _do(a.back),
   ),
-  AppShortcut(
-    id: 'forward',
-    group: ShortcutGroup.ui,
-    label: (l) => l.shortcutForward,
-    keys: const ['⌘', ']'],
-    activators: [_cmd(LogicalKeyboardKey.bracketRight)],
-    run: (a) => _do(a.forward),
+  _builtin(
+    'forward',
+    ShortcutGroup.ui,
+    (l) => l.shortcutForward,
+    const ['⌘', ']'],
+    [_cmd(LogicalKeyboardKey.bracketRight)],
+    (a) => _do(a.forward),
   ),
-  AppShortcut(
-    id: 'settings',
-    group: ShortcutGroup.ui,
-    label: (l) => l.navSettings,
-    keys: const ['⌘', ','],
-    activators: [_cmd(LogicalKeyboardKey.comma)],
-    run: (a) => _do(() {
+  _builtin(
+    'settings',
+    ShortcutGroup.ui,
+    (l) => l.navSettings,
+    const ['⌘', ','],
+    [_cmd(LogicalKeyboardKey.comma)],
+    (a) => _do(() {
       a.closeNowPlaying();
       a.go('/settings');
     }),
   ),
-  AppShortcut(
-    id: 'switchTab',
-    group: ShortcutGroup.ui,
-    label: (l) => l.shortcutSwitchTab,
-    keys: const ['⌘', '1', null, '4'],
-    activators: [
-      _cmd(LogicalKeyboardKey.digit1),
-      _cmd(LogicalKeyboardKey.digit2),
-      _cmd(LogicalKeyboardKey.digit3),
-      _cmd(LogicalKeyboardKey.digit4),
-    ],
-    // Which page to go to is computed from the key in [_onKey]
-    run: (_) => true,
+  _builtin(
+    'switchTab',
+    ShortcutGroup.ui,
+    (l) => l.shortcutSwitchTab,
+    const ['⌘', '1', null, '4'],
+    [for (final k in _digits) _cmd(k)],
+    (_) => true,
     inMenu: false,
   ),
 ];

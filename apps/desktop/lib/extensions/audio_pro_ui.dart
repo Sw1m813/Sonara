@@ -8,6 +8,9 @@ import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui/dialog.dart';
+import '../ui/icons.dart';
+import '../ui/menu.dart';
+import '../ui/misc.dart' show showToast;
 import '../ui/liquid_glass.dart';
 import '../ui/toggle.dart';
 import '../ui/tap.dart';
@@ -338,6 +341,100 @@ class DesktopSystemWindowSection extends StatelessWidget {
   }
 }
 
+/// Choose a single face for the detached lyric window. The normal lyrics
+/// view and the rest of the application keep their own font preferences.
+class _OverlayFontRow extends StatelessWidget {
+  const _OverlayFontRow({required this.app});
+
+  final AppState app;
+
+  Future<void> _pickFile(ExtStrings strings) async {
+    try {
+      final path = await app.themeEngine.chooseFontFile();
+      if (path == null) return;
+      if (await app.desktopLyrics.setOverlayFont(filePath: path)) return;
+    } catch (_) {
+      // Keep the current font if the picker or the file is unavailable.
+    }
+    showToast(strings.fontLoadFailed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = context.l10n.localeName;
+    final s = ExtStrings.of(lang);
+    final lyrics = app.desktopLyrics;
+    final selected = lyrics.overlayFontFamily;
+    final label =
+        ExtConfig.systemFonts
+            .where((font) => selected != null && font.family == selected)
+            .firstOrNull
+            ?.label(lang) ??
+        lyrics.overlayFontName ??
+        s.desktopLyricsFollowTheme;
+    return Tap(
+      key: const Key('desktop-lyrics-font'),
+      onTap: () async {
+        final fonts = await lyrics.availableOverlayFonts();
+        if (!context.mounted) return;
+        final cjk = {for (final f in ExtConfig.cjkSystemFonts) f.family};
+        final groups = [
+          fonts.where((font) => cjk.contains(font.family)),
+          fonts.where((font) => !cjk.contains(font.family)),
+        ];
+        Future<void> select(String? family) async {
+          if (!await lyrics.setOverlayFont(family: family)) {
+            showToast(s.fontLoadFailed);
+          }
+        }
+
+        final box = context.findRenderObject()! as RenderBox;
+        showMenu(
+          context,
+          box.localToGlobal(Offset(box.size.width, 0)),
+          MenuSpec(
+            groups: [
+              [
+                MenuItem(
+                  '',
+                  s.desktopLyricsFollowTheme,
+                  checked: selected == null,
+                  onTap: () => select(null),
+                ),
+                MenuItem('folder', s.pickFontFile, onTap: () => _pickFile(s)),
+              ],
+              for (final group in groups)
+                if (group.isNotEmpty)
+                  [
+                    for (final font in group)
+                      MenuItem(
+                        '',
+                        font.label(lang),
+                        checked: selected == font.family,
+                        onTap: () => select(font.family),
+                      ),
+                  ],
+            ],
+          ),
+        );
+      },
+      builder: (_, hover, pressed) => ExtSettingRow(
+        label: s.cardFontsTitle,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: tx(label, 14, c: hover || pressed ? P.ink : P.muted),
+            ),
+            const SizedBox(width: 6),
+            Ico('chevron-down', size: 16, color: P.muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Full fine-grained settings section for the desktop lyrics overlay on Windows and macOS.
 class DesktopLyricsSettingsSection extends StatelessWidget {
   const DesktopLyricsSettingsSection({super.key, required this.app});
@@ -578,6 +675,10 @@ class DesktopLyricsSettingsSection extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (lyrics.supportsFontOverride) ...[
+                    _OverlayFontRow(app: app),
+                    const ExtDivider(),
+                  ],
                   ExtRangeStepper(
                     label: s.desktopLyricsFontSizeLabel,
                     value: lyrics.fontSize,

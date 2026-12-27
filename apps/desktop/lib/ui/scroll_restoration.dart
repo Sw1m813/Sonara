@@ -7,6 +7,8 @@ import 'dart:collection';
 
 import 'package:flutter/widgets.dart';
 
+import 'smooth_scroll.dart';
+
 /// Encodes restoration key parts so user-controlled text (queries, titles and
 /// entity ids) cannot accidentally change the key hierarchy.
 String scrollRestoreKey(Iterable<Object?> parts) =>
@@ -67,7 +69,7 @@ class ScrollRestorationStore {
 /// Capture is suspended while a restore is pending. This prevents an initial
 /// scroll correction or a short skeleton layout from overwriting a larger
 /// offset before asynchronously loaded content has a chance to lay out.
-class RestoredScrollController extends ScrollController {
+class RestoredScrollController extends SmoothScrollController {
   RestoredScrollController({
     required this.store,
     required String restorationKey,

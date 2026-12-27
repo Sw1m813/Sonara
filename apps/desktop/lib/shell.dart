@@ -5,7 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/liquid_glass.dart'
-    show LiquidGlassHost, LiquidGlassFallback, LiquidGlassPage;
+    show LiquidGlassFallback, LiquidGlassPage;
 
 import 'data.dart';
 import 'l10n/l10n.dart';
@@ -28,6 +28,7 @@ import 'extensions/mini_player_view.dart';
 import 'extensions/theme_controller.dart' show GlassMode;
 import 'ui/liquid_glass.dart';
 import 'ui/native_glass.dart';
+import 'ui/now_playing_glass.dart';
 import 'pages/settings.dart';
 import 'pages/sign_in_dialog.dart';
 import 'pages/source_switcher.dart';
@@ -87,45 +88,22 @@ class DragWindow extends StatelessWidget {
 /// Window state the native side reports (Windows only).
 final _maximized = ValueNotifier(false);
 final _active = ValueNotifier(true);
-final windowPaused = ValueNotifier(false);
 
 void _applyWindowState(Object? state) {
   if (state is! Map) return;
   _maximized.value = state['maximized'] == true;
   _active.value = state['active'] != false;
-  windowPaused.value =
-      (state['hidden'] == true) || (state['minimized'] == true);
+  appRenderPause.setWindowHidden(
+    state['hidden'] == true || state['minimized'] == true,
+  );
 }
 
 /// Minimize, maximize and close for Windows, where the app draws its own title bar.
 /// Sized and styled like the Windows 11 caption buttons (46 × 32, Segoe glyphs).
-class WindowButtons extends StatefulWidget {
+class WindowButtons extends StatelessWidget {
   const WindowButtons({super.key});
 
   static bool get shown => Platform.isWindows;
-
-  @override
-  State<WindowButtons> createState() => _WindowButtonsState();
-}
-
-class _WindowButtonsState extends State<WindowButtons> {
-  @override
-  void initState() {
-    super.initState();
-    _window.setMethodCallHandler((call) async {
-      if (call.method == 'state') _applyWindowState(call.arguments);
-    });
-    _window
-        .invokeMethod('state')
-        .then(_applyWindowState)
-        .catchError((_) => null);
-  }
-
-  @override
-  void dispose() {
-    _window.setMethodCallHandler(null);
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -226,14 +204,19 @@ class AppGlassOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prefs = context.app.themeEngine.prefs;
-    return GlassHost(
-      mode:
-          (Platform.isWindows || Platform.isMacOS) &&
-              !prefs.reducedBlurMode &&
-              !appRenderPaused
-          ? prefs.glassMode
-          : GlassMode.off,
+    return ValueListenableBuilder<bool>(
+      valueListenable: appRenderPause,
       child: Overlay(initialEntries: [OverlayEntry(builder: (_) => child)]),
+      builder: (_, paused, overlay) => TickerMode(
+        enabled: !paused,
+        child: GlassHost(
+          mode:
+              (Platform.isWindows || Platform.isMacOS) && !prefs.reducedBlurMode
+              ? prefs.glassMode
+              : GlassMode.off,
+          child: Offstage(offstage: paused, child: overlay),
+        ),
+      ),
     );
   }
 }
@@ -257,15 +240,54 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 
   late final AnimationController _npController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 560),
-    reverseDuration: const Duration(milliseconds: 420),
+    duration: const Duration(milliseconds: 420),
+    reverseDuration: const Duration(milliseconds: 310),
   );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Drive the overlay and its underlay together, before either child builds.
+    final app = context.app;
+    if (app.miniMode) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      final target = app.npOpen ? 1.0 : 0.0;
+      if (_npController.isAnimating || _npController.value != target) {
+        _npController.value = target;
+      }
+      return;
+    }
+    if (app.npOpen == _npController.isForwardOrCompleted) return;
+    // Reverse an interrupted slide from the actual on-screen position.
+    if (app.npOpen) {
+      _npController.animateTo(1, curve: const SpringCurve(bounce: .04));
+    } else {
+      _npController.animateBack(0, curve: Curves.easeOutCubic);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
-    if (Platform.isMacOS) {
+    if (Platform.isWindows) {
+      // The compact player has no caption buttons. Keep observing window
+      // visibility for the entire lifetime of the shell, across both modes.
+      var receivedState = false;
+      _window.setMethodCallHandler((call) async {
+        if (call.method == 'state') {
+          receivedState = true;
+          _applyWindowState(call.arguments);
+        }
+      });
+      _window
+          .invokeMethod('state')
+          .then((value) {
+            // A newer event can arrive before the startup query completes.
+            if (mounted && !receivedState) _applyWindowState(value);
+          })
+          .catchError((_) {});
+    } else if (Platform.isMacOS) {
       _window.setMethodCallHandler((call) async {
         if (call.method == 'titlebarHeight') {
           _updateTitlebarHeight(call.arguments);
@@ -300,7 +322,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
-    if (Platform.isMacOS) _window.setMethodCallHandler(null);
+    if (Platform.isWindows || Platform.isMacOS) {
+      _window.setMethodCallHandler(null);
+    }
     _npController.dispose();
     super.dispose();
   }
@@ -332,12 +356,17 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       return _withTitlebar(
         background: ColoredBox(color: P.surface),
         insetContent: true,
-        child: MiniPlayerWindowView(
-          app: app,
-          alwaysOnTop: app.miniAlwaysOnTop,
-          onTogglePin: () =>
-              app.setMiniMode(true, alwaysOnTop: !app.miniAlwaysOnTop),
-          onExitMini: () => app.setMiniMode(false),
+        child: PlaybackProgressBuilder(
+          width: MediaQuery.sizeOf(context).width,
+          showTime: false,
+          showLyric: true,
+          builder: (_) => MiniPlayerWindowView(
+            app: app,
+            alwaysOnTop: app.miniAlwaysOnTop,
+            onTogglePin: () =>
+                app.setMiniMode(true, alwaysOnTop: !app.miniAlwaysOnTop),
+            onExitMini: () => app.setMiniMode(false),
+          ),
         ),
       );
     }
@@ -359,16 +388,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     final underlay = Stack(
       children: [
         if (full) ...[
-          const Positioned.fill(child: RepaintBoundary(child: PageHost())),
-          const Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: TipScope(
-              child: RepaintBoundary(
-                child: MiniPlayer(onDark: true, collapse: true),
-              ),
-            ),
+          const Positioned.fill(
+            child: RepaintBoundary(child: SmoothPageScroll(child: PageHost())),
           ),
         ] else ...[
           // Page, sidebar and player bar each get a RepaintBoundary, so the
@@ -384,7 +405,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               clipper: _PageClip(pageInsets),
               child: _PageInsets(
                 insets: pageInsets,
-                child: const RepaintBoundary(child: PageHost()),
+                child: const RepaintBoundary(
+                  child: SmoothPageScroll(child: PageHost()),
+                ),
               ),
             ),
           ),
@@ -466,12 +489,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             height: 72,
             child: DragWindow(),
           ),
-          Positioned(
-            left: contentLeft,
-            right: 0,
-            bottom: 0,
-            child: const TipScope(child: RepaintBoundary(child: MiniPlayer())),
-          ),
         ],
       ],
     );
@@ -480,24 +497,25 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       child: Stack(
         children: [
           Positioned.fill(
-            child: AnimatedBuilder(
+            child: _NowPlayingUnderlay(
               animation: _npController,
-              builder: (context, child) {
-                // Keep the underlay live until the opaque page finishes opening;
-                // npOpen turning false restores it before the closing frames.
-                final culled =
-                    app.npOpen &&
-                    _npController.status == AnimationStatus.completed;
-                return Visibility(
-                  key: const Key('now-playing-underlay'),
-                  visible: !culled,
-                  maintainState: true,
-                  child: _UnderlaySnapshot(
-                    status: _npController.status,
-                    child: child!,
-                  ),
-                );
-              },
+              insets: full ? EdgeInsets.zero : pageInsets,
+              // Only the page can stay frozen. The bar needs its current
+              // track, lyrics and playback time as soon as it is revealed.
+              player: Positioned(
+                left: full ? 0 : contentLeft,
+                right: 0,
+                bottom: 0,
+                child: full
+                    ? const TipScope(
+                        child: RepaintBoundary(
+                          child: MiniPlayer(onDark: true, collapse: true),
+                        ),
+                      )
+                    : const TipScope(
+                        child: RepaintBoundary(child: MiniPlayer()),
+                      ),
+              ),
               child: RepaintBoundary(
                 child: Stack(
                   fit: StackFit.expand,
@@ -529,8 +547,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             top: _titlebarHeight,
             child: ConnectPinPromptOverlay(connect: app.connect),
           ),
-          // Toasts sit at the bottom, 12 above the player bar, centered in the page area like the player bar:
-          // floating player bar bottom 16 + height 64; on Now Playing the bar's bottom is 32 + height 72.
+          // Keep toasts clear of the floating controls.
           Positioned(
             left: full || app.npOpen ? 0 : contentLeft,
             right: 0,
@@ -1229,6 +1246,46 @@ bool _playerGlass(BuildContext context, bool onDark) =>
     GlassSurface.enabled(context) &&
     (onDark || activeTheme.miniPlayerStyle != ThemeMiniPlayerStyle.docked);
 
+// Windows uses the button width as the common bar height. A single button
+// is a circle and wider groups have the same semicircular ends.
+const _miniButtonWidth = 52.0;
+bool get _roundMiniPlayer => Platform.isWindows && !NativeGlass.supported;
+double get _miniHeight => _roundMiniPlayer ? _miniButtonWidth : 64;
+double _miniSegRadius() => _roundMiniPlayer
+    ? _miniButtonWidth / 2
+    : activeTheme.isDefault
+    ? 22.0
+    : (activeTheme.radiusMd * 1.5).clamp(8.0, 26.0);
+
+double _miniGlassRadius(double radius) => _roundMiniPlayer
+    ? _miniButtonWidth / 2
+    : resolveRadius(radius, isCard: radius >= 14);
+
+ShapeDecoration _miniDecoration(
+  double radius, {
+  Color? color,
+  BorderSide? side,
+  List<BoxShadow>? shadows,
+}) {
+  final base = squircle(radius, color: color, side: side, shadows: shadows);
+  if (!_roundMiniPlayer) return base;
+  final shape = base.shape;
+  return ShapeDecoration(
+    shape: StadiumBorder(
+      side: shape is OutlinedBorder ? shape.side : BorderSide.none,
+    ),
+    color: base.color,
+    shadows: base.shadows,
+  );
+}
+
+Widget _miniClip({required double radius, required Widget child}) {
+  final corners = BorderRadius.circular(radius);
+  return _roundMiniPlayer
+      ? ClipRRect(borderRadius: corners, child: child)
+      : ClipRSuperellipse(borderRadius: corners, child: child);
+}
+
 class _Seg extends StatelessWidget {
   const _Seg({
     required this.width,
@@ -1243,9 +1300,7 @@ class _Seg extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = onDark ? Palette.darkPalette : P;
-    final radius = activeTheme.isDefault
-        ? 22.0
-        : (activeTheme.radiusMd * 1.5).clamp(8.0, 26.0);
+    final radius = _miniSegRadius();
     final useBlur =
         !onDark &&
         !activeTheme.isDefault &&
@@ -1256,11 +1311,11 @@ class _Seg extends StatelessWidget {
     if (_playerGlass(context, onDark)) {
       return SizedBox(
         width: width,
-        height: 64,
+        height: _miniHeight,
         child: GlassSurface(
           tint: baseColor,
           dark: pal.dark,
-          cornerRadius: resolveRadius(radius, isCard: radius >= 14),
+          cornerRadius: _miniGlassRadius(radius),
           child: child,
         ),
       );
@@ -1268,8 +1323,8 @@ class _Seg extends StatelessWidget {
     final seg = AnimatedContainer(
       duration: fast,
       width: width,
-      height: 64,
-      decoration: squircle(
+      height: _miniHeight,
+      decoration: _miniDecoration(
         radius,
         color: useBlur
             ? baseColor.withValues(
@@ -1282,8 +1337,8 @@ class _Seg extends StatelessWidget {
       child: child,
     );
     if (!useBlur) return seg;
-    return ClipRSuperellipse(
-      borderRadius: BorderRadius.circular(radius),
+    return _miniClip(
+      radius: radius,
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(
           sigmaX: activeTheme.glassBlur,
@@ -1380,9 +1435,11 @@ class _MiniPlayerState extends State<MiniPlayer> {
                 ),
                 const SizedBox(width: 6),
                 VolumeSeg(
-                  width: 52,
-                  base: 64,
-                  radius: resolveRadius(22, isButton: true),
+                  width: _miniButtonWidth,
+                  base: _miniHeight,
+                  radius: _roundMiniPlayer
+                      ? _miniButtonWidth / 2
+                      : resolveRadius(22, isButton: true),
                   bg: pal.floating,
                   fill: pal.dark ? wa(0.18) : ba(0.1),
                   shadow: !isDocked,
@@ -1401,7 +1458,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
                   tip: ExtStrings.of(context.l10n.localeName).connectTooltip,
                   onTap: () => showConnectModal(context, app),
                   builder: (_, h, p) => _Seg(
-                    width: 52,
+                    width: _miniButtonWidth,
                     hover: h,
                     onDark: onDark,
                     child: Center(
@@ -1526,7 +1583,7 @@ class _IconSeg extends StatelessWidget {
       tip: tip,
       onTap: onTap,
       builder: (_, h, p) => _Seg(
-        width: 52,
+        width: _miniButtonWidth,
         hover: h,
         onDark: onDark,
         child: Stack(
@@ -1538,7 +1595,7 @@ class _IconSeg extends StatelessWidget {
               child: Ico(icon, size: 24, color: color),
             ),
             Positioned(
-              top: 46,
+              top: _miniHeight / 2 + 14,
               child: AnimatedScale(
                 scale: dot ? 1 : 0,
                 duration: const Duration(milliseconds: 260),
@@ -1577,6 +1634,7 @@ class _NowSeg extends StatelessWidget {
         : t.artist;
     final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
     final pal = onDark ? Palette.darkPalette : P;
+    final coverSize = _roundMiniPlayer ? 40.0 : 48.0;
     return Tap(
       tip: context.l10n.miniOpenNowPlaying,
       onTap: () => app.openNowPlaying(NpTab.lyrics),
@@ -1588,12 +1646,14 @@ class _NowSeg extends StatelessWidget {
         hover: h,
         onDark: onDark,
         child: Padding(
-          padding: const EdgeInsets.all(8),
+          padding: _roundMiniPlayer
+              ? const EdgeInsets.symmetric(horizontal: 10)
+              : const EdgeInsets.all(8),
           child: Row(
             children: [
               SizedBox(
-                width: 48,
-                height: 48,
+                width: coverSize,
+                height: coverSize,
                 child: _SmoothRRectMask(
                   radius: activeTheme.isDefault
                       ? 14
@@ -1606,8 +1666,8 @@ class _NowSeg extends StatelessWidget {
                         child: Cover(
                           coverId,
                           key: ValueKey(coverId),
-                          w: 48,
-                          h: 48,
+                          w: coverSize,
+                          h: coverSize,
                           r: 0,
                         ),
                       ),
@@ -1785,15 +1845,6 @@ class HeartButton extends StatelessWidget {
   }
 }
 
-/// The progress bar section: played part is translucent white; a purple line at the edge for hover preview and dragging.
-class _LyricSeg extends StatefulWidget {
-  const _LyricSeg({this.onDark = false});
-  final bool onDark;
-
-  @override
-  State<_LyricSeg> createState() => _LyricSegState();
-}
-
 /// What the mini player's progress section shows for a position: the elapsed
 /// second (as [fmtTime] rounds it), the played width in physical pixels and
 /// the lyric line. It only needs a rebuild when one of these changes.
@@ -1806,18 +1857,36 @@ class _LyricSeg extends StatefulWidget {
   required double dpr,
 }) => (position.round(), (width * progress * dpr).round(), lyric);
 
-class _LyricSegState extends State<_LyricSeg> {
-  static const w = 300.0;
+/// Rebuild local progress controls only when a displayed value changes.
+/// The scrubber still handles pointer events at their original precision.
+class PlaybackProgressBuilder extends StatefulWidget {
+  const PlaybackProgressBuilder({
+    super.key,
+    required this.width,
+    required this.builder,
+    this.showTime = true,
+    this.showLyric = false,
+  });
 
+  final double width;
+  final WidgetBuilder builder;
+  final bool showTime, showLyric;
+
+  @override
+  State<PlaybackProgressBuilder> createState() =>
+      _PlaybackProgressBuilderState();
+}
+
+class _PlaybackProgressBuilderState extends State<PlaybackProgressBuilder> {
   DistinctListenable<(int, int, int)>? _shown;
   late AppState _app;
   double _dpr = 2;
 
   (int, int, int) _key() => miniProgressKey(
-    position: _app.position,
+    position: widget.showTime ? _app.position : 0,
     progress: _app.progress,
-    lyric: _app.hasLyrics ? _app.lyricIndex : -1,
-    width: w,
+    lyric: widget.showLyric && _app.hasLyrics ? _app.lyricIndex : -1,
+    width: widget.width,
     dpr: _dpr,
   );
 
@@ -1827,11 +1896,22 @@ class _LyricSegState extends State<_LyricSeg> {
     _app = context.app;
     _dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2;
     final shown = _shown;
-    if (shown == null || !identical(shown.source, _app.pos)) {
+    if (shown == null || !identical(shown.source, _app.uiPos)) {
       shown?.dispose();
-      _shown = DistinctListenable(_app.pos, _key);
-    } else {
-      shown.select = _key;
+      _shown = DistinctListenable(_app.uiPos, _key);
+    }
+    _shown!
+      ..enabled = TickerMode.valuesOf(context).enabled
+      ..select = _key;
+  }
+
+  @override
+  void didUpdateWidget(PlaybackProgressBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.width != oldWidget.width ||
+        widget.showTime != oldWidget.showTime ||
+        widget.showLyric != oldWidget.showLyric) {
+      _shown!.select = _key;
     }
   }
 
@@ -1842,74 +1922,116 @@ class _LyricSegState extends State<_LyricSeg> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final app = context.app;
-    final c = app.connect;
-    final isRemote = c.shouldShowRemotePlayer;
-    final pal = widget.onDark ? Palette.darkPalette : P;
-    final radius = activeTheme.isDefault
-        ? 22.0
-        : (activeTheme.radiusMd * 1.5).clamp(8.0, 26.0);
-    final glass = _playerGlass(context, widget.onDark);
-    final clipRadius = resolveRadius(radius, isCard: radius >= 14);
-    Widget track({required Widget child}) => glass
-        ? SizedBox(
-            width: w,
-            height: 64,
-            child: GlassSurface(
-              tint: pal.floating,
-              dark: pal.dark,
-              cornerRadius: clipRadius,
-              interactive: false,
-              child: child,
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _shown!,
+    builder: (context, _) => widget.builder(context),
+  );
+}
+
+const _lyricAnim = Duration(milliseconds: 260);
+
+class _LyricSeg extends StatelessWidget {
+  const _LyricSeg({this.onDark = false});
+  final bool onDark;
+  static const w = 300.0;
+
+  Widget _buildBar({
+    required Palette pal,
+    required bool glass,
+    required double clipR,
+    required double prog,
+    required double elapsed,
+    required double duration,
+    required Color fill,
+    double? at,
+    bool dragging = false,
+    String? lyric,
+    bool showLyric = false,
+    bool preview = false,
+  }) => _miniClip(
+    radius: clipR,
+    child: Container(
+      color: glass ? null : pal.floating,
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: w * prog,
+            child: ColoredBox(color: fill),
+          ),
+          if (preview && at != null && !dragging && at > prog)
+            Positioned(
+              left: w * prog,
+              top: 0,
+              bottom: 0,
+              width: w * (at - prog),
+              child: ColoredBox(color: pal.dark ? wa(0.08) : ba(0.04)),
             ),
-          )
-        : Container(
-            width: w,
-            height: 64,
-            decoration: squircle(radius, shadows: [_segShadow(pal.dark)]),
-            child: child,
-          );
-    if (isRemote) {
-      final duration = c.remoteDurationSec;
-      final prog = c.remoteProgress;
-      return track(
-        child: Scrubber(
-          onChanged: (_) {},
-          onCommit: (at) {
-            if (duration > 0) c.remoteSeek(at * duration);
-          },
-          builder: (_, at, dragging) {
-            final shownProg = dragging && at != null ? at : prog;
-            final elapsed = dragging && at != null
-                ? at * duration
-                : c.remotePositionSec;
-            return ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(glass ? clipRadius : radius),
-              child: Container(
-                color: glass ? null : pal.floating,
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      width: w * shownProg,
-                      child: Container(color: accent.withValues(alpha: 0.25)),
-                    ),
-                    Positioned(
-                      left: 18,
-                      right: 18,
-                      top: 0,
-                      bottom: 0,
+          if (preview && dragging)
+            Positioned(
+              left: w * prog - 1,
+              top: 12,
+              bottom: 12,
+              width: 2,
+              child: DecoratedBox(decoration: squircle(1, color: accent)),
+            )
+          else if (preview && at != null)
+            Positioned(
+              left: w * at - 1,
+              top: 0,
+              bottom: 0,
+              width: 2,
+              child: ColoredBox(color: pal.ink),
+            ),
+          if (lyric != null)
+            Positioned(
+              key: const ValueKey('lyric'),
+              left: 18,
+              right: 18,
+              top: _roundMiniPlayer ? 7 : 13,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: showLyric ? 1 : 0,
+                  duration: _lyricAnim,
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedSlide(
+                    offset: showLyric ? Offset.zero : const Offset(0, 0.4),
+                    duration: _lyricAnim,
+                    curve: Curves.easeOutCubic,
+                    child: tx(lyric, 14, w: w600, c: pal.ink),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            key: preview ? const ValueKey('time') : null,
+            left: 18,
+            right: 18,
+            top: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: preview
+                  ? AnimatedAlign(
+                      alignment: Alignment(-1, showLyric ? 0.44 : 0),
+                      duration: _lyricAnim,
+                      curve: Curves.easeOutCubic,
                       child: Row(
                         children: [
-                          tx(
-                            fmtTime(elapsed),
-                            12,
-                            w: w600,
-                            c: pal.ink,
-                            tnum: true,
+                          TweenAnimationBuilder<Color?>(
+                            tween: ColorTween(
+                              end: showLyric ? pal.muted : pal.ink,
+                            ),
+                            duration: _lyricAnim,
+                            curve: Curves.easeOutCubic,
+                            builder: (_, col, _) => tx(
+                              fmtTime(elapsed),
+                              12,
+                              w: w600,
+                              c: col,
+                              tnum: true,
+                            ),
                           ),
                           const Spacer(),
                           tx(
@@ -1921,174 +2043,123 @@ class _LyricSegState extends State<_LyricSeg> {
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      );
-    }
-    return track(
-      // The position ticks 10× a second; rebuild only when the shown second,
-      // played pixel or lyric line changes
-      child: ValueListenableBuilder<(int, int, int)>(
-        valueListenable: _shown!,
-        builder: (context, _, _) {
-          final prog = app.progress;
-          final duration = app.playbackDuration;
-          return Scrubber(
-            onChanged: app.scrub,
-            onCancel: app.cancelScrub,
-            onCommit: app.seek,
-            builder: (_, at, dragging) {
-              final lyricIdx = app.lyricIndex;
-              final activeLyric = lyricIdx >= 0
-                  ? app.lyricLines[lyricIdx].text
-                  : null;
-              // With the mini lyric setting on, the lyric is always shown; off, only while the mouse is over the
-              // progress bar (or dragging). Hovering other player bar buttons doesn't count.
-              final showLyric =
-                  activeLyric != null &&
-                  (app.miniLyric || at != null || dragging);
-              // While dragging, the time on the left follows the hand.
-              final elapsed = dragging && at != null
-                  ? at * duration
-                  : app.position;
-              return TipAnchor(
-                text: fmtTime((at ?? 0) * duration),
-                show: at != null && !dragging,
-                dx: (at ?? 0) * w,
-                child: ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(glass ? clipRadius : 22),
-                  child: Container(
-                    color: glass ? null : pal.floating,
-                    child: Stack(
+                    )
+                  : Row(
                       children: [
-                        Positioned(
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: w * prog,
-                          child: Container(
-                            color: pal.dark ? wa(0.18) : ba(0.08),
-                          ),
+                        tx(
+                          fmtTime(elapsed),
+                          12,
+                          w: w600,
+                          c: pal.ink,
+                          tnum: true,
                         ),
-                        if (at != null && !dragging && at > prog)
-                          Positioned(
-                            left: w * prog,
-                            top: 0,
-                            bottom: 0,
-                            width: w * (at - prog),
-                            child: Container(
-                              color: pal.dark ? wa(0.08) : ba(0.04),
-                            ),
-                          ),
-                        if (dragging)
-                          Positioned(
-                            left: w * prog - 1,
-                            top: 12,
-                            bottom: 12,
-                            width: 2,
-                            child: Container(
-                              decoration: squircle(1, color: accent),
-                            ),
-                          )
-                        else if (at != null)
-                          Positioned(
-                            left: w * at - 1,
-                            top: 0,
-                            bottom: 0,
-                            width: 2,
-                            child: Container(color: pal.ink),
-                          ),
-                        // Final: normally "played … total" is vertically centered; when hovering with lyrics, this line
-                        // slides down and the current lyric fades in above. Lyric changes replace directly without animation.
-                        // With keys: on hover a preview bar and cursor line are inserted before; without keys
-                        // these two layers would rebuild as new widgets and the implicit animations would be lost.
-                        Positioned(
-                          key: const ValueKey('lyric'),
-                          left: 18,
-                          right: 18,
-                          top: 13,
-                          child: IgnorePointer(
-                            child: AnimatedOpacity(
-                              opacity: showLyric ? 1 : 0,
-                              duration: _lyricAnim,
-                              curve: Curves.easeOutCubic,
-                              child: AnimatedSlide(
-                                offset: showLyric
-                                    ? Offset.zero
-                                    : const Offset(0, 0.4),
-                                duration: _lyricAnim,
-                                curve: Curves.easeOutCubic,
-                                child: tx(
-                                  activeLyric ?? '',
-                                  14,
-                                  w: w600,
-                                  c: pal.ink,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          key: const ValueKey('time'),
-                          left: 18,
-                          right: 18,
-                          top: 0,
-                          bottom: 0,
-                          child: IgnorePointer(
-                            child: AnimatedAlign(
-                              // In the 64-high bar: 0 is centered (top 25), 0.44 is about top 36.
-                              alignment: Alignment(-1, showLyric ? 0.44 : 0),
-                              duration: _lyricAnim,
-                              curve: Curves.easeOutCubic,
-                              child: Row(
-                                children: [
-                                  // Make room for lyrics on hover: played time goes from white to gray.
-                                  TweenAnimationBuilder<Color?>(
-                                    tween: ColorTween(
-                                      end: showLyric ? pal.muted : pal.ink,
-                                    ),
-                                    duration: _lyricAnim,
-                                    curve: Curves.easeOutCubic,
-                                    builder: (_, c, _) => tx(
-                                      fmtTime(elapsed),
-                                      12,
-                                      w: w600,
-                                      c: c,
-                                      tnum: true,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  tx(
-                                    fmtTime(duration),
-                                    12,
-                                    w: w600,
-                                    c: pal.muted,
-                                    tnum: true,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                        const Spacer(),
+                        tx(
+                          fmtTime(duration),
+                          12,
+                          w: w600,
+                          c: pal.muted,
+                          tnum: true,
                         ),
                       ],
                     ),
-                  ),
-                ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final c = app.connect;
+    final pal = onDark ? Palette.darkPalette : P;
+    final radius = _miniSegRadius();
+    final glass = _playerGlass(context, onDark);
+    final clipR = _miniGlassRadius(radius);
+    final content = c.shouldShowRemotePlayer
+        ? Scrubber(
+            onChanged: (_) {},
+            onCommit: (at) {
+              if (c.remoteDurationSec > 0) {
+                c.remoteSeek(at * c.remoteDurationSec);
+              }
+            },
+            builder: (_, at, dragging) {
+              final d = c.remoteDurationSec;
+              return _buildBar(
+                pal: pal,
+                glass: glass,
+                clipR: glass ? clipR : radius,
+                prog: dragging && at != null ? at : c.remoteProgress,
+                elapsed: dragging && at != null ? at * d : c.remotePositionSec,
+                duration: d,
+                fill: accent.withValues(alpha: 0.25),
               );
             },
+          )
+        : PlaybackProgressBuilder(
+            width: w,
+            showLyric: true,
+            builder: (_) => Scrubber(
+              onChanged: app.scrub,
+              onCancel: app.cancelScrub,
+              onCommit: app.seek,
+              builder: (_, at, dragging) {
+                final duration = app.playbackDuration;
+                final idx = app.lyricIndex;
+                final activeLyric = idx >= 0 ? app.lyricLines[idx].text : null;
+                final showLyric =
+                    activeLyric != null &&
+                    (app.miniLyric || at != null || dragging);
+                return TipAnchor(
+                  text: fmtTime((at ?? 0) * duration),
+                  show: at != null && !dragging,
+                  dx: (at ?? 0) * w,
+                  child: _buildBar(
+                    pal: pal,
+                    glass: glass,
+                    clipR: glass ? clipR : 22,
+                    prog: app.progress,
+                    elapsed: dragging && at != null
+                        ? at * duration
+                        : app.position,
+                    duration: duration,
+                    fill: pal.dark ? wa(0.18) : ba(0.08),
+                    at: at,
+                    dragging: dragging,
+                    lyric: activeLyric ?? '',
+                    showLyric: showLyric,
+                    preview: true,
+                  ),
+                );
+              },
+            ),
           );
-        },
-      ),
-    );
+    return glass
+        ? SizedBox(
+            width: w,
+            height: _miniHeight,
+            child: GlassSurface(
+              tint: pal.floating,
+              dark: pal.dark,
+              cornerRadius: clipR,
+              interactive: false,
+              child: content,
+            ),
+          )
+        : Container(
+            width: w,
+            height: _miniHeight,
+            decoration: _miniDecoration(
+              radius,
+              shadows: [_segShadow(pal.dark)],
+            ),
+            child: content,
+          );
   }
 }
-
-const _lyricAnim = Duration(milliseconds: 260);
 
 class _ControlsSeg extends StatelessWidget {
   const _ControlsSeg({this.onDark = false});
@@ -2100,38 +2171,50 @@ class _ControlsSeg extends StatelessWidget {
     final pal = onDark ? Palette.darkPalette : P;
     // The three controls share one AppKit pane. Keep it visible on hover.
     final native = NativeGlass.supported && _playerGlass(context, onDark);
-    Widget btn(String icon, String tip, double size, VoidCallback onTap) => Tap(
-      tip: tip,
-      onTap: onTap,
-      builder: (_, h, p) => AnimatedContainer(
-        duration: fast,
-        width: 52,
-        height: 64,
-        alignment: Alignment.center,
-        decoration: squircle(
-          22,
-          color: !h
-              ? const Color(0x00000000)
-              : native
-              ? pal.ink.withValues(alpha: p ? .18 : .11)
-              : pal.hover,
-        ),
-        child: PressScale(
-          pressed: p,
-          down: 0.86,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            transitionBuilder: (c, a) => ScaleTransition(
-              scale: a,
-              child: FadeTransition(opacity: a, child: c),
+    Widget btn(String icon, String tip, double size, VoidCallback onTap) {
+      final button = Tap(
+        tip: tip,
+        onTap: onTap,
+        builder: (_, h, p) => AnimatedContainer(
+          duration: fast,
+          // Keep the full hit target. Only the inset lens responds to hover.
+          margin: _roundMiniPlayer ? const EdgeInsets.all(6) : null,
+          width: _roundMiniPlayer ? 40 : _miniButtonWidth,
+          height: _roundMiniPlayer ? 40 : _miniHeight,
+          alignment: Alignment.center,
+          decoration: _roundMiniPlayer
+              ? BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: pal.ink.withValues(alpha: p ? .14 : (h ? .075 : 0)),
+                )
+              : _miniDecoration(
+                  22,
+                  color: !h
+                      ? const Color(0x00000000)
+                      : native
+                      ? pal.ink.withValues(alpha: p ? .18 : .11)
+                      : pal.hover,
+                ),
+          child: PressScale(
+            pressed: p,
+            down: 0.86,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              transitionBuilder: (c, a) => ScaleTransition(
+                scale: a,
+                child: FadeTransition(opacity: a, child: c),
+              ),
+              child: Ico(icon, key: ValueKey(icon), size: size, color: pal.ink),
             ),
-            child: Ico(icon, key: ValueKey(icon), size: size, color: pal.ink),
           ),
         ),
-      ),
-    );
+      );
+      // A themed border can consume some of the capsule's inner width.
+      return _roundMiniPlayer ? Expanded(child: button) : button;
+    }
+
     return _Seg(
-      width: 156,
+      width: _miniButtonWidth * 3,
       onDark: onDark,
       child: Builder(
         builder: (context) {
@@ -2190,9 +2273,7 @@ class VolumeSeg extends StatefulWidget {
 }
 
 class _VolumeSegState extends State<VolumeSeg> {
-  bool _hover = false;
-  bool _drag = false;
-  // Expanded height: 2/3 of the original 240, kept even
+  bool _hover = false, _drag = false;
   static const _open = 160.0;
 
   void _setFrom(double dy, double h) {
@@ -2205,60 +2286,67 @@ class _VolumeSegState extends State<VolumeSeg> {
     }
   }
 
+  Widget _surface(bool glass, double height, Widget child) {
+    final dark = widget.onCover || widget.forceDark || P.dark;
+    if (glass) {
+      final radius = widget.onCover
+          ? widget.radius
+          : _miniGlassRadius(widget.radius);
+      return SizedBox(
+        width: widget.width,
+        height: height,
+        child: GlassSurface(
+          tint: widget.bg,
+          dark: dark,
+          cornerRadius: radius,
+          interactive: false,
+          child: _miniClip(radius: radius, child: child),
+        ),
+      );
+    }
+    return Container(
+      width: widget.width,
+      height: height,
+      decoration: widget.onCover
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(widget.radius),
+              color: widget.bg,
+            )
+          : _miniDecoration(
+              widget.radius,
+              color: widget.bg,
+              shadows: widget.shadow ? [_segShadow(dark)] : null,
+              side: !dark ? BorderSide(color: ba(0.06)) : null,
+            ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final c = app.connect;
     final isRemote = c.isControllingRemote;
-    final open = _hover || _drag;
-    final vol = isRemote
-        ? (c.remoteMuted ? 0.0 : c.remoteVolume)
-        : app.effectiveVolume;
+    final vol = isRemote ? c.remoteEffectiveVolume : app.effectiveVolume;
     final isMuted = isRemote ? c.remoteMuted : app.muted;
-    final w = widget.width;
+    final silent = isMuted || vol == 0;
     final base = widget.base;
     final glass = widget.onCover
         ? GlassSurface.enabled(context)
         : _playerGlass(context, widget.forceDark);
-    Widget volumeSurface({required double height, required Widget child}) {
-      final dark = widget.onCover || widget.forceDark || P.dark;
-      final shadows = widget.shadow ? [_segShadow(dark)] : null;
-      if (glass) {
-        final radius = resolveRadius(
-          widget.radius,
-          isCard: widget.radius >= 14,
-        );
-        return SizedBox(
-          width: w,
-          height: height,
-          child: GlassSurface(
-            tint: widget.bg,
-            dark: dark,
-            cornerRadius: radius,
-            interactive: false,
-            child: ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(radius),
-              child: child,
-            ),
-          ),
-        );
-      }
-      return Container(
-        width: w,
-        height: height,
-        decoration: squircle(
-          widget.radius,
-          color: widget.bg,
-          shadows: shadows,
-          side: !widget.onCover && !dark ? BorderSide(color: ba(0.06)) : null,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: child,
-      );
-    }
-
+    final lens = widget.onCover && glass && NowPlayingGlass.enabled(context);
+    Widget icon(Color col) =>
+        Ico(silent ? 'mute' : 'volume', size: 24, color: col);
+    final labelColor = widget.onCover
+        ? null
+        : (_drag
+              ? (widget.forceDark ? Palette.darkPalette.muted : P.muted)
+              : (widget.forceDark || P.dark
+                    ? const Color(0xFFC4C4CC)
+                    : P.muted));
     return SizedBox(
-      width: w,
+      width: widget.width,
       height: _open,
       child: Align(
         alignment: Alignment.bottomCenter,
@@ -2267,134 +2355,110 @@ class _VolumeSegState extends State<VolumeSeg> {
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),
           child: TweenAnimationBuilder<double>(
-            tween: Tween(end: open ? _open : base),
+            tween: Tween(end: _hover || _drag ? _open : base),
             duration: const Duration(milliseconds: 380),
             curve: const SpringCurve(bounce: 0.12),
             builder: (context, h, _) {
-              // The number starts appearing at 1/4 expanded and is fully shown at 3/4 (proportional, so changing the height needs no retuning)
               final span = _open - base;
               final reveal = ((h - base - span / 4) / (span / 2)).clamp(
                 0.0,
                 1.0,
               );
               final fillH = (h * vol).clamp(0.0, h);
-              final numOnFill = fillH > h - 36;
-              Widget icon(Color c) => isMuted || vol == 0
-                  ? Ico('mute', size: 24, color: c)
-                  : Ico('volume', size: 24, color: c);
+              Widget label(Color color) => Positioned(
+                top: 16,
+                left: 0,
+                right: 0,
+                child: Opacity(
+                  opacity: reveal,
+                  child: tx(
+                    silent ? context.l10n.miniMute : '${(vol * 100).round()}',
+                    13,
+                    w: w800,
+                    tnum: true,
+                    align: TextAlign.center,
+                    c: color,
+                  ),
+                ),
+              );
+              Widget contents(Color? ink) => Stack(
+                children: [
+                  if (ink == null)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: fillH,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 90),
+                        // Keep the speaker legible when the fill crosses it.
+                        color: glass && !_roundMiniPlayer
+                            ? widget.fill.withValues(alpha: .72)
+                            : widget.fill,
+                      ),
+                    ),
+                  if (_drag)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: fillH - 1,
+                      height: 2,
+                      child: DecoratedBox(
+                        decoration: squircle(1, color: accent),
+                      ),
+                    ),
+                  if (reveal > 0)
+                    label(
+                      ink ??
+                          labelColor ??
+                          (widget.onCover
+                              ? white
+                              : (fillH > h - 36 ? darkInk : wa(0.85))),
+                    ),
+                  Positioned(
+                    left: (widget.width - 24) / 2,
+                    bottom: (base - 24) / 2,
+                    child: icon(
+                      ink ??
+                          (widget.onCover
+                              ? white
+                              : (widget.forceDark
+                                    ? Palette.darkPalette.ink
+                                    : P.ink)),
+                    ),
+                  ),
+                ],
+              );
               return Listener(
                 onPointerSignal: (e) {
                   if (e is PointerScrollEvent) {
-                    if (isRemote) {
-                      c.remoteSetVolume(
-                        c.remoteVolume - e.scrollDelta.dy / 600,
-                      );
-                    } else {
-                      app.setVolume(app.volume - e.scrollDelta.dy / 600);
-                    }
+                    app.volumeBy(-e.scrollDelta.dy / 600);
                   }
                 },
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTapUp: (d) {
                     if (d.localPosition.dy > h - base) {
-                      if (isRemote) {
-                        c.remoteToggleMute();
-                      } else {
-                        app.toggleMute();
-                      }
+                      isRemote ? c.remoteToggleMute() : app.toggleMute();
                     } else {
                       _setFrom(d.localPosition.dy, h);
                     }
                   },
-                  onVerticalDragStart: (d) => setState(() => _drag = true),
+                  onVerticalDragStart: (_) => setState(() => _drag = true),
                   onVerticalDragUpdate: (d) => _setFrom(d.localPosition.dy, h),
                   onVerticalDragEnd: (_) => setState(() => _drag = false),
                   onVerticalDragCancel: () => setState(() => _drag = false),
-                  child: volumeSurface(
-                    height: h,
-                    child: Stack(
-                      children: [
-                        // Fill = current volume
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          height: fillH,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 90),
-                            color: glass
-                                ? widget.fill.withValues(alpha: .72)
-                                : widget.fill,
+                  child: lens
+                      ? SizedBox(
+                          width: widget.width,
+                          height: h,
+                          child: NowPlayingGlass(
+                            radius: widget.radius,
+                            volume: vol,
+                            child: contents(white),
                           ),
-                        ),
-                        if (_drag)
-                          Positioned(
-                            left: 12,
-                            right: 12,
-                            bottom: fillH - 1,
-                            height: 2,
-                            child: Container(
-                              decoration: squircle(1, color: accent),
-                            ),
-                          ),
-                        if (reveal > 0)
-                          Positioned(
-                            top: 16,
-                            left: 0,
-                            right: 0,
-                            child: Opacity(
-                              opacity: reveal,
-                              child: tx(
-                                isMuted || vol == 0
-                                    ? context.l10n.miniMute
-                                    : '${(vol * 100).round()}',
-                                13,
-                                w: w800,
-                                tnum: true,
-                                align: TextAlign.center,
-                                c: widget.onCover
-                                    ? (numOnFill ? darkInk : wa(0.85))
-                                    : (_drag
-                                          ? (widget.forceDark
-                                                ? Palette.darkPalette.muted
-                                                : P.muted)
-                                          : (widget.forceDark || P.dark
-                                                ? const Color(0xFFC4C4CC)
-                                                : P.muted)),
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          left: (w - 24) / 2,
-                          bottom: (base - 24) / 2,
-                          child: icon(
-                            widget.onCover
-                                ? white
-                                : (widget.forceDark
-                                      ? Palette.darkPalette.ink
-                                      : P.ink),
-                          ),
-                        ),
-                        // On the cover: the icon inside the white fill turns dark (simulating a difference blend)
-                        if (widget.onCover)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: fillH,
-                            child: ClipRect(
-                              child: OverflowBox(
-                                alignment: Alignment.bottomCenter,
-                                maxHeight: base,
-                                minHeight: base,
-                                child: Center(child: icon(darkInk)),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                        )
+                      : _surface(glass, h, contents(null)),
                 ),
               );
             },
@@ -2407,82 +2471,169 @@ class _VolumeSegState extends State<VolumeSeg> {
 
 // ───────────── Now Playing: rises from the bottom ─────────────
 
-// Composite the stationary library once per slide. Opening can reuse the last
-// painted glass. Closing needs a fresh capture after the library was offstage.
-class _UnderlaySnapshot extends StatefulWidget {
-  const _UnderlaySnapshot({required this.status, required this.child});
-  final AnimationStatus status;
+/// Visibility and snapshotting only depend on the transition's phase.
+/// Only the player overlay itself needs new positions on every frame.
+class _NowPlayingUnderlay extends StatusTransitionWidget {
+  const _NowPlayingUnderlay({
+    required super.animation,
+    required this.insets,
+    required this.child,
+    required this.player,
+  });
+  final EdgeInsets insets;
   final Widget child;
+  final Widget player;
 
+  @override
+  Widget build(BuildContext context) {
+    // Preserve the background behind translucent custom themes.
+    final clip =
+        animation.isAnimating &&
+        (activeTheme.lyricsBackgroundColor ?? P.ground).a == 1;
+    return Visibility(
+      key: const Key('now-playing-underlay'),
+      visible: !animation.isCompleted,
+      maintainState: true,
+      child: ClipRect(
+        clipper: clip ? _ExposedPageClip(animation) : null,
+        clipBehavior: clip ? Clip.hardEdge : Clip.none,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _UnderlaySnapshot(
+              status: animation.status,
+              insets: insets,
+              child: child,
+            ),
+            player,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The player rises over the page. Only sample glass still above its edge.
+class _ExposedPageClip extends CustomClipper<Rect> {
+  _ExposedPageClip(this.animation) : super(reclip: animation);
+  final Animation<double> animation;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(
+    0,
+    0,
+    size.width,
+    // Leave a small overlap at the fractional edge.
+    size.height * (1 - animation.value) + 1,
+  );
+
+  @override
+  bool shouldReclip(_ExposedPageClip old) => old.animation != animation;
+}
+
+class _UnderlaySnapshot extends StatefulWidget {
+  const _UnderlaySnapshot({
+    required this.status,
+    required this.insets,
+    required this.child,
+  });
+  final AnimationStatus status;
+  final EdgeInsets insets;
+  final Widget child;
   @override
   State<_UnderlaySnapshot> createState() => _UnderlaySnapshotState();
 }
 
-class _UnderlaySnapshotState extends State<_UnderlaySnapshot> {
+class _UnderlaySnapshotState extends State<_UnderlaySnapshot>
+    with WidgetsBindingObserver {
   final _snapshot = SnapshotController();
+  Object? _captured;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    appRenderPause.addListener(_releaseIfHidden);
+  }
+
+  void _releaseIfHidden() {
+    if (appRenderPaused) _release();
+  }
+
+  void _release() {
+    _captured = null;
+    _snapshot.allowSnapshotting = false;
+  }
+
+  @override
+  void didHaveMemoryPressure() => _release();
 
   @override
   void dispose() {
+    appRenderPause.removeListener(_releaseIfHidden);
+    WidgetsBinding.instance.removeObserver(this);
     _snapshot.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    _snapshot.allowSnapshotting =
-        GlassSurface.enabled(context) && widget.status.isAnimating;
+    final paused = !TickerMode.valuesOf(context).enabled;
+    final app = context.app;
+    final enabled = !appRenderPaused && GlassSurface.enabled(context);
+    // The mini player lives outside this image. Progress ticks can reuse
+    // it, but a page change, track change or device handoff cannot.
+    final stamp = (
+      app,
+      app.pageRevision,
+      app.themeRevision,
+      app.path,
+      app.track.key,
+      // The native title bar may change without resizing the window.
+      widget.insets,
+      MediaQuery.sizeOf(context),
+      MediaQuery.devicePixelRatioOf(context),
+      Localizations.localeOf(context),
+    );
+    if (_captured != null && _captured != stamp) _release();
+    final keep =
+        (widget.status == AnimationStatus.completed ||
+            widget.status == AnimationStatus.reverse) &&
+        _captured == stamp &&
+        !app.connect.shouldShowRemotePlayer;
+    // On close, a stale snapshot would need a synchronous full-window
+    // capture and a separate glass atlas before the first visible frame.
+    // Keep the updated page live in that case, including playback progress.
+    final opening = !paused && widget.status == AnimationStatus.forward;
+    if (enabled && (opening || keep)) {
+      _captured = stamp;
+      _snapshot.allowSnapshotting = true;
+    } else {
+      _release();
+    }
     return SnapshotWidget(
       controller: _snapshot,
       mode: SnapshotMode.permissive,
       autoresize: true,
-      child: LiquidGlassHost(
-        enabled:
-            _snapshot.allowSnapshotting &&
-            widget.status == AnimationStatus.reverse,
-        child: widget.child,
-      ),
+      child: widget.child,
     );
   }
 }
 
-class NowPlayingHost extends StatefulWidget {
+class NowPlayingHost extends StatelessWidget {
   const NowPlayingHost({super.key, required this.controller});
-
   final AnimationController controller;
 
   @override
-  State<NowPlayingHost> createState() => _NowPlayingHostState();
-}
-
-class _NowPlayingHostState extends State<NowPlayingHost> {
-  AnimationController get _c => widget.controller;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final open = context.app.npOpen;
-    if (open && _c.status != AnimationStatus.forward && _c.value < 1) {
-      _c.forward();
-    }
-    if (!open && _c.status != AnimationStatus.reverse && _c.value > 0) {
-      _c.reverse();
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    context.app; // subscribe
     return AnimatedBuilder(
-      animation: _c,
+      animation: controller,
       builder: (context, child) {
-        if (_c.value == 0) return const SizedBox.shrink();
-        final t = _c.status == AnimationStatus.reverse
-            ? Curves.easeInCubic.transform(_c.value)
-            : const SpringCurve(bounce: 0.04).transform(_c.value);
+        if (controller.value == 0) return const SizedBox.shrink();
         return FractionalTranslation(
-          translation: Offset(0, 1 - t),
+          translation: Offset(0, 1 - controller.value),
           child: LiquidGlassFallback(
-            enabled: _c.isAnimating && GlassSurface.enabled(context),
+            enabled: controller.isAnimating && GlassSurface.enabled(context),
             child: child!,
           ),
         );
@@ -2497,8 +2648,8 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
               onInvoke: (_) => context.appRead.closeNowPlaying(),
             ),
           },
-          child: const RepaintBoundary(
-            child: Focus(autofocus: true, child: NowPlayingPage()),
+          child: RepaintBoundary(
+            child: Focus(autofocus: true, child: const NowPlayingPage()),
           ),
         ),
       ),

@@ -211,7 +211,7 @@ class RowIndex extends StatelessWidget {
         size: 16,
         color: P.ink,
       );
-    } else if (current) {
+    } else if (current && LiveSpectrum.supported) {
       child = PlayingBars(key: const ValueKey('m'), playing: playing);
     } else {
       child = tx(

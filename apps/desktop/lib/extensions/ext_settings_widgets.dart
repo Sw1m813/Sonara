@@ -5,14 +5,18 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
+import '../data.dart';
 import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/scrubber.dart';
 import '../ui/tap.dart';
+import 'karaoke_lyric_text.dart';
 
 /// Shared responsive two-column container matching upstream `_GeneralTab` rhythm.
 /// Collapses cleanly to a single column when narrow or on mobile.
@@ -635,6 +639,272 @@ class PluginNowPlayingBannerStrip extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Smooth draggable continuous slider matching Sonara's visual language.
+class ExtSliderRow extends StatelessWidget {
+  const ExtSliderRow({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.valueText,
+    required this.onChanged,
+    this.enabled = true,
+    this.hint = '',
+  });
+
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final String valueText;
+  final ValueChanged<double> onChanged;
+  final bool enabled;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final span = math.max(0.0001, max - min);
+    final frac = ((value - min) / span).clamp(0.0, 1.0);
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.45,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: tx(label, 15, w: w700, c: P.ink),
+                ),
+                tx(valueText, 13, w: w700, c: P.muted, tnum: true),
+              ],
+            ),
+            if (hint.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              tx(hint, 12, w: w500, c: P.muted, lines: 2),
+            ],
+            const SizedBox(height: 6),
+            IgnorePointer(
+              ignoring: !enabled,
+              child: Scrubber(
+                onChanged: (f) => onChanged(min + f * span),
+                builder: (context, hoverAt, dragging) {
+                  final active = dragging || hoverAt != null;
+                  final thumbSize = active ? 16.0 : 13.0;
+                  return SizedBox(
+                    height: 28,
+                    width: double.infinity,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final trackW = math.max(1.0, constraints.maxWidth);
+                        final knobX = (trackW * frac).clamp(
+                          thumbSize * 0.5,
+                          math.max(thumbSize * 0.5, trackW - thumbSize * 0.5),
+                        );
+                        return Stack(
+                          alignment: Alignment.centerLeft,
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              height: 4.5,
+                              width: trackW,
+                              decoration: squircle(
+                                3,
+                                color: P.dark ? wa(0.14) : ba(0.10),
+                              ),
+                            ),
+                            Container(
+                              height: 4.5,
+                              width: math.max(0.0, trackW * frac),
+                              decoration: squircle(3, color: accent),
+                            ),
+                            Positioned(
+                              left: knobX - thumbSize * 0.5,
+                              child: Container(
+                                width: thumbSize,
+                                height: thumbSize,
+                                decoration: BoxDecoration(
+                                  color: white,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: accent.withValues(
+                                      alpha: active ? 0.95 : 0.72,
+                                    ),
+                                    width: active ? 2.5 : 2.0,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: ba(0.28),
+                                      blurRadius: active ? 8 : 4,
+                                      offset: const Offset(0, 1),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Live animated preview card demonstrating soft glow spread, intensity, and
+/// wave-float motion using the exact same [KaraokeLyricText] renderer.
+class KaraokeEffectPreview extends StatefulWidget {
+  const KaraokeEffectPreview({super.key});
+
+  @override
+  State<KaraokeEffectPreview> createState() => _KaraokeEffectPreviewState();
+}
+
+class _KaraokeEffectPreviewState extends State<KaraokeEffectPreview> {
+  final Stopwatch _clock = Stopwatch();
+  ScrollPosition? _scroll;
+  double _top = 0, _bottom = 0;
+  String _sampleText = '';
+  LyricLine _line = const LyricLine('', '');
+  int _loopMs = 4200;
+
+  // The settings scroll view keeps the entire tab mounted. Measure once
+  // after layout so scrolling only needs two comparisons per update.
+  void _measure(Duration _) {
+    if (!mounted || _scroll == null) return;
+    final card = context.findRenderObject();
+    final viewport = RenderAbstractViewport.maybeOf(card);
+    if (card == null || viewport == null) return;
+    final start = viewport.getOffsetToReveal(card, 0);
+    _top = start.offset;
+    _bottom = _top + start.rect.height;
+    _onScroll();
+  }
+
+  void _onScroll() {
+    final scroll = _scroll;
+    if (scroll == null || !scroll.hasViewportDimension) return;
+    final visible =
+        _bottom > scroll.pixels &&
+        _top < scroll.pixels + scroll.viewportDimension;
+    if (visible == _clock.isRunning) return;
+    setState(visible ? _clock.start : _clock.stop);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final sample = ExtStrings.of(context.l10n.localeName)
+        .lyricsKaraokePreviewSample;
+    if (sample != _sampleText) {
+      _sampleText = sample;
+      _line = _buildPreviewLine(sample);
+      _loopMs = math.max(2400, _line.end + 900);
+    }
+    final enabled = TickerMode.valuesOf(context).enabled && !appRenderPaused;
+    final scroll = enabled ? Scrollable.maybeOf(context)?.position : null;
+    if (scroll != _scroll) {
+      _scroll?.removeListener(_onScroll);
+      _scroll = scroll;
+      scroll?.addListener(_onScroll);
+    }
+    if (!enabled) {
+      _clock.stop();
+    } else if (scroll == null) {
+      _clock.start();
+    } else {
+      // Resizing the window or opening the keyboard can change the viewport
+      // without changing the scroll offset.
+      MediaQuery.maybeSizeOf(context);
+      MediaQuery.maybeViewInsetsOf(context);
+      WidgetsBinding.instance.addPostFrameCallback(_measure);
+    }
+  }
+
+  LyricLine _buildPreviewLine(String sample) {
+    final base = buildSimulatedWordTimings(
+      text: sample,
+      lineStartMs: 250,
+      lineEndMs: 2700,
+    );
+    if (base.isEmpty) return LyricLine(sample, '', 250, null, 3200);
+    var holdIdx = base.length - 1;
+    for (var i = base.length - 1; i >= 0; i--) {
+      if (base[i].text.trim().isNotEmpty) {
+        holdIdx = i;
+        break;
+      }
+    }
+    final spans = <LyricWordSpan>[];
+    var cursor = 250;
+    for (var i = 0; i < base.length; i++) {
+      final origDur = math.max(180, base[i].endMs - base[i].startMs);
+      final dur = i == holdIdx ? 950 : origDur;
+      spans.add(LyricWordSpan(base[i].text, cursor, cursor + dur));
+      cursor += dur;
+    }
+    return LyricLine(sample, '', 250, null, cursor, spans);
+  }
+
+  int _loopPosMs() => _clock.elapsedMilliseconds % _loopMs;
+
+  @override
+  void dispose() {
+    _scroll?.removeListener(_onScroll);
+    _clock.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final es = ExtStrings.of(context.l10n.localeName);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+      decoration: squircle(
+        18,
+        color: const Color(0xFF14161D),
+        side: BorderSide(color: wa(0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          tx(es.lyricsKaraokePreviewLabel, 11, w: w600, c: wa(0.46)),
+          const SizedBox(height: 18),
+          Center(
+            child: KaraokeLyricText(
+              line: _line,
+              text: _sampleText,
+              textAlign: TextAlign.center,
+              style: tsLyrics(24, w: w900, f: F.wide, c: white, h: 1.25),
+              activeColor: white,
+              inactiveColor: wa(0.36),
+              overrideGlowEnabled: app.karaokeGlowEnabled,
+              overrideGlowRadius: app.karaokeGlowRadius,
+              overrideGlowIntensity: app.karaokeGlowIntensity,
+              overrideWordFloat: app.karaokeWordFloat,
+              overridePositionMs: _loopPosMs,
+              overridePlaying: _clock.isRunning,
+              overrideSimulateKaraoke: false,
+            ),
+          ),
+        ],
       ),
     );
   }

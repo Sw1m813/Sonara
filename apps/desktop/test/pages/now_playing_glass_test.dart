@@ -1,0 +1,790 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlass, LiquidGlassDebug;
+import 'package:sonara/extensions/theme_controller.dart';
+import 'package:sonara/pages/now_playing.dart';
+import 'package:sonara/shell.dart' show MiniPlayer, VolumeSeg, Shell;
+import 'package:sonara/theme.dart';
+import 'package:sonara/ui.dart' show Cover, Ico, Scrubber;
+import 'package:sonara/ui/liquid_glass.dart' show GlassSurface;
+import 'package:sonara/ui/now_playing_glass.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
+
+import '../helpers/fakes.dart';
+import 'pages_smoke_test.dart' show appFor, prepareEnv;
+
+void main() {
+  setUpAll(prepareEnv);
+
+  for (final mode in [GlassMode.off, GlassMode.ultra]) {
+    testWidgets('Windows mini player keeps round controls in $mode', (t) async {
+      setTestViewport(t, 1280, 800);
+      final app = createTestApp()
+        ..clearQueue()
+        ..queue = [fakeTrack('mini')];
+      app.themeEngine.prefs = ThemeEnginePrefs(glassMode: mode);
+      final previous = activeTheme;
+      addTearDown(() => activeTheme = previous);
+      activeTheme = const ActiveThemeStyle(
+        isDefault: false,
+        cardRadius: 3,
+        buttonRadius: 3,
+        borderWidth: 1,
+      );
+      final capture = GlobalKey();
+      await t.pumpWidget(
+        appFor(
+          app,
+          child: RepaintBoundary(key: capture, child: const Shell()),
+        ),
+      );
+      await pumpFrames(t);
+      expect(t.takeException(), isNull);
+      final player = find.byType(MiniPlayer);
+      final surfaces = find.descendant(
+        of: player,
+        matching: find.byWidgetPredicate((w) {
+          if (mode != GlassMode.off) return w is GlassSurface;
+          return w is DecoratedBox &&
+              w.decoration is ShapeDecoration &&
+              (w.decoration as ShapeDecoration).shape is StadiumBorder;
+        }),
+      );
+      final panels = <Rect>[];
+      for (final element in surfaces.evaluate()) {
+        final bounds = t.getRect(find.byElementPredicate((e) => e == element));
+        if (element.widget case GlassSurface(:final cornerRadius)) {
+          expect(cornerRadius, 26);
+        }
+        if (bounds.height == 52) panels.add(bounds);
+      }
+      final controls = panels.singleWhere((r) => r.width == 156);
+      expect(
+        panels.where((r) => r.width == 52 && !controls.contains(r.center)),
+        hasLength(5),
+      );
+      expect(panels.where((r) => r.width == 300), hasLength(1));
+      final info = panels.singleWhere((r) => r.width == 264);
+      final art = t.getRect(
+        find.descendant(of: player, matching: find.byType(Cover)),
+      );
+      expect(art.left - info.left, greaterThanOrEqualTo(10));
+      expect(art.top - info.top, greaterThanOrEqualTo(6));
+      expect(art.center.dy, closeTo(info.center.dy, .01));
+      expect(panels.every((r) => r.center.dy == info.center.dy), isTrue);
+      final volume = find.descendant(
+        of: player,
+        matching: find.byType(VolumeSeg),
+      );
+      final fill = t.widget<AnimatedContainer>(
+        find.descendant(
+          of: volume,
+          matching: find.byWidgetPredicate(
+            (w) => w is AnimatedContainer && w.decoration is BoxDecoration,
+          ),
+        ),
+      );
+      final color = (fill.decoration! as BoxDecoration).color;
+      expect(color, t.widget<VolumeSeg>(volume).fill);
+      expect(color!.a, inInclusiveRange(.08, .25));
+      final mouse = await t.createGesture(kind: ui.PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      final lenses = find.descendant(
+        of: player,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is AnimatedContainer &&
+              w.decoration is BoxDecoration &&
+              (w.decoration! as BoxDecoration).shape == BoxShape.circle &&
+              w.margin == const EdgeInsets.all(6),
+        ),
+      );
+      expect(lenses, findsNWidgets(3));
+      for (var index = 0; index < 3; index++) {
+        final spot = lenses.at(index);
+        final center = t.getCenter(spot);
+        expect(t.getSize(spot).height, greaterThanOrEqualTo(48));
+        await mouse.moveTo(center);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 200));
+        double alpha(int i) =>
+            (t.widget<AnimatedContainer>(lenses.at(i)).decoration!
+                    as BoxDecoration)
+                .color!
+                .a;
+        expect(alpha(index), inExclusiveRange(0, .1));
+        expect(alpha((index + 1) % 3), 0);
+        if (const bool.fromEnvironment('GLASS_SCREENSHOTS') &&
+            mode == GlassMode.ultra) {
+          final boundary =
+              capture.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final region = controls
+              .shift(-boundary.localToGlobal(Offset.zero))
+              .inflate(4);
+          final image = (boundary.debugLayer! as OffsetLayer).toImageSync(
+            region,
+            pixelRatio: 2,
+          );
+          await t.runAsync(() async {
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            await File('build/controls-hover-$index.png')
+                .writeAsBytes(bytes!.buffer.asUint8List());
+          });
+          image.dispose();
+        }
+        await mouse.down(center);
+        await t.pump();
+        expect(alpha(index), inInclusiveRange(.1, .16));
+        await mouse.cancel();
+        await t.pump();
+      }
+      expect(t.takeException(), isNull);
+    }, skip: !Platform.isWindows);
+  }
+
+  for (final light in [false, true]) {
+    testWidgets('playback glass on a ${light ? "light" : "dark"} backdrop', (
+      t,
+    ) async {
+      setTestViewport(t, 1575, 840);
+      final app = createTestApp()
+        ..clearQueue()
+        ..queue = [fakeTrack('Demo', duration: 276000)]
+        ..position = 171
+        ..playing = true
+        ..volume = .24
+        ..muted = false;
+      app.themeEngine.prefs = ThemeEnginePrefs(
+        glassMode: light ? GlassMode.standard : GlassMode.ultra,
+      );
+      final previous = activeTheme;
+      addTearDown(() => activeTheme = previous);
+      activeTheme = ActiveThemeStyle(
+        isDefault: false,
+        lyricsBackgroundColor: light ? white : const Color(0xff20171b),
+        lyricsBackgroundGradient: light
+            ? null
+            : const [
+                Color(0xff191315),
+                Color(0xff302328),
+                Color(0xff191519),
+                Color(0xff37282a),
+                Color(0xff16151a),
+              ],
+        lyricsBackgroundGradientAngleDeg: 0,
+        paletteMixStrength: 0,
+        customAccent: const Color(0xffae918a),
+        scrubberStyle: light ? ThemeScrubberStyle.bar : ThemeScrubberStyle.pill,
+      );
+      final key = GlobalKey();
+      await t.pumpWidget(
+        appFor(
+          app,
+          locale: const Locale('en'),
+          child: RepaintBoundary(key: key, child: const NowPlayingPage()),
+        ),
+      );
+      await pumpFrames(t, count: 13);
+      final glass = find.byType(NowPlayingGlass);
+      expect(glass, findsNWidgets(8));
+      final seek = find.byKey(const ValueKey('np-seek-panel'));
+      final play = find.byWidgetPredicate(
+        (w) => w is NowPlayingGlass && !w.isPanel && w.volume == null,
+      );
+      final rail = find.byType(GlassSeekRail);
+      expect(
+        t.widget<GlassSeekRail>(rail).fraction,
+        closeTo(171 / 276, .00001),
+      );
+      for (final pane in t.widgetList<LiquidGlass>(
+        find.descendant(of: glass, matching: find.byType(LiquidGlass)),
+      )) {
+        expect(pane.style.tint.withValues(alpha: 1), const Color(0xff000000));
+        expect(pane.style.tint.a, inInclusiveRange(.1, .4));
+        expect(pane.style.contrast, lessThan(0));
+      }
+      const playSize = 42.0;
+      expect(t.getSize(play), Size.square(playSize));
+      expect(t.widget<NowPlayingGlass>(play).radius, playSize / 2);
+      final pane = t.widget<LiquidGlass>(
+        find.descendant(of: play, matching: find.byType(LiquidGlass)),
+      );
+      expect(pane.style.tint.a, closeTo(.14, .001));
+      final icons = t.widgetList<Ico>(
+        find.descendant(of: play, matching: find.byType(Ico)),
+      );
+      expect(icons, hasLength(1));
+      expect(icons.map((icon) => icon.color), everyElement(white));
+      if (const bool.fromEnvironment('GLASS_SCREENSHOTS')) {
+        final assets = t
+            .widgetList<Image>(find.byType(Image))
+            .map((w) => w.image)
+            .whereType<AssetImage>()
+            .toSet();
+        await t.runAsync(
+          () => Future.wait([
+            for (final asset in assets)
+              precacheImage(asset, key.currentContext!),
+          ]),
+        );
+        await t.pump();
+      }
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final rect = Offset.zero & boundary.size;
+      final region = Rect.fromLTRB(
+        0,
+        rect.height - 132,
+        rect.width,
+        rect.height,
+      );
+      final image = (boundary.debugLayer! as OffsetLayer).toImageSync(region);
+      addTearDown(image.dispose);
+      final pixels = await t.runAsync(() async {
+        if (const bool.fromEnvironment('GLASS_SCREENSHOTS')) {
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          final name = 'slim-desktop-${light ? "light" : "dark"}';
+          await File('build/$name.png')
+              .writeAsBytes(bytes!.buffer.asUint8List());
+        }
+        return image.toByteData();
+      });
+      Color pixel(Offset p) {
+        final i =
+            ((p.dy - region.top).floor() * image.width + p.dx.floor()) * 4;
+        return Color.fromARGB(
+          255,
+          pixels!.getUint8(i),
+          pixels.getUint8(i + 1),
+          pixels.getUint8(i + 2),
+        );
+      }
+
+      void checkContrast(Offset p, Color ink) {
+        final background = pixel(p);
+        final ratio =
+            (Color.alphaBlend(ink, background).computeLuminance() + .05) /
+            (background.computeLuminance() + .05);
+        expect(
+          ratio > 1 ? ratio : 1 / ratio,
+          greaterThanOrEqualTo(4.5),
+          reason: '$ink on $background at $p',
+        );
+      }
+
+      final bar = t.getRect(rail);
+      final played = pixel(bar.centerLeft + Offset(bar.width * .25, 0));
+      final remaining = pixel(bar.centerLeft + Offset(bar.width * .85, 0));
+      final head = bar.centerLeft + Offset(bar.width * 171 / 276, 0);
+      final aboveHead = pixel(head - Offset(0, 7));
+      final aboveTrack = pixel(head - Offset(14, 7));
+      expect(
+        (aboveHead.computeLuminance() - aboveTrack.computeLuminance()).abs(),
+        lessThan(.05),
+        reason: 'The thumb stays hidden during playback',
+      );
+      final ratio =
+          (played.computeLuminance() + .05) /
+          (remaining.computeLuminance() + .05);
+      expect(
+        ratio,
+        greaterThanOrEqualTo(3),
+        reason: 'Played and remaining must be distinct',
+      );
+      checkContrast(
+        t.getCenter(play) - Offset(playSize / 3, 0),
+        icons.first.color!,
+      );
+      final below = pixel(bar.centerLeft + Offset(bar.width * .25, 16));
+      expect(below.computeLuminance(), lessThan(.15));
+      for (final time in ['2:51', '4:36']) {
+        final label = find.descendant(
+          of: seek,
+          matching: find.byWidgetPredicate(
+            (w) => w is CjkText && w.data == time,
+          ),
+        );
+        final ink = t.widget<CjkText>(label).style!.color!;
+        checkContrast(
+          t.getRect(label).center + Offset(time == '2:51' ? 22 : -22, 0),
+          ink,
+        );
+      }
+      final volume = find.byWidgetPredicate(
+        (w) => w is NowPlayingGlass && w.volume != null,
+      );
+      expect(t.widget<NowPlayingGlass>(volume).volume, .24);
+      final vol = t.getRect(volume);
+      checkContrast(vol.bottomCenter - const Offset(0, 6), white);
+      checkContrast(vol.topCenter + const Offset(0, 8), white);
+      await t.tap(volume);
+      await t.pump();
+      expect(app.muted, isTrue);
+      expect(t.widget<NowPlayingGlass>(volume).volume, 0);
+      final target = t.getRect(find.byType(Scrubber));
+      expect(target.left, bar.left);
+      expect(target.width, bar.width);
+      await t.tapAt(target.centerLeft + Offset(target.width * .983, 0));
+      await t.pump();
+      expect(t.widget<GlassSeekRail>(rail).fraction, closeTo(.983, .00001));
+    }, skip: !Platform.isWindows);
+  }
+
+  testWidgets('wheel volume cannot unmute with a downward scroll', (t) async {
+    setTestViewport(t, 1280, 800);
+    final app = createTestApp()
+      ..clearQueue()
+      ..queue = [fakeTrack('Demo')];
+    app.themeEngine.prefs = const ThemeEnginePrefs(
+      glassMode: GlassMode.standard,
+    );
+    app.setVolume(.84);
+    app.toggleMute();
+    await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
+    await pumpFrames(t);
+    final control = find.byWidgetPredicate(
+      (w) => w is NowPlayingGlass && w.volume != null,
+    );
+    final point = t.getCenter(control);
+    Future<void> scroll(double dy) async {
+      await t.sendEventToBinding(
+        PointerScrollEvent(position: point, scrollDelta: Offset(0, dy)),
+      );
+      await t.pump();
+    }
+
+    await scroll(60);
+    expect(app.effectiveVolume, 0);
+    expect(app.volume, .84);
+    await scroll(-60);
+    expect(app.effectiveVolume, closeTo(.1, .0001));
+  }, skip: !Platform.isWindows);
+
+  testWidgets(
+    'only transport shares a capsule and volume expands independently',
+    (t) async {
+      setTestViewport(t, 1280, 800);
+      final app = createTestApp()
+        ..clearQueue()
+        ..queue = [fakeTrack('Demo', duration: 6600000)]
+        ..position = 601;
+      app.themeEngine.prefs = const ThemeEnginePrefs(
+        glassMode: GlassMode.standard,
+      );
+      await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
+      await pumpFrames(t);
+      Finder panel(String name) => find.byKey(ValueKey('np-$name-panel'));
+      final volume = find.byWidgetPredicate(
+        (w) => w is NowPlayingGlass && w.volume != null,
+      );
+      final mouse = await t.createGesture(kind: ui.PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      for (final width in [1280.0, 1575.0, 2560.0, 1024.0, 900.0]) {
+        t.view.physicalSize = Size(width, 800);
+        await pumpFrames(t);
+        final controls = panel('control');
+        final capsule = t.getRect(controls);
+        expect(capsule.height, 50);
+        expect(capsule.width / capsule.height, greaterThan(4));
+        expect(t.getRect(panel('seek')).height, capsule.height);
+        final collapse = t.getRect(panel('collapse'));
+        expect(collapse.size, Size.square(capsule.height));
+        expect(collapse.left, greaterThanOrEqualTo(width * .075));
+        expect(width - 2 * collapse.left, lessThanOrEqualTo(1360));
+        if (width == 1575) {
+          expect(collapse.left, closeTo(173, .5));
+          expect(t.getSize(find.byType(GlassSeekRail)).width, greaterThan(500));
+        }
+        expect(t.getRect(panel('seek')).right, lessThan(capsule.left));
+        expect(t.getSize(find.byType(GlassSeekRail)).width, greaterThan(48));
+        for (final name in ['shuffle', 'previous', 'play', 'next', 'repeat']) {
+          expect(
+            find.descendant(
+              of: controls,
+              matching: find.byKey(ValueKey('np-desktop-$name')),
+            ),
+            findsOneWidget,
+          );
+        }
+        final circles = [
+          panel('heart'),
+          volume,
+          panel('connect'),
+          panel('more'),
+        ];
+        final rects = circles.map(t.getRect).toList();
+        var right = capsule.right;
+        for (final rect in rects) {
+          expect(rect.left, greaterThan(right));
+          expect(rect.width, rects.first.width);
+          expect(rect.height, rect.width);
+          expect(rect.center.dy, capsule.center.dy);
+          right = rect.right;
+        }
+        expect(right, closeTo(width - collapse.left, .01));
+        await mouse.moveTo(rects[1].center);
+        await pumpFrames(t);
+        final expanded = t.getRect(volume);
+        expect(expanded.height, closeTo(160, .01));
+        expect(expanded.bottomCenter, rects[1].bottomCenter);
+        expect(t.getRect(controls), capsule);
+        for (final i in [0, 2, 3]) {
+          expect(t.getRect(circles[i]), rects[i]);
+        }
+        await mouse.moveTo(Offset.zero);
+        await pumpFrames(t);
+        expect(t.getRect(volume), rects[1]);
+      }
+      await mouse.removePointer();
+    },
+    skip: !Platform.isWindows,
+  );
+
+  testWidgets('position and clock changes reuse the static glass backdrop', (
+    t,
+  ) async {
+    setTestViewport(t, 2560, 1600);
+    t.view.devicePixelRatio = 2;
+    final app = createTestApp()
+      ..clearQueue()
+      ..queue = [fakeTrack('Demo', duration: 276000)]
+      ..position = 20;
+    app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.ultra);
+    await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
+    await pumpFrames(t, count: 18);
+    final rail = find.byType(GlassSeekRail);
+    final old = t.widget<GlassSeekRail>(rail);
+    final captures = LiquidGlassDebug.atlasRecorders;
+    for (var i = 1; i <= 30; i++) {
+      app.position = 20 + i / 10;
+      await t.pump();
+    }
+    expect(t.widget<GlassSeekRail>(rail).fraction, greaterThan(old.fraction));
+    expect(find.text('0:23'), findsOneWidget);
+    expect(LiquidGlassDebug.atlasRecorders, captures);
+  }, skip: !Platform.isWindows);
+
+  testWidgets(
+    'glass seek uses the visible rail for previews, dragging and cancellation',
+    (t) async {
+      setTestViewport(t, 1024, 768);
+      final app = createTestApp()
+        ..clearQueue()
+        ..queue = [fakeTrack('Demo', duration: 6600000)]
+        ..position = 599;
+      app.themeEngine.prefs = const ThemeEnginePrefs(
+        glassMode: GlassMode.standard,
+      );
+      await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
+      await pumpFrames(t);
+      final rail = find.byType(GlassSeekRail);
+      GlassSeekRail current() => t.widget<GlassSeekRail>(rail);
+      final target = t.getRect(find.byType(Scrubber));
+      final bounds = t.getRect(rail);
+      Offset point(double f) => bounds.centerLeft + Offset(bounds.width * f, 0);
+      expect(target.left, bounds.left);
+      expect(target.right, bounds.right);
+      expect(target.height, greaterThanOrEqualTo(50));
+      expect(find.text('9:59'), findsOneWidget);
+      expect(find.text('110:00'), findsOneWidget);
+      app.position = 600;
+      await t.pump();
+      expect(find.text('10:00'), findsOneWidget);
+      expect(t.getRect(rail), bounds);
+      final before = current();
+      app.position = 600.00001;
+      await t.pump();
+      expect(current(), same(before));
+      final mouse = await t.createGesture(kind: ui.PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(point(.36));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 160));
+      expect(current().hover, closeTo(.36, .00001));
+      expect(find.text('39:36'), findsOneWidget);
+      expect(app.position, 600.00001);
+      await mouse.removePointer();
+      await t.pump();
+      expect(current().hover, isNull);
+      final drag = await t.startGesture(point(.62));
+      await t.pump();
+      expect(current().dragging, isTrue);
+      expect(current().fraction, closeTo(.62, .00001));
+      expect(app.position, closeTo(4092, .00001));
+      expect(find.text('68:12'), findsOneWidget);
+      await drag.moveTo(point(.37));
+      await t.pump();
+      expect(find.text('40:42'), findsOneWidget);
+      for (final f in [-.1, 1.1]) {
+        await drag.moveTo(point(f));
+        await t.pump();
+        expect(current().fraction, f.clamp(0.0, 1.0));
+      }
+      await drag.cancel();
+      await t.pump();
+      expect(current().dragging, isFalse);
+      expect(app.position, 600.00001);
+      expect(find.text('10:00'), findsOneWidget);
+      for (final f in [.0001, .9999]) {
+        await t.tapAt(point(f));
+        await t.pump();
+        expect(current().fraction, closeTo(f, .00001));
+        expect(app.position, closeTo(6600 * f, .00001));
+      }
+      expect(current().hover, isNull, reason: 'A touch release has no hover');
+      final dragMouse = await t.createGesture(kind: ui.PointerDeviceKind.mouse);
+      await dragMouse.addPointer(location: point(.3));
+      await dragMouse.down(point(.3));
+      await t.pump();
+      await dragMouse.moveTo(point(.42) - const Offset(0, 60));
+      await t.pump();
+      await dragMouse.up();
+      await t.pump();
+      expect(current().dragging, isFalse);
+      expect(current().hover, isNull);
+      expect(app.position, closeTo(6600 * .42, .00001));
+      await dragMouse.removePointer();
+    },
+    skip: !Platform.isWindows,
+  );
+
+  testWidgets(
+    'rail stays translucent and handle-free while hovering and dragging',
+    (t) async {
+      final key = GlobalKey();
+      for (final light in [false, true]) {
+        for (final (hover, dragging) in [
+          (null, false),
+          (.75, false),
+          (null, true),
+        ]) {
+          await t.pumpWidget(
+            MediaQuery(
+              data: const MediaQueryData(disableAnimations: true),
+              child: TransportBackdrop(
+                light: light,
+                child: Center(
+                  child: RepaintBoundary(
+                    key: key,
+                    child: SizedBox(
+                      width: 240,
+                      height: 24,
+                      child: GlassSeekRail(
+                        fraction: .5,
+                        height: 8,
+                        hover: hover,
+                        dragging: dragging,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await t.pump();
+          final boundary =
+              key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+          final image = boundary.toImageSync(pixelRatio: 2);
+          final data = await t.runAsync(image.toByteData);
+          int alpha(int x, int y) =>
+              data!.getUint8((y * image.width + x) * 4 + 3);
+          final played = alpha(64, 24);
+          final remaining = alpha(414, 24);
+          expect(played, inInclusiveRange(105, 210));
+          expect(remaining, lessThan(60));
+          final halfHeight =
+              8 +
+              (dragging
+                  ? 2
+                  : hover != null
+                  ? 1
+                  : 0);
+          for (final x in [236, 239, 240, 360]) {
+            expect(alpha(x, 24 - halfHeight - 2), 0);
+            expect(alpha(x, 24 + halfHeight + 1), 0);
+          }
+          image.dispose();
+        }
+      }
+    },
+  );
+
+  testWidgets('disabled and reduced blur use the clear rail without a lens', (
+    t,
+  ) async {
+    setTestViewport(t, 1280, 800);
+    final app = createTestApp();
+    for (final prefs in const [
+      ThemeEnginePrefs(glassMode: GlassMode.off),
+      ThemeEnginePrefs(glassMode: GlassMode.ultra, reducedBlurMode: true),
+    ]) {
+      app.themeEngine.prefs = prefs;
+      await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
+      await pumpFrames(t);
+      expect(find.byType(NowPlayingGlass), findsNothing);
+      expect(find.byType(Scrubber), findsOneWidget);
+      expect(find.byType(GlassSeekRail), findsOneWidget);
+    }
+  });
+
+  testWidgets(
+    'only the expanded player opts into the new glass and remote volume',
+    (t) async {
+      setTestViewport(t, 1280, 800);
+      final app = createTestApp()..queue = [fakeTrack('local')];
+      app.themeEngine.prefs = const ThemeEnginePrefs(
+        glassMode: GlassMode.standard,
+      );
+      await t.pumpWidget(appFor(app));
+      await pumpFrames(t);
+      expect(find.byType(NowPlayingGlass, skipOffstage: false), findsNothing);
+
+      Future<void> checkMiniClock(String halfway, String later) async {
+        final mini = find.byType(Scrubber);
+        final bounds = t.getRect(mini);
+        final touch = await t.startGesture(bounds.center);
+        await t.pump();
+        expect(
+          find.descendant(of: mini, matching: find.text(halfway)),
+          findsOneWidget,
+        );
+        await touch.moveTo(bounds.centerLeft + Offset(bounds.width * .8, 0));
+        await t.pump();
+        expect(
+          find.descendant(of: mini, matching: find.text(later)),
+          findsOneWidget,
+        );
+        await touch.cancel();
+        await t.pump();
+        expect(
+          find.descendant(of: mini, matching: find.text(later)),
+          findsNothing,
+        );
+      }
+
+      await checkMiniClock('1:30', '2:24');
+
+      const peer = PairedDeviceRecord(
+        deviceId: 'peer',
+        deviceName: 'Living room desktop with a very long device name',
+        hosts: ['127.0.0.1'],
+        port: 37421,
+        fingerprintSha256: 'abc',
+        token: 'test',
+        pairedAtMs: 1,
+      );
+      final c = app.connect;
+      c.debugSetClientConnection(true, peer);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final snapshot = PlaybackSnapshot(
+        originDeviceId: peer.deviceId,
+        revision: 1,
+        timestampMs: now,
+        playing: true,
+        positionMs: 5000,
+        positionCapturedAtMs: now,
+        durationMs: 210000,
+        volume: .6,
+        muted: false,
+        shuffle: false,
+        repeatMode: ConnectRepeatMode.off,
+        currentTrack: const ConnectTrackRef(
+          title: 'Remote',
+          artist: 'Artist',
+          durationMs: 210000,
+        ),
+      );
+      await c.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.stateUpdate,
+          id: 'state',
+          payload: {'snapshot': snapshot.toJson()},
+        ),
+        fromPeer: peer,
+      );
+      await t.pump();
+      await checkMiniClock('1:45', '2:48');
+      expect(c.remoteSnapshot!.positionMs, 5000);
+      app.openNowPlaying();
+      await pumpFrames(t);
+      expect(c.shouldShowRemotePlayer, isTrue);
+      expect(
+        find.byType(NowPlayingGlass, skipOffstage: false),
+        findsNWidgets(8),
+      );
+      final page = find.byType(NowPlayingPage);
+      final progress = find.descendant(
+        of: page,
+        matching: find.byType(Scrubber),
+      );
+      final seekBounds = t.getRect(progress);
+      Offset point(double f) =>
+          seekBounds.centerLeft + Offset(f * seekBounds.width, 0);
+      Finder readout(String text) => find.descendant(
+        of: find.byKey(const ValueKey('np-elapsed-clock')),
+        matching: find.text(text),
+      );
+      final originalMs = c.remoteSnapshot!.positionMs;
+      final seek = await t.startGesture(point(.4));
+      await t.pump();
+      expect(readout('1:24'), findsOneWidget);
+      await seek.moveTo(point(.8));
+      await t.pump(const Duration(milliseconds: 600));
+      expect(readout('2:48'), findsOneWidget);
+      expect(c.remoteSnapshot!.positionMs, originalMs);
+      await seek.cancel();
+      await t.pump();
+      expect(readout('2:48'), findsNothing);
+      expect(c.remoteSnapshot!.positionMs, originalMs);
+      final commit = await t.startGesture(point(.2));
+      await commit.moveTo(point(.6));
+      await t.pump();
+      expect(readout('2:06'), findsOneWidget);
+      expect(c.remoteSnapshot!.positionMs, originalMs);
+      await commit.up();
+      await t.pump();
+      expect(c.remoteSnapshot!.positionMs, 126000);
+      expect(readout('2:06'), findsOneWidget);
+      final local = (app.volume, app.muted);
+      final lens = find.byWidgetPredicate(
+        (w) => w is NowPlayingGlass && w.volume != null,
+      );
+      final center = t.getCenter(lens);
+      Future<void> wheel(double dy) async {
+        await t.sendEventToBinding(
+          PointerScrollEvent(position: center, scrollDelta: Offset(0, dy)),
+        );
+        await t.pump();
+      }
+
+      expect(t.widget<NowPlayingGlass>(lens).volume, .6);
+      await wheel(-60);
+      expect(c.remoteVolume, closeTo(.7, .0001));
+      expect(t.widget<NowPlayingGlass>(lens).volume, closeTo(.7, .0001));
+      await t.tapAt(center);
+      await t.pump();
+      expect(t.widget<NowPlayingGlass>(lens).volume, 0);
+      await wheel(60);
+      expect(c.remoteMuted, isTrue);
+      expect(c.remoteVolume, closeTo(.7, .0001));
+      await wheel(-60);
+      expect(c.remoteVolume, closeTo(.1, .0001));
+      expect(t.widget<NowPlayingGlass>(lens).volume, closeTo(.1, .0001));
+      expect((app.volume, app.muted), local);
+      app.closeNowPlaying();
+      await pumpFrames(t);
+      expect(find.byType(NowPlayingGlass, skipOffstage: false), findsNothing);
+      c.debugSetClientConnection(false, null);
+    },
+    skip: !Platform.isWindows,
+  );
+}

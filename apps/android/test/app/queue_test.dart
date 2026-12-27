@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -46,6 +47,7 @@ class _UnavailableSource extends Source {
 /// Fake playback engine recording open/play/pause/seek calls.
 class _FakeEngine implements PlaybackEngine {
   final opens = <({String key, bool play})>[];
+  final firstOpen = Completer<void>();
   final seeks = <Duration>[];
   int playCalls = 0;
   int pauseCalls = 0;
@@ -75,6 +77,7 @@ class _FakeEngine implements PlaybackEngine {
     double gainDb = 0,
   }) async {
     opens.add((key: key, play: play));
+    if (!firstOpen.isCompleted) firstOpen.complete();
   }
 
   @override
@@ -518,8 +521,9 @@ void main() {
         _flakyTrack('good'),
         _flakyTrack('bad-2'),
       ]);
-      await _settle();
-      await _settle();
+      // Two debounced loads also wait for disk lookups. Synchronize on the
+      // engine opening a track, then verify the exact calls and queue below.
+      await eng.firstOpen.future.timeout(const Duration(seconds: 3));
 
       expect(source.calls, ['bad-1', 'good']);
       expect(app.index, 1);

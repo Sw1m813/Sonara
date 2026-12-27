@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import '../cache/image_cache.dart';
+import '../windows_artwork.dart';
 
 const _maxArtworkEdge = 512;
 const _fallbackArtworkEdge = 256;
@@ -20,6 +21,15 @@ Future<McpArtwork?> loadMcpArtwork(
   final mimeType = _originalMimeType(bytes);
   if (mimeType != null && bytes.length <= maxBytes) {
     return (bytes: bytes, mimeType: mimeType);
+  }
+  if (Platform.isWindows) {
+    final png = await windowsArtworkPng(
+      bytes,
+      maxEdge: _maxArtworkEdge,
+      fallbackEdge: _fallbackArtworkEdge,
+      maxBytes: maxBytes,
+    );
+    return png == null ? null : (bytes: png, mimeType: 'image/png');
   }
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   try {

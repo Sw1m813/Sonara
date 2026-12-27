@@ -3,15 +3,16 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/l10n/l10n.dart';
+import 'package:sonara/ui/icons.dart';
 import 'package:sonara/ui/menu.dart';
+
+import '../helpers/fakes.dart';
 
 void main() {
   testWidgets('long artist submenu stays within viewport and scrolls', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 720);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    setTestViewport(tester, 1280, 720);
 
     String? tapped;
     final artists = [
@@ -329,9 +330,7 @@ void main() {
 
   group('mouse clicks', () {
     Future<BuildContext> pumpHost(WidgetTester tester) async {
-      tester.view.physicalSize = const Size(1280, 720);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      setTestViewport(tester, 1280, 720);
 
       late BuildContext rootCtx;
       await tester.pumpWidget(
@@ -384,6 +383,88 @@ void main() {
       await mouse.up();
       await tester.pump();
     }
+
+    Finder chevrons(String side) =>
+        find.byWidgetPredicate((w) => w is Ico && w.name == 'chevron-$side');
+
+    testWidgets('player menu points left before hover and follows a resize', (
+      tester,
+    ) async {
+      final ctx = await pumpHost(tester);
+      var selected = false;
+      showMenu(
+        ctx,
+        const Offset(900, 640),
+        MenuSpec(
+          groups: [
+            [
+              const MenuItem('', 'Lyrics', sub: [MenuItem('', 'Edit')]),
+              const MenuItem('', 'Playlist', sub: [MenuItem('', 'Add')]),
+              MenuItem(
+                '',
+                'Sleep timer',
+                sub: [MenuItem('', '15 min', onTap: () => selected = true)],
+              ),
+            ],
+          ],
+        ),
+        above: true,
+      );
+      await tester.pumpAndSettle();
+      expect(chevrons('left'), findsNWidgets(3));
+      expect(chevrons('right'), findsNothing);
+      expect(find.text('15 min'), findsNothing);
+      final mouse = await mouseAt(tester);
+      final parent = tester.getCenter(find.text('Sleep timer'));
+      await mouse.moveTo(parent);
+      await tester.pumpAndSettle();
+      final child = find.text('15 min');
+      expect(tester.getCenter(child).dx, lessThan(parent.dx));
+      tester.view.physicalSize = const Size(1680, 720);
+      await tester.pumpAndSettle();
+      expect(chevrons('left'), findsNothing);
+      expect(chevrons('right'), findsNWidgets(3));
+      expect(tester.getCenter(child).dx, greaterThan(parent.dx));
+      await realisticClick(tester, mouse, tester.getCenter(child));
+      await tester.pumpAndSettle();
+      expect(selected, isTrue);
+    });
+
+    testWidgets('menus at the right edge keep nested arrows pointing left', (
+      tester,
+    ) async {
+      final ctx = await pumpHost(tester);
+      showMenu(
+        ctx,
+        const Offset(1260, 640),
+        const MenuSpec(
+          groups: [
+            [
+              MenuItem(
+                '',
+                'Outer',
+                sub: [
+                  MenuItem('', 'Inner', sub: [MenuItem('', 'Choice')]),
+                ],
+              ),
+            ],
+          ],
+        ),
+        above: true,
+      );
+      await tester.pumpAndSettle();
+      expect(chevrons('left'), findsOneWidget);
+      final mouse = await mouseAt(tester);
+      final outer = tester.getCenter(find.text('Outer'));
+      await mouse.moveTo(outer);
+      await tester.pumpAndSettle();
+      final inner = tester.getCenter(find.text('Inner'));
+      expect(inner.dx, lessThan(outer.dx));
+      expect(chevrons('left'), findsNWidgets(2));
+      await mouse.moveTo(inner);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.text('Choice')).dx, lessThan(inner.dx));
+    });
 
     testWidgets('clicking a menu item with real mouse timing runs its tap', (
       tester,
@@ -512,9 +593,7 @@ void main() {
 
   group('context menu safe triangle interaction', () {
     Future<BuildContext> pumpHost(WidgetTester tester) async {
-      tester.view.physicalSize = const Size(1280, 720);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      setTestViewport(tester, 1280, 720);
 
       late BuildContext rootCtx;
       await tester.pumpWidget(

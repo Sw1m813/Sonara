@@ -18,6 +18,29 @@ import 'connect_controller.dart';
 import 'ext_settings_widgets.dart';
 
 /// Crisp vector Connect icon drawn without external PNG asset dependencies.
+/// Filter Connect ticks for views that only depend on a few fields. An
+/// enclosing app, locale or layout rebuild always creates a fresh selection.
+Widget connectSelection<T>(
+  ConnectController connect, {
+  required T Function(ConnectController) select,
+  required Widget Function(T) builder,
+}) {
+  T? previous;
+  Widget? content;
+  return ListenableBuilder(
+    listenable: connect,
+    builder: (_, _) {
+      final value = select(connect);
+      if (content == null || value != previous) {
+        previous = value;
+        content = builder(value);
+      }
+      return content!;
+    },
+  );
+}
+
+/// Crisp vector Connect icon drawn without external PNG asset dependencies.
 class ConnectGlyph extends StatelessWidget {
   const ConnectGlyph({super.key, this.size = 18, this.color});
 
@@ -590,7 +613,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: ConnectVolumeSlider(
-                              value: c.remoteVolume,
+                              value: c.remoteEffectiveVolume,
                               onChanged: c.remoteSetVolume,
                             ),
                           ),
@@ -598,7 +621,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                           SizedBox(
                             width: 34,
                             child: tx(
-                              '${(c.remoteVolume * 100).round()}%',
+                              '${(c.remoteEffectiveVolume * 100).round()}%',
                               11,
                               w: w600,
                               c: P.faint,

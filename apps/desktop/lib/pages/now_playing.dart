@@ -22,10 +22,15 @@ import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
 import '../ui/liquid_glass.dart' show CoverGlass, GlassSurface;
+import '../ui/now_playing_glass.dart';
 import 'comments.dart';
 import 'common.dart' show askName;
 import 'links.dart';
 import 'lyrics_geometry.dart';
+
+// Give the list its own space for the hover background and hit testing.
+// Text, lyrics and cover art still start at x = 40 on desktop.
+const _npListInset = 10.0;
 
 class NowPlayingPage extends StatelessWidget {
   const NowPlayingPage({super.key});
@@ -39,15 +44,7 @@ class NowPlayingPage extends StatelessWidget {
         final c = app.connect;
         final isRemote = c.shouldShowRemotePlayer;
         final rt = c.remoteTrack;
-        final t = isRemote && rt != null
-            ? Track(
-                title: rt.title,
-                artist: rt.artist,
-                album: rt.album,
-                cover: rt.coverUrl,
-                seconds: (rt.durationMs / 1000).round(),
-              )
-            : app.track;
+        final t = isRemote && rt != null ? _remoteTrack(rt) : app.track;
         final mv = !isRemote && t.mv;
         final noLyrics =
             !isRemote && !app.hasLyrics && !app.lyricsLoading && !mv;
@@ -66,18 +63,21 @@ class NowPlayingPage extends StatelessWidget {
         // Only switch the content below; the song info above isn't part of the switch, so two copies don't overlap and flicker
         final Widget body;
         if (big) {
-          body = _BigInfo(key: ValueKey('big-${t.key}'), track: t);
+          body = Padding(
+            key: ValueKey('big-${t.key}'),
+            padding: const EdgeInsets.only(left: _npListInset),
+            child: _BigInfo(track: t),
+          );
         } else if (tab == NpTab.lyrics) {
           body = const Padding(
             key: ValueKey('lyrics'),
-            padding: EdgeInsets.only(top: 232),
-            // Keep lyric line motion repaint inside the lyrics viewport.
-            child: RepaintBoundary(child: _Lyrics()),
+            padding: EdgeInsets.only(left: _npListInset, top: 232),
+            child: _Lyrics(),
           );
         } else if (tab == NpTab.comments) {
           body = Padding(
             key: ValueKey('comments-${t.key}'),
-            padding: const EdgeInsets.only(top: 228),
+            padding: const EdgeInsets.only(left: _npListInset, top: 228),
             child: CommentsPanel(track: t),
           );
         } else if (tab == NpTab.similar) {
@@ -99,17 +99,7 @@ class NowPlayingPage extends StatelessWidget {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             c.ensureRemoteQueueRequested();
           });
-          final rq = c.remoteQueue
-              .map(
-                (r) => Track(
-                  title: r.title,
-                  artist: r.artist,
-                  album: r.album,
-                  cover: r.coverUrl,
-                  seconds: (r.durationMs / 1000).round(),
-                ),
-              )
-              .toList(growable: false);
+          final rq = c.remoteQueue.map(_remoteTrack).toList(growable: false);
           body = Padding(
             key: ValueKey('remote-queue-${c.remoteQueue.length}'),
             padding: const EdgeInsets.only(top: 228),
@@ -135,18 +125,7 @@ class NowPlayingPage extends StatelessWidget {
               trailing: app.queue.isEmpty
                   ? null
                   : Tap(
-                      onTap: () async {
-                        final name = await askName(
-                          context,
-                          title: es.saveQueueAsPlaylistTitle,
-                          placeholder: es.newPlaylistPlaceholder,
-                          action: es.saveQueueAsPlaylist,
-                          icon: 'plus',
-                        );
-                        if (name != null && name.trim().isNotEmpty) {
-                          await app.saveQueueAsPlaylist(name);
-                        }
-                      },
+                      onTap: () => _saveQueueFlow(context, app, es),
                       builder: (_, h, _) => CoverGlass(
                         radius: 14,
                         hover: h,
@@ -180,7 +159,7 @@ class NowPlayingPage extends StatelessWidget {
             ),
             if (app.pluginNowPlayingBanner != null)
               Positioned(
-                left: 0,
+                left: _npListInset,
                 right: 0,
                 top: 184,
                 child: Align(
@@ -201,79 +180,48 @@ class NowPlayingPage extends StatelessWidget {
           ],
         );
 
-        // The background always uses the current song cover's dominant color (CoverTone transitions smoothly on song change)
-        return CoverTone(
+        return _NpBackdrop(
           coverId: t.cover,
-          // Same as Rewind's Library Stack background: straight RGB from the
-          // color on screen, 1.2s, ease-in-ease-out (Curves.easeInOut is the
-          // same cubic as CAMediaTimingFunction.easeInEaseOut)
-          duration: const Duration(milliseconds: 1200),
-          curve: Curves.easeInOut,
-          builder: (context, pal) {
-            final baseBg =
-                activeTheme.lyricsBackgroundColor ??
-                (activeTheme.hasUiPackage ? P.ground : null);
-            return ColoredBox(
-              color: baseBg == null
-                  ? pal.deep
-                  : (Color.lerp(
-                          baseBg,
-                          pal.deep,
-                          activeTheme.paletteMixStrength,
-                        ) ??
-                        pal.deep),
-              child: ClipRect(
-                child: LayoutBuilder(
-                  builder: (context, box) => Stack(
-                    children: [
-                      if (activeTheme.hasLyricsBackdrop)
-                        const Positioned.fill(
-                          child: LyricsThemeBackdropLayer(),
-                        ),
-                      if (activeTheme.nowPlayingLayout ==
-                              ThemeNowPlayingLayout.immersive &&
-                          t.cover.isNotEmpty)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: _ImmersiveBackdrop(coverId: t.cover),
-                          ),
-                        ),
-                      // Tilted cover / MV / Vinyl disc on the right
-                      _Art(
-                        track: t,
-                        playing: isRemote ? c.remotePlaying : app.playing,
-                        back: isRemote ? false : app.skippedBack,
-                        stageSize: box.biggest,
-                      ),
-                      // The title bar area at the top can drag the window (beneath _TopBar so buttons stay clickable)
-                      const Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 0,
-                        height: 80,
-                        child: DragWindow(),
-                      ),
-                      Positioned(
-                        left: 40,
-                        top: 0,
-                        bottom: 110,
-                        width: 780,
-                        child: left,
-                      ),
-                      const _TopBar(),
-                      const Positioned(
-                        left: 40,
-                        right: 40,
-                        bottom: 32,
-                        height: 240,
-                        child: TipScope(child: _BottomBar()),
-                      ),
-                    ],
+          child: ClipRect(
+            child: LayoutBuilder(
+              builder: (context, box) => Stack(
+                children: [
+                  _Art(
+                    track: t,
+                    playing: isRemote ? c.remotePlaying : app.playing,
+                    back: isRemote ? false : app.skippedBack,
+                    stageSize: box.biggest,
                   ),
-                ),
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: 80,
+                    child: DragWindow(),
+                  ),
+                  Positioned(
+                    left: 40 - _npListInset,
+                    top: 0,
+                    bottom: 110,
+                    width: 780 + _npListInset,
+                    child: left,
+                  ),
+                  const _TopBar(),
+                  Positioned(
+                    left: _BottomBar.inset(box.maxWidth),
+                    right: _BottomBar.inset(box.maxWidth),
+                    bottom: 28,
+                    height: 240,
+                    child: TipScope(
+                      child: LiquidGlassSiblings(
+                        child: _BottomBar(remoteTrack: isRemote ? rt : null),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            );
-          },
+            ),
+          ),
         );
       },
     );
@@ -520,14 +468,76 @@ class _Art extends StatelessWidget {
   }
 }
 
+Track _remoteTrack(ConnectTrackRef rt) => Track(
+  title: rt.title,
+  artist: rt.artist,
+  album: rt.album,
+  cover: rt.coverUrl,
+  seconds: (rt.durationMs / 1000).round(),
+);
+
+Future<void> _saveQueueFlow(
+  BuildContext context,
+  AppState app,
+  ExtStrings es,
+) async {
+  final name = await askName(
+    context,
+    title: es.saveQueueAsPlaylistTitle,
+    placeholder: es.newPlaylistPlaceholder,
+    action: es.saveQueueAsPlaylist,
+    icon: 'plus',
+  );
+  if (name != null && name.trim().isNotEmpty) {
+    await app.saveQueueAsPlaylist(name);
+  }
+}
+
 class _TopBar extends StatelessWidget {
   const _TopBar();
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final l = context.l10n;
     final t = app.track;
-    // The tab group is centered; collapse sits at the end of the bottom player bar (final v32), no buttons top left or top right
+    final sp = app.audioPro.signalPath;
+    final pills = <Widget>[
+      CoverPill(
+        label: l.npTitle,
+        active: app.npTab == NpTab.lyrics && !t.mv,
+        enabled: !t.mv,
+        onTap: () => app.setNpTab(NpTab.lyrics),
+      ),
+      if (app.canComments)
+        CoverPill(
+          label: l.npComments,
+          active: app.npTab == NpTab.comments,
+          onTap: () => app.setNpTab(NpTab.comments),
+        ),
+      CoverPill(
+        label: l.miniQueue,
+        active:
+            t.mv ||
+            app.npTab == NpTab.queue ||
+            (app.npTab == NpTab.similar && !app.canSimilar) ||
+            (app.npTab == NpTab.comments && !app.canComments),
+        onTap: () => app.setNpTab(NpTab.queue),
+      ),
+      if (app.canSimilar)
+        CoverPill(
+          label: l.npSimilar,
+          active: app.npTab == NpTab.similar && !t.mv,
+          onTap: () => app.setNpTab(NpTab.similar),
+        ),
+      CoverPill(
+        label: sp.isBitPerfect
+            ? 'Bit-Perfect'
+            : (sp.isLosslessCodec ? 'Lossless' : 'Signal'),
+        active: sp.isBitPerfect,
+        onTap: () => showSignalPathDialog(context, app),
+      ),
+    ];
     return Positioned(
       left: 0,
       right: 0,
@@ -536,48 +546,10 @@ class _TopBar extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CoverPill(
-              label: context.l10n.npTitle,
-              active: app.npTab == NpTab.lyrics && !t.mv,
-              enabled: !t.mv,
-              onTap: () => app.setNpTab(NpTab.lyrics),
-            ),
-            if (app.canComments) ...[
-              const SizedBox(width: 8),
-              CoverPill(
-                label: context.l10n.npComments,
-                active: app.npTab == NpTab.comments,
-                onTap: () => app.setNpTab(NpTab.comments),
-              ),
+            for (final (i, p) in pills.indexed) ...[
+              if (i > 0) const SizedBox(width: 8),
+              p,
             ],
-            const SizedBox(width: 8),
-            CoverPill(
-              label: context.l10n.miniQueue,
-              active:
-                  t.mv ||
-                  app.npTab == NpTab.queue ||
-                  (app.npTab == NpTab.similar && !app.canSimilar) ||
-                  (app.npTab == NpTab.comments && !app.canComments),
-              onTap: () => app.setNpTab(NpTab.queue),
-            ),
-            if (app.canSimilar) ...[
-              const SizedBox(width: 8),
-              CoverPill(
-                label: context.l10n.npSimilar,
-                active: app.npTab == NpTab.similar && !t.mv,
-                onTap: () => app.setNpTab(NpTab.similar),
-              ),
-            ],
-            const SizedBox(width: 8),
-            CoverPill(
-              label: app.audioPro.signalPath.isBitPerfect
-                  ? 'Bit-Perfect'
-                  : (app.audioPro.signalPath.isLosslessCodec
-                        ? 'Lossless'
-                        : 'Signal'),
-              active: app.audioPro.signalPath.isBitPerfect,
-              onTap: () => showSignalPathDialog(context, app),
-            ),
           ],
         ),
       ),
@@ -660,7 +632,7 @@ class _TrackInfo extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     return Positioned(
-      left: 0,
+      left: _npListInset,
       right: 0,
       top: 108,
       child: Column(
@@ -697,7 +669,7 @@ class _TrackInfo extends StatelessWidget {
 
 /// Large song info shown when there are no lyrics.
 class _BigInfo extends StatelessWidget {
-  const _BigInfo({super.key, required this.track});
+  const _BigInfo({required this.track});
   final Track track;
 
   @override
@@ -747,6 +719,11 @@ class _Lyrics extends StatefulWidget {
 }
 
 class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
+  static const _big = 40.0;
+  static const _subBig = 18.0;
+  static const _gap = 36.0;
+  static const _anchorRatio = .30;
+
   /// Scrolling with the wheel / trackpad enters "browsing": every line is small, the layout doesn't depend on the current line,
   /// and the position [_abs] follows only gestures; the line being sung keeps advancing, distinguished only by highlight.
   /// After 3 seconds without input it returns to following, and the current line grows again.
@@ -754,17 +731,17 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
   double _abs = 0;
   Timer? _back;
 
-  /// When browsing started: for the first 520ms the current line is shrinking, and line positions follow with the same duration so they don't overlap.
-  DateTime _since = DateTime(0);
-  bool get _settling =>
-      DateTime.now().difference(_since) < const Duration(milliseconds: 520);
-
-  /// The last input was a mouse wheel: one notch jumps far, so the position tweens over 90ms; trackpad and momentum follow directly.
-  bool _wheel = false;
+  // Keep translated rows inside the hit-test bounds between updates of
+  // the visible window. This must stay smaller than the overscan.
+  static const _travel = 180.0;
+  bool _dragging = false;
+  final _browseOffset = ValueNotifier<double>(0);
+  LyricsGeometry? _geometry;
+  double _laidOutOffset = 0;
 
   // Trackpad momentum after release: decelerate with friction from the velocity before release.
   late final Ticker _fling = createTicker(_onFling);
-  FrictionSimulation? _sim;
+  Simulation? _sim;
   double _vel = 0; // px/s, smoothed from the last few moves
   DateTime _lastMove = DateTime(0);
   double _min = 0, _max = 0;
@@ -779,10 +756,15 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final app = context.app;
+    if (_scrolling && !identical(app.lyricLines, _posLines)) {
+      _back?.cancel();
+      _stopFling();
+      _scrolling = _dragging = false;
+    }
     if (identical(app, _posApp)) return;
-    _posApp?.pos.removeListener(_onPosition);
+    _posApp?.uiPos.removeListener(_onPosition);
     _posApp = app;
-    app.pos.addListener(_onPosition);
+    app.uiPos.addListener(_onPosition);
   }
 
   void _onPosition() {
@@ -798,10 +780,26 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
-    _posApp?.pos.removeListener(_onPosition);
+    _posApp?.uiPos.removeListener(_onPosition);
     _back?.cancel();
     _fling.dispose();
+    _browseOffset.dispose();
     super.dispose();
+  }
+
+  void _moveTo(double offset, {bool entering = false}) {
+    _abs = offset;
+    // Translate the row layer between changes to the visible window.
+    _browseOffset.value = offset;
+    if (!entering && (offset - _laidOutOffset).abs() < _travel) return;
+    setState(() {});
+  }
+
+  void _scheduleResume() {
+    _back?.cancel();
+    if (_scrolling && !_dragging && _sim == null) {
+      _back = Timer(const Duration(seconds: 3), _resume);
+    }
   }
 
   void _onFling(Duration t) {
@@ -809,11 +807,13 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
     if (sim == null || !mounted) return;
     final s = t.inMicroseconds / 1e6;
     final x = sim.x(s).clamp(_min, _max).toDouble();
-    final done = sim.isDone(s) || x == _min || x == _max;
-    setState(() => _abs = x);
-    _back?.cancel();
-    _back = Timer(const Duration(seconds: 3), _resume);
-    if (done) _stopFling();
+    final done =
+        sim.isDone(s) || (sim is! WheelGlide && (x == _min || x == _max));
+    _moveTo(x);
+    if (done) {
+      _stopFling();
+      _scheduleResume();
+    }
   }
 
   void _stopFling() {
@@ -829,43 +829,72 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
     _lastMove = now;
     final v = dt > 0 && dt < 0.1 ? dy / dt : 0.0;
     _vel = _vel * 0.4 + v * 0.6;
-    _wheel = false;
     scroll(dy);
   }
 
-  void _panEnd() {
+  void _panEnd([double? velocity]) {
+    _dragging = false;
     // Pausing for a moment before releasing doesn't count as a fling
     final idle = DateTime.now().difference(_lastMove).inMilliseconds > 80;
-    if (!_scrolling || idle || _vel.abs() < 80) return;
+    _vel = velocity ?? (idle ? 0 : _vel);
+    if (!_scrolling ||
+        _vel.abs() < 80 ||
+        MediaQuery.disableAnimationsOf(context)) {
+      _scheduleResume();
+      return;
+    }
     // Decelerate a bit faster; stop below 20px/s so the tail doesn't drag on
     _sim = FrictionSimulation(
       0.03,
       _abs,
-      _vel,
+      _vel.clamp(-4800.0, 4800.0),
       tolerance: const Tolerance(velocity: 20, distance: 0.5),
     );
     _vel = 0;
     _fling.start();
   }
 
-  void _scrollBy(double dy, double from, double min, double max) {
+  void _scrollBy(
+    double dy,
+    double from,
+    double min,
+    double max, {
+    bool wheel = false,
+  }) {
     _back?.cancel();
     _min = min;
     _max = max;
-    setState(() {
-      if (!_scrolling) {
-        _abs = from;
-        _since = DateTime.now();
+    final entering = !_scrolling;
+    if (entering) _abs = from.clamp(min, max);
+    _scrolling = true;
+    if (wheel && !MediaQuery.disableAnimationsOf(context)) {
+      final sim = _sim;
+      final base = sim is WheelGlide && (sim.target - _abs) * dy > 0
+          ? sim.target
+          : _abs;
+      final target = (base + dy).clamp(min, max);
+      if (sim is WheelGlide && target == sim.target) return;
+      if (target != _abs) {
+        if (entering) _moveTo(_abs, entering: true);
+        if (sim is WheelGlide && sim.canContinue) {
+          sim.retarget(_abs, target);
+        } else {
+          _stopFling();
+          _sim = WheelGlide(_abs, target);
+          _fling.start();
+        }
+        return;
       }
-      _scrolling = true;
-      _abs = (_abs + dy).clamp(min, max).toDouble();
-    });
-    _back = Timer(const Duration(seconds: 3), _resume);
+    }
+    _stopFling();
+    _moveTo((_abs + dy).clamp(min, max), entering: entering);
+    if (!_dragging) _scheduleResume();
   }
 
   void _resume() {
     _back?.cancel();
     _stopFling();
+    _dragging = false;
     if (mounted) setState(() => _scrolling = false);
   }
 
@@ -880,58 +909,104 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
     _posLines = ls;
     return LayoutBuilder(
       builder: (context, box) {
-        const maxW = 760.0;
+        final maxW = math.min(760.0, box.maxWidth);
+        final useCustomFontSize =
+            activeTheme.hasLyricsPackage ||
+            activeTheme.hasLyricsFontSizeOverride;
+        final useCustomLineHeight =
+            activeTheme.hasLyricsPackage ||
+            activeTheme.hasLyricsLineHeightOverride;
+        final effBig = useCustomFontSize
+            ? activeTheme.lyricsFontSize.clamp(18.0, 56.0)
+            : _big;
         final spec = LyricsGeometrySpec(
           lines: ls,
           mode: mode,
           maxWidth: maxW,
+          maxActiveHeight:
+              box.maxHeight * (_LyricMask.fadeEnd - _LyricMask.fadeStart) -
+              _LyricMask.bottomInset,
           textScaler: MediaQuery.textScalerOf(context),
           locale: Localizations.maybeLocaleOf(context),
-          big:
-              activeTheme.hasLyricsPackage ||
-                  activeTheme.hasLyricsFontSizeOverride
-              ? activeTheme.lyricsFontSize
-              : 40,
-          subBig:
-              activeTheme.hasLyricsPackage ||
-                  activeTheme.hasLyricsFontSizeOverride
-              ? (activeTheme.lyricsFontSize * activeTheme.translationScale)
-                    .clamp(12.0, 32.0)
-              : 18,
-          lineHeight:
-              activeTheme.hasLyricsPackage ||
-                  activeTheme.hasLyricsLineHeightOverride
-              ? activeTheme.lyricsLineHeight
-              : 1.1,
+          big: effBig,
+          subBig: useCustomFontSize
+              ? (effBig * activeTheme.translationScale).clamp(12.0, 32.0)
+              : _subBig,
+          lineHeight: useCustomLineHeight ? activeTheme.lyricsLineHeight : 1.1,
           fontFamily: activeTheme.lyricsFontFamily ?? activeTheme.uiFontFamily,
           fontFamilyFallback: activeTheme.resolvedLyricsFontFallback,
+          fontScale: activeTheme.fontScale,
+          letterSpacing: activeTheme.letterSpacingOffset,
+          weightOffset: activeTheme.weightOffset,
+          gap: useCustomLineHeight
+              ? (_gap * (activeTheme.lyricsLineHeight / 1.28)).clamp(12.0, 56.0)
+              : _gap,
         );
-        final geometry = lyricsGeometryFor(spec);
-        final activeRow = _scrolling ? -1 : playing;
         final lastLine = playing >= 0 ? playing : app.lyricAnchorIndex;
         final anchorRow = math.max(0, lastLine);
-        // The current line sits at about 30% of the area's height
-        final anchor = box.maxHeight * 0.30;
-        final follow = geometry.top(anchorRow, activeRow: playing) - anchor;
-        // Scroll up at most until the first line shows below the top gradient, down at most until the last line rests at the anchor
-        final minOff = -(box.maxHeight * 0.08 + 24);
-        final maxOff = math.max(
-          minOff,
-          geometry.top(geometry.lineCount - 1, activeRow: -1) - anchor,
+        // Keep the gesture's coordinate system even if playback seeks to
+        // another verse. On release follow the new active line directly.
+        final previous = _geometry;
+        final geometry = _geometry = _scrolling && previous?.spec == spec
+            ? previous!
+            : lyricsGeometryFor(spec, anchor: anchorRow);
+        final activeRow = _scrolling ? -1 : playing;
+        // A wrapped translation can be taller than the space below the
+        // usual anchor. Keep the active block out of both edge fades.
+        final anchor = box.maxHeight * _anchorRatio;
+        final followAnchor = _scrolling || playing < 0
+            ? anchor
+            : (box.maxHeight * _LyricMask.fadeEnd -
+                      geometry.height(anchorRow, activeRow: playing) -
+                      _LyricMask.bottomInset)
+                  .clamp(box.maxHeight * _LyricMask.fadeStart, anchor);
+        final requested = _scrolling
+            ? _abs
+            : geometry.top(anchorRow, activeRow: playing) - followAnchor;
+        const margin = 280.0;
+        geometry.cover(
+          requested - margin,
+          requested + box.maxHeight + margin,
+          activeRow: activeRow,
         );
-        final offset = _scrolling ? _abs : follow;
-        // When scrolling starts the current line shrinks but stays in place, and the lines below move up
-        void scroll(double dy) => _scrollBy(
+        final minOff = geometry.atStart
+            ? geometry.top(0, activeRow: -1) -
+                  (box.maxHeight * _LyricMask.fadeStart + 24)
+            : double.negativeInfinity;
+        final last = geometry.lineCount - 1;
+        var maxOff = double.infinity;
+        if (geometry.atEnd) {
+          final lastTop = geometry.top(last, activeRow: -1);
+          // A long final translation can extend below the fade even in
+          // browse mode. Allow scrolling all the way to the last word.
+          final end = math.max(
+            lastTop - anchor,
+            lastTop +
+                geometry.height(last, activeRow: -1) -
+                box.maxHeight * _LyricMask.fadeEnd +
+                _LyricMask.bottomInset,
+          );
+          maxOff = math.max(minOff, end);
+        }
+        final offset = _scrolling ? requested.clamp(minOff, maxOff) : requested;
+        if (_scrolling) {
+          _abs = offset;
+          _min = minOff;
+          _max = maxOff;
+        }
+        _laidOutOffset = offset;
+        void scroll(double dy, {bool wheel = false}) => _scrollBy(
           dy,
-          geometry.top(anchorRow, activeRow: -1) - anchor,
+          _scrolling
+              ? _abs
+              : geometry.top(anchorRow, activeRow: -1) - followAnchor,
           minOff,
           maxOff,
+          wheel: wheel,
         );
 
-        // Build only the rows that can be painted. The extra margin keeps springing rows alive
-        // until active-line size changes can no longer carry them into the visible viewport.
         final overscan = math.max(
-          280.0,
+          margin,
           geometry.maxActiveDelta + geometry.maxBrowseHeight + spec.gap + 80,
         );
         final window = geometry.visibleWindow(
@@ -941,77 +1016,194 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
           overscan: overscan,
         );
 
-        return Listener(
-          onPointerSignal: (e) {
-            // One mouse wheel notch is too small, so scale it up; the trackpad goes through panZoom below and follows the finger unscaled
-            if (e is PointerScrollEvent) {
-              _stopFling();
-              _wheel = true;
-              scroll(e.scrollDelta.dy * 2.5);
-            }
-          },
-          // Trackpad: finger movement doubled, with momentum after release
-          onPointerPanZoomUpdate: (e) => _pan(-e.panDelta.dy * 2, scroll),
-          onPointerPanZoomEnd: (_) => _panEnd(),
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (r) => LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [ba(0), black, black, ba(0)],
-              stops: const [0, 0.08, 0.86, 1],
-            ).createShader(r),
-            child: ClipRect(
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // The whole block catches scrolling, so the gaps between lines scroll too
-                  const Positioned.fill(
-                    child: ColoredBox(color: Color(0x00000000)),
-                  ),
-                  for (var i = window.start; i < window.end; i++)
-                    AnimatedPositioned(
-                      key: ValueKey(i),
-                      // Follow the finger when scrolling manually, use a spring when following automatically
-                      duration: Duration(
-                        milliseconds: !_scrolling
-                            ? 700
-                            : (_settling ? 520 : (_wheel ? 90 : 0)),
-                      ),
-                      curve: !_scrolling
-                          ? const SpringCurve(bounce: 0.08)
-                          : (_settling ? Curves.easeOutCubic : Curves.linear),
-                      left: 0,
-                      width: maxW,
-                      top: geometry.top(i, activeRow: activeRow) - offset,
-                      child: _LyricRow(
-                        line: ls[i],
-                        main: geometry.mainText(i),
-                        sub: geometry.subText(i),
-                        distance: playing >= 0
-                            ? (i - playing).abs()
-                            : (i - anchorRow).abs() + 1,
-                        current: i == playing && !_scrolling,
-                        browsing: _scrolling,
-                        size: spec.big,
-                        subSize: spec.subBig,
-                        small: spec.small,
-                        subSmall: spec.subSmall,
-                        mainHeight: geometry.mainHeight(i),
-                        onTap: () {
-                          _resume();
-                          app.seekLyric(i);
-                        },
-                      ),
+        // Let the glow and lifted glyphs paint into the page margins without
+        // changing line breaks, alignment, or the scroll gesture area.
+        final glowBleed = app.karaokeGlowEnabled
+            ? KaraokeLyricText.glowBleed(app.karaokeGlowRadius)
+            : 0.0;
+        final gutter = math.max(40.0, glowBleed - (box.maxWidth - maxW));
+        final maskWidth = box.maxWidth + 2 * gutter;
+        final rows = Stack(
+          clipBehavior: Clip.none,
+          children: [
+            const Positioned.fill(child: ColoredBox(color: Color(0x00000000))),
+            for (var i = window.start; i < window.end; i++)
+              _LyricPosition(
+                key: ValueKey(i),
+                browsing: _scrolling,
+                width: maxW,
+                top: _travel + geometry.top(i, activeRow: activeRow) - offset,
+                child: _LyricRow(
+                  line: ls[i],
+                  main: geometry.mainText(i),
+                  sub: geometry.subText(i),
+                  distance: playing >= 0
+                      ? (i - playing).abs()
+                      : (i - anchorRow).abs() + 1,
+                  current: i == playing && !_scrolling,
+                  browsing: _scrolling,
+                  size: spec.big,
+                  subSize: spec.subBig,
+                  small: spec.small,
+                  subSmall: spec.subSmall,
+                  activeScale: geometry.activeScale(i),
+                  subGap: spec.subGap,
+                  onTap: () {
+                    _resume();
+                    app.seekLyric(i);
+                  },
+                ),
+              ),
+          ],
+        );
+        final list = OverflowBox(
+          minWidth: maskWidth,
+          maxWidth: maskWidth,
+          // Include the glow in both cached layers, even during a scroll.
+          child: RepaintBoundary(
+            child: _LyricMask(
+              child: OverflowBox(
+                minHeight: box.maxHeight + 2 * _travel,
+                maxHeight: box.maxHeight + 2 * _travel,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _browseOffset,
+                  builder: (_, current, child) => Transform.translate(
+                    offset: Offset(
+                      0,
+                      _scrolling ? offset - current.clamp(minOff, maxOff) : 0,
                     ),
-                ],
+                    child: child,
+                  ),
+                  child: RepaintBoundary(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: gutter),
+                      child: rows,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         );
+        // Mouse and trackpad input use the wheel and pan-zoom handlers below.
+        final interactive = GestureDetector(
+          supportedDevices: const {PointerDeviceKind.touch},
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onVerticalDragDown: (_) {
+            _stopFling();
+            _back?.cancel();
+          },
+          onVerticalDragStart: (_) {
+            _dragging = true;
+          },
+          onVerticalDragUpdate: (d) {
+            if (d.delta.dy != 0) scroll(-d.delta.dy);
+          },
+          onVerticalDragEnd: (d) => _panEnd(-(d.primaryVelocity ?? 0)),
+          onVerticalDragCancel: () => _panEnd(0),
+          child: list,
+        );
+        return Listener(
+          onPointerSignal: (e) {
+            if (e is PointerScrollEvent && e.scrollDelta.dy != 0) {
+              final dy = e.scrollDelta.dy;
+              scroll(dy * 2.5, wheel: dy.abs() >= 24);
+            }
+          },
+          onPointerPanZoomUpdate: (e) => _pan(-e.panDelta.dy * 2, scroll),
+          onPointerPanZoomEnd: (_) => _panEnd(),
+          child: interactive,
+        );
       },
     );
   }
+}
+
+/// Move a line during follow/seek transitions without laying out the entire
+/// stack on every frame. During a drag, moving the window's origin is just
+/// a coordinate change; carry over the current animation without a jump.
+class _LyricPosition extends ImplicitlyAnimatedWidget {
+  _LyricPosition({
+    required super.key,
+    required this.top,
+    required this.width,
+    required this.browsing,
+    required this.child,
+  }) : super(
+         duration: Duration(milliseconds: browsing ? 520 : 700),
+         curve: browsing ? Curves.easeOutCubic : const SpringCurve(bounce: .08),
+       );
+
+  final double top, width;
+  final bool browsing;
+  final Widget child;
+
+  @override
+  AnimatedWidgetBaseState<_LyricPosition> createState() =>
+      _LyricPositionState();
+}
+
+class _LyricPositionState extends AnimatedWidgetBaseState<_LyricPosition> {
+  Tween<double>? _y;
+
+  @override
+  void didUpdateWidget(_LyricPosition oldWidget) {
+    if (oldWidget.browsing && widget.browsing && _y != null) {
+      _y!.begin = _y!.begin! + widget.top - oldWidget.top;
+      _y!.end = widget.top;
+    }
+    super.didUpdateWidget(oldWidget);
+  }
+
+  @override
+  void forEachTween(TweenVisitor<dynamic> visitor) {
+    _y = visitor(
+      _y,
+      widget.top,
+      (v) => Tween<double>(begin: v as double),
+    ) as Tween<double>?;
+  }
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    top: 0,
+    left: 0,
+    width: widget.width,
+    child: Transform.translate(
+      offset: Offset(0, _y!.evaluate(animation)),
+      child: widget.child,
+    ),
+  );
+}
+
+class _LyricMask extends StatelessWidget {
+  const _LyricMask({required this.child});
+
+  static const fadeStart = .08;
+  static const fadeEnd = .86;
+  static const bottomInset = 4.0;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (r) => LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [ba(0), black, black, ba(0)],
+      stops: const [0, fadeStart, fadeEnd, 1],
+    ).createShader(r),
+    child: ClipRect(child: child),
+  );
+}
+
+TextAlign? get _lyricAlignment {
+  if (activeTheme.hasLyricsAlignOverride) return activeTheme.lyricsAlign;
+  if (!activeTheme.hasLyricsPackage) return null;
+  return activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
+      ? TextAlign.center
+      : activeTheme.lyricsAlign;
 }
 
 class _LyricRow extends StatelessWidget {
@@ -1026,7 +1218,8 @@ class _LyricRow extends StatelessWidget {
     required this.subSize,
     required this.small,
     required this.subSmall,
-    required this.mainHeight,
+    required this.activeScale,
+    required this.subGap,
     required this.onTap,
   });
 
@@ -1035,15 +1228,13 @@ class _LyricRow extends StatelessWidget {
   final String? sub;
   final int distance;
 
-  /// [current]: the enlarged current line. [browsing]: the user is scrolling; the line being sung (distance 0)
-  /// is fully bright and other lines uniformly semi-transparent, so they stay readable when scrolled far.
   final bool current, browsing;
 
   /// Font size of the current line; other lines use the same layout, with lyrics scaled to [small] and translations to [subSmall].
-  final double size, subSize, small, subSmall;
+  final double size, subSize, small, subSmall, activeScale;
 
-  /// Height of the lyrics laid out at [size], used to put the translation right below the scaled-down lyrics.
-  final double mainHeight;
+  /// Fixed space between the main text and its translation.
+  final double subGap;
   final VoidCallback onTap;
 
   @override
@@ -1056,151 +1247,146 @@ class _LyricRow extends StatelessWidget {
             2 => 0.3,
             _ => 0.18,
           };
+    final align = _lyricAlignment;
+    final lineHeight =
+        activeTheme.hasLyricsPackage || activeTheme.hasLyricsLineHeightOverride
+        ? activeTheme.lyricsLineHeight
+        : 1.1;
+    final scaleOrigin = switch (align) {
+      TextAlign.center => Alignment.topCenter,
+      TextAlign.right => Alignment.topRight,
+      _ => Alignment.topLeft,
+    };
+    final effLyricsAccent = activeTheme.lyricsAccentColor ?? accent;
+    final baseLyricText = activeTheme.lyricsTextColor ?? white;
+    final hl = activeTheme.lyricHighlightStyle;
+    final lyricColor = (current && hl == ThemeLyricHighlight.accent)
+        ? effLyricsAccent
+        : baseLyricText;
+    final lyricShadows = (current && hl == ThemeLyricHighlight.glow)
+        ? [
+            Shadow(
+              color: effLyricsAccent.withValues(alpha: 0.72),
+              blurRadius: 18,
+            ),
+          ]
+        : null;
+    final lyricStyle = tsLyrics(
+      size,
+      w: w900,
+      f: F.wide,
+      c: lyricColor,
+      h: lineHeight,
+    ).copyWith(shadows: lyricShadows);
+    final lyricLine = line;
+    final text = current && lyricLine != null
+        ? KaraokeLyricText(
+            line: lyricLine,
+            text: main,
+            textAlign: align,
+            style: lyricStyle,
+            activeColor: lyricColor,
+            inactiveColor: baseLyricText.withValues(alpha: 0.42),
+          )
+        : CjkText(main, textAlign: align, style: lyricStyle);
+    final s = sub;
+    final translation = s == null
+        ? null
+        : CjkText(
+            s,
+            textAlign: align,
+            style: tsLyrics(
+              subSize,
+              w: w700,
+              c: activeTheme.lyricsSecondaryTextColor ?? wa(0.85),
+              h: 1.3,
+            ),
+          );
+    final maxBlur =
+        activeTheme.hasLyricsPackage ||
+            activeTheme.hasInactiveLyricsBlurOverride
+        ? activeTheme.inactiveLyricsBlur
+        : 0.0;
+    final rawBlurSigma =
+        !current &&
+            !browsing &&
+            !appRenderPaused &&
+            !activeTheme.reducedBlurMode &&
+            maxBlur > 0.1
+        ? maxBlur * (distance.clamp(0, 3) / 3.0)
+        : 0.0;
+    final blurSigma = (rawBlurSigma * 2).round() / 2.0;
+    final blur = blurSigma > 0.1
+        ? ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma)
+        : null;
+
+    // Reuse both text widgets and their layout while the scale changes.
+    final row = TweenAnimationBuilder<double>(
+      tween: Tween(end: current ? 1 : 0),
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeOutCubic,
+      builder: (_, k, _) {
+        final km = small + (activeScale - small) * k;
+        final animating = k > 0 && k < 1;
+        // Transform changes the ink size only. Account for that scale in
+        // layout too, so the translation stays inside the hit and blur bounds.
+        Widget scaled(Widget child, double scale) => Align(
+          alignment: scaleOrigin,
+          heightFactor: scale,
+          child: _crispScale(
+            scale: scale,
+            animating: animating,
+            alignment: scaleOrigin,
+            child: child,
+          ),
+        );
+        final lyric = scaled(text, km);
+        final content = translation == null
+            ? lyric
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  lyric,
+                  SizedBox(height: subGap),
+                  scaled(translation, subSmall + (activeScale - subSmall) * k),
+                ],
+              );
+        if (blur == null) return content;
+        return RepaintBoundary(
+          child: ImageFiltered(imageFilter: blur, child: content),
+        );
+      },
+    );
     return Tap(
       onTap: onTap,
       builder: (_, h, _) => AnimatedOpacity(
         duration: const Duration(milliseconds: 260),
         opacity: h && distance != 0 ? math.max(base, 0.75) : base,
-        child: TweenAnimationBuilder<double>(
-          // 0 = other lines, 1 = current line
-          tween: Tween(end: current ? 1 : 0),
-          duration: const Duration(milliseconds: 520),
-          curve: Curves.easeOutCubic,
-          builder: (_, k, _) {
-            // Scale only the painting, not the layout: line breaks always match the current line
-            final km = small + (1 - small) * k;
-            final ks = subSmall + (1 - subSmall) * k;
-            final align =
-                activeTheme.hasLyricsPackage ||
-                    activeTheme.hasLyricsAlignOverride
-                ? (activeTheme.hasLyricsAlignOverride
-                      ? activeTheme.lyricsAlign
-                      : (activeTheme.nowPlayingLayout ==
-                                ThemeNowPlayingLayout.centered
-                            ? TextAlign.center
-                            : activeTheme.lyricsAlign))
-                : null;
-            final lineHeight =
-                activeTheme.hasLyricsPackage ||
-                    activeTheme.hasLyricsLineHeightOverride
-                ? activeTheme.lyricsLineHeight
-                : 1.1;
-            final scaleOrigin = switch (align) {
-              TextAlign.center => Alignment.topCenter,
-              TextAlign.right => Alignment.topRight,
-              _ => Alignment.topLeft,
-            };
-            final effLyricsAccent = activeTheme.lyricsAccentColor ?? accent;
-            final baseLyricText = activeTheme.lyricsTextColor ?? white;
-            final hl = activeTheme.lyricHighlightStyle;
-            final lyricColor = (current && hl == ThemeLyricHighlight.accent)
-                ? effLyricsAccent
-                : baseLyricText;
-            final lyricShadows = (current && hl == ThemeLyricHighlight.glow)
-                ? [
-                    Shadow(
-                      color: effLyricsAccent.withValues(alpha: 0.72),
-                      blurRadius: 18,
-                    ),
-                  ]
-                : null;
-            final lyricStyle = tsLyrics(
-              size,
-              w: w900,
-              f: F.wide,
-              c: lyricColor,
-              h: lineHeight,
-            ).copyWith(shadows: lyricShadows);
-            final lyricLine = line;
-            final lyric = SizedBox(
-              width: double.infinity,
-              child: _crispScale(
-                scale: km,
-                alignment: scaleOrigin,
-                child: current && lyricLine != null
-                    ? KaraokeLyricText(
-                        line: lyricLine,
-                        text: main,
-                        textAlign: align,
-                        style: lyricStyle,
-                        activeColor: lyricColor,
-                        inactiveColor: baseLyricText.withValues(alpha: 0.42),
-                      )
-                    : CjkText(main, textAlign: align, style: lyricStyle),
-              ),
-            );
-            final blurSigma =
-                !current &&
-                    !browsing &&
-                    !appRenderPaused &&
-                    !activeTheme.reducedBlurMode &&
-                    activeTheme.inactiveLyricsBlur > 0.1
-                ? activeTheme.inactiveLyricsBlur * (distance.clamp(0, 3) / 3.0)
-                : 0.0;
-            final s = sub;
-            Widget content = s == null
-                ? lyric
-                : Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      lyric,
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: mainHeight * km + 8,
-                        child: _crispScale(
-                          scale: ks,
-                          alignment: scaleOrigin,
-                          child: CjkText(
-                            s,
-                            textAlign: align,
-                            style: tsLyrics(
-                              subSize,
-                              w: w700,
-                              c:
-                                  activeTheme.lyricsSecondaryTextColor ??
-                                  wa(0.85),
-                              h: 1.3,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-            if (blurSigma > 0.1) {
-              content = ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: blurSigma,
-                  sigmaY: blurSigma,
-                ),
-                child: content,
-              );
-            }
-            return content;
-          },
-        ),
+        child: row,
       ),
     );
   }
 }
 
-// ───────────── Queue / Similar songs ─────────────
-
-/// Avoids offscreen scaling artifacts on resting lyric lines (`scale ≈ 1.0`) and
-/// applies high-quality filtering while animating between sizes.
+/// Keep the karaoke state mounted at full size. Resting text can be drawn
+/// directly without the intermediate image used to filter a moving line.
 Widget _crispScale({
   required double scale,
   required Alignment alignment,
   required Widget child,
+  required bool animating,
 }) {
-  if ((scale - 1.0).abs() <= 0.001) return child;
+  final fullSize = (scale - 1.0).abs() <= 0.001;
   return Transform.scale(
-    scale: scale,
+    scale: fullSize ? 1.0 : scale,
     alignment: alignment,
-    filterQuality: FilterQuality.high,
+    filterQuality: animating && !fullSize ? FilterQuality.high : null,
     child: child,
   );
 }
+
+// ───────────── Queue / Similar songs ─────────────
 
 class _NpList extends StatelessWidget {
   const _NpList({
@@ -1219,30 +1405,31 @@ class _NpList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final wide = items.any((t) => t.mv);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: tx(label, 13, w: w700, f: F.semi, c: wa(0.6)),
-            ),
-            ?trailing,
-          ],
+        Padding(
+          padding: const EdgeInsets.only(left: _npListInset),
+          child: Row(
+            children: [
+              Expanded(
+                child: tx(label, 13, w: w700, f: F.semi, c: wa(0.6)),
+              ),
+              ?trailing,
+            ],
+          ),
         ),
         const SizedBox(height: 14),
         Expanded(
           child: items.isEmpty
               ? Padding(
-                  padding: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.only(left: _npListInset, top: 12),
                   child: tx(empty, 15, w: w600, c: wa(0.5)),
                 )
-              // Shift the whole list left by 10 so the left edge of the hover background aligns with the title;
-              // the list itself moves, so the clip boundary moves with it and the background isn't cut off
-              : Transform.translate(
-                  offset: const Offset(-10, 0),
+              : Padding(
+                  padding: const EdgeInsets.only(right: _npListInset),
                   child: ScrollEdgeFade(
-                    // No scrollbar on the Now Playing page
                     child: ScrollConfiguration(
                       behavior: const NoBars(),
                       child: ListView.builder(
@@ -1252,7 +1439,7 @@ class _NpList extends StatelessWidget {
                           delay: math.min(i, 8) * 30,
                           child: _NpRow(
                             track: items[i],
-                            wide: items.any((t) => t.mv),
+                            wide: wide,
                             showDur: showDur,
                             onTap: () => onTap(i),
                           ),
@@ -1291,8 +1478,7 @@ class _NpRow extends StatelessWidget {
         duration: fast,
         // 10 on every side of the cover: 45 + 10 × 2
         height: 65,
-        width: 792,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.symmetric(horizontal: _npListInset),
         decoration: squircle(14, color: h ? ba(0.16) : ba(0)),
         child: Row(
           children: [
@@ -1387,508 +1573,580 @@ class _NpRow extends StatelessWidget {
 // ───────────── Bottom player bar (on cover color) ─────────────
 
 class _BottomBar extends StatelessWidget {
-  const _BottomBar();
+  const _BottomBar({required this.remoteTrack});
+  final ConnectTrackRef? remoteTrack;
+
+  static const height = 50.0;
+  static const radius = height / 2;
+
+  // Match the player stage, including when the desktop window is resized.
+  // Preserve room for the time labels at narrow widths and cap the reach
+  // between the outermost controls on wide monitors.
+  static double inset(double width) {
+    final span = (width * .78).clamp(760.0, 1360.0);
+    return math.max(40, (width - span) / 2);
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    final c = app.connect;
-    final isRemote = c.shouldShowRemotePlayer;
-    final effShuffle = isRemote ? c.remoteShuffle : app.shuffle;
-    final effRepeat = isRemote ? c.remoteRepeatMode : app.repeatMode;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        // Collapse at the far left (final v33)
-        _CoverSeg(
-          icon: 'chevron-down',
-          tip: context.l10n.actionCollapse,
-          color: white,
-          onTap: app.closeNowPlaying,
-        ),
-        const SizedBox(width: 8),
-        // Keep 10 Hz progress repaints inside the small control.
-        const Expanded(child: RepaintBoundary(child: _Progress())),
-        const SizedBox(width: 8),
-        _CoverSeg(
-          icon: 'shuffle',
-          tip: context.l10n.actionShuffle,
-          color: effShuffle ? accent : white,
-          dot: effShuffle,
-          onTap: isRemote ? c.remoteToggleShuffle : app.toggleShuffle,
-        ),
-        const SizedBox(width: 8),
-        const _WhiteControls(),
-        const SizedBox(width: 8),
-        _CoverSeg(
-          icon: effRepeat == LoopMode.one ? 'repeat-one' : 'repeat',
-          tip: switch (effRepeat) {
-            LoopMode.all => context.l10n.miniRepeatOn,
-            LoopMode.one => context.l10n.miniRepeatOne,
-            LoopMode.off => context.l10n.miniRepeatOff,
-          },
-          color: effRepeat != LoopMode.off ? white : wa(0.5),
-          dot: effRepeat != LoopMode.off,
-          onTap: isRemote ? c.remoteToggleRepeat : app.toggleRepeat,
-        ),
-        const SizedBox(width: 8),
-        _CoverSeg(
-          icon: app.isLiked ? 'heart-filled' : 'heart',
-          tip: app.isLiked
-              ? context.l10n.actionUnlike
-              : context.l10n.actionLike,
-          color: app.isLiked ? heart : white,
-          onTap: app.toggleLike,
-          pop: app.isLiked,
-        ),
-        const SizedBox(width: 8),
-        VolumeSeg(
-          width: 58,
-          base: 72,
-          radius: 24,
-          bg: ba(0.22),
-          fill: white,
-          onCover: true,
-        ),
-        const SizedBox(width: 8),
-        Tap(
-          tip: ExtStrings.of(context.l10n.localeName).connectButtonTooltip,
-          tipOnCover: true,
-          onTap: () => showConnectModal(context, app),
-          builder: (_, h, p) => CoverGlass(
-            hover: h,
-            duration: fast,
-            width: 58,
-            height: 72,
-            color: h ? ba(0.42) : ba(0.22),
-            child: Center(
-              child: PressScale(
-                pressed: p,
-                down: 0.86,
-                child: ConnectGlyph(
-                  size: 22,
-                  color: c.isControllingRemote ? accent : white,
+    final ink = TransportBackdrop.iconColor(context);
+    final l = context.l10n;
+    // The page already listens to Connect. Propagate each snapshot to all
+    // transport controls while keying the seek preview to just the track.
+    final remote = remoteTrack;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final spacing = box.maxWidth < 940 ? 6.0 : 8.0;
+        final slot = (box.maxWidth / 23).clamp(36.0, 46.0);
+        final gap = SizedBox(width: spacing);
+        Widget circle(String name, Widget child) => SizedBox.square(
+          dimension: height,
+          child: _BarPanel(key: ValueKey('np-$name-panel'), child: child),
+        );
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            SizedBox.square(
+              dimension: height,
+              child: _BarPanel(
+                key: const ValueKey('np-collapse-panel'),
+                child: _BarButton(
+                  icon: 'chevron-down',
+                  width: height,
+                  tip: context.l10n.actionCollapse,
+                  color: ink,
+                  onTap: app.closeNowPlaying,
                 ),
               ),
             ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        // More: sleep timer and so on; the menu opens upwards
-        Builder(
-          builder: (ctx) => _CoverSeg(
-            icon: 'more',
-            tip: context.l10n.actionMore,
-            color: white,
-            onTap: () {
-              final box = ctx.findRenderObject() as RenderBox;
-              showMenu(
-                ctx,
-                // No room on the right: align the menu's right edge with the button's
-                box.localToGlobal(Offset(box.size.width + 2, -6)),
-                npMoreMenu(ctx),
-                above: true,
-              );
-            },
-          ),
-        ),
-      ],
+            gap,
+            Expanded(
+              child: RepaintBoundary(
+                child: remote == null
+                    ? const _Progress()
+                    : _Progress(
+                        key: ValueKey((
+                          app.connect.connectedPeerId,
+                          remote.trackId,
+                          remote.title,
+                        )),
+                      ),
+              ),
+            ),
+            gap,
+            _TransportControls(slot: slot),
+            gap,
+            circle(
+              'heart',
+              _BarButton(
+                icon: app.isLiked ? 'heart-filled' : 'heart',
+                width: height,
+                tip: app.isLiked ? l.actionUnlike : l.actionLike,
+                color: app.isLiked ? heart : ink,
+                onTap: app.toggleLike,
+                pop: app.isLiked,
+              ),
+            ),
+            gap,
+            VolumeSeg(
+              width: height,
+              base: height,
+              radius: radius,
+              bg: ba(.64),
+              fill: wa(.16),
+              onCover: true,
+            ),
+            gap,
+            circle(
+              'connect',
+              _BarButton(
+                icon: 'connect',
+                width: height,
+                tip: ExtStrings.of(l.localeName).connectButtonTooltip,
+                color: app.connect.isControllingRemote ? accent : ink,
+                onTap: () => showConnectModal(context, app),
+              ),
+            ),
+            gap,
+            circle(
+              'more',
+              Builder(
+                builder: (ctx) => _BarButton(
+                  icon: 'more',
+                  width: height,
+                  tip: l.actionMore,
+                  color: ink,
+                  onTap: () {
+                    final box = ctx.findRenderObject() as RenderBox;
+                    showMenu(
+                      ctx,
+                      box.localToGlobal(Offset(box.size.width + 2, -6)),
+                      npMoreMenu(ctx),
+                      above: true,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
-class _CoverSeg extends StatelessWidget {
-  const _CoverSeg({
+class _BarPanel extends StatelessWidget {
+  const _BarPanel({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const radius = _BottomBar.radius;
+    if (NowPlayingGlass.enabled(context)) {
+      return NowPlayingGlass(radius: radius, isPanel: true, child: child);
+    }
+    if (GlassSurface.enabled(context)) {
+      return GlassSurface(
+        tint: const Color(0xff000000),
+        dark: true,
+        cornerRadius: radius,
+        interactive: false,
+        child: child,
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        color: ba(.64),
+        border: Border.all(color: wa(.12)),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _BarButton extends StatelessWidget {
+  const _BarButton({
     required this.icon,
+    required this.width,
     required this.tip,
     required this.color,
     required this.onTap,
+    this.size = 20,
     this.dot = false,
     this.pop,
+    this.primary = false,
   });
   final String icon, tip;
+  final double width, size;
   final Color color;
-  final bool dot;
+  final bool dot, primary;
   final bool? pop;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    Widget ico = Ico(icon, size: 24, color: color);
+    final ink = TransportBackdrop.iconColor(context);
+    final glass = NowPlayingGlass.enabled(context);
+    Widget glyph = icon == 'connect'
+        ? ConnectGlyph(size: size, color: color)
+        : Ico(icon, key: ValueKey(icon), size: size, color: color);
     if (pop != null) {
-      ico = TweenAnimationBuilder<double>(
+      glyph = TweenAnimationBuilder<double>(
         key: ValueKey(pop),
-        tween: Tween(begin: pop! ? 1.4 : 0.8, end: 1),
+        tween: Tween(begin: pop! ? 1.4 : .8, end: 1),
         duration: const Duration(milliseconds: 420),
         curve: bouncy,
-        builder: (_, s, c) => Transform.scale(scale: s, child: c),
-        child: ico,
+        builder: (_, s, child) => Transform.scale(scale: s, child: child),
+        child: glyph,
+      );
+    } else if (primary) {
+      glyph = AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        transitionBuilder: (child, animation) => ScaleTransition(
+          scale: animation,
+          child: FadeTransition(opacity: animation, child: child),
+        ),
+        child: glyph,
       );
     }
+    final diameter = primary ? 42.0 : math.min(width - 4, 40.0);
+    final name = switch (icon) {
+      'pause' => 'play',
+      'heart-filled' => 'heart',
+      'repeat-one' => 'repeat',
+      _ => icon,
+    };
     return Tap(
+      key: ValueKey('np-desktop-$name'),
       tip: tip,
       tipOnCover: true,
       onTap: onTap,
-      builder: (_, h, p) => CoverGlass(
-        hover: h,
-        duration: fast,
-        width: 58,
-        height: 72,
-        color: h ? ba(0.42) : ba(0.22),
-        child: Stack(
+      builder: (_, hover, pressed) {
+        Widget button = AnimatedContainer(
+          duration: fast,
+          width: diameter,
+          height: diameter,
           alignment: Alignment.center,
-          children: [
-            PressScale(pressed: p, down: 0.86, child: ico),
-            Positioned(
-              top: 54,
-              child: AnimatedScale(
-                scale: dot ? 1 : 0,
-                duration: const Duration(milliseconds: 260),
-                curve: bouncy,
-                child: Container(
-                  width: 4,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: ink.withValues(
+              alpha: pressed
+                  ? .18
+                  : hover
+                  ? .105
+                  : primary && !glass
+                  ? .08
+                  : 0,
+            ),
+          ),
+          child: PressScale(pressed: pressed, down: .86, child: glyph),
+        );
+        if (primary && glass) {
+          button = SizedBox.square(
+            dimension: diameter,
+            child: NowPlayingGlass(radius: diameter / 2, child: button),
+          );
+        }
+        return SizedBox(
+          width: width,
+          height: _BottomBar.height,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              button,
+              Positioned(
+                bottom: 6,
+                child: AnimatedScale(
+                  scale: dot ? 1 : 0,
+                  duration: const Duration(milliseconds: 260),
+                  curve: bouncy,
+                  child: Container(
+                    width: 4,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TransportControls extends StatelessWidget {
+  const _TransportControls({required this.slot});
+  final double slot;
+  static const _playWidth = 50.0;
+  static const _padding = 6.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final c = app.connect;
+    final remote = c.shouldShowRemotePlayer;
+    final shuffle = remote ? c.remoteShuffle : app.shuffle;
+    final repeat = remote ? c.remoteRepeatMode : app.repeatMode;
+    final playing = remote ? c.remotePlaying : app.playing;
+    final ink = TransportBackdrop.iconColor(context);
+    final l = context.l10n;
+    return SizedBox(
+      height: _BottomBar.height,
+      width: slot * 4 + _playWidth + _padding * 2,
+      child: _BarPanel(
+        key: const ValueKey('np-control-panel'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _padding),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _BarButton(
+                icon: 'shuffle',
+                width: slot,
+                tip: l.actionShuffle,
+                color: shuffle ? accent : ink,
+                dot: shuffle,
+                onTap: remote ? c.remoteToggleShuffle : app.toggleShuffle,
+              ),
+              _BarButton(
+                icon: 'previous',
+                width: slot,
+                tip: l.actionPrev,
+                color: ink,
+                size: 24,
+                onTap: remote ? c.remotePrev : app.prev,
+              ),
+              _BarButton(
+                icon: playing ? 'pause' : 'play',
+                width: _playWidth,
+                tip: playing ? l.actionPause : l.actionPlay,
+                size: 24,
+                primary: true,
+                color: ink,
+                onTap: remote ? c.remoteTogglePlay : app.togglePlay,
+              ),
+              _BarButton(
+                icon: 'next',
+                width: slot,
+                tip: l.actionNext,
+                color: ink,
+                size: 24,
+                onTap: remote ? c.remoteNext : app.next,
+              ),
+              _BarButton(
+                icon: repeat == LoopMode.one ? 'repeat-one' : 'repeat',
+                width: slot,
+                tip: switch (repeat) {
+                  LoopMode.all => l.miniRepeatOn,
+                  LoopMode.one => l.miniRepeatOne,
+                  LoopMode.off => l.miniRepeatOff,
+                },
+                color: repeat == LoopMode.off
+                    ? ink.withValues(alpha: .65)
+                    : ink,
+                dot: repeat != LoopMode.off,
+                onTap: remote ? c.remoteToggleRepeat : app.toggleRepeat,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _WhiteControls extends StatelessWidget {
-  const _WhiteControls();
+/// Keep layout invalidations from a playback tick inside the seek target.
+class _GlassSeekTarget extends StatelessWidget {
+  const _GlassSeekTarget({
+    required this.height,
+    this.tint,
+    required this.remotePreview,
+  });
+  final double height;
+  final Color? tint;
+  final ValueNotifier<int?> remotePreview;
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final c = app.connect;
-    final isRemote = c.shouldShowRemotePlayer;
-    final isPlaying = isRemote ? c.remotePlaying : app.playing;
-    Widget b(
-      String icon,
-      String tip,
-      double size,
-      double w,
-      VoidCallback onTap,
-    ) => Tap(
-      tip: tip,
-      tipOnCover: true,
-      onTap: onTap,
-      // Sketch component NP Bar "Button Hover": 58×72, radius 24, #000 12%
-      builder: (_, h, p) => AnimatedContainer(
-        duration: fast,
-        width: w,
-        height: 72,
-        alignment: Alignment.center,
-        decoration: squircle(24, color: h ? ba(0.12) : ba(0)),
-        child: PressScale(
-          pressed: p,
-          down: 0.86,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            transitionBuilder: (c, a) => ScaleTransition(
-              scale: a,
-              child: FadeTransition(opacity: a, child: c),
-            ),
-            child: Ico(icon, key: ValueKey(icon), size: size, color: darkInk),
-          ),
-        ),
-      ),
+    final remote = c.shouldShowRemotePlayer;
+    final duration = remote ? c.remoteDurationSec : app.playbackDuration;
+
+    Widget control(double width) => Scrubber(
+      retainHoverOnRelease: false,
+      onChanged: remote
+          ? (at) => remotePreview.value = (at * duration).round()
+          : app.scrub,
+      onCancel: remote ? () => remotePreview.value = null : app.cancelScrub,
+      onCommit: remote
+          ? (at) {
+              if (duration > 0) c.remoteSeek(at * duration);
+              remotePreview.value = null;
+            }
+          : app.seek,
+      builder: (_, at, dragging) {
+        final progress = remote ? c.remoteProgress : app.progress;
+        final rail = GlassSeekRail(
+          fraction: dragging && at != null ? at : progress,
+          height: height,
+          tint: tint,
+          hover: dragging ? null : at,
+          dragging: dragging,
+        );
+        return TipAnchor(
+          text: fmtTime((at ?? 0) * duration),
+          show: at != null && (!dragging || remote),
+          onCover: true,
+          dx: (at ?? 0) * width,
+          child: rail,
+        );
+      },
     );
-    return CoverGlass(
-      width: 174,
-      height: 72,
-      clip: true,
-      light: true,
-      color: white,
-      child: Row(
-        children: [
-          b(
-            'previous',
-            context.l10n.actionPrev,
-            28,
-            58,
-            isRemote ? c.remotePrev : app.prev,
-          ),
-          b(
-            isPlaying ? 'pause' : 'play',
-            isPlaying ? context.l10n.actionPause : context.l10n.actionPlay,
-            36,
-            58,
-            isRemote ? c.remoteTogglePlay : app.togglePlay,
-          ),
-          b(
-            'next',
-            context.l10n.actionNext,
-            28,
-            58,
-            isRemote ? c.remoteNext : app.next,
-          ),
-        ],
+    return RepaintBoundary(
+      child: LayoutBuilder(
+        builder: (_, box) => remote
+            ? control(box.maxWidth)
+            : PlaybackProgressBuilder(
+                width: box.maxWidth,
+                showTime: false,
+                builder: (_) => control(box.maxWidth),
+              ),
       ),
     );
   }
 }
 
-class _Progress extends StatelessWidget {
-  const _Progress();
+/// Keep the clocks outside the desktop rail. The painted track, the hover
+/// preview and the pointer coordinates therefore use exactly the same width.
+class _Progress extends StatefulWidget {
+  const _Progress({super.key});
+
+  @override
+  State<_Progress> createState() => _ProgressState();
+}
+
+class _ProgressState extends State<_Progress> {
+  final _remotePreview = ValueNotifier<int?>(null);
+
+  @override
+  void dispose() {
+    _remotePreview.dispose();
+    super.dispose();
+  }
+
+  static const _clockShade = BoxDecoration(
+    borderRadius: BorderRadius.all(Radius.circular(_BottomBar.radius)),
+    gradient: LinearGradient(
+      colors: [
+        Color(0x1e060811),
+        Color(0x00060811),
+        Color(0x00060811),
+        Color(0x1e060811),
+      ],
+      stops: [0, .15, .85, 1],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final c = app.connect;
-    final fill = GlassSurface.enabled(context) ? wa(.7) : white;
-    if (c.shouldShowRemotePlayer) {
-      return SizedBox(
-        height: 72,
+    final remote = c.shouldShowRemotePlayer;
+    final styleName = remote
+        ? ThemeScrubberStyle.bar
+        : activeTheme.scrubberStyle;
+    final total = fmtTime(remote ? c.remoteDurationSec : app.playbackDuration);
+    final ink = TransportBackdrop.iconColor(context);
+    final style = ts(14, w: w600, c: ink, tnum: true).copyWith(
+      shadows: [Shadow(color: ink == white ? darkInk : white, blurRadius: 3)],
+    );
+    final digits = MediaQuery.textScalerOf(context).scale(14) * total.length;
+
+    Widget clock(String text, {bool secondary = false}) => Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: CjkText(
+          text,
+          style: secondary
+              ? style.copyWith(color: ink.withValues(alpha: .8))
+              : style,
+          maxLines: 1,
+          softWrap: false,
+        ),
+      ),
+    );
+
+    return SizedBox(
+      height: _BottomBar.height,
+      child: _BarPanel(
+        key: const ValueKey('np-seek-panel'),
         child: LayoutBuilder(
           builder: (context, box) {
-            final w = box.maxWidth;
-            final prog = c.remoteProgress;
-            final duration = c.remoteDurationSec;
-            Widget labels(Color col) => Stack(
-              children: [
-                Positioned(
-                  left: 25,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: tx(
-                      fmtTime(c.remotePositionSec),
-                      14,
-                      w: w700,
-                      c: col,
-                      tnum: true,
-                    ),
-                  ),
+            // Reserve equal gutters for the entire track, even as the minutes gain digits.
+            final side = math.min(box.maxWidth * .25, 24 + digits * .67);
+            Widget slot(Widget child) => SizedBox(
+              width: side,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: math.min(12, side * .15),
                 ),
-                Positioned(
-                  right: 24,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: tx(
-                      fmtTime(duration),
-                      14,
-                      w: w700,
-                      c: col,
-                      tnum: true,
-                    ),
-                  ),
-                ),
-              ],
+                child: child,
+              ),
             );
-            return Scrubber(
-              onChanged: (_) {},
-              onCommit: (at) {
-                if (duration > 0) c.remoteSeek(at * duration);
-              },
-              builder: (_, at, dragging) {
-                final shownProg = dragging && at != null ? at : prog;
-                return ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(24),
-                  child: CoverGlass(
-                    track: true,
-                    color: ba(0.22),
-                    child: Stack(
-                      children: [
-                        Positioned(
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: w * shownProg,
-                          child: Container(color: fill),
-                        ),
-                        Positioned.fill(child: labels(white)),
-                        Positioned(
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: w * shownProg,
-                          child: ClipRect(
-                            child: OverflowBox(
-                              alignment: Alignment.centerLeft,
-                              minWidth: w,
-                              maxWidth: w,
-                              child: labels(darkInk),
+            final face = Row(
+              textDirection: TextDirection.ltr,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                slot(
+                  RepaintBoundary(
+                    key: const ValueKey('np-elapsed-clock'),
+                    child: remote
+                        ? ValueListenableBuilder<int?>(
+                            valueListenable: _remotePreview,
+                            builder: (_, seconds, _) => clock(
+                              fmtTime(
+                                seconds?.toDouble() ?? c.remotePositionSec,
+                              ),
+                            ),
+                          )
+                        : LayoutBuilder(
+                            // A separate layout scope keeps each second tick from
+                            // repainting the full glass pane and its neighbors.
+                            builder: (_, _) => PlaybackProgressBuilder(
+                              width: 0,
+                              builder: (_) => clock(fmtTime(app.position)),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-        ),
-      );
-    }
-    return SizedBox(
-      height: 72,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final w = box.maxWidth;
-          return ValueListenableBuilder<double>(
-            valueListenable: app.pos,
-            builder: (context, _, _) {
-              final prog = app.progress;
-              final duration = app.playbackDuration;
-              Widget labels(Color c) => Stack(
-                children: [
-                  Positioned(
-                    left: 25,
-                    top: 0,
-                    bottom: 0,
-                    child: Center(
-                      child: tx(
-                        fmtTime(app.position),
-                        14,
-                        w: w700,
-                        c: c,
-                        tnum: true,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 24,
-                    top: 0,
-                    bottom: 0,
-                    child: Center(
-                      child: tx(
-                        fmtTime(duration),
-                        14,
-                        w: w700,
-                        c: c,
-                        tnum: true,
-                      ),
-                    ),
-                  ),
-                ],
-              );
-              return Scrubber(
-                onChanged: app.scrub,
-                onCancel: app.cancelScrub,
-                onCommit: app.seek,
-                builder: (_, at, dragging) => TipAnchor(
-                  text: fmtTime((at ?? 0) * duration),
-                  show: at != null && !dragging,
-                  onCover: true,
-                  dx: (at ?? 0) * w,
-                  child: ClipRSuperellipse(
-                    borderRadius: BorderRadius.circular(24),
-                    child: CoverGlass(
-                      track: true,
-                      color: ba(0.22),
-                      child: Stack(
-                        children: [
-                          if (activeTheme.scrubberStyle ==
-                              ThemeScrubberStyle.thin) ...[
-                            Positioned(
-                              left: 16,
-                              right: 16,
-                              bottom: 10,
-                              height: 2,
-                              child: Container(color: wa(0.22)),
-                            ),
-                            Positioned(
-                              left: 16,
-                              bottom: 10,
-                              height: 2,
-                              width: math.max(0.0, (w - 32) * prog),
-                              child: Container(color: accent),
-                            ),
-                          ] else if (activeTheme.scrubberStyle ==
-                              ThemeScrubberStyle.pill) ...[
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              bottom: 0,
-                              width: w * prog,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      accent.withValues(alpha: 0.78),
-                                      accent,
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ] else ...[
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              bottom: 0,
-                              width: w * prog,
-                              child: Container(color: fill),
-                            ),
-                          ],
-                          if (at != null && !dragging && at > prog)
-                            Positioned(
-                              left: w * prog,
-                              top: 0,
-                              bottom: 0,
-                              width: w * (at - prog),
-                              child: Container(color: wa(0.25)),
-                            ),
-                          if (dragging)
-                            Positioned(
-                              left: w * prog - 1,
-                              top: 14,
-                              bottom: 14,
-                              width: 2,
-                              child: Container(
-                                decoration: squircle(1, color: accent),
-                              ),
-                            )
-                          else if (at != null)
-                            Positioned(
-                              left: w * at - 1,
-                              top: 0,
-                              bottom: 0,
-                              width: 2,
-                              child: Container(color: white),
-                            ),
-                          // Time is drawn in two layers: white text underneath; black text is shown only where the white progress bar
-                          // covers it. When the progress edge falls in the middle of a digit, the digit is half black, half white.
-                          Positioned.fill(child: labels(white)),
-                          if (activeTheme.scrubberStyle ==
-                              ThemeScrubberStyle.bar)
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              bottom: 0,
-                              width: w * prog,
-                              child: ClipRect(
-                                child: OverflowBox(
-                                  alignment: Alignment.centerLeft,
-                                  minWidth: w,
-                                  maxWidth: w,
-                                  child: labels(darkInk),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
-              );
-            },
-          );
-        },
+                Expanded(
+                  child: _GlassSeekTarget(
+                    remotePreview: _remotePreview,
+                    height: switch (styleName) {
+                      ThemeScrubberStyle.thin => 2.5,
+                      ThemeScrubberStyle.pill => 7,
+                      ThemeScrubberStyle.bar => 6,
+                    },
+                    tint: styleName == ThemeScrubberStyle.pill ? accent : null,
+                  ),
+                ),
+                slot(clock(total, secondary: true)),
+              ],
+            );
+            return ink == white
+                ? DecoratedBox(decoration: _clockShade, child: face)
+                : face;
+          },
+        ),
       ),
     );
   }
+}
+
+class _NpBackdrop extends StatelessWidget {
+  const _NpBackdrop({required this.coverId, required this.child});
+  final String coverId;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CoverTone(
+    coverId: coverId,
+    duration: const Duration(milliseconds: 1200),
+    curve: Curves.easeInOut,
+    builder: (context, pal) {
+      final baseBg =
+          activeTheme.lyricsBackgroundColor ??
+          (activeTheme.hasUiPackage ? P.ground : null);
+      final bg = baseBg == null
+          ? pal.deep
+          : (Color.lerp(baseBg, pal.deep, activeTheme.paletteMixStrength) ??
+                pal.deep);
+      final layers = <Widget>[
+        if (activeTheme.hasLyricsBackdrop)
+          const Positioned.fill(child: LyricsThemeBackdropLayer()),
+        if (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.immersive &&
+            coverId.isNotEmpty)
+          Positioned.fill(
+            child: IgnorePointer(child: _ImmersiveBackdrop(coverId: coverId)),
+          ),
+        Positioned.fill(child: child),
+      ];
+      return TransportBackdrop(
+        light: false,
+        child: ColoredBox(
+          color: bg,
+          child: Stack(fit: StackFit.expand, children: layers),
+        ),
+      );
+    },
+  );
 }
 
 class _ImmersiveBackdrop extends StatelessWidget {
@@ -1898,9 +2156,16 @@ class _ImmersiveBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final blur = !activeTheme.reducedBlurMode && !appRenderPaused;
+    // Downsample before sigma=44 blur: visually identical, ~40-100x less GPU bandwidth.
     Widget img = Image(
-      image: coverImage(coverId),
+      image: ResizeImage.resizeIfNeeded(
+        160,
+        null,
+        coverImage(coverId, px: 160),
+      ),
       fit: BoxFit.cover,
+      color: const Color(0x6BFFFFFF),
+      colorBlendMode: BlendMode.modulate,
       filterQuality: FilterQuality.low,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
@@ -1911,19 +2176,21 @@ class _ImmersiveBackdrop extends StatelessWidget {
         child: img,
       );
     }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Opacity(opacity: 0.42, child: img),
-        ColoredBox(
-          color: P.ground.withValues(
-            alpha: (1.0 - activeTheme.paletteMixStrength * 0.4).clamp(
-              0.3,
-              0.72,
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          img,
+          ColoredBox(
+            color: P.ground.withValues(
+              alpha: (1.0 - activeTheme.paletteMixStrength * 0.4).clamp(
+                0.3,
+                0.72,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1979,58 +2246,63 @@ class _VinylDiscState extends State<_VinylDisc>
   Widget build(BuildContext context) {
     final s = widget.size;
     final label = s * 0.44;
-    return RotationTransition(
-      turns: _spin,
-      child: Container(
-        width: s,
-        height: s,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: const RadialGradient(
-            colors: [
-              Color(0xFF22201E),
-              Color(0xFF100F0E),
-              Color(0xFF1F1C19),
-              Color(0xFF0A0908),
-            ],
-            stops: [0.0, 0.45, 0.72, 1.0],
-          ),
-          border: Border.all(color: wa(0.12), width: 2),
-          boxShadow: [
-            BoxShadow(
-              color: ba(0.55),
-              blurRadius: 56,
-              offset: const Offset(0, 24),
-              spreadRadius: -8,
-            ),
+    final disc = Container(
+      width: s,
+      height: s,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const RadialGradient(
+          colors: [
+            Color(0xFF22201E),
+            Color(0xFF100F0E),
+            Color(0xFF1F1C19),
+            Color(0xFF0A0908),
           ],
+          stops: [0.0, 0.45, 0.72, 1.0],
         ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            for (final frac in const [0.88, 0.76, 0.64, 0.54])
-              Container(
-                width: s * frac,
-                height: s * frac,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: wa(0.055), width: 1),
-                ),
-              ),
-            ClipOval(
-              child: Cover(widget.coverId, w: label, h: label, r: label / 2),
-            ),
+        border: Border.all(color: wa(0.12), width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: ba(0.55),
+            blurRadius: 56,
+            offset: const Offset(0, 24),
+            spreadRadius: -8,
+          ),
+        ],
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          for (final frac in const [0.88, 0.76, 0.64, 0.54])
             Container(
-              width: s * 0.055,
-              height: s * 0.055,
+              width: s * frac,
+              height: s * frac,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0xFF0D0C0B),
-                border: Border.all(color: wa(0.28), width: 1.5),
+                border: Border.all(color: wa(0.055), width: 1),
               ),
             ),
-          ],
-        ),
+          ClipOval(
+            child: Cover(widget.coverId, w: label, h: label, r: label / 2),
+          ),
+          Container(
+            width: s * 0.055,
+            height: s * 0.055,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0xFF0D0C0B),
+              border: Border.all(color: wa(0.28), width: 1.5),
+            ),
+          ),
+        ],
+      ),
+    );
+    // Only the transform changes. Keep the cover, grooves and shadow in
+    // their own retained layer and isolate the rotation from the page.
+    return RepaintBoundary(
+      child: RotationTransition(
+        turns: _spin,
+        child: RepaintBoundary(child: disc),
       ),
     );
   }

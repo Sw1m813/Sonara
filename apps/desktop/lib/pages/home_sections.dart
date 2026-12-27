@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../data.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
+import '../music/live_spectrum.dart';
 import '../music/models.dart' as m;
 import '../state.dart';
 import '../theme.dart';
@@ -439,8 +440,10 @@ class _StationHeroState extends State<_StationHero> {
             _HeroText(
               eyebrow: Row(
                 children: [
-                  PlayingBars(playing: on && app.playing, rest: 0.7),
-                  const SizedBox(width: 8),
+                  if (LiveSpectrum.supported) ...[
+                    PlayingBars(playing: on && app.playing, rest: 0.7),
+                    const SizedBox(width: 8),
+                  ],
                   tx(mode.title, 12, w: w700, c: accent),
                 ],
               ),
@@ -1459,13 +1462,13 @@ class _SongCell extends StatelessWidget {
                 builder: (_, _, _) => Stack(
                   children: [
                     Cover(t.cover, w: 40, h: 40, r: 6),
-                    if ((h && !off) || current)
+                    if ((h && !off) || (current && LiveSpectrum.supported))
                       Container(
                         width: 40,
                         height: 40,
                         alignment: Alignment.center,
                         decoration: squircle(6, color: ba(0.4)),
-                        child: current && !h
+                        child: current && !h && LiveSpectrum.supported
                             ? PlayingBars(playing: app.playing, color: white)
                             : Ico(
                                 current && app.playing ? 'pause' : 'play',

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:sonara/pages/settings.dart';
@@ -30,13 +32,14 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }
+      final folder = Platform.isMacOS ? 'macos_app_icons' : 'app_icons';
+      Finder preview(int id) => find.image(
+        ResizeImage(AssetImage('assets/$folder/$id.png'), width: 48),
+      );
       for (var id = 1; id <= 12; id++) {
-        expect(
-          find.image(AssetImage('assets/app_icons/$id.png')),
-          findsWidgets,
-        );
+        expect(preview(id), findsOneWidget);
       }
-      final option = find.image(const AssetImage('assets/app_icons/8.png'));
+      final option = preview(8);
       await t.ensureVisible(option);
       await t.tap(option);
       await t.pump();
@@ -77,10 +80,17 @@ void main() {
       expect(await app.setAppIcon(1), isFalse);
       expect(app.appIcon, 12);
       expect(calls, hasLength(2));
+      if (Platform.isMacOS) {
+        expect(
+          calls.first,
+          File('assets/macos_app_icons/12.png').readAsBytesSync(),
+        );
+      }
       final restored = AppState();
       addTearDown(restored.dispose);
       expect(restored.appIcon, 12);
       expect(await restored.setAppIcon(3), isTrue);
+      if (Platform.isMacOS) expect(calls.last, isNull);
     },
   );
 }

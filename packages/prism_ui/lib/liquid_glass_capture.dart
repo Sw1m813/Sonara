@@ -58,16 +58,22 @@ class LiquidGlassHost extends StatelessWidget {
   const LiquidGlassHost({
     super.key,
     required this.enabled,
+    this.paused = false,
     required this.child,
   });
 
   final bool enabled;
+
+  /// Release backdrop textures while the window is hidden, keeping the
+  /// child tree and the user's selected quality mounted.
+  final bool paused;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return _LiquidGlassHostBox(
       enabled: enabled,
+      paused: paused,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       quality: LiquidGlassScope.qualityOf(context),
       child: child,
@@ -391,12 +397,14 @@ class _LiquidGlassVeilLayer extends ContainerLayer {
 class _LiquidGlassHostBox extends SingleChildRenderObjectWidget {
   const _LiquidGlassHostBox({
     required this.enabled,
+    required this.paused,
     required this.devicePixelRatio,
     required this.quality,
     super.child,
   });
 
   final bool enabled;
+  final bool paused;
   final double devicePixelRatio;
   final LiquidGlassQuality quality;
 
@@ -404,6 +412,7 @@ class _LiquidGlassHostBox extends SingleChildRenderObjectWidget {
   _RenderLiquidGlassHost createRenderObject(BuildContext context) {
     return _RenderLiquidGlassHost(
       enabled: enabled,
+      paused: paused,
       devicePixelRatio: devicePixelRatio,
       quality: quality,
     );
@@ -416,6 +425,7 @@ class _LiquidGlassHostBox extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..enabled = enabled
+      ..paused = paused
       ..devicePixelRatio = devicePixelRatio
       ..quality = quality;
   }
@@ -424,9 +434,11 @@ class _LiquidGlassHostBox extends SingleChildRenderObjectWidget {
 class _RenderLiquidGlassHost extends RenderProxyBox {
   _RenderLiquidGlassHost({
     required bool enabled,
+    required bool paused,
     required double devicePixelRatio,
     required LiquidGlassQuality quality,
   }) : _enabled = enabled,
+       _paused = paused,
        _devicePixelRatio = devicePixelRatio,
        _quality = quality;
 
@@ -439,6 +451,15 @@ class _RenderLiquidGlassHost extends RenderProxyBox {
     }
     _enabled = value;
     markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  bool _paused;
+  set paused(bool value) {
+    if (value == _paused) return;
+    _paused = value;
+    // Offstage subtrees may never receive a paint while paused.
+    if (value) _layer.layer?._releaseResources();
     markNeedsPaint();
   }
 
@@ -472,6 +493,7 @@ class _RenderLiquidGlassHost extends RenderProxyBox {
     }
     final layer = _layer.layer ??= _LiquidGlassHostLayer();
     layer
+      ..paused = _paused
       ..devicePixelRatio = _devicePixelRatio
       ..quality = _quality
       ..bounds = offset & size;
@@ -496,6 +518,7 @@ class _RenderLiquidGlassHost extends RenderProxyBox {
 class _LiquidGlassHostLayer extends ContainerLayer {
   static int _pass = 0;
 
+  bool paused = false;
   double devicePixelRatio = 1;
   LiquidGlassQuality quality = LiquidGlassQuality.ultra;
   Rect bounds = Rect.zero;
@@ -509,7 +532,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
 
   @override
   void addToScene(ui.SceneBuilder builder) {
-    if (!_hasHostAbove) {
+    if (!paused && !_hasHostAbove) {
       _capture();
     }
     super.addToScene(builder);
@@ -524,8 +547,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     return false;
   }
 
-  @override
-  void dispose() {
+  void _releaseResources() {
     for (final pane in _panes) {
       pane._dropCaptured();
     }
@@ -538,6 +560,11 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       contrast?.image.dispose();
     }
     _contrasts.clear();
+  }
+
+  @override
+  void dispose() {
+    _releaseResources();
     super.dispose();
   }
 
@@ -657,12 +684,14 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     ContainerLayer root,
     Matrix4 rootToHost,
     List<ContainerLayer> chain,
-    List<_Behind> found,
-  ) {
+    List<_Behind> found, {
+    Rect? visible,
+  }) {
     chain.add(layer);
     for (Layer? child = layer.firstChild; child != null;) {
       switch (child) {
         case _FallbackLayer():
+        case _LiquidGlassHostLayer(paused: true):
           break;
         case final _LiquidGlassLayer pane:
           final style = switch (quality) {
@@ -671,23 +700,38 @@ class _LiquidGlassHostLayer extends ContainerLayer {
           };
           final storage = toHost.storage;
           final stretch = math.max(storage[0].abs(), storage[5].abs());
-          found.add(
-            _Behind(
-              pane,
-              pane.steadyFrost && stretch > 0
-                  ? style.copyWith(
-                      blur: style.blur / stretch,
-                      hazeBlur: style.hazeBlur / stretch,
-                    )
-                  : style,
-              toHost,
-              root,
-              rootToHost,
-              chain.toSet(),
-            ),
+          final entry = _Behind(
+            pane,
+            pane.steadyFrost && stretch > 0
+                ? style.copyWith(
+                    blur: style.blur / stretch,
+                    hazeBlur: style.hazeBlur / stretch,
+                  )
+                : style,
+            toHost,
+            root,
+            rootToHost,
+            chain.toSet(),
           );
+          if (visible != null &&
+              (visible.isEmpty || !entry.device.overlaps(visible))) {
+            pane._captureNothing(_pass);
+          } else {
+            found.add(entry);
+          }
         case final ContainerLayer container:
           final offscreen = _drawsOffscreen(container);
+          // Compare panes and hard clips in host coordinates. A partly
+          // visible rail needs its full slot, including the filter margin.
+          // Offscreen filters can spread pixels back across an outer clip.
+          var clip = offscreen ? null : visible;
+          if (container case ClipRectLayer(
+            :final clipRect?,
+            clipBehavior: Clip.hardEdge,
+          )) {
+            final rect = MatrixUtils.transformRect(toHost, clipRect);
+            clip = clip?.intersect(rect) ?? rect;
+          }
           _gather(
             container,
             _within(container, toHost),
@@ -695,6 +739,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
             offscreen ? toHost : rootToHost,
             chain,
             found,
+            visible: clip,
           );
       }
       child = child.nextSibling;

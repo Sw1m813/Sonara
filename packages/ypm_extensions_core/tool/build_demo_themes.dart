@@ -27,13 +27,11 @@ void main() {
     assets: assets,
   );
 
-  for (final app in ['desktop', 'android']) {
-    final outDir = Directory('${root.path}/apps/$app/assets/themes');
-    outDir.createSync(recursive: true);
-    File('${outDir.path}/minimal_glass.ypmtheme').writeAsBytesSync(minimalZip);
-    File('${outDir.path}/warm_paper.ypmtheme').writeAsBytesSync(warmZip);
-    stdout.writeln(
-      '$app: minimal_glass=${minimalZip.length}B, warm_paper=${warmZip.length}B',
-    );
-  }
+  final outDir = Directory('${root.path}/build/demo-themes');
+  outDir.createSync(recursive: true);
+  File('${outDir.path}/minimal_glass.ypmtheme').writeAsBytesSync(minimalZip);
+  File('${outDir.path}/warm_paper.ypmtheme').writeAsBytesSync(warmZip);
+  stdout.writeln(
+    'sonara: minimal_glass=${minimalZip.length}B, warm_paper=${warmZip.length}B',
+  );
 }

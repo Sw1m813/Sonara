@@ -207,15 +207,20 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_SIZE: {
       RECT rect = GetClientArea();
       if (child_content_ != nullptr) {
-        // Size and position the child window.
-        MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
-                   rect.bottom - rect.top, TRUE);
+        // Flutter still needs the child size for lifecycle notifications.
+        // Avoid requesting an immediate paint while the window is hidden.
+        const int width = rect.right - rect.left;
+        const int height = rect.bottom - rect.top;
+        const BOOL repaint = wparam != SIZE_MINIMIZED && width > 0 &&
+                             height > 0 && IsWindowVisible(hwnd) && !IsIconic(hwnd);
+        MoveWindow(child_content_, rect.left, rect.top, width, height, repaint);
       }
       return 0;
     }
 
     case WM_ACTIVATE:
-      if (child_content_ != nullptr) {
+      if (child_content_ != nullptr && LOWORD(wparam) != WA_INACTIVE &&
+          HIWORD(wparam) == 0 && IsWindowVisible(hwnd) && !IsIconic(hwnd)) {
         SetFocus(child_content_);
       }
       return 0;

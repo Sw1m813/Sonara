@@ -4,6 +4,8 @@
 /// Pure helpers for word-by-word (karaoke) lyric timing calculations.
 library karaoke_progress;
 
+import 'dart:math' as math;
+
 /// Single timed word/syllable span in absolute milliseconds.
 typedef KaraokeWordTiming = ({int startMs, int endMs, String text});
 
@@ -191,4 +193,89 @@ List<KaraokeWordTiming> expandWordTimingsForDisplay(
     }
   }
   return out;
+}
+
+/// Wave-float vertical lift offset (logical px, negative = upward).
+///
+/// When [enabled] is `true`, each sung word rises smoothly up to `-[maxLiftPx]`
+/// over `max(minRiseMs, wordDuration)` using an ease-out cubic curve, then
+/// stays floated until the lyric line changes away.
+double computeAppleMusicLift({
+  required double frac,
+  required int nowMs,
+  required int endMs,
+  int? startMs,
+  bool enabled = true,
+  double maxLiftPx = 5.5,
+  int minRiseMs = 240,
+}) {
+  if (!enabled || frac <= 0.0) return 0.0;
+  if (startMs != null) {
+    final wordDur = math.max(1, endMs - startMs);
+    final riseMs = math.max(minRiseMs, wordDur);
+    final elapsed = (nowMs - startMs).clamp(0, riseMs);
+    final t = (elapsed / riseMs).clamp(0.0, 1.0);
+    final inv = 1.0 - t;
+    final eased = 1.0 - inv * inv * inv;
+    return -maxLiftPx * eased;
+  }
+  if (frac >= 1.0) return -maxLiftPx;
+  final inv = 1.0 - frac;
+  return -maxLiftPx * (1.0 - inv * inv * inv);
+}
+
+/// Soft diffuse glow intensity (`0.0..1.0`) for every active karaoke word.
+///
+/// Every word glows softly while being sung; held syllables (`>= 750ms`) build
+/// up a richer halo up to `1.0`. The curve is C0-continuous through `endMs` and
+/// fades smoothly to `0.0` after each word completes.
+double computeKaraokeWordGlow({
+  required double frac,
+  required int durationMs,
+  required int nowMs,
+  required int endMs,
+}) {
+  if (frac <= 0.0) return 0.0;
+  final heldFactor = durationMs >= 750
+      ? ((durationMs - 750) / 750.0).clamp(0.0, 1.0)
+      : 0.0;
+  final peakStrength = 0.68 + 0.32 * heldFactor;
+  if (frac < 1.0) {
+    final r = (frac / 0.25).clamp(0.0, 1.0);
+    final rampIn = r * r * (3.0 - 2.0 * r);
+    final contour = 0.72 + 0.28 * math.sin(math.pi * frac);
+    return (peakStrength * rampIn * contour).clamp(0.0, 1.0);
+  }
+  final sinceEnd = nowMs - endMs;
+  final fadeMs = durationMs >= 750 ? 420 : 300;
+  if (sinceEnd <= 0) return (0.72 * peakStrength).clamp(0.0, 1.0);
+  if (sinceEnd >= fadeMs) return 0.0;
+  final tail = 1.0 - sinceEnd / fadeMs;
+  return (0.72 * peakStrength * tail * tail).clamp(0.0, 1.0);
+}
+
+/// Apple Music-style held-note radiant glow intensity (`0.0..1.0`).
+///
+/// Triggers automatically on held syllables (`durationMs >= 750ms`). The curve
+/// is continuous through `endMs`: rises smoothly to peak around mid-note, eases
+/// to `0.45 * strength` at `frac == 1.0`, then fades to `0.0` over ~280ms.
+double computeHeldNoteGlow({
+  required double frac,
+  required int durationMs,
+  required int nowMs,
+  required int endMs,
+}) {
+  if (durationMs < 750 || frac <= 0.0) return 0.0;
+  final strength = ((durationMs - 750) / 750.0).clamp(0.45, 1.0);
+  if (frac < 1.0) {
+    final peak = math.sin(math.pi * frac);
+    final sustainFloor = 0.45 * frac * frac;
+    final curve = peak > sustainFloor ? peak : sustainFloor;
+    return (curve * strength).clamp(0.0, 1.0);
+  }
+  final sinceEnd = nowMs - endMs;
+  if (sinceEnd <= 0) return (0.45 * strength).clamp(0.0, 1.0);
+  if (sinceEnd >= 280) return 0.0;
+  final tail = 1.0 - sinceEnd / 280.0;
+  return (tail * tail * 0.45 * strength).clamp(0.0, 1.0);
 }

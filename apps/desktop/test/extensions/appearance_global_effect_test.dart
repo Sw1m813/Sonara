@@ -1,0 +1,135 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sonara/state.dart';
+import 'package:sonara/theme.dart';
+import 'package:sonara/ui/icons.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
+
+import '../helpers/theme_fixtures.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  tearDown(() {
+    activeTheme = const ActiveThemeStyle();
+    P = Palette.darkPalette;
+  });
+
+  test('resolveRadius applies user shapeStyle and radiusScale overrides over cardRadius/buttonRadius', () {
+    // Without user overrides, explicit cardRadius/buttonRadius pass through.
+    activeTheme = const ActiveThemeStyle(
+      isDefault: false,
+      cardRadius: 20.0,
+      buttonRadius: 10.0,
+      shapeStyle: ThemeShapeStyle.squircle,
+      radiusScale: 1.0,
+      hasShapeStyleOverride: false,
+      hasRadiusScaleOverride: false,
+    );
+    expect(resolveRadius(12, isCard: true), 20.0);
+    expect(resolveRadius(12, isButton: true), 10.0);
+
+    // The pill override scales explicit radii too.
+    activeTheme = const ActiveThemeStyle(
+      isDefault: false,
+      cardRadius: 20.0,
+      buttonRadius: 10.0,
+      shapeStyle: ThemeShapeStyle.pill,
+      radiusScale: 1.0,
+      hasShapeStyleOverride: true,
+      hasRadiusScaleOverride: false,
+    );
+    expect(resolveRadius(12, isCard: true), closeTo(27, 0.01));
+    expect(resolveRadius(12, isButton: true), closeTo(13.5, 0.01));
+
+    // With radiusScale override -> scales explicit cardRadius/buttonRadius.
+    activeTheme = const ActiveThemeStyle(
+      isDefault: false,
+      cardRadius: 20.0,
+      buttonRadius: 10.0,
+      shapeStyle: ThemeShapeStyle.squircle,
+      radiusScale: 1.5,
+      hasShapeStyleOverride: false,
+      hasRadiusScaleOverride: true,
+    );
+    expect(resolveRadius(12, isCard: true), 30.0);
+    expect(resolveRadius(12, isButton: true), 15.0);
+  });
+
+  test('squircle renders a visible border when borderWidth > 0 and P.border is null', () {
+    P = Palette.darkPalette;
+    activeTheme = const ActiveThemeStyle(isDefault: false, borderWidth: 1.5);
+    final darkDec = squircle(16, color: P.surface);
+    final darkShape = darkDec.shape as OutlinedBorder;
+    expect(darkShape.side.width, 1.5);
+    expect(darkShape.side.color.a, greaterThanOrEqualTo(0.15));
+
+    P = Palette.lightPalette;
+    final lightDec = squircle(16, color: P.surface);
+    final lightShape = lightDec.shape as OutlinedBorder;
+    expect(lightShape.side.width, 1.5);
+    expect(lightShape.side.color.a, greaterThanOrEqualTo(0.15));
+  });
+
+  testWidgets(
+    'Cover scales border radius when hasCoverRadiusOverride is true',
+    (tester) async {
+      activeTheme = const ActiveThemeStyle(
+        isDefault: false,
+        hasCoverRadiusOverride: true,
+        coverRadius: 0.0,
+      );
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Cover('', w: 48, h: 48, r: 12),
+        ),
+      );
+      final zeroClip = tester.widget<ClipRSuperellipse>(
+        find.byType(ClipRSuperellipse),
+      );
+      expect(zeroClip.borderRadius.resolve(TextDirection.ltr).topLeft.x, 0.0);
+
+      activeTheme = const ActiveThemeStyle(
+        isDefault: false,
+        hasCoverRadiusOverride: true,
+        coverRadius: 36.0,
+      );
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Cover('', w: 48, h: 48, r: 12),
+        ),
+      );
+      final largeClip = tester.widget<ClipRSuperellipse>(
+        find.byType(ClipRSuperellipse),
+      );
+      expect(largeClip.borderRadius.resolve(TextDirection.ltr).topLeft.x, 18.0);
+    },
+  );
+
+  test('ThemeController backgroundBlur and backgroundDim overrides take precedence over imported theme', () async {
+    final app = AppState();
+    try {
+      final ok = await app.themeEngine.applyPackageBytes(
+        themeFixture(BuiltinThemes.minimalGlassId),
+        saveToLibrary: false,
+        persist: false,
+      );
+      expect(ok, isTrue);
+
+      await app.themeEngine.updatePrefs(
+        app.themeEngine.prefs.copyWith(
+          backgroundBlur: 12.0,
+          backgroundDim: 0.25,
+        ),
+      );
+      expect(activeTheme.backgroundBlur, 12.0);
+      expect(activeTheme.backgroundDim, 0.25);
+
+      await app.themeEngine.resetToDefault();
+    } finally {
+      app.dispose();
+    }
+  });
+}

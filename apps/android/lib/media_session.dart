@@ -27,21 +27,32 @@ class MediaSession {
   final AppState app;
 
   static bool get supportsMediaKeys =>
-      Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+      Platform.isMacOS ||
+      Platform.isWindows ||
+      Platform.isLinux ||
+      Platform.isAndroid;
 
   static const _defaultChannel = MethodChannel('yesplaymusic/media');
+  static const _driftInterval = Duration(seconds: 3);
   final MethodChannel _channel;
   final bool _isWindows;
   final bool _isMacOS;
   final bool _isLinux;
   final bool _isAndroid;
   bool get _supported => _isMacOS || _isWindows || _isLinux || _isAndroid;
-  bool get _clearsWhenEmpty => _isWindows || _isLinux || _isAndroid;
+  bool get _followsConnect => _isAndroid || _isWindows;
+  bool get _remoteOutput =>
+      _followsConnect && !app.playing && app.connect.isControllingRemote;
+  bool _sentRemote = false;
   Timer? _drift;
+  bool _attached = false;
 
   // State last sent to the system; it extrapolates progress from the playback rate, so only resend on changes or when progress drifts.
   String? _key;
   String? _cover;
+  String? _title;
+  String? _artist;
+  String? _album;
   int _artworkRevision = 0;
   bool? _playing;
   bool? _island;
@@ -55,28 +66,48 @@ class MediaSession {
   DateTime _sentAt = DateTime(0);
 
   void attach() {
-    if (!_supported) return;
+    if (!_supported || _attached) return;
+    _attached = true;
     _channel.setMethodCallHandler(_onCommand);
     app.addListener(_sync);
-    // Seeking and skipping don't always notify, so check progress every second
-    _drift = Timer.periodic(const Duration(seconds: 1), (_) => _sync());
+    if (_followsConnect) app.connect.addListener(_onOutputChanged);
     _sync();
   }
 
-  void detach() {
-    if (!_supported) return;
-    _drift?.cancel();
-    app.removeListener(_sync);
-    _channel.setMethodCallHandler(null);
-    if (_clearsWhenEmpty) {
-      _resetSent();
-      _send('clear');
+  void _onOutputChanged() {
+    if (_sentRemote || _remoteOutput) _sync();
+  }
+
+  void _syncDriftTimer() {
+    final active =
+        _attached && app.playing && !identical(app.track, Track.none);
+    if (active) {
+      _drift ??= Timer.periodic(_driftInterval, (_) => _sync());
+    } else {
+      _drift?.cancel();
+      _drift = null;
     }
   }
 
+  void detach() {
+    if (!_attached) return;
+    _attached = false;
+    _drift?.cancel();
+    _drift = null;
+    app.removeListener(_sync);
+    if (_followsConnect) app.connect.removeListener(_onOutputChanged);
+    _channel.setMethodCallHandler(null);
+    _resetSent();
+    _send('clear');
+  }
+
   void _resetSent() {
+    _sentRemote = false;
     _key = null;
     _cover = null;
+    _title = null;
+    _artist = null;
+    _album = null;
     _playing = null;
     _shuffle = null;
     _repeatMode = null;
@@ -86,77 +117,110 @@ class MediaSession {
     _artworkRevision++;
   }
 
-  void _sync() {
+  void _sync({bool forcePosition = false}) {
+    _syncDriftTimer();
     final t = app.track;
-    if (_clearsWhenEmpty && identical(t, Track.none)) {
-      if (app.connect.shouldInterceptAndroidVolume) return;
+    final remote = _remoteOutput;
+    final peer = remote ? app.connect.remoteTrack : null;
+    if (remote ? peer == null : identical(t, Track.none)) {
       if (_key != null) {
         _resetSent();
         _send('clear');
       }
+      // An empty remote queue can still be the selected output. Its
+      // disconnect must restore a paused local session without an app tick.
+      _sentRemote = remote;
       return;
     }
-    final pos = app.position;
-    final duration = app.playbackDuration;
+    // Metadata and button state must describe the same output that receives
+    // the commands, even when the controlling device has an empty queue.
+    final key = peer == null
+        ? t.key
+        : '${app.connect.connectedPeerId}:${peer.sourceId}:${peer.trackId}:${peer.title}';
+    final title = peer?.title ?? t.title;
+    final artist = peer?.artist ?? t.artist;
+    final album = peer?.album ?? t.album;
+    // A filesystem path from another device cannot identify local artwork.
+    final cover = peer == null
+        ? t.cover
+        : peer.coverUrl.startsWith('https://') ||
+              peer.coverUrl.startsWith('http://')
+        ? peer.coverUrl
+        : '';
+    final playing = remote ? app.connect.remotePlaying : app.playing;
+    final shuffle = remote ? app.connect.remoteShuffle : app.shuffle;
+    final repeat = remote ? app.connect.remoteRepeatMode : app.repeatMode;
+    final pos = remote ? app.connect.remotePositionSec : app.position;
+    final duration = peer == null
+        ? app.playbackDuration
+        : app.connect.remoteDurationSec > 0
+        ? app.connect.remoteDurationSec
+        : peer.durationMs / 1000;
     final expected = _playing == true
         ? _sentPos + DateTime.now().difference(_sentAt).inMilliseconds / 1000
         : _sentPos;
-    final trackChanged = t.key != _key;
-    final artworkChanged =
-        trackChanged ||
-        ((_isWindows || _isLinux || _isAndroid) && t.cover != _cover);
-    final liked = app.isLiked;
+    final trackChanged = remote != _sentRemote || key != _key;
+    final artworkChanged = trackChanged || cover != _cover;
+    final metadataChanged =
+        title != _title || artist != _artist || album != _album;
+    final liked = !remote && app.isLiked;
     final volume = app.effectiveVolume;
-    if (!artworkChanged &&
-        app.playing == _playing &&
+    if (!forcePosition &&
+        !artworkChanged &&
+        !metadataChanged &&
+        playing == _playing &&
         app.island == _island &&
         app.dockArt == _dockArt &&
-        app.shuffle == _shuffle &&
-        app.repeatMode == _repeatMode &&
+        shuffle == _shuffle &&
+        repeat == _repeatMode &&
         (!_isWindows || liked == _liked) &&
         (!_isLinux || volume == _volume) &&
         duration == _duration &&
         (pos - expected).abs() < 1.5) {
       return;
     }
-    _key = t.key;
-    _cover = t.cover;
-    _playing = app.playing;
+    _sentRemote = remote;
+    _key = key;
+    _cover = cover;
+    _title = title;
+    _artist = artist;
+    _album = album;
+    _playing = playing;
     _island = app.island;
     _dockArt = app.dockArt;
-    _shuffle = app.shuffle;
-    _repeatMode = app.repeatMode;
+    _shuffle = shuffle;
+    _repeatMode = repeat;
     _liked = liked;
     _volume = volume;
     _duration = duration;
     _sentPos = pos;
     _sentAt = DateTime.now();
     _send('update', {
-      'title': t.title,
-      'artist': t.artist,
-      'album': t.album,
+      'title': title,
+      'artist': artist,
+      'album': album,
       'duration': duration,
       'position': pos,
-      'playing': app.playing,
-      'shuffle': app.shuffle,
-      'repeat': app.repeat,
-      'repeatMode': app.repeatMode.name,
+      'playing': playing,
+      'shuffle': shuffle,
+      'repeat': repeat != LoopMode.off,
+      'repeatMode': repeat.name,
       // Dynamic Island toggle (native code in DynamicIsland.swift)
       'island': app.island,
       // macOS Dock icon as album art (native code in MainFlutterWindow.swift);
       // ignored on Windows and Linux. Sent on every sync so a changed setting
       // takes effect immediately.
       'dockArt': app.dockArt,
-      if (_isLinux) 'key': t.key,
+      if (_isMacOS || _isLinux) 'key': key,
       if (_isLinux) 'volume': volume,
       if (_isWindows) 'liked': liked,
-      if (_isWindows) 'artworkChanged': artworkChanged,
-      if ((_isMacOS && trackChanged) || (_isLinux && artworkChanged))
-        'art': _art(t.cover),
+      if (_isAndroid) 'remote': remote,
+      if (_isWindows || _isAndroid) 'artworkChanged': artworkChanged,
+      if ((_isMacOS || _isLinux) && artworkChanged) 'art': _art(cover),
     });
     if ((_isWindows || _isAndroid) && artworkChanged) {
       final revision = ++_artworkRevision;
-      if (t.cover.isNotEmpty) unawaited(_loadArtwork(t.cover, revision));
+      if (cover.isNotEmpty) unawaited(_loadArtwork(cover, revision));
     }
   }
 
@@ -182,17 +246,21 @@ class MediaSession {
     try {
       await _channel.invokeMethod<void>(method, arguments);
     } catch (error) {
+      if (_isMacOS) debugPrint('Now Playing $method failed: $error');
       if (_isWindows) debugPrint('SMTC $method failed: $error');
       if (_isLinux) debugPrint('MPRIS $method failed: $error');
+      if (_isAndroid) debugPrint('MediaSession $method failed: $error');
     }
   }
 
   Future<void> _onCommand(MethodCall call) async {
     switch (call.method) {
       case 'play':
-        if (!app.playing) app.togglePlay();
+        if (!(_remoteOutput ? app.connect.remotePlaying : app.playing)) {
+          app.play();
+        }
       case 'pause':
-        if (app.playing) app.togglePlay();
+        app.pause();
       case 'audioDuck':
         final arg = call.arguments;
         final factor = arg is num ? arg.toDouble() : 1.0;
@@ -207,19 +275,20 @@ class MediaSession {
       case 'previous':
         app.prev(play: (call.arguments as bool?) ?? true);
       case 'seek':
-        final s = (call.arguments as num?)?.toDouble() ?? 0;
-        app.seekTo(s);
+        final argument = call.arguments;
+        if (argument is! num || !argument.isFinite) return;
+        app.seekTo(argument.toDouble());
       case 'shuffle':
         final target = call.arguments;
-        if (target is bool) {
-          if (app.shuffle != target) app.toggleShuffle();
-        } else {
-          app.toggleShuffle();
-        }
+        final shuffle = _remoteOutput ? app.connect.remoteShuffle : app.shuffle;
+        if (target is! bool || shuffle != target) app.toggleShuffle();
       case 'repeat':
         final target = call.arguments;
         if (target is bool) {
-          if (app.repeat != target) {
+          final mode = _remoteOutput
+              ? app.connect.remoteRepeatMode
+              : app.repeatMode;
+          if ((mode != LoopMode.off) != target) {
             app.setLoopMode(target ? LoopMode.all : LoopMode.off);
           }
         } else if (target is String) {
@@ -244,16 +313,15 @@ class MediaSession {
           }
         }
       case 'volume':
-        final target = (call.arguments as num?)?.toDouble();
-        if (target != null) {
-          if (target > 0 && app.muted) app.toggleMute();
-          app.setVolume(target);
-        }
+        final target = call.arguments;
+        if (target is num && target.isFinite) app.setVolume(target.toDouble());
       case 'like':
-        if (!identical(app.track, Track.none)) app.toggleLike();
+        if (!_remoteOutput && !identical(app.track, Track.none)) {
+          app.toggleLike();
+        }
       case 'openNowPlaying':
         app.openNowPlaying();
     }
-    _sync();
+    _sync(forcePosition: call.method == 'seek' || call.method == 'stop');
   }
 }

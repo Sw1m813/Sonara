@@ -17,6 +17,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.VolumeProvider
+import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -45,31 +46,51 @@ class PlaybackService : Service() {
         /// Set by MainActivity; remote Connect volume key events go back through it.
         var connectChannel: MethodChannel? = null
 
-        private var remoteVolumeEnabled = false
-        private var remoteVolumeCurrent = 50
-        private var remoteVolumeMax = 100
-
-        fun setRemoteVolumeMode(enabled: Boolean, current: Int, max: Int) {
-            val clampedMax = if (max > 0) max else 100
-            val clampedCurrent = current.coerceIn(0, clampedMax)
-            remoteVolumeEnabled = enabled
-            remoteVolumeMax = clampedMax
-            remoteVolumeCurrent = clampedCurrent
-            instance?.applyVolumeMode()
-        }
-
         private var instance: PlaybackService? = null
+        private var remoteVolume: RemoteVolume? = null
+        val isRunning: Boolean get() = instance != null
+        val needsService: Boolean get() = !isRunning && (pending != null || remoteVolume != null)
+        val remoteController: MediaController?
+            get() = instance?.takeIf { it.provider != null }?.session?.controller
+        var onVolumeRouteChanged: (() -> Unit)? = null
+
+        fun setRemoteVolumeMode(
+            enabled: Boolean,
+            current: Int,
+            max: Int,
+            muted: Boolean,
+            peerId: String?,
+        ) {
+            val previous = remoteVolume
+            remoteVolume = if (enabled) {
+                RemoteVolume.fromSnapshot(previous, peerId, max, current, muted)
+            } else null
+            if (previous === remoteVolume) {
+                instance?.provider?.syncVolume()
+            } else {
+                instance?.applyVolumeMode()
+            }
+        }
 
         /// State that arrived before the service was created.
         private var pending: Map<String, Any?>? = null
         private var pendingArt: ByteArray? = null
 
         fun update(state: Map<String, Any?>) {
+            if ((state["title"] as? String).isNullOrEmpty()) {
+                clear()
+                return
+            }
+            if (state["artworkChanged"] == true) {
+                pendingArt = null
+                instance?.art = null
+            }
             pending = state
             instance?.applyState(state)
         }
 
         fun artwork(bytes: ByteArray) {
+            if (pending == null) return
             pendingArt = bytes
             instance?.applyArtwork(bytes)
         }
@@ -82,6 +103,9 @@ class PlaybackService : Service() {
     }
 
     private lateinit var session: MediaSession
+    private var provider: RemoteVolumeProvider? = null
+    // Media metadata and volume routing arrive over different Flutter channels.
+    private val isRemote: Boolean get() = remoteVolume != null || pending?.get("remote") == true
     private lateinit var audioManager: AudioManager
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
@@ -98,6 +122,7 @@ class PlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (instance !== this || isRemote) return@OnAudioFocusChangeListener
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 hasAudioFocus = false
@@ -128,6 +153,7 @@ class PlaybackService : Service() {
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (instance !== this@PlaybackService || isRemote) return
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && playing) {
                 pausedByTransientFocus = false
                 send("pause")
@@ -136,7 +162,7 @@ class PlaybackService : Service() {
     }
 
     private fun requestFocusIfNeeded() {
-        if (remoteVolumeEnabled || hasAudioFocus) return
+        if (isRemote || hasAudioFocus) return
         val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -162,14 +188,26 @@ class PlaybackService : Service() {
     }
 
     private fun abandonFocus() {
-        if (!hasAudioFocus && focusRequest == null) return
+        if (!hasAudioFocus && !pausedByTransientFocus && focusRequest == null) return
+        pausedByTransientFocus = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            focusRequest = null
         } else {
             @Suppress("DEPRECATION")
             audioManager.abandonAudioFocus(focusChangeListener)
         }
         hasAudioFocus = false
+        send("audioDuck", 1.0)
+    }
+
+    private fun syncLocalAudio() {
+        setNoisyReceiverRegistered(playing && !isRemote)
+        if (isRemote) {
+            abandonFocus()
+        } else if (playing) {
+            requestFocusIfNeeded()
+        }
     }
 
     private fun setNoisyReceiverRegistered(register: Boolean) {
@@ -213,10 +251,9 @@ class PlaybackService : Service() {
                 MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
         )
         session.setSessionActivity(openAppIntent())
-        session.isActive = true
         applyVolumeMode()
 
-        pendingArt?.let { applyArtwork(it) }
+        art = pendingArt?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
         pending?.let { applyState(it) }
         // startForegroundService demands a foreground state within seconds, even
         // if the first state update hasn't arrived yet
@@ -239,10 +276,18 @@ class PlaybackService : Service() {
     override fun onDestroy() {
         setNoisyReceiverRegistered(false)
         abandonFocus()
+        detachSession()
         session.isActive = false
         session.release()
-        instance = null
         super.onDestroy()
+    }
+
+    private fun detachSession() {
+        provider = null
+        if (instance === this) {
+            instance = null
+            onVolumeRouteChanged?.invoke()
+        }
     }
 
     private fun send(method: String, arg: Any? = null) {
@@ -250,36 +295,68 @@ class PlaybackService : Service() {
     }
 
     private fun applyVolumeMode() {
-        if (remoteVolumeEnabled) {
-            val provider = object : VolumeProvider(
-                VOLUME_CONTROL_ABSOLUTE,
-                remoteVolumeMax,
-                remoteVolumeCurrent
-            ) {
-                override fun onSetVolumeTo(volume: Int) {
-                    if (!remoteVolumeEnabled) return
-                    val clamped = volume.coerceIn(0, remoteVolumeMax)
-                    remoteVolumeCurrent = clamped
-                    currentVolume = clamped
-                    connectChannel?.invokeMethod("onRemoteVolumeChanged", clamped)
-                }
-
-                override fun onAdjustVolume(direction: Int) {
-                    if (!remoteVolumeEnabled || direction == 0) return
-                    val step = (remoteVolumeMax / 20).coerceAtLeast(1)
-                    val next = (remoteVolumeCurrent + direction * step).coerceIn(0, remoteVolumeMax)
-                    remoteVolumeCurrent = next
-                    currentVolume = next
-                    connectChannel?.invokeMethod("onRemoteVolumeChanged", next)
-                }
-            }
-            session.setPlaybackToRemote(provider)
+        val route = remoteVolume
+        if (route != null) {
+            val next = RemoteVolumeProvider(route)
+            provider = next
+            session.setPlaybackToRemote(next)
         } else {
+            provider = null
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
             session.setPlaybackToLocal(attrs)
+        }
+        // Connect can pre-start this service before either device has media to control.
+        session.isActive = pending != null || route != null
+        onVolumeRouteChanged?.invoke()
+        syncLocalAudio()
+    }
+
+    private inner class RemoteVolumeProvider(private val route: RemoteVolume) : VolumeProvider(
+        VolumeProvider.VOLUME_CONTROL_ABSOLUTE, route.max, route.displayed
+    ) {
+        // An event may have been queued before a disconnect or a change of peer.
+        private val active: Boolean
+            get() = provider === this && remoteVolume === route &&
+                instance === this@PlaybackService && connectChannel != null
+
+        fun syncVolume() {
+            if (currentVolume != route.displayed) setCurrentVolume(route.displayed)
+        }
+
+        // Flutter may switch outputs between posting and handling this event.
+        private fun sendVolumeEvent(method: String, value: Any) {
+            connectChannel?.invokeMethod(method, mapOf("peerId" to route.peerId, "value" to value))
+        }
+
+        override fun onSetVolumeTo(volume: Int) {
+            if (!active) return
+            route.update(volume, false)
+            syncVolume()
+            sendVolumeEvent("onRemoteVolumeChanged", route.displayed)
+        }
+
+        override fun onAdjustVolume(direction: Int) {
+            if (!active) return
+            when (direction) {
+                AudioManager.ADJUST_RAISE, AudioManager.ADJUST_LOWER -> {
+                    val delta = route.step(direction == AudioManager.ADJUST_RAISE) ?: return
+                    syncVolume()
+                    sendVolumeEvent("onRemoteVolumeDelta", delta)
+                }
+                AudioManager.ADJUST_MUTE -> changeMute(true)
+                AudioManager.ADJUST_UNMUTE -> changeMute(false)
+                AudioManager.ADJUST_TOGGLE_MUTE -> changeMute(!route.muted)
+                AudioManager.ADJUST_SAME -> return
+            }
+        }
+
+        private fun changeMute(muted: Boolean) {
+            if (!route.changeMute(muted)) return
+            syncVolume()
+            sendVolumeEvent("onRemoteMuteChanged", muted)
         }
     }
 
@@ -296,19 +373,7 @@ class PlaybackService : Service() {
         durationMs = ((state["duration"] as? Number)?.toDouble() ?: 0.0).toLong() * 1000
         positionMs = ((state["position"] as? Number)?.toDouble() ?: 0.0).toLong() * 1000
 
-        if (title.isEmpty()) {
-            stopPlayback()
-            return
-        }
-        if (playing && !remoteVolumeEnabled) {
-            requestFocusIfNeeded()
-            setNoisyReceiverRegistered(true)
-        } else {
-            setNoisyReceiverRegistered(false)
-            if (remoteVolumeEnabled) {
-                abandonFocus()
-            }
-        }
+        if (!session.isActive) session.isActive = true
         val metadata = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
@@ -336,13 +401,15 @@ class PlaybackService : Service() {
                 .build()
         )
         startForegroundCompat(buildNotification())
+        // Android 15 requires foreground status before a background focus request.
+        syncLocalAudio()
     }
 
     private fun stopPlayback() {
         setNoisyReceiverRegistered(false)
-        pausedByTransientFocus = false
         abandonFocus()
-        send("audioDuck", 1.0)
+        detachSession()
+        session.isActive = false
         session.setPlaybackState(
             PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED, 0, 0f).build()
         )

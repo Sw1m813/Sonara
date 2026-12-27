@@ -607,26 +607,19 @@ class _TopState extends State<_Top> {
                       : null,
                 ),
                 const SizedBox(height: 14),
-                Transform.translate(
-                  offset: const Offset(-12, 0),
-                  child: Column(
-                    children: [
-                      for (final (i, t) in hot.indexed)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: _HotRow(
-                            i: i,
-                            track: t,
-                            onPlay: () => app.playList(
-                              d.hot,
-                              start: i,
-                              name: context.l10n.artistHotTracksOf(d.name),
-                            ),
-                          ),
-                        ),
-                    ],
+                for (final (i, t) in hot.indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: _HotRow(
+                      i: i,
+                      track: t,
+                      onPlay: () => app.playList(
+                        d.hot,
+                        start: i,
+                        name: context.l10n.artistHotTracksOf(d.name),
+                      ),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -647,95 +640,77 @@ class _HotRow extends StatelessWidget {
     final current = app.track.key == track.key;
     final liked = app.liked.contains(track.key);
     void play() => current ? app.togglePlay() : onPlay();
-    return LayoutBuilder(
-      // Hover background extends 12 on each side, as in the design; the height must be fixed, or it's vertically unbounded in a scroll view
-      builder: (context, box) => SizedBox(
+    return Tap(
+      onDoubleTap: play,
+      onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
+      builder: (_, h, _) => AnimatedContainer(
+        duration: fast,
         height: 52,
-        child: OverflowBox(
-          alignment: Alignment.center,
-          maxWidth: box.maxWidth + 24,
-          minWidth: box.maxWidth + 24,
-          child: Tap(
-            onDoubleTap: play,
-            onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
-            builder: (_, h, _) => AnimatedContainer(
-              duration: fast,
-              height: 52,
-              padding: const EdgeInsets.fromLTRB(28, 0, 16, 0),
-              decoration: squircle(
-                14,
-                color: h || current
-                    ? P.surface
-                    : P.surface.withValues(alpha: 0),
+        padding: const EdgeInsets.fromLTRB(4, 0, 16, 0),
+        decoration: squircle(
+          14,
+          color: h || current ? P.surface : P.surface.withValues(alpha: 0),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 26,
+              child: Center(
+                child: tx(
+                  '${i + 1}',
+                  26,
+                  w: w900,
+                  f: F.wide,
+                  c: current ? accent : (h ? P.ink : P.faint),
+                ),
               ),
-              child: Row(
+            ),
+            const SizedBox(width: 14),
+            Cover(track.cover, w: 40, h: 40, r: 6),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 26,
-                    child: Center(
-                      child: tx(
-                        '${i + 1}',
-                        26,
-                        w: w900,
-                        f: F.wide,
-                        c: current ? accent : (h ? P.ink : P.faint),
-                      ),
-                    ),
+                  tx(track.title, 15, w: w700, c: current ? accent : P.ink),
+                  const SizedBox(height: 3),
+                  LinkText(
+                    albumLinks(app, track),
+                    style: ts(12, w: w500, c: P.muted),
                   ),
-                  const SizedBox(width: 14),
-                  Cover(track.cover, w: 40, h: 40, r: 6),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        tx(
-                          track.title,
-                          15,
-                          w: w700,
-                          c: current ? accent : P.ink,
-                        ),
-                        const SizedBox(height: 3),
-                        LinkText(
-                          albumLinks(app, track),
-                          style: ts(12, w: w500, c: P.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (h || liked)
-                    Tap(
-                      tip: liked
-                          ? context.l10n.actionUnlike
-                          : context.l10n.actionLike,
-                      onTap: () => app.toggleLike(track),
-                      builder: (_, hh, _) => Ico(
-                        liked ? 'heart-filled' : 'heart',
-                        size: 16,
-                        color: liked ? heart : (hh ? P.ink : P.muted),
-                      ),
-                    ),
-                  if (h) ...[
-                    const SizedBox(width: 14),
-                    Tap(
-                      tip: current && app.playing
-                          ? context.l10n.actionPause
-                          : context.l10n.actionPlay,
-                      onTap: play,
-                      builder: (_, _, _) => Ico(
-                        current && app.playing ? 'pause' : 'play',
-                        size: 16,
-                        color: P.ink,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 14),
-                  tx(track.dur, 13, w: w600, c: P.faint, tnum: true),
                 ],
               ),
             ),
-          ),
+            if (h || liked)
+              Tap(
+                tip: liked
+                    ? context.l10n.actionUnlike
+                    : context.l10n.actionLike,
+                onTap: () => app.toggleLike(track),
+                builder: (_, hh, _) => Ico(
+                  liked ? 'heart-filled' : 'heart',
+                  size: 16,
+                  color: liked ? heart : (hh ? P.ink : P.muted),
+                ),
+              ),
+            if (h) ...[
+              const SizedBox(width: 14),
+              Tap(
+                tip: current && app.playing
+                    ? context.l10n.actionPause
+                    : context.l10n.actionPlay,
+                onTap: play,
+                builder: (_, _, _) => Ico(
+                  current && app.playing ? 'pause' : 'play',
+                  size: 16,
+                  color: P.ink,
+                ),
+              ),
+            ],
+            const SizedBox(width: 14),
+            tx(track.dur, 13, w: w600, c: P.faint, tnum: true),
+          ],
         ),
       ),
     );

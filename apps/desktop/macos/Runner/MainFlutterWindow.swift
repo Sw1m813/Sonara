@@ -120,11 +120,14 @@ class MainFlutterWindow: NSWindow {
         }
         result(nil)
       case "setAppIcon":
-        guard let data = call.arguments as? FlutterStandardTypedData,
-              let image = NSImage(data: data.data) else {
+        if call.arguments == nil {
+          MediaSession.shared.setAppIcon(nil)
+        } else if let data = call.arguments as? FlutterStandardTypedData,
+                  let image = NSImage(data: data.data) {
+          MediaSession.shared.setAppIcon(image)
+        } else {
           return result(FlutterError(code: "invalid_icon", message: nil, details: nil))
         }
-        NSApp.applicationIconImage = image
         result(nil)
       case "startDrag":
         if let event = self.currentEvent ?? NSApp.currentEvent {
@@ -396,14 +399,21 @@ final class MediaSession {
   private var artRevision = 0
   private var dockArtEnabled = true
   private var dockImage: NSImage?
+  private var selectedAppIcon: NSImage?
   private var playingNow = false
   private var position = 0.0
   private var duration = 0.0
   private var positionAt = ProcessInfo.processInfo.systemUptime
 
-  /// Restore the application icon whenever playback or album artwork ends.
+  func setAppIcon(_ image: NSImage?) {
+    selectedAppIcon = image
+    refreshDockIcon()
+  }
+
+  /// A nil selection restores the system-rendered bundle icon.
   private func refreshDockIcon() {
-    NSApp.applicationIconImage = playingNow && dockArtEnabled ? dockImage : nil
+    let artwork = playingNow && dockArtEnabled ? dockImage : nil
+    NSApp.applicationIconImage = artwork ?? selectedAppIcon
   }
 
   func attach(_ channel: FlutterMethodChannel) {
@@ -630,7 +640,7 @@ enum DockArt {
   /// Artwork aspect-filled and center-cropped onto the icon canvas, then
   /// clipped to the icon's alpha silhouette with destination-in blending.
   /// Nil when the mask or the artwork can't be rendered; callers treat that
-  /// as "no Dock art" and fall back to the default icon.
+  /// as "no Dock art" and fall back to the selected icon.
   static func makeImage(artwork: NSImage) -> NSImage? {
     guard let mask = iconMask() else { return nil }
     let size = canvasSize

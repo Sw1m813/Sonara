@@ -4,6 +4,28 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+bool _visibleLifecycle(AppLifecycleState state) =>
+    state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+
+/// Either Flutter or the native window can hide the main view. Their restore
+/// notifications can arrive in either order, including during a tray launch.
+class RenderPause extends ValueNotifier<bool> {
+  RenderPause() : super(false);
+
+  bool _windowHidden = false;
+  bool _appHidden = false;
+
+  void setWindowHidden(bool hidden) {
+    _windowHidden = hidden;
+    value = _windowHidden || _appHidden;
+  }
+
+  void lifecycle(AppLifecycleState? state) {
+    _appHidden = state != null && !_visibleLifecycle(state);
+    value = _windowHidden || _appHidden;
+  }
+}
+
 /// Called on every [FrameClock] tick: [now] is the clock time (the same value
 /// for every listener of one tick), [dt] the seconds since the previous tick.
 typedef FrameTick = void Function(Duration now, double dt);
@@ -82,9 +104,7 @@ class FrameClock {
   /// Applies an app lifecycle state: only [AppLifecycleState.resumed] and
   /// [AppLifecycleState.inactive] (visible but unfocused) keep the clock going.
   void lifecycle(AppLifecycleState state) {
-    final v =
-        state == AppLifecycleState.resumed ||
-        state == AppLifecycleState.inactive;
+    final v = _visibleLifecycle(state);
     if (v == _visible) return;
     _visible = v;
     _sync();
@@ -143,6 +163,19 @@ class DistinctListenable<T> extends ChangeNotifier
   final Listenable source;
   T Function() _select;
   T _value;
+  bool _enabled = true;
+
+  /// A covered view keeps its widget state without consuming source ticks.
+  set enabled(bool value) {
+    if (_enabled == value) return;
+    _enabled = value;
+    if (value) {
+      source.addListener(_check);
+      _check();
+    } else {
+      source.removeListener(_check);
+    }
+  }
 
   @override
   T get value => _value;
@@ -154,6 +187,7 @@ class DistinctListenable<T> extends ChangeNotifier
   }
 
   void _check() {
+    if (!_enabled) return;
     final v = _select();
     if (v == _value) return;
     _value = v;
@@ -162,7 +196,7 @@ class DistinctListenable<T> extends ChangeNotifier
 
   @override
   void dispose() {
-    source.removeListener(_check);
+    if (_enabled) source.removeListener(_check);
     super.dispose();
   }
 }

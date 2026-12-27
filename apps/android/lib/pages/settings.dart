@@ -20,6 +20,7 @@ import '../plugin/plugin_source.dart';
 import '../storage_permission.dart';
 import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
+import '../extensions/ext_settings_widgets.dart';
 import '../extensions/theme_ui.dart';
 import 'shortcuts_tab.dart';
 import '../state.dart';
@@ -414,6 +415,8 @@ class _AppIconPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     final l = context.l10n;
+    const size = 48.0;
+    final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Wrap(
@@ -425,6 +428,24 @@ class _AppIconPicker extends StatelessWidget {
             Builder(
               builder: (context) {
                 final selected = app.appIcon == id;
+                final asset = 'assets/app_icons/$id.png';
+                // Paint the preview with its selection ring. A separate cached
+                // layer per icon can leave a stale empty tile after a repaint.
+                final preview = Image.asset(
+                  asset,
+                  width: size,
+                  height: size,
+                  cacheWidth: pixels,
+                  gaplessPlayback: true,
+                  excludeFromSemantics: true,
+                  // Retry the original PNG without the thumbnail decoder.
+                  errorBuilder: (_, _, _) => Image.asset(
+                    asset,
+                    width: size,
+                    height: size,
+                    excludeFromSemantics: true,
+                  ),
+                );
                 final number = id.toString().padLeft(2, '0');
                 final label =
                     '${l.settingsAppIcon} $number${id == 3 ? ' · ${l.sortDefault}' : ''}';
@@ -455,12 +476,7 @@ class _AppIconPicker extends StatelessWidget {
                                   : const Color(0x00000000),
                             ),
                           ),
-                          child: Image.asset(
-                            'assets/app_icons/$id.png',
-                            width: 48,
-                            height: 48,
-                            excludeFromSemantics: true,
-                          ),
+                          child: preview,
                         ),
                         const SizedBox(height: 4),
                         Row(
@@ -552,17 +568,63 @@ class _LyricsTab extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 1048),
       child: _Section(
         title: es.settingsInAppLyrics,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: _row(
-            68,
-            es.lyricsSimulateKaraoke,
-            Toggle(
-              value: app.simulateKaraokeLrc,
-              onChanged: (v) => app.setSimulateKaraokeLrc(v),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: _row(
+                68,
+                es.lyricsSimulateKaraoke,
+                Toggle(
+                  value: app.simulateKaraokeLrc,
+                  onChanged: (v) => app.setSimulateKaraokeLrc(v),
+                ),
+                hint: es.lyricsKaraokeAutoHint,
+              ),
             ),
-            hint: es.lyricsKaraokeAutoHint,
-          ),
+            _rule(),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: KaraokeEffectPreview(),
+            ),
+            _row(
+              68,
+              es.lyricsKaraokeGlow,
+              Toggle(
+                value: app.karaokeGlowEnabled,
+                onChanged: app.setKaraokeGlowEnabled,
+              ),
+              hint: es.lyricsKaraokeGlowHint,
+            ),
+            if (app.karaokeGlowEnabled) ...[
+              ExtSliderRow(
+                label: es.lyricsKaraokeGlowRadius,
+                value: app.karaokeGlowRadius,
+                min: 4.0,
+                max: 36.0,
+                valueText: '${app.karaokeGlowRadius.round()} px',
+                onChanged: app.setKaraokeGlowRadius,
+              ),
+              ExtSliderRow(
+                label: es.lyricsKaraokeGlowIntensity,
+                value: app.karaokeGlowIntensity,
+                min: 0.1,
+                max: 1.0,
+                valueText: '${(app.karaokeGlowIntensity * 100).round()}%',
+                onChanged: app.setKaraokeGlowIntensity,
+              ),
+            ],
+            _row(
+              68,
+              es.lyricsKaraokeFloat,
+              Toggle(
+                value: app.karaokeWordFloat,
+                onChanged: app.setKaraokeWordFloat,
+              ),
+              hint: es.lyricsKaraokeFloatHint,
+            ),
+          ],
         ),
       ),
     );

@@ -1,28 +1,35 @@
 {
   "fill": {
-    "solid": "extended-srgb:0.06275,0.18431,0.28627,1.00000"
+    "linear-gradient": [
+      "extended-srgb:0.58431,0.71765,0.86667,1.00000",
+      "extended-srgb:0.39216,0.54510,0.73333,1.00000"
+    ]
   },
   "groups": [
     {
       "layers": [
         {
-          "glass": false,
-          "image-name": "sonara.png",
-          "name": "Sonara",
-          "position": {
-            "scale": 1.0,
-            "translation-in-points": [0, 0]
-          }
+          "name": "Pulse",
+          "image-name": "Pulse.svg"
+        },
+        {
+          "name": "Accent",
+          "image-name": "Accent.svg"
         }
       ],
-      "lighting": "combined",
-      "shadow": {"kind": "neutral", "opacity": 0},
-      "specular": false,
-      "translucency": {"enabled": false, "value": 0}
+      "name": "Sonara",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      }
     }
   ],
   "supported-platforms": {
-    "circles": ["watchOS"],
     "squares": "shared"
   }
 }

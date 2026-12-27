@@ -6,9 +6,11 @@ import 'package:sonara/music/local/local_source.dart';
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/music/source.dart';
 import 'package:sonara/pages/common.dart' show LineTabs;
+import 'package:sonara/pages/remote.dart' show resetSearchQueryMemory;
 import 'package:sonara/pages/search_results.dart';
 import 'package:sonara/state.dart';
 
+import '../helpers/hover_row.dart';
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
 class _SearchSource extends Source {
@@ -89,6 +91,7 @@ Future<void> _frames(WidgetTester t) async {
 void main() {
   setUpAll(prepareEnv);
   setUp(resetSearchTab);
+  setUp(resetSearchQueryMemory);
 
   group('Source.searchKinds', () {
     test('LocalSource supports tracks, albums and artists only', () {
@@ -159,6 +162,32 @@ void main() {
       await t.testTextInput.receiveAction(TextInputAction.done);
       await _frames(t);
     }
+
+    testWidgets('hover bounds fit mixed results and scrolling categories', (
+      t,
+    ) async {
+      final app = await boot(t, [
+        _SearchSource(
+          id: 'bounds',
+          ops: const {Op.search, Op.album, Op.artist, Op.playlist, Op.stream},
+          trackCount: 40,
+        ),
+      ]);
+      await searchFor(t, app, 'bounds');
+      final song = find.text('Song 0 (bounds)');
+      final playlist = find.text('Playlist 1 (bounds)');
+      final left = expectHoverRow(t, song).left;
+      await t.ensureVisible(playlist);
+      await _frames(t);
+      expectHoverRow(t, playlist);
+      for (final (tab, title) in [('歌曲', song), ('歌单', playlist)]) {
+        await t.tap(
+          find.descendant(of: find.byType(LineTabs), matching: find.text(tab)),
+        );
+        await _frames(t);
+        expect(expectHoverRow(t, title).left, closeTo(left, .01));
+      }
+    });
 
     testWidgets('hides unsupported playlist tab and skips querying it', (
       t,

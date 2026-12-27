@@ -56,15 +56,16 @@ void main() {
         await app.connect.startService();
         expect(app.connect.isInterpTimerRunning, isFalse);
 
+        // No remote playback is available to interpolate yet.
         app.connect.attachProgressUi();
-        expect(app.connect.isInterpTimerRunning, isTrue);
+        expect(app.connect.isInterpTimerRunning, isFalse);
 
         app.connect.setAppBackgrounded(true);
         expect(app.connect.isInterpTimerRunning, isFalse);
         expect(app.connect.isDiscoveryLowPower, isTrue);
 
         app.connect.setAppBackgrounded(false);
-        expect(app.connect.isInterpTimerRunning, isTrue);
+        expect(app.connect.isInterpTimerRunning, isFalse);
 
         app.connect.detachProgressUi();
         expect(app.connect.isInterpTimerRunning, isFalse);

@@ -156,7 +156,6 @@ class _MenuSheet extends StatelessWidget {
           bottom: 0,
           child: _MenuPanel(
             spec: spec,
-            origin: Offset.zero,
             maxHeight: size.height * 0.72,
             sheet: true,
           ),
@@ -164,6 +163,24 @@ class _MenuSheet extends StatelessWidget {
       ],
     );
   }
+}
+
+const _menuWidth = 248.0;
+const _menuMargin = 8.0;
+const _submenuGap = 10.0;
+
+typedef _MenuPlacement = ({double left, bool opensLeft});
+
+// Resolve the direction before hover so the chevron, follower and pointer
+// corridor always refer to the same side, including after a window resize.
+_MenuPlacement _submenuPlacement(_MenuPlacement parent, double width) {
+  const step = _menuWidth + _submenuGap;
+  final leftRoom = parent.left;
+  final rightRoom = width - parent.left - _menuWidth;
+  final opensLeft =
+      (parent.opensLeft && leftRoom >= step + _menuMargin) ||
+      (rightRoom < step + _menuMargin && leftRoom > rightRoom);
+  return (left: parent.left + (opensLeft ? -step : step), opensLeft: opensLeft);
 }
 
 class _MenuLayer extends StatelessWidget {
@@ -175,6 +192,7 @@ class _MenuLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
+    final position = _MenuPos(at, size, above: above);
     return Stack(
       children: [
         Positioned.fill(
@@ -184,7 +202,7 @@ class _MenuLayer extends StatelessWidget {
           ),
         ),
         CustomSingleChildLayout(
-          delegate: _MenuPos(at, size, above: above),
+          delegate: position,
           child: Shortcuts(
             shortcuts: const {
               SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
@@ -197,7 +215,10 @@ class _MenuLayer extends StatelessWidget {
               },
               child: Focus(
                 autofocus: true,
-                child: _MenuPanel(spec: spec, origin: at),
+                child: _MenuPanel(
+                  spec: spec,
+                  placement: (left: position.left, opensLeft: false),
+                ),
               ),
             ),
           ),
@@ -213,20 +234,30 @@ class _MenuPos extends SingleChildLayoutDelegate {
   final Size size;
   final bool above;
 
+  double get left {
+    final rightmost = size.width - _menuWidth - _menuMargin;
+    if (rightmost < _menuMargin) {
+      return ((size.width - _menuWidth) / 2).clamp(0.0, _menuMargin);
+    }
+    final x = at.dx + 2;
+    return (x > rightmost ? at.dx - _menuWidth - 2 : x).clamp(
+      _menuMargin,
+      rightmost,
+    );
+  }
+
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints c) =>
       BoxConstraints.loose(size);
 
   @override
   Offset getPositionForChild(Size s, Size child) {
-    var x = at.dx + 2;
     var y = above ? at.dy - child.height - 2 : at.dy + 2;
-    if (x + child.width > size.width - 8) x = at.dx - child.width - 2;
     if (y < 8) y = 8;
     if (y + child.height > size.height - 8) {
       y = (size.height - 8 - child.height).clamp(8, double.infinity);
     }
-    return Offset(x, y);
+    return Offset(left, y);
   }
 
   @override
@@ -324,14 +355,12 @@ bool isProgressingTowardSubmenu({
 class _MenuPanel extends StatefulWidget {
   const _MenuPanel({
     required this.spec,
-    required this.origin,
-    this.isSub = false,
+    this.placement = (left: 0.0, opensLeft: false),
     this.maxHeight,
     this.sheet = false,
   });
   final MenuSpec spec;
-  final Offset origin;
-  final bool isSub;
+  final _MenuPlacement placement;
   final double? maxHeight;
 
   /// Bottom sheet layout (phones): full width, rounded top corners, touching rows.
@@ -519,6 +548,10 @@ class _MenuPanelState extends State<_MenuPanel> {
         g.where((i) => i.id == null || !_hide.contains(i.id)).toList(),
     ].where((g) => g.isNotEmpty).toList();
     final at = (widget.spec.moreAt ?? base.length).clamp(0, base.length);
+    final submenu = _submenuPlacement(
+      widget.placement,
+      MediaQuery.sizeOf(context).width,
+    );
     final groups = drilled
         ? _sheetLevels.last.groups
         : [...base.take(at), ..._more, ...base.skip(at)];
@@ -575,6 +608,7 @@ class _MenuPanelState extends State<_MenuPanel> {
             sheet: widget.sheet,
             onOpenSub: () => _openSheetSub(item),
             subOpen: _subOpen == i,
+            submenu: submenu,
             onPointerEnter: (pos) => _handleRowEnter(i, item.hasSub, pos),
             onPointerHover: (pos) => _handleRowHover(i, pos),
             onSubEnter: item.hasSub ? _handleSubEnter : null,
@@ -606,7 +640,7 @@ class _MenuPanelState extends State<_MenuPanel> {
         },
         child: GlassCard(
           popup: true,
-          width: widget.sheet ? double.infinity : 248,
+          width: widget.sheet ? double.infinity : _menuWidth,
           constraints: BoxConstraints(
             maxHeight:
                 (widget.maxHeight ?? MediaQuery.sizeOf(context).height - 16)
@@ -712,6 +746,7 @@ class _MenuRow extends StatelessWidget {
     required this.item,
     required this.link,
     required this.subOpen,
+    required this.submenu,
     required this.onPointerEnter,
     required this.onPointerHover,
     this.subKey,
@@ -723,6 +758,7 @@ class _MenuRow extends StatelessWidget {
   final LayerLink link;
   final GlobalKey<_SubMenuHostState>? subKey;
   final bool subOpen;
+  final _MenuPlacement submenu;
   final ValueChanged<Offset> onPointerEnter;
   final ValueChanged<Offset> onPointerHover;
   final VoidCallback? onSubEnter;
@@ -767,7 +803,11 @@ class _MenuRow extends StatelessWidget {
               child: tx(item.label, sheet ? 15 : 14, w: w600, c: col),
             ),
             if (item.hasSub && !sheet)
-              Ico('chevron-right', size: 16, color: P.faint),
+              Ico(
+                !sheet && submenu.opensLeft ? 'chevron-left' : 'chevron-right',
+                size: 16,
+                color: P.faint,
+              ),
             if (item.checked) Ico('check', size: 16, color: accent),
           ],
         ),
@@ -788,6 +828,7 @@ class _MenuRow extends StatelessWidget {
         key: subKey,
         link: link,
         open: subOpen,
+        placement: submenu,
         items: item.sub ?? const [],
         groups: item.subGroups,
         load: item.subLoad,
@@ -804,6 +845,7 @@ class _SubMenuHost extends StatefulWidget {
     super.key,
     required this.link,
     required this.open,
+    required this.placement,
     required this.items,
     required this.child,
     this.split = true,
@@ -813,6 +855,7 @@ class _SubMenuHost extends StatefulWidget {
   });
   final LayerLink link;
   final bool open, split;
+  final _MenuPlacement placement;
   final List<MenuItem> items;
   final List<List<MenuItem>>? groups;
   final Future<List<MenuItem>> Function()? load;
@@ -827,7 +870,8 @@ class _SubMenuHostState extends State<_SubMenuHost> {
   final _ctrl = OverlayPortalController();
   final _panelKey = GlobalKey();
   Future<List<MenuItem>>? _loading;
-  bool _left = false, _up = false;
+  bool get _left => widget.placement.opensLeft;
+  bool _up = false;
   double? _maxH;
 
   ({Rect rect, bool opensLeft})? get submenuGeometry {
@@ -852,7 +896,6 @@ class _SubMenuHostState extends State<_SubMenuHost> {
         if (box != null && box.hasSize) {
           final at = box.localToGlobal(Offset.zero);
           final screen = MediaQuery.sizeOf(context);
-          _left = at.dx + box.size.width + 10 + 248 + 8 > screen.width;
           // No room below (e.g. the menu is at the bottom): open upwards, bottom aligned with this row.
           // Cap height to the available space on whichever side has more room so long submenus scroll inside the viewport.
           final g = widget.groups;
@@ -895,7 +938,7 @@ class _SubMenuHostState extends State<_SubMenuHost> {
           link: widget.link,
           targetAnchor: Alignment(_left ? -1 : 1, _up ? 1 : -1),
           followerAnchor: Alignment(_left ? 1 : -1, _up ? 1 : -1),
-          offset: Offset(_left ? -10 : 10, _up ? 6 : -6),
+          offset: Offset(_left ? -_submenuGap : _submenuGap, _up ? 6 : -6),
           child: MouseRegion(
             key: _panelKey,
             onEnter: (_) => widget.onSubEnter?.call(),
@@ -931,8 +974,7 @@ class _SubMenuHostState extends State<_SubMenuHost> {
           ? [items.take(1).toList(), items.skip(1).toList()]
           : [items],
     ),
-    origin: Offset.zero,
-    isSub: true,
+    placement: widget.placement,
     maxHeight: _maxH,
   );
 }

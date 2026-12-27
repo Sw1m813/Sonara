@@ -17,6 +17,9 @@ import 'lyric_cues.dart';
 /// Keeps the same shaped paragraph, selection geometry and semantics as an
 /// inactive row. Only the paint of the currently sung row follows the clock.
 class KaraokeLyricText extends StatefulWidget {
+  /// Extra paint space for a Gaussian tail, glyph overhang and lifted notes.
+  static double glowBleed(double radius) => radius.clamp(4.0, 36.0) * 3.5 + 18;
+
   const KaraokeLyricText({
     super.key,
     required this.line,
@@ -27,6 +30,13 @@ class KaraokeLyricText extends StatefulWidget {
     this.textAlign,
     this.maxLines,
     this.overflow,
+    this.overrideGlowEnabled,
+    this.overrideGlowRadius,
+    this.overrideGlowIntensity,
+    this.overrideWordFloat,
+    this.overridePositionMs,
+    this.overridePlaying,
+    this.overrideSimulateKaraoke,
   });
 
   final LyricLine line;
@@ -37,6 +47,16 @@ class KaraokeLyricText extends StatefulWidget {
   final TextAlign? textAlign;
   final int? maxLines;
   final TextOverflow? overflow;
+
+  /// Optional overrides used by the live Settings preview card so it shares
+  /// the exact same rendering engine as in-app lyrics.
+  final bool? overrideGlowEnabled;
+  final double? overrideGlowRadius;
+  final double? overrideGlowIntensity;
+  final bool? overrideWordFloat;
+  final int Function()? overridePositionMs;
+  final bool? overridePlaying;
+  final bool? overrideSimulateKaraoke;
 
   @override
   State<KaraokeLyricText> createState() => _KaraokeLyricTextState();
@@ -57,15 +77,16 @@ class _KaraokeLyricTextState extends State<KaraokeLyricText> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final app = context.app;
-    final enabled = TickerMode.valuesOf(context).enabled;
+    final enabled = TickerMode.valuesOf(context).enabled && !appRenderPaused;
     if (_enabled != enabled) {
       _enabled = enabled;
       _source = null;
     }
     if (_app != app) {
-      _app?.pos.removeListener(_sync);
+      _app?.uiPos.removeListener(_sync);
       _app = app;
-      app.pos.addListener(_sync);
+      _source = null;
+      app.uiPos.addListener(_sync);
     }
     _configure();
   }
@@ -81,8 +102,11 @@ class _KaraokeLyricTextState extends State<KaraokeLyricText> {
     final source = (
       line: widget.line,
       text: widget.text,
-      simulate: app.simulateKaraokeLrc,
-      trans: app.lyricMode == LyricMode.trans && widget.line.trans.isNotEmpty,
+      simulate: widget.overrideSimulateKaraoke ?? app.simulateKaraokeLrc,
+      trans:
+          widget.overridePositionMs == null &&
+          app.lyricMode == LyricMode.trans &&
+          widget.line.trans.trim().isNotEmpty,
       end: (app.playbackDuration * 1000).round(),
     );
     final changed = _source != source;
@@ -97,23 +121,30 @@ class _KaraokeLyricTextState extends State<KaraokeLyricText> {
       );
     }
     if (changed ||
+        widget.overridePositionMs != null ||
         _position != app.effectiveLyricPositionMs ||
-        _running != app.lyricClockRunning) {
+        _running != (widget.overridePlaying ?? app.lyricClockRunning)) {
       _sync();
     }
   }
 
   void _sync() {
     final app = _app!;
-    _position = app.effectiveLyricPositionMs;
-    _running = app.lyricClockRunning;
+    final preview = widget.overridePositionMs;
+    _position = preview?.call() ?? app.effectiveLyricPositionMs;
+    _running = widget.overridePlaying ?? app.lyricClockRunning;
     _time.value = _position;
     _elapsedMs = 0;
     // The shared 60 Hz clock also observes minimization and hidden windows.
     // Avoid requesting frames in rests, between lyrics or after the last word.
     if (_enabled &&
+        !appRenderPaused &&
         _running &&
-        _cues.any((c) => c.endMs > _position && c.startMs < _position + 250)) {
+        _cues.isNotEmpty &&
+        (preview != null ||
+            _cues.any(
+              (c) => c.endMs > _position && c.startMs < _position + 250,
+            ))) {
       _clock.add(_tick);
     } else {
       _clock.remove(_tick);
@@ -121,6 +152,15 @@ class _KaraokeLyricTextState extends State<KaraokeLyricText> {
   }
 
   void _tick(Duration _, double dt) {
+    if (appRenderPaused) {
+      _clock.remove(_tick);
+      return;
+    }
+    // The settings sample loops on its own clock, independent of playback.
+    if (widget.overridePositionMs case final preview?) {
+      _time.value = preview();
+      return;
+    }
     _elapsedMs += dt * 1000;
     // A stalled source cannot run away. Pauses, seeks and offset changes
     // snap to the player position through _sync.
@@ -132,7 +172,7 @@ class _KaraokeLyricTextState extends State<KaraokeLyricText> {
 
   @override
   void dispose() {
-    _app?.pos.removeListener(_sync);
+    _app?.uiPos.removeListener(_sync);
     _clock.remove(_tick);
     _time.dispose();
     super.dispose();
@@ -153,16 +193,23 @@ class _KaraokeLyricTextState extends State<KaraokeLyricText> {
       ),
     );
     if (_cues.isEmpty) return text;
-    return RepaintBoundary(
-      child: _Sweep(
-        time: _time,
-        cues: _cues,
-        active: widget.activeColor,
-        inactive: widget.inactiveColor,
-        shadows: widget.style.shadows ?? const [],
-        reduceMotion: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
-        child: text,
+    final app = _app!;
+    return _Sweep(
+      time: _time,
+      cues: _cues,
+      active: widget.activeColor,
+      inactive: widget.inactiveColor,
+      shadows: widget.style.shadows ?? const [],
+      reduceMotion: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+      glowEnabled: widget.overrideGlowEnabled ?? app.karaokeGlowEnabled,
+      glowRadius: (widget.overrideGlowRadius ?? app.karaokeGlowRadius).clamp(
+        4.0,
+        36.0,
       ),
+      glowIntensity: (widget.overrideGlowIntensity ?? app.karaokeGlowIntensity)
+          .clamp(0.1, 1.0),
+      wordFloat: widget.overrideWordFloat ?? app.karaokeWordFloat,
+      child: text,
     );
   }
 }
@@ -175,6 +222,10 @@ class _Sweep extends SingleChildRenderObjectWidget {
     required this.inactive,
     required this.shadows,
     required this.reduceMotion,
+    required this.glowEnabled,
+    required this.glowRadius,
+    required this.glowIntensity,
+    required this.wordFloat,
     required super.child,
   });
 
@@ -184,6 +235,10 @@ class _Sweep extends SingleChildRenderObjectWidget {
   final Color inactive;
   final List<Shadow> shadows;
   final bool reduceMotion;
+  final bool glowEnabled;
+  final double glowRadius;
+  final double glowIntensity;
+  final bool wordFloat;
 
   @override
   _RenderSweep createRenderObject(BuildContext context) => _RenderSweep(this);
@@ -224,6 +279,25 @@ class _RenderSweep extends RenderProxyBox {
   _RenderSweep(this._config);
   _Sweep _config;
   List<_InkLayer>? _layers;
+
+  // Keep layout, hit testing and accessibility tied to the shaped paragraph.
+  // Its repaint texture also needs space for the halo outside both line ends.
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  Rect get paintBounds {
+    var bleed = _config.glowEnabled
+        ? KaraokeLyricText.glowBleed(_config.glowRadius)
+        : 16.0;
+    for (final shadow in _config.shadows) {
+      bleed = math.max(
+        bleed,
+        shadow.blurSigma * 3.5 + shadow.offset.distance + 18,
+      );
+    }
+    return super.paintBounds.inflate(bleed);
+  }
 
   void _invalidateLayout() {
     for (final layer in _layers ?? const <_InkLayer>[]) {
@@ -448,7 +522,7 @@ class _RenderSweep extends RenderProxyBox {
       canvas.save();
       canvas.translate(shadow.offset.dx, shadow.offset.dy);
       canvas.saveLayer(
-        bounds.inflate(3 * sigma),
+        bounds.inflate(3.5 * sigma + 6),
         Paint()
           ..colorFilter = ColorFilter.mode(shadow.color, BlendMode.srcIn)
           ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
@@ -551,25 +625,45 @@ class _RenderSweep extends RenderProxyBox {
       _config.inactive,
     ]);
     canvas.save();
-    canvas.translate(0, -rect.height * .065 * pulse);
-    if (pulse > .05) {
-      final blur = rect.height * .13;
-      canvas.saveLayer(
-        rect.inflate(blur * 3),
-        Paint()
-          ..imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur)
-          ..color = Color.fromRGBO(255, 255, 255, .46 * pulse),
-      );
-      // Keep the halo behind the moving edge, especially on held vowels.
-      canvas.clipRect(_litRect(f, x), doAntiAlias: false);
-      draw();
-      canvas.restore();
+    if (_config.wordFloat && pulse > 0) {
+      canvas.translate(0, -rect.height * .065 * pulse);
+      if (duration >= 750) {
+        final scale = 1 + .036 * pulse;
+        canvas.translate(rect.center.dx, rect.center.dy);
+        canvas.scale(scale, scale);
+        canvas.translate(-rect.center.dx, -rect.center.dy);
+      }
+    }
+    if (_config.glowEnabled && pulse > .015) {
+      final lit = _litRect(f, x);
+      if (!lit.isEmpty) {
+        // Clip the source ink before blurring it. Clipping the result would
+        // leave a hard rectangle at the edge of the word or the sweep.
+        void bloom(double sigma, double strength) {
+          canvas.saveLayer(
+            lit.inflate(sigma * 3.5 + 6),
+            Paint()
+              ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma)
+              ..color = Color.fromRGBO(
+                255,
+                255,
+                255,
+                strength * _config.glowIntensity * pulse,
+              ),
+          );
+          canvas.clipRect(lit, doAntiAlias: false);
+          draw();
+          canvas.restore();
+        }
+
+        bloom(_config.glowRadius, .52);
+        bloom((_config.glowRadius * .36).clamp(2.2, 14.0), .42);
+      }
     }
     canvas.clipRect(f.mask, doAntiAlias: false);
     canvas.saveLayer(f.mask, Paint());
     draw();
-    canvas.drawRect(
-      f.mask,
+    canvas.drawPaint(
       Paint()
         ..shader = gradient
         ..blendMode = BlendMode.srcIn,

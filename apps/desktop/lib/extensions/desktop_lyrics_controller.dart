@@ -6,14 +6,18 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../cache/image_cache.dart';
 import '../data.dart';
 import '../l10n/l10n.dart';
+import '../music/lyric_clock.dart';
 import '../state.dart';
 import '../theme.dart';
 import 'lyric_cues.dart';
+
+typedef _OverlayFont = ({String family, String path, String name});
 
 /// Bridges live lyric lines, cover art and theme tokens to the native
 /// Windows layered window or macOS non-activating lyrics panel.
@@ -33,6 +37,14 @@ class DesktopLyricsController extends ChangeNotifier {
   double fontSize = 28.0;
   double widthScale = 1.0;
   double windowScale = 1.0;
+
+  _OverlayFont? _fontOverride;
+  int _fontRequest = 0;
+  int _configRevision = 0;
+
+  String? get overlayFontFamily => _fontOverride?.family;
+  String? get overlayFontName => _fontOverride?.name;
+  bool get supportsFontOverride => Platform.isWindows;
 
   /// Null means "follow active theme's style (defaulting to card)".
   ThemeDesktopLyricsStyle? userStyleOverride;
@@ -60,11 +72,20 @@ class DesktopLyricsController extends ChangeNotifier {
   double _lastKaraokeProg = -2.0;
   String _lastCoverKey = '';
   int _coverGen = 0;
-  DateTime _lastPosPushAt = DateTime.fromMillisecondsSinceEpoch(0);
   int _lastThemeRev = -1;
   bool _lastDark = true;
+  bool _lastAppGlowEnabled = true;
+  double _lastAppGlowRadius = 16.0;
+  double _lastAppGlowIntensity = 0.70;
+  bool _lastAppWordFloat = true;
+  String _cachedUnitsKey = '';
+  List<KaraokeWordTiming> _cachedUnits = const [];
+  String _lastAnimSig = '';
+  Timer? _smoothTimer;
+  final _clock = LyricClock();
 
   Locale? _lastLocale;
+  DateTime _lastPosPushAt = DateTime.fromMillisecondsSinceEpoch(0);
   ({LyricLine? line, String text, bool simulate, int duration})? _lastTimeline;
   int? _lastPosition;
   bool? _lastRunning;
@@ -83,10 +104,7 @@ class DesktopLyricsController extends ChangeNotifier {
               (activeTheme.isDefault ? 0.88 : activeTheme.glassOpacity))
           .clamp(0.0, 1.0);
 
-  bool get effectiveGlow =>
-      glowOverride ??
-      activeTheme.desktopLyricsTheme?.glow ??
-      (activeTheme.lyricHighlightStyle == ThemeLyricHighlight.glow);
+  bool get effectiveGlow => glowOverride ?? app.karaokeGlowEnabled;
 
   void _loadPrefs() {
     if (_prefsLoaded) return;
@@ -104,6 +122,23 @@ class DesktopLyricsController extends ChangeNotifier {
     if (raw['textStroke'] is bool) textStroke = raw['textStroke'] as bool;
     if (raw['fontSize'] is num) {
       fontSize = (raw['fontSize'] as num).toDouble().clamp(16.0, 56.0);
+    }
+    if (raw['fontOverride'] case final Map font when supportsFontOverride) {
+      final family = font['family'];
+      final path = font['path'];
+      final name = font['name'];
+      if (family is String &&
+          family.trim().isNotEmpty &&
+          path is String &&
+          (path.isEmpty ||
+              (app.themeEngine.ownsOverlayFont(path) &&
+                  File(path).existsSync()))) {
+        _fontOverride = (
+          family: family,
+          path: path,
+          name: name is String && name.isNotEmpty ? p.basename(name) : family,
+        );
+      }
     }
     if (raw['widthScale'] is num) {
       widthScale = (raw['widthScale'] as num).toDouble().clamp(0.75, 1.4);
@@ -140,6 +175,12 @@ class DesktopLyricsController extends ChangeNotifier {
       'boldFont': boldFont,
       'textStroke': textStroke,
       'fontSize': fontSize,
+      if (_fontOverride case final font?)
+        'fontOverride': {
+          'family': font.family,
+          'path': font.path,
+          'name': font.name,
+        },
       'widthScale': widthScale,
       if (supportsResize) 'windowScale': windowScale,
       if (userStyleOverride != null) 'style': userStyleOverride!.name,
@@ -162,6 +203,9 @@ class DesktopLyricsController extends ChangeNotifier {
     app.addListener(_onAppChanged);
     app.pos.addListener(_onPositionTick);
     app.themeEngine.addListener(_onThemeChanged);
+    if (_fontOverride case final font?) {
+      unawaited(_verifyRestoredFont(font, _fontRequest));
+    }
     unawaited(_syncConfig());
   }
 
@@ -182,6 +226,8 @@ class DesktopLyricsController extends ChangeNotifier {
         if (nextVis != visible || nextLock != locked) {
           visible = nextVis;
           locked = nextLock;
+          _syncAnchor();
+          _syncSmoothTimer();
           changed = true;
         }
         if (hasSavedStyle && nextStyle != null && nextStyle != effectiveStyle) {
@@ -221,15 +267,24 @@ class DesktopLyricsController extends ChangeNotifier {
   }
 
   void _onAppChanged() {
-    if (!visible) return;
-    // Detect dark/light swatch or theme revision changes that bypass themeEngine.
-    if (app.themeRevision != _lastThemeRev ||
-        P.dark != _lastDark ||
-        _lastLocale != currentLocale) {
-      unawaited(_syncConfig());
+    if (!visible) {
+      _stopSmoothTimer();
+      return;
     }
+    // Detect dark/light swatch, theme revision, or shared karaoke effect changes.
+    final configChanged =
+        app.themeRevision != _lastThemeRev ||
+        P.dark != _lastDark ||
+        _lastLocale != currentLocale ||
+        app.karaokeGlowEnabled != _lastAppGlowEnabled ||
+        (app.karaokeGlowRadius - _lastAppGlowRadius).abs() >= 0.05 ||
+        (app.karaokeGlowIntensity - _lastAppGlowIntensity).abs() >= 0.005 ||
+        app.karaokeWordFloat != _lastAppWordFloat;
+    if (configChanged) unawaited(_syncConfig());
+    _syncAnchor();
+    _syncSmoothTimer();
     unawaited(_syncCoverIfNeeded());
-    _pushCurrentLyrics();
+    _pushCurrentLyrics(force: configChanged);
   }
 
   void _onThemeChanged() {
@@ -239,16 +294,106 @@ class DesktopLyricsController extends ChangeNotifier {
   }
 
   void _onPositionTick() {
-    if (!visible) return;
-    final now = DateTime.now();
-    // Throttle high-frequency position ticks to ~33fps; line changes bypass below.
-    final syncNow = _needsImmediateUpdate();
-    if (!syncNow &&
-        (!Platform.isMacOS || app.lyricClockRunning) &&
-        now.difference(_lastPosPushAt).inMilliseconds < 30) {
+    if (!visible) {
+      _stopSmoothTimer();
       return;
     }
-    _pushCurrentLyrics();
+    if (Platform.isMacOS) {
+      // AppKit interpolates locally. Only send position and timing changes.
+      if (app.lyricClockRunning &&
+          !_needsImmediateUpdate() &&
+          DateTime.now().difference(_lastPosPushAt).inMilliseconds < 30) {
+        return;
+      }
+      _pushCurrentLyrics();
+      return;
+    }
+    _syncAnchor();
+    final lineChanged = _needsImmediateUpdate();
+    if (lineChanged) {
+      _pushCurrentLyrics();
+    }
+    _syncSmoothTimer();
+    if (!lineChanged && _smoothTimer == null) {
+      _pushCurrentLyrics();
+    }
+  }
+
+  void _syncAnchor() =>
+      _clock.sync(app.effectiveLyricPositionMs, playing: app.playing);
+
+  void _syncSmoothTimer() {
+    if (!Platform.isWindows ||
+        !visible ||
+        !app.playing ||
+        _disposed ||
+        _clock.stalled) {
+      _stopSmoothTimer();
+      return;
+    }
+    final activeWindow = _activeKaraokeWindowMs();
+    if (activeWindow == null) {
+      // Plain LRC line or no lyric line: 0 Hz timer; push strictly on line/track/style change.
+      _stopSmoothTimer();
+      return;
+    }
+    final nowMs = _clock.positionMs;
+    final inSungWindow =
+        nowMs >= activeWindow.startMs - 150 &&
+        nowMs <= activeWindow.endMs + 480;
+    if (!inSungWindow) {
+      // Interlude gap outside active sung window: 0 Hz timer.
+      _stopSmoothTimer();
+      return;
+    }
+    _smoothTimer ??= Timer.periodic(const Duration(milliseconds: 20), (_) {
+      if (_disposed || !visible || !app.playing) {
+        _stopSmoothTimer();
+        return;
+      }
+      final w = _activeKaraokeWindowMs();
+      final posMs = _clock.positionMs;
+      _pushCurrentLyrics(overrideNowMs: posMs);
+      if (_clock.stalled ||
+          w == null ||
+          posMs < w.startMs - 150 ||
+          posMs > w.endMs + 480) {
+        _stopSmoothTimer();
+      }
+    });
+  }
+
+  /// Returns the active karaoke sung time window `(startMs, endMs)`, or `null`
+  /// when the current line is plain LRC / translation-only (needs 0 Hz timer).
+  ({int startMs, int endMs})? _activeKaraokeWindowMs() {
+    final idx = app.lyricIndex;
+    final lines = app.lyricLines;
+    if (idx < 0 || idx >= lines.length) return null;
+    final line = lines[idx];
+    final transOnly =
+        app.lyricMode == LyricMode.trans && line.trans.trim().isNotEmpty;
+    if (transOnly || line.start < 0 || line.start >= (1 << 30)) return null;
+    final useWords = line.hasWordTimings;
+    final useSim = !useWords && app.simulateKaraokeLrc;
+    if (!useWords && !useSim) return null;
+    final fallbackEnd = line.end > line.start
+        ? line.end
+        : (app.track.seconds > 0
+              ? app.track.seconds * 1000
+              : line.start + 4000);
+    if (useWords) {
+      final first = line.words.first.start;
+      final last = line.words.last.end > first
+          ? line.words.last.end
+          : fallbackEnd;
+      return (startMs: first, endMs: last);
+    }
+    return (startMs: line.start, endMs: fallbackEnd);
+  }
+
+  void _stopSmoothTimer() {
+    _smoothTimer?.cancel();
+    _smoothTimer = null;
   }
 
   bool _needsImmediateUpdate() {
@@ -274,6 +419,8 @@ class DesktopLyricsController extends ChangeNotifier {
   Future<void> setVisible(bool next) async {
     if (!supported) return;
     visible = next;
+    _syncAnchor();
+    _syncSmoothTimer();
     notifyListeners();
     try {
       await _channel.invokeMethod<void>(next ? 'show' : 'hide');
@@ -296,90 +443,160 @@ class DesktopLyricsController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> _updatePref(
+    void Function() apply, {
+    bool syncLyrics = false,
+    bool syncCover = false,
+  }) async {
+    apply();
+    _persistPrefs();
+    notifyListeners();
+    if (!supported) return;
+    await _syncConfig();
+    if (syncCover &&
+        visible &&
+        effectiveStyle == ThemeDesktopLyricsStyle.card) {
+      unawaited(_syncCoverIfNeeded(force: true));
+    }
+    if (syncLyrics) _pushCurrentLyrics(force: true);
+  }
+
   Future<void> toggleStyle() => setStyle(
     effectiveStyle == ThemeDesktopLyricsStyle.card
         ? ThemeDesktopLyricsStyle.classic
         : ThemeDesktopLyricsStyle.card,
   );
 
-  Future<void> setStyle(ThemeDesktopLyricsStyle next) async {
-    userStyleOverride = next;
-    _persistPrefs();
-    notifyListeners();
-    if (!supported) return;
-    await _syncConfig();
-    if (visible && next == ThemeDesktopLyricsStyle.card) {
-      unawaited(_syncCoverIfNeeded(force: true));
+  Future<void> setStyle(ThemeDesktopLyricsStyle next) => _updatePref(
+    () => userStyleOverride = next,
+    syncLyrics: true,
+    syncCover: next == ThemeDesktopLyricsStyle.card,
+  );
+
+  Future<void> setOpacity(double value) =>
+      _updatePref(() => userOpacityOverride = value.clamp(0.0, 1.0));
+
+  /// Query only when opening the menu. Flutter can silently substitute a
+  /// fallback for an absent preset, but the overlay is rendered by GDI+.
+  Future<List<SystemFontPreset>> availableOverlayFonts() async {
+    final presets = ExtConfig.systemFonts.where((f) => f.family != null);
+    try {
+      final names = await _channel.invokeListMethod<String>(
+        'availableFontFamilies',
+        [for (final f in presets) f.family!],
+      );
+      if (names != null) {
+        return [
+          for (final f in presets)
+            if (names.contains(f.family)) f,
+        ];
+      }
+    } on MissingPluginException {
+      // Older runners have no font capability probe.
+    } on PlatformException {
+      return const [];
     }
-    _pushCurrentLyrics(force: true);
+    return presets.toList();
   }
 
-  Future<void> setOpacity(double value) async {
-    userOpacityOverride = value.clamp(0.0, 1.0);
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-  }
-
-  Future<void> setFontSize(double size) async {
-    fontSize = size.clamp(16.0, 56.0);
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-  }
-
-  Future<void> setShowTranslation(bool show) async {
-    showTranslation = show;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-    _pushCurrentLyrics(force: true);
-  }
-
-  Future<void> setShowCover(bool show) async {
-    showCover = show;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-    if (visible && show && effectiveStyle == ThemeDesktopLyricsStyle.card) {
-      unawaited(_syncCoverIfNeeded(force: true));
+  // A missing native method is inconclusive. Keep existing preferences in
+  // that case, but require a positive result before importing a new file.
+  Future<bool?> _canUseFont(_OverlayFont font) async {
+    try {
+      if (font.path.isNotEmpty) {
+        return await _channel.invokeMethod<bool>('canLoadFontFile', font.path);
+      }
+      final available = await _channel.invokeListMethod<String>(
+        'availableFontFamilies',
+        [font.family],
+      );
+      return available?.contains(font.family);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 
-  Future<void> setShowProgress(bool show) async {
-    showProgress = show;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
+  Future<void> _verifyRestoredFont(_OverlayFont font, int request) async {
+    final available = await _canUseFont(font);
+    if (_disposed || request != _fontRequest || available != false) return;
+    await setOverlayFont();
   }
 
-  Future<void> setBoldFont(bool bold) async {
-    boldFont = bold;
+  /// A single explicit overlay face covers both native text lanes. Otherwise
+  /// the separate lyric primary and CJK preferences continue to drive them.
+  Future<bool> setOverlayFont({String? family, String? filePath}) async {
+    if (_disposed || !supportsFontOverride) return false;
+    final request = ++_fontRequest;
+    final engine = app.themeEngine;
+    _OverlayFont? next;
+    if (filePath != null) {
+      try {
+        final loaded = await engine.importOverlayFont(filePath);
+        if (loaded == null) return false;
+        next = (
+          family: loaded.family,
+          path: loaded.path,
+          name: p.basename(filePath),
+        );
+        if (await _canUseFont(next) != true ||
+            _disposed ||
+            request != _fontRequest) {
+          await engine.discardOverlayFont(loaded.path);
+          return false;
+        }
+      } on FileSystemException {
+        return false;
+      }
+    } else if (family != null && family.trim().isNotEmpty) {
+      next = (family: family.trim(), path: '', name: family.trim());
+    }
+    // Do not persist a selection or release the working file before the
+    // native window has accepted its new configuration.
+    final revision = _configRevision + 1;
+    final applied = await _sendConfig(next);
+    if (!applied || _disposed || request != _fontRequest) {
+      // Never undo a newer change that is already in the native message queue.
+      if (!_disposed && _configRevision == revision) await _syncConfig();
+      if (next != null && next.path.isNotEmpty) {
+        await engine.discardOverlayFont(next.path);
+      }
+      return false;
+    }
+    final previous = _fontOverride;
+    _fontOverride = next;
+    // A concurrent style/theme update may have sent the previous font.
+    if (_configRevision != revision) unawaited(_syncConfig());
     _persistPrefs();
     notifyListeners();
-    await _syncConfig();
+    _pushCurrentLyrics(force: true);
+    if (previous != null &&
+        previous.path.isNotEmpty &&
+        previous.path != next?.path) {
+      await engine.discardOverlayFont(previous.path);
+    }
+    return true;
   }
 
-  Future<void> setTextStroke(bool stroke) async {
-    textStroke = stroke;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-  }
+  Future<void> setFontSize(double size) =>
+      _updatePref(() => fontSize = size.clamp(16.0, 56.0));
 
-  Future<void> setGlow(bool? glow) async {
-    glowOverride = glow;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-  }
+  Future<void> setShowTranslation(bool show) =>
+      _updatePref(() => showTranslation = show, syncLyrics: true);
 
-  Future<void> setWidthScale(double scale) async {
-    widthScale = scale.clamp(0.75, 1.4);
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-  }
+  Future<void> setShowCover(bool show) =>
+      _updatePref(() => showCover = show, syncCover: show);
+
+  Future<void> setShowProgress(bool show) =>
+      _updatePref(() => showProgress = show, syncLyrics: show);
+
+  Future<void> setBoldFont(bool bold) => _updatePref(() => boldFont = bold);
+
+  Future<void> setTextStroke(bool stroke) =>
+      _updatePref(() => textStroke = stroke);
+
+  Future<void> setGlow(bool? glow) => _updatePref(() => glowOverride = glow);
 
   static double? _scale(Object? value) => value is num && value.isFinite
       ? value.toDouble().clamp(0.75, 1.75)
@@ -398,54 +615,58 @@ class DesktopLyricsController extends ChangeNotifier {
     if (supportsResize && _rememberScale(value)) await _syncConfig();
   }
 
-  Future<void> setCustomColorsEnabled(bool enabled) async {
-    customColorsEnabled = enabled;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-  }
+  Future<void> setWidthScale(double scale) =>
+      _updatePref(() => widthScale = scale.clamp(0.75, 1.4));
 
-  Future<void> setCustomActiveColor(int? argb) async {
+  Future<void> setCustomColorsEnabled(bool enabled) =>
+      _updatePref(() => customColorsEnabled = enabled);
+
+  Future<void> setCustomActiveColor(int? argb) => _updatePref(() {
     customActiveColor = argb;
     customColorsEnabled = true;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-  }
+  });
 
-  Future<void> setCustomInactiveColor(int? argb) async {
+  Future<void> setCustomInactiveColor(int? argb) => _updatePref(() {
     customInactiveColor = argb;
     customColorsEnabled = true;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-  }
+  });
 
-  Future<void> setCustomBgColor(int? argb) async {
+  Future<void> setCustomBgColor(int? argb) => _updatePref(() {
     customBgColor = argb;
     customColorsEnabled = true;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
-  }
+  });
 
   Future<void> resetThemeOverrides() async {
-    userStyleOverride = null;
-    userOpacityOverride = null;
-    glowOverride = null;
-    customColorsEnabled = false;
-    customActiveColor = null;
-    customInactiveColor = null;
-    customBgColor = null;
-    _persistPrefs();
-    notifyListeners();
-    await _syncConfig();
+    ++_fontRequest;
+    final previous = _fontOverride;
+    await _updatePref(() {
+      _fontOverride = null;
+      userStyleOverride = null;
+      userOpacityOverride = null;
+      glowOverride = null;
+      customColorsEnabled = false;
+      customActiveColor = null;
+      customInactiveColor = null;
+      customBgColor = null;
+    });
+    if (previous != null && previous.path.isNotEmpty) {
+      await app.themeEngine.discardOverlayFont(previous.path);
+    }
   }
 
   Future<void> _syncConfig() async {
-    if (!supported) return;
+    await _sendConfig(_fontOverride);
+  }
+
+  Future<bool> _sendConfig(_OverlayFont? selected) async {
+    if (!supported || _disposed) return false;
+    ++_configRevision;
     _lastThemeRev = app.themeRevision;
     _lastDark = P.dark;
+    _lastAppGlowEnabled = app.karaokeGlowEnabled;
+    _lastAppGlowRadius = app.karaokeGlowRadius;
+    _lastAppGlowIntensity = app.karaokeGlowIntensity;
+    _lastAppWordFloat = app.karaokeWordFloat;
     _lastLocale = currentLocale;
     final strings = ExtStrings.of(currentLocale.languageCode);
     final dl = activeTheme.desktopLyricsTheme;
@@ -489,7 +710,12 @@ class DesktopLyricsController extends ChangeNotifier {
         (dl?.coverRadius ??
                 (activeTheme.isDefault ? 12.0 : activeTheme.coverRadius))
             .clamp(0.0, 28.0);
-    final fontFamily = dl?.fontFamily ?? activeTheme.lyricsFontFamily ?? '';
+    final font = selected == null
+        ? app.themeEngine.desktopLyricsFont(cjk: false)
+        : (family: selected.family, path: selected.path);
+    final cjkFont = selected == null
+        ? app.themeEngine.desktopLyricsFont(cjk: true)
+        : font;
 
     try {
       await _channel.invokeMethod<void>('configure', {
@@ -521,8 +747,14 @@ class DesktopLyricsController extends ChangeNotifier {
         'progressArgb': baseProgress.toARGB32(),
         'cornerRadius': cornerR,
         'coverRadius': coverR,
-        'fontFamily': fontFamily,
+        'fontFamily': font.family,
+        'fontPath': font.path,
+        'cjkFontFamily': cjkFont.family,
+        'cjkFontPath': cjkFont.path,
         'glow': effectiveGlow,
+        'glowRadius': app.karaokeGlowRadius,
+        'glowIntensity': app.karaokeGlowIntensity,
+        'wordFloat': app.karaokeWordFloat,
         'isDark': P.dark,
         if (Platform.isMacOS)
           'labels': {
@@ -543,7 +775,10 @@ class DesktopLyricsController extends ChangeNotifier {
             'sizeHint': L.desktopLyricsScaleHint,
           },
       });
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _syncCoverIfNeeded({bool force = false}) async {
@@ -598,7 +833,7 @@ class DesktopLyricsController extends ChangeNotifier {
     }
   }
 
-  void _pushCurrentLyrics({bool force = false}) {
+  void _pushCurrentLyrics({bool force = false, int? overrideNowMs}) {
     if (!supported || !visible) return;
     final t = app.track;
     final subtitle = [
@@ -608,6 +843,11 @@ class DesktopLyricsController extends ChangeNotifier {
     String primary = t.title.trim().isEmpty ? 'Sonara' : t.title.trim();
     String translation = '';
     double karaokeProg = -1.0;
+    final wordTexts = <String>[];
+    final wordFracs = <double>[];
+    final wordLifts = <double>[];
+    final wordGlows = <double>[];
+    var animSig = '';
 
     final idx = app.lyricIndex;
     final lines = app.lyricLines;
@@ -619,7 +859,83 @@ class DesktopLyricsController extends ChangeNotifier {
       if (showTranslation && line.trans.trim().isNotEmpty) {
         translation = line.trans.trim();
       }
-      if (!Platform.isMacOS) karaokeProg = app.karaokeProgressForLine(line);
+      if (!Platform.isMacOS) {
+        final nowMs = overrideNowMs ?? app.effectiveLyricPositionMs;
+        final transOnly =
+            app.lyricMode == LyricMode.trans && line.trans.trim().isNotEmpty;
+        if (line.start >= 0 && line.start < 1 << 30 && !transOnly) {
+          final fallbackEnd = line.end > line.start
+              ? line.end
+              : (t.seconds > 0 ? t.seconds * 1000 : line.start + 4000);
+          karaokeProg = computeKaraokeLineProgress(
+            currentMs: nowMs,
+            lineStartMs: line.start,
+            lineEndMs: fallbackEnd,
+            words: [
+              for (final w in line.words)
+                (startMs: w.start, endMs: w.end, text: w.text),
+            ],
+            simulateStandardLrc: app.simulateKaraokeLrc,
+          );
+          final useWords = line.hasWordTimings;
+          final useSim = !useWords && app.simulateKaraokeLrc;
+          if (useWords || useSim) {
+            final uKey =
+                '$primary|${line.start}|${line.end}|$useWords|$useSim|${line.words.length}|${t.seconds}';
+            if (uKey != _cachedUnitsKey) {
+              _cachedUnitsKey = uKey;
+              _cachedUnits = useWords
+                  ? expandWordTimingsForDisplay([
+                      for (final w in line.words)
+                        (startMs: w.start, endMs: w.end, text: w.text),
+                    ], fallbackEnd)
+                  : buildSimulatedWordTimings(
+                      text: primary,
+                      lineStartMs: line.start,
+                      lineEndMs: fallbackEnd,
+                    );
+            }
+            final sigBuf = StringBuffer();
+            for (final u in _cachedUnits) {
+              final frac = computeWordFillFraction(
+                currentMs: nowMs,
+                startMs: u.startMs,
+                endMs: u.endMs,
+              );
+              final lift = computeAppleMusicLift(
+                frac: frac,
+                nowMs: nowMs,
+                startMs: u.startMs,
+                endMs: u.endMs,
+                enabled: app.karaokeWordFloat,
+              );
+              final dur = (u.endMs - u.startMs).clamp(1, 60000);
+              final glow = effectiveGlow
+                  ? computeKaraokeWordGlow(
+                      frac: frac,
+                      durationMs: dur,
+                      nowMs: nowMs,
+                      endMs: u.endMs,
+                    )
+                  : 0.0;
+              wordTexts.add(u.text);
+              wordFracs.add(frac);
+              wordLifts.add(lift);
+              wordGlows.add(glow);
+              sigBuf
+                ..write((frac * 100).round())
+                ..write(',')
+                ..write((lift * 20).round())
+                ..write(',')
+                ..write((glow * 50).round())
+                ..write(';');
+            }
+            animSig = sigBuf.toString();
+          }
+        } else {
+          karaokeProg = app.karaokeProgressForLine(line);
+        }
+      }
     }
 
     final songProg = app.progress.clamp(0.0, 1.0);
@@ -682,7 +998,8 @@ class DesktopLyricsController extends ChangeNotifier {
       );
       return;
     }
-    final progDelta = (songProg - _lastSongProg).abs();
+    final progressVisible =
+        showProgress && effectiveStyle == ThemeDesktopLyricsStyle.card;
     final kDelta = (karaokeProg - _lastKaraokeProg).abs();
     final kSignChanged = (karaokeProg < 0) != (_lastKaraokeProg < 0);
 
@@ -692,8 +1009,9 @@ class DesktopLyricsController extends ChangeNotifier {
         subtitle == _lastSubtitle &&
         app.playing == _lastPlaying &&
         !kSignChanged &&
-        kDelta < 0.008 &&
-        progDelta < 0.002) {
+        kDelta < 0.004 &&
+        animSig == _lastAnimSig &&
+        (!progressVisible || (songProg - _lastSongProg).abs() < 0.002)) {
       return;
     }
 
@@ -703,7 +1021,7 @@ class DesktopLyricsController extends ChangeNotifier {
     _lastPlaying = app.playing;
     _lastSongProg = songProg;
     _lastKaraokeProg = karaokeProg;
-    _lastPosPushAt = DateTime.now();
+    _lastAnimSig = animSig;
 
     unawaited(
       _channel
@@ -714,6 +1032,12 @@ class DesktopLyricsController extends ChangeNotifier {
             'playing': app.playing,
             'songProgress': songProg,
             'karaokeProgress': karaokeProg,
+            if (wordTexts.isNotEmpty) ...{
+              'wordTexts': wordTexts,
+              'wordFracs': wordFracs,
+              'wordLifts': wordLifts,
+              'wordGlows': wordGlows,
+            },
           })
           .catchError((_) {}),
     );
@@ -722,6 +1046,7 @@ class DesktopLyricsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _stopSmoothTimer();
     if (_attached) {
       app.removeListener(_onAppChanged);
       app.pos.removeListener(_onPositionTick);

@@ -86,4 +86,208 @@ void main() {
       expect(expanded[4].endMs, 2600);
     });
   });
+
+  group('Apple Music karaoke physics', () {
+    test('computeAppleMusicLift rises smoothly and holds floated state', () {
+      expect(
+        computeAppleMusicLift(
+          frac: 0.0,
+          nowMs: 1000,
+          startMs: 1000,
+          endMs: 1500,
+        ),
+        0.0,
+      );
+      expect(
+        computeAppleMusicLift(
+          frac: 0.5,
+          nowMs: 1250,
+          startMs: 1000,
+          endMs: 1500,
+          enabled: false,
+        ),
+        0.0,
+      );
+      final mid = computeAppleMusicLift(
+        frac: 0.5,
+        nowMs: 1250,
+        startMs: 1000,
+        endMs: 1500,
+      );
+      expect(mid, lessThan(-3.0));
+      expect(mid, greaterThan(-5.5));
+      expect(
+        computeAppleMusicLift(
+          frac: 1.0,
+          nowMs: 1500,
+          startMs: 1000,
+          endMs: 1500,
+        ),
+        closeTo(-5.5, 0.001),
+      );
+      // Stays floated until the line switches away.
+      expect(
+        computeAppleMusicLift(
+          frac: 1.0,
+          nowMs: 2500,
+          startMs: 1000,
+          endMs: 1500,
+        ),
+        closeTo(-5.5, 0.001),
+      );
+      // Fast word respects minRiseMs (240ms).
+      final fastEnd = computeAppleMusicLift(
+        frac: 1.0,
+        nowMs: 1120,
+        startMs: 1000,
+        endMs: 1120,
+      );
+      expect(fastEnd, greaterThan(-5.5));
+      expect(fastEnd, lessThan(-2.0));
+      expect(
+        computeAppleMusicLift(
+          frac: 1.0,
+          nowMs: 1260,
+          startMs: 1000,
+          endMs: 1120,
+        ),
+        closeTo(-5.5, 0.001),
+      );
+      // Legacy fallback without startMs.
+      expect(computeAppleMusicLift(frac: 0.0, nowMs: 1000, endMs: 1500), 0.0);
+      expect(
+        computeAppleMusicLift(frac: 1.0, nowMs: 1500, endMs: 1500),
+        closeTo(-5.5, 0.001),
+      );
+    });
+
+    test('computeKaraokeWordGlow glows every word with C0 continuity', () {
+      expect(
+        computeKaraokeWordGlow(
+          frac: 0.0,
+          durationMs: 300,
+          nowMs: 1000,
+          endMs: 1300,
+        ),
+        0.0,
+      );
+      final shortPeak = computeKaraokeWordGlow(
+        frac: 0.5,
+        durationMs: 300,
+        nowMs: 1150,
+        endMs: 1300,
+      );
+      expect(shortPeak, closeTo(0.68, 0.001));
+      final heldPeak = computeKaraokeWordGlow(
+        frac: 0.5,
+        durationMs: 1500,
+        nowMs: 1750,
+        endMs: 2500,
+      );
+      expect(heldPeak, closeTo(1.0, 0.001));
+      expect(heldPeak, greaterThan(shortPeak));
+      // C0 continuity across endMs boundary for both short and held notes.
+      final beforeShortEnd = computeKaraokeWordGlow(
+        frac: 0.9999,
+        durationMs: 300,
+        nowMs: 1299,
+        endMs: 1300,
+      );
+      final atShortEnd = computeKaraokeWordGlow(
+        frac: 1.0,
+        durationMs: 300,
+        nowMs: 1300,
+        endMs: 1300,
+      );
+      expect(atShortEnd, closeTo(beforeShortEnd, 0.005));
+      final shortFade = computeKaraokeWordGlow(
+        frac: 1.0,
+        durationMs: 300,
+        nowMs: 1450,
+        endMs: 1300,
+      );
+      expect(shortFade, greaterThan(0.0));
+      expect(shortFade, lessThan(atShortEnd));
+      expect(
+        computeKaraokeWordGlow(
+          frac: 1.0,
+          durationMs: 300,
+          nowMs: 1700,
+          endMs: 1300,
+        ),
+        0.0,
+      );
+      // Held note fades over 420ms.
+      final atHeldEnd = computeKaraokeWordGlow(
+        frac: 1.0,
+        durationMs: 1500,
+        nowMs: 2500,
+        endMs: 2500,
+      );
+      expect(atHeldEnd, closeTo(0.72, 0.001));
+      expect(
+        computeKaraokeWordGlow(
+          frac: 1.0,
+          durationMs: 1500,
+          nowMs: 2800,
+          endMs: 2500,
+        ),
+        greaterThan(0.0),
+      );
+      expect(
+        computeKaraokeWordGlow(
+          frac: 1.0,
+          durationMs: 1500,
+          nowMs: 2950,
+          endMs: 2500,
+        ),
+        0.0,
+      );
+    });
+
+    test('computeHeldNoteGlow triggers only for held notes >= 750ms', () {
+      expect(
+        computeHeldNoteGlow(
+          frac: 0.5,
+          durationMs: 400,
+          nowMs: 1200,
+          endMs: 1400,
+        ),
+        0.0,
+      );
+      final peak = computeHeldNoteGlow(
+        frac: 0.5,
+        durationMs: 1500,
+        nowMs: 1750,
+        endMs: 2500,
+      );
+      expect(peak, closeTo(1.0, 0.001));
+      final tail = computeHeldNoteGlow(
+        frac: 1.0,
+        durationMs: 1500,
+        nowMs: 2640,
+        endMs: 2500,
+      );
+      expect(
+        computeHeldNoteGlow(
+          frac: 1.0,
+          durationMs: 1500,
+          nowMs: 2500,
+          endMs: 2500,
+        ),
+        closeTo(0.45, 0.001),
+      );
+      expect(tail, greaterThan(0.0));
+      expect(tail, lessThan(0.45));
+      expect(
+        computeHeldNoteGlow(
+          frac: 1.0,
+          durationMs: 1500,
+          nowMs: 3000,
+          endMs: 2500,
+        ),
+        0.0,
+      );
+    });
+  });
 }

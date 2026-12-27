@@ -34,14 +34,19 @@ import 'version.dart';
 import 'theme.dart';
 import 'ui/liquid_glass.dart';
 
+const _bgImageCacheMaxSize = 24;
+const _bgImageCacheMaxBytes = 16 << 20;
+const _fgImageCacheMaxSize = 80;
+const _fgImageCacheMaxBytes = 80 << 20;
+
 Future<void> main() async {
   AppBinding.init();
   // iOS uses a headless Flutter engine. SwiftUI owns the entire view tree.
   if (Platform.isIOS) return startIOS();
   // Cap decoded image memory on mobile devices to keep background RAM footprint low.
   PaintingBinding.instance.imageCache
-    ..maximumSize = 80
-    ..maximumSizeBytes = 80 << 20;
+    ..maximumSize = _fgImageCacheMaxSize
+    ..maximumSizeBytes = _fgImageCacheMaxBytes;
   // Android has no HOME/APPDATA, so resolve the app directories before AppLog or AppState touch them.
   if (Platform.isAndroid) {
     AppState.androidSupportDir = (await getApplicationSupportDirectory()).path;
@@ -116,7 +121,6 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
   late final _media = MediaSession(state);
   late final _notifications = TrackNotificationService(state);
   late final AppLifecycleListener _lifecycle;
-
   bool _markScheduled = false;
 
   void _markTreeNeedsBuild() {
@@ -136,7 +140,8 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
   }
 
   void _markTreeNow() {
-    if (!mounted) return;
+    // A single rebuild on resume will include all intervening theme changes.
+    if (!mounted || appRenderPaused) return;
     void mark(Element e) {
       if (!e.mounted) return;
       e.markNeedsBuild();
@@ -146,14 +151,24 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     (context as Element).visitChildren(mark);
   }
 
-  void _setRenderPaused(bool paused) {
-    if (appRenderPaused == paused) return;
-    appRenderPaused = paused;
-    FrameClock.instance.setPaused(paused);
-    state.connect.setAppBackgrounded(paused);
-    // Defer the tree mark so AppLifecycle callbacks never mark defunct or
-    // mid-build elements during resume on Android.
-    if (!paused) _markTreeNeedsBuild();
+  void _syncRenderPaused() {
+    final effective = appRenderPaused;
+    CoverColors.instance.setPreloadPaused(effective);
+    FrameClock.instance.setPaused(effective);
+    state.connect.setAppBackgrounded(effective);
+    final cache = PaintingBinding.instance.imageCache;
+    if (effective) {
+      cache
+        ..clearLiveImages()
+        ..maximumSize = _bgImageCacheMaxSize
+        ..maximumSizeBytes = _bgImageCacheMaxBytes;
+      state.hintPluginsIdleGc();
+    } else {
+      cache
+        ..maximumSize = _fgImageCacheMaxSize
+        ..maximumSizeBytes = _fgImageCacheMaxBytes;
+      _markTreeNeedsBuild();
+    }
   }
 
   @override
@@ -165,6 +180,9 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     state.addListener(_onState);
     state.themeEngine.addListener(_onThemeChanged);
     CoverColors.instance.addListener(_onCoverColorsChanged);
+    appRenderPause.addListener(_syncRenderPaused);
+    appRenderPause.lifecycle(WidgetsBinding.instance.lifecycleState);
+    CoverColors.instance.setPreloadPaused(appRenderPaused);
     _keys.attach();
     _globalKeys.attach();
     _media.attach();
@@ -180,13 +198,8 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     );
     // Refetch the library when the window comes back to the front (a song may have just been liked in the official client)
     _lifecycle = AppLifecycleListener(
-      onShow: () => _setRenderPaused(false),
-      onResume: () {
-        _setRenderPaused(false);
-        state.onAppResume();
-      },
-      onHide: () => _setRenderPaused(true),
-      onPause: () => _setRenderPaused(true),
+      onStateChange: appRenderPause.lifecycle,
+      onResume: state.onAppResume,
       onExitRequested: () async {
         await _globalKeys.detach();
         await state.flushPlayerState().timeout(
@@ -274,6 +287,7 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     state.removeListener(_onState);
     state.themeEngine.removeListener(_onThemeChanged);
     CoverColors.instance.removeListener(_onCoverColorsChanged);
+    appRenderPause.removeListener(_syncRenderPaused);
     _keys.detach();
     _globalKeys.detach();
     _media.detach();

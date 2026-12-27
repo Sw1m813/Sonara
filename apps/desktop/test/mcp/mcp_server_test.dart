@@ -106,6 +106,7 @@ void main() {
   late HttpClient client;
   late _FakeSource fake;
   late int port;
+  Completer<void>? pendingSse;
 
   setUp(() async {
     app = AppState();
@@ -128,7 +129,13 @@ void main() {
     port = probe.port;
     await probe.close();
 
-    server = McpServer(app);
+    server = McpServer(
+      app,
+      onStatusChanged: () {
+        pendingSse?.complete();
+        pendingSse = null;
+      },
+    );
     await server.applyConfig(
       McpConfig(enabled: true, port: port, lazyLoading: true),
     );
@@ -281,17 +288,25 @@ void main() {
     });
     final sid = init.sessionId!;
 
-    // Connect the SSE channel to listen for notifications/tools/list_changed
+    // The HTTP headers can arrive before serveSse has attached the socket.
+    // After initialize, the next server status event signals attachment.
+    final attached = pendingSse = Completer<void>();
     final sseReq = await client.getUrl(Uri.parse('http://127.0.0.1:$port/mcp'));
     sseReq.headers.set('Mcp-Session-Id', sid);
     final sseRes = await sseReq.close();
+    expect(sseRes.statusCode, HttpStatus.ok);
     final sseReceived = Completer<String>();
-    final sseSub = sseRes.transform(utf8.decoder).listen((chunk) {
-      if (chunk.contains('notifications/tools/list_changed') &&
+    final lines = sseRes
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+    final sseSub = lines.listen((line) {
+      if (line.contains('notifications/tools/list_changed') &&
           !sseReceived.isCompleted) {
-        sseReceived.complete(chunk);
+        sseReceived.complete(line);
       }
     });
+    addTearDown(sseSub.cancel);
+    await attached.future.timeout(const Duration(seconds: 3));
 
     // Discover the lyrics category via ypm_discover_tools
     final disc = await _rpc(client, port, {
@@ -350,8 +365,6 @@ void main() {
             as String;
     expect(callText, contains('Hello MCP'));
     expect(callText, contains('Lazy loading works'));
-
-    await sseSub.cancel();
   });
 
   test(
@@ -702,14 +715,17 @@ void main() {
   });
 
   test('bridge: App 重启后旧会话 404，桥接自动重新 initialize', () async {
+    // The bridge uses only Dart SDK libraries. Run the script directly so
+    // this subprocess does not rebuild the Flutter app's native assets.
     final bridge = await Process.start('dart', [
-      'run',
+      '--packages=.dart_tool/package_config.json',
       'bin/ypm_mcp_bridge.dart',
       '--port',
       '$port',
       '--no-auto-launch',
     ]);
     addTearDown(bridge.kill);
+    unawaited(bridge.stderr.forEach(stderr.add));
     final lines = StreamIterator(
       bridge.stdout.transform(utf8.decoder).transform(const LineSplitter()),
     );

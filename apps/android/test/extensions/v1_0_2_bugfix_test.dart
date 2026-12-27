@@ -4,6 +4,8 @@ import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
+import '../helpers/theme_fixtures.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -25,8 +27,9 @@ void main() {
         BuiltinThemes.minimalGlassId,
         BuiltinThemes.warmPaperId,
       ]) {
-        final applied = await app.themeEngine.applyThemeById(
-          id,
+        final applied = await app.themeEngine.applyPackageBytes(
+          themeFixture(id, fonts: true),
+          saveToLibrary: false,
           persist: false,
         );
         expect(applied, isTrue, reason: 'Failed to apply $id');

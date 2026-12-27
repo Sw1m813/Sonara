@@ -874,6 +874,8 @@ class _DiscoverState extends State<_Discover> {
 
   void _load() {
     final app = context.appRead;
+    // Even a cache hit must supersede an in-flight request for the previous tab.
+    final serial = ++_serial;
     _error = null;
     final have = app.peekData(_req);
     if (have != null) {
@@ -881,7 +883,6 @@ class _DiscoverState extends State<_Discover> {
       return;
     }
     _cur = null;
-    final serial = ++_serial;
     if (app.sources[widget.source] == null) return;
     app
         .getData(_req)
@@ -999,8 +1000,9 @@ class _DiscoverState extends State<_Discover> {
     final app = context.app;
     // Cache is gone (account switched, plugin settings changed): fetch again
     if (_cur != null && app.peekData(_req) == null) {
+      final serial = _serial;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(_load);
+        if (mounted && serial == _serial) setState(_load);
       });
     }
     final cur = _cur, err = _error;
@@ -1406,8 +1408,14 @@ class _RemoteSearchPageState extends State<RemoteSearchPage> {
     final app = context.app;
     final s = _src(context, widget.source);
     final showSuggestions = _supportsSuggestions(s) && _suggestions.isNotEmpty;
+    // Keep the 8px hover gutters inside the scroll view. Field, suggestions
+    // and text retain the original 40px inset.
+    Widget inset(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: child,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 20, 40, 0),
+      padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: _closeSuggestionsOutside,
@@ -1419,34 +1427,36 @@ class _RemoteSearchPageState extends State<RemoteSearchPage> {
               children: [
                 // Search is a top-level sidebar page, so no back button; keep the original height so the search field doesn't jump
                 const SizedBox(height: 64),
-                SizedBox(
-                  key: _fieldKey,
-                  child: SearchFieldBar(
-                    controller: _ctl,
-                    focusNode: _focus,
-                    autofocus: true,
-                    placeholder: context.l10n.searchPlaceholder,
-                    onSubmitted: (_) {
-                      _suggestSuppressed = _ctl.text.trim();
-                      _hideSuggestions();
-                      app.rememberQuery(_ctl.text);
-                      _search();
-                      _focus.requestFocus();
-                    },
-                    onClear: () {
-                      _suggestSuppressed = null;
-                      _ctl.clear();
-                      _hideSuggestions();
-                      _search();
-                      _focus.requestFocus();
-                    },
+                inset(
+                  SizedBox(
+                    key: _fieldKey,
+                    child: SearchFieldBar(
+                      controller: _ctl,
+                      focusNode: _focus,
+                      autofocus: true,
+                      placeholder: context.l10n.searchPlaceholder,
+                      onSubmitted: (_) {
+                        _suggestSuppressed = _ctl.text.trim();
+                        _hideSuggestions();
+                        app.rememberQuery(_ctl.text);
+                        _search();
+                        _focus.requestFocus();
+                      },
+                      onClear: () {
+                        _suggestSuppressed = null;
+                        _ctl.clear();
+                        _hideSuggestions();
+                        _search();
+                        _focus.requestFocus();
+                      },
+                    ),
                   ),
                 ),
                 Expanded(
                   child: s == null
-                      ? _missing(widget.source)
+                      ? inset(_missing(widget.source))
                       : !s.can(Op.search)
-                      ? Notice(context.l10n.searchUnsupported)
+                      ? inset(Notice(context.l10n.searchUnsupported))
                       : _shown.isEmpty
                       ? SearchIdle(source: widget.source, onWord: _word)
                       : SearchResults(
@@ -1464,8 +1474,8 @@ class _RemoteSearchPageState extends State<RemoteSearchPage> {
             if (showSuggestions)
               Positioned(
                 top: 64 + kSearchFieldBarHeight + 8,
-                left: 0,
-                right: 0,
+                left: 8,
+                right: 8,
                 child: SizedBox(
                   key: _suggestionsKey,
                   child: SearchSuggestionsPanel(

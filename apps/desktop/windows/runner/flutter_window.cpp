@@ -12,6 +12,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "resource.h"
+#include "utils.h"
 #include "window_frame.h"
 
 namespace {
@@ -479,6 +480,30 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
+        if (call.method_name() == "canLoadFontFile") {
+          const auto* path = std::get_if<std::string>(call.arguments());
+          result->Success(flutter::EncodableValue(
+              path && DesktopLyricsWindow::CanLoadFontFile(Utf16FromUtf8(*path))));
+          return;
+        }
+        if (call.method_name() == "availableFontFamilies") {
+          std::vector<std::wstring> candidates;
+          if (const auto* list =
+                  std::get_if<flutter::EncodableList>(call.arguments())) {
+            for (const auto& item : *list) {
+              if (const auto* name = std::get_if<std::string>(&item)) {
+                candidates.push_back(Utf16FromUtf8(*name));
+              }
+            }
+          }
+          flutter::EncodableList available;
+          for (const auto& name :
+               DesktopLyricsWindow::AvailableFontFamilies(candidates)) {
+            available.emplace_back(Utf8FromUtf16(name.c_str()));
+          }
+          result->Success(flutter::EncodableValue(std::move(available)));
+          return;
+        }
         if (!desktop_lyrics_) {
           result->Success();
           return;
@@ -538,6 +563,7 @@ bool FlutterWindow::OnCreate() {
           bool playing = false;
           double song_prog = 0.0;
           double karaoke_prog = -1.0;
+          std::vector<DesktopLyricsWindow::WordSlice> words;
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
             if (const auto* p = Lookup(*args, "primary")) {
@@ -560,9 +586,49 @@ bool FlutterWindow::OnCreate() {
             }
             song_prog = read_double(*args, "songProgress", 0.0);
             karaoke_prog = read_double(*args, "karaokeProgress", -1.0);
+            auto read_double_vec = [](const flutter::EncodableMap& map,
+                                      const char* key) {
+              std::vector<double> out;
+              if (const auto* v = Lookup(map, key)) {
+                if (const auto* list = std::get_if<flutter::EncodableList>(v)) {
+                  out.reserve(list->size());
+                  for (const auto& item : *list) {
+                    if (const auto* d = std::get_if<double>(&item)) {
+                      out.push_back(*d);
+                    } else if (const auto* i = std::get_if<int32_t>(&item)) {
+                      out.push_back(static_cast<double>(*i));
+                    } else if (const auto* l = std::get_if<int64_t>(&item)) {
+                      out.push_back(static_cast<double>(*l));
+                    } else {
+                      out.push_back(0.0);
+                    }
+                  }
+                }
+              }
+              return out;
+            };
+            if (const auto* wt = Lookup(*args, "wordTexts")) {
+              if (const auto* list = std::get_if<flutter::EncodableList>(wt)) {
+                const auto fracs = read_double_vec(*args, "wordFracs");
+                const auto lifts = read_double_vec(*args, "wordLifts");
+                const auto glows = read_double_vec(*args, "wordGlows");
+                words.reserve(list->size());
+                for (size_t i = 0; i < list->size(); ++i) {
+                  DesktopLyricsWindow::WordSlice ws;
+                  if (const auto* s = std::get_if<std::string>(&(*list)[i])) {
+                    ws.text = Utf16FromUtf8(*s);
+                  }
+                  if (i < fracs.size()) ws.frac = static_cast<float>(fracs[i]);
+                  if (i < lifts.size()) ws.lift = static_cast<float>(lifts[i]);
+                  if (i < glows.size()) ws.glow = static_cast<float>(glows[i]);
+                  words.push_back(std::move(ws));
+                }
+              }
+            }
           }
           desktop_lyrics_->UpdateLyrics(primary, translation, subtitle, playing,
-                                        song_prog, karaoke_prog);
+                                        song_prog, karaoke_prog,
+                                        std::move(words));
         } else if (method == "configure") {
           DesktopLyricsWindow::Config cfg;
           if (const auto* args =
@@ -603,13 +669,25 @@ bool FlutterWindow::OnCreate() {
             cfg.progress_argb = read_u32(*args, "progressArgb", cfg.accent_argb);
             cfg.corner_radius = read_double(*args, "cornerRadius", 18.0);
             cfg.cover_radius = read_double(*args, "coverRadius", 12.0);
-            if (const auto* ff = Lookup(*args, "fontFamily")) {
-              if (const auto* s = std::get_if<std::string>(ff)) {
-                cfg.font_family = Utf16FromUtf8(*s);
+            auto read_font = [&](const char* key) -> std::wstring {
+              if (const auto* v = Lookup(*args, key)) {
+                if (const auto* s = std::get_if<std::string>(v)) {
+                  return Utf16FromUtf8(*s);
+                }
               }
-            }
+              return {};
+            };
+            cfg.font_family = read_font("fontFamily");
+            cfg.font_path = read_font("fontPath");
+            cfg.cjk_font_family = read_font("cjkFontFamily");
+            cfg.cjk_font_path = read_font("cjkFontPath");
             if (const auto* gl = Lookup(*args, "glow")) {
               if (const auto* b = std::get_if<bool>(gl)) cfg.glow = *b;
+            }
+            cfg.glow_radius = read_double(*args, "glowRadius", 16.0);
+            cfg.glow_intensity = read_double(*args, "glowIntensity", 0.70);
+            if (const auto* wf = Lookup(*args, "wordFloat")) {
+              if (const auto* b = std::get_if<bool>(wf)) cfg.word_float = *b;
             }
             if (const auto* dk = Lookup(*args, "isDark")) {
               if (const auto* b = std::get_if<bool>(dk)) cfg.is_dark = *b;
@@ -678,12 +756,16 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
-void FlutterWindow::SendWindowState(bool active) {
+void FlutterWindow::SendWindowState(bool active,
+                                    std::optional<bool> force_minimized,
+                                    std::optional<bool> force_hidden) {
   HWND hwnd = GetHandle();
   if (!window_channel_ || !hwnd) return;
   const bool maximized = IsZoomed(hwnd) != 0;
-  const bool minimized = IsIconic(hwnd) != 0;
-  const bool hidden = !IsWindowVisible(hwnd);
+  const bool minimized =
+      force_minimized.has_value() ? *force_minimized : (IsIconic(hwnd) != 0);
+  const bool hidden =
+      force_hidden.has_value() ? *force_hidden : (!IsWindowVisible(hwnd));
   if (maximized == maximized_ && minimized == minimized_ &&
       hidden == hidden_ && active == active_) {
     return;
@@ -986,7 +1068,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // WM_CLOSE. Intercept it first when the tray owns the window lifetime.
   if (message == WM_CLOSE && keep_running_ && tray_added_) {
     ShowWindow(hwnd, SW_HIDE);
-    SendWindowState(false);
+    SendWindowState(false, std::nullopt, true);
     return 0;
   }
 
@@ -1076,10 +1158,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       return HTTOP;
     }
     case WM_SHOWWINDOW:
-      SendWindowState(wparam != FALSE ? active_ : false);
+      // WM_SHOWWINDOW fires before Win32 flips WS_VISIBLE on SW_HIDE.
+      SendWindowState(wparam != FALSE ? active_ : false, std::nullopt,
+                      wparam == FALSE);
       break;
     case WM_SIZE:
-      SendWindowState(active_);
+      SendWindowState(active_, wparam == SIZE_MINIMIZED);
       SetTimer(hwnd, kSaveFrameTimer, kSaveFrameDelayMs, nullptr);
       break;
     case WM_ACTIVATE:

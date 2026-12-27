@@ -4,6 +4,80 @@
 
 ## [未发布 / Unreleased]
 
+## [v1.7.4] — 2026-12-27
+
+### iPhone 与 iPad 版登场，逐字歌词更流畅
+
+#### 🍎 macOS · Apple Silicon 与 Intel
+
+- **播放页与桌面歌词**　修复了长句换行时，上一行的高亮和辉光提前照亮下一行文字的问题。即使两行字形靠得很近，逐字高亮也会沿着当前行推进。
+- **Dock 图标**　播放时可在 Dock 显示专辑封面。暂停播放、关闭封面显示或歌曲没有封面时，Dock 会恢复你在设置中选好的图标。切回默认图标后，外观跟随系统。
+- **Intel 版**　为 Intel Mac 提供独立的 x64 安装包。使用 Apple 芯片的 Mac 请选择 ARM64 版。
+
+#### 📱 iOS 与 iPadOS
+
+- **原生界面与迷你播放器**　使用 SwiftUI 和系统液态玻璃控件。在 iPhone 上，轻点底部迷你播放器即可展开播放页。在宽屏布局下，iPad 的底部播放栏可以直接切歌、暂停和打开队列。
+- **本地音乐库**　从「文件」导入歌曲、整个文件夹和 LRC 歌词。切到其他应用后可继续播放，也可在锁定屏幕和控制中心切歌或调整进度。
+- **逐字歌词**　歌词高亮跟随屏幕刷新，保留原始逐字时间。长句换行时，高亮会顺着歌词继续移动。暂停、拖动进度或切换歌词来源后，画面会重新对齐播放位置。
+
+#### 🪟 Windows
+
+- 播放页改用半透明胶囊播控与圆头进度条，拖动时预览时间。鼠标滚轮支持平滑滚动。
+- 桌面歌词可跟随歌词字体或单独选择字体。修复窗口锁定时字体不更新，以及歌词、译文和柔光边缘被裁切的问题。
+- 减少最小化和托盘播放时的重绘与封面解码。修复静音与全局减音量快捷键冲突、列表圆角被裁切、子菜单箭头方向错误和图标预览空白的问题。
+
+#### 📱 Android
+
+- 迷你播放器为封面留出更多间距，底部进度条改为圆头。左右滑动歌名或播控按钮即可切歌。
+- 播放页记住上次打开的封面或歌词页。拖动歌词可预览时间，点按可跳转。下拉顶部把手或使用系统返回键即可收起。
+- 修复 Connect 音量条无法拖动和远程播放时音量键调错设备的问题。
+
+#### 🎧 Windows 与 Android
+
+- 连续调节 Connect 音量时使用播放设备的音量值，减少跳变。精简字体选择，移除内置示例主题、直角选项和频谱显示，保留自定义主题导入与导出。
+
+#### 🎨 应用图标
+
+- iPhone、iPad 和 Mac 沿用 Sonara 原版声波、金色点缀和 12 款配色，默认使用蓝色的 03 号。图标按 Apple 的分层格式制作，支持系统的浅色、深色和着色外观。
+
+iPhone 和 iPad 共用未签名 IPA，需要自行签名后才能安装。详见 [Xcode 本地签名指南](apps/android/ios/SIGNING.md)。
+
+### English · Sonara comes to iPhone and iPad with smoother lyrics
+
+#### 🍎 macOS · Apple Silicon and Intel
+
+- **Now Playing and desktop lyrics** — Fixed a highlight and glow that could spill onto the next line before it was sung. The highlight now follows the current line even when letters on adjacent lines nearly touch.
+- **Dock icon** — When playback pauses, you turn off Dock artwork or a track has no cover, Sonara restores the icon you chose in Settings. Choosing the default icon again lets macOS manage its appearance.
+- **Intel Macs** — A separate x64 disk image is available for Intel Macs. Choose ARM64 for a Mac with Apple silicon.
+
+#### 📱 iOS and iPadOS
+
+- **Native controls and mini-player** — Sonara uses SwiftUI and system Liquid Glass controls. Tap the mini-player on iPhone to open Now Playing. On a wide iPad layout, skip tracks, pause playback and open the queue directly from the bottom bar.
+- **Local library** — Import songs, entire folders and LRC lyrics from Files. Keep listening in the background and skip tracks or seek from the Lock Screen and Control Center.
+- **Word-by-word lyrics** — Highlights follow the display refresh rate and preserve the original word timings across line breaks. They resync with playback when you pause, seek or switch lyric sources.
+
+#### 🪟 Windows
+
+- Now Playing groups playback controls in a translucent capsule. Drag the rounded seek bar to preview a time. Mouse wheel scrolling is smoother.
+- Desktop lyrics can follow the lyrics font or use their own. Fixed font changes in locked windows and clipping at the edges of lyrics, translations and glow.
+- Reduced redraws and artwork decoding when minimized or in the tray. Fixed conflicting mute and volume shortcuts, clipped hover backgrounds, submenu arrow direction and blank icon previews.
+
+#### 📱 Android
+
+- The mini-player gives artwork more room and rounds the progress bar ends. Swipe across the title or controls to skip tracks.
+- Now Playing remembers your last artwork or lyrics tab. Drag through lyrics to preview a time, then tap to seek. Pull down on the handle or use Android’s back gesture to close the player.
+- Fixed an unresponsive Connect volume slider and volume keys adjusting the wrong device during remote playback.
+
+#### 🎧 Windows and Android
+
+- Repeated Connect volume adjustments use the playback device’s volume to reduce jumps. Simplified font selection and removed bundled themes, square corners and the spectrum display. Custom theme import and export remain available.
+
+#### 🎨 App icons
+
+- Sonara keeps its original waveform, gold accent and all 12 color choices on iPhone, iPad and Mac. Blue 03 remains the default. The icons use Apple’s layered format for light, dark and tinted appearances.
+
+The iPhone and iPad IPA requires signing before installation. See the [Xcode signing guide](apps/android/ios/SIGNING.md).
+
 ## [v1.7.3] — 2026-12-26
 
 ### 更流畅的液态玻璃，焕然一新的 Android

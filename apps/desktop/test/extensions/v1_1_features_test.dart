@@ -57,8 +57,9 @@ void main() {
         // No Connect modal open -> 500ms interpolation timer must NOT run.
         expect(app.connect.isInterpTimerRunning, isFalse);
 
+        // No remote playback is available to interpolate yet.
         app.connect.attachProgressUi();
-        expect(app.connect.isInterpTimerRunning, isTrue);
+        expect(app.connect.isInterpTimerRunning, isFalse);
 
         // Backgrounding pauses interpolation and enables discovery low-power backoff.
         app.connect.setAppBackgrounded(true);
@@ -66,7 +67,7 @@ void main() {
         expect(app.connect.isDiscoveryLowPower, isTrue);
 
         app.connect.setAppBackgrounded(false);
-        expect(app.connect.isInterpTimerRunning, isTrue);
+        expect(app.connect.isInterpTimerRunning, isFalse);
 
         app.connect.detachProgressUi();
         expect(app.connect.isInterpTimerRunning, isFalse);

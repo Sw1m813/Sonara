@@ -5,11 +5,12 @@ import 'package:flutter/widgets.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'l10n/l10n.dart';
+import 'ui/frame_clock.dart';
 
-/// True while the app is hidden or backgrounded to suppress expensive GPU blur passes.
-bool appRenderPaused = false;
+/// True while hidden/backgrounded to suppress expensive GPU blur passes.
+final appRenderPause = RenderPause();
+bool get appRenderPaused => appRenderPause.value;
 
-/// The design's "Color Tokens · dark / light".
 class Palette {
   const Palette({
     required this.dark,
@@ -416,21 +417,14 @@ double resolveRadius(
   bool isCard = false,
 }) {
   if (activeTheme.isDefault || base <= 0) return base;
-  double r = base;
-  final hasUserOverride =
-      activeTheme.hasShapeStyleOverride || activeTheme.hasRadiusScaleOverride;
-  if (!hasUserOverride && isButton && activeTheme.buttonRadius != null) {
-    r = activeTheme.buttonRadius!;
-  } else if (!hasUserOverride && isCard && activeTheme.cardRadius != null) {
-    r = activeTheme.cardRadius!;
-  } else {
-    if (isButton && activeTheme.buttonRadius != null) {
-      r = activeTheme.buttonRadius!;
-    } else if (isCard && activeTheme.cardRadius != null) {
-      r = activeTheme.cardRadius!;
-    }
+  final explicit = isButton
+      ? activeTheme.buttonRadius
+      : (isCard ? activeTheme.cardRadius : null);
+  var r = explicit ?? base;
+  if (explicit == null ||
+      activeTheme.hasShapeStyleOverride ||
+      activeTheme.hasRadiusScaleOverride) {
     r = switch (activeTheme.shapeStyle) {
-      ThemeShapeStyle.sharp => (r * 0.12).clamp(0.0, 4.0),
       ThemeShapeStyle.pill => r * 1.35,
       _ => r,
     };
@@ -439,7 +433,6 @@ double resolveRadius(
   return r;
 }
 
-/// Scales an animation [Duration] by [ActiveThemeStyle.motionSpeed].
 Duration themeDuration(Duration base) {
   if (activeTheme.isDefault) return base;
   final speed = activeTheme.motionSpeed;
@@ -539,8 +532,7 @@ ShapeDecoration squircle(
   }
   final useRect =
       !activeTheme.isDefault &&
-      (activeTheme.shapeStyle == ThemeShapeStyle.sharp ||
-          activeTheme.shapeStyle == ThemeShapeStyle.rounded);
+      activeTheme.shapeStyle == ThemeShapeStyle.rounded;
   return ShapeDecoration(
     color: effColor,
     gradient: gradient,

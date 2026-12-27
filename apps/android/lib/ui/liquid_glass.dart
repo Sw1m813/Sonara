@@ -19,9 +19,17 @@ class GlassHost extends StatelessWidget {
       quality: mode == GlassMode.ultra
           ? LiquidGlassQuality.ultra
           : LiquidGlassQuality.standard,
-      child: LiquidGlassHost(
-        enabled: enabled,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: appRenderPause,
         child: LiquidGlassGroup(child: child),
+        builder: (_, paused, group) => TickerMode(
+          enabled: !paused,
+          child: LiquidGlassHost(
+            paused: paused,
+            enabled: enabled,
+            child: Offstage(offstage: paused, child: group),
+          ),
+        ),
       ),
     );
   }
@@ -450,7 +458,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
         );
     final pane = TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: style.tint),
-      duration: MediaQuery.disableAnimationsOf(context)
+      duration: appRenderPaused || MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : themeDuration(fast),
       builder: (context, tint, child) => LiquidGlass(
