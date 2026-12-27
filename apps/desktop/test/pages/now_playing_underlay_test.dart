@@ -13,6 +13,7 @@ import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
+import '../helpers/fakes.dart';
 
 void main() {
   late AppState app;
@@ -26,9 +27,7 @@ void main() {
   tearDown(() => app.dispose());
 
   Future<void> boot(WidgetTester t) async {
-    t.view.physicalSize = const Size(1280, 800);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.reset);
+    setTestViewport(t, 1280, 800);
     await t.pumpWidget(appFor(app));
     for (var i = 0; i < 4; i++) {
       await t.pump(const Duration(milliseconds: 100));
@@ -127,6 +126,134 @@ void main() {
       }
     },
     skip: !Platform.isMacOS,
+  );
+
+  testWidgets(
+    'title bar changes invalidate a covered page without a window resize',
+    (t) async {
+      const channel = MethodChannel('yesplaymusic/window');
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => 0);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      app.themeEngine.prefs = const ThemeEnginePrefs(
+        glassMode: GlassMode.standard,
+      );
+      await boot(t);
+      final top = t.getTopLeft(find.byType(Rail)).dy;
+      final controller = t
+          .widget<SnapshotWidget>(find.byType(SnapshotWidget))
+          .controller;
+      app.openNowPlaying();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(controller.allowSnapshotting, isTrue);
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('titlebarHeight', 44)),
+        (_) {},
+      );
+      await t.pump();
+      expect(controller.allowSnapshotting, isFalse);
+      app.closeNowPlaying();
+      await pumpFrames(t);
+      expect(t.getTopLeft(find.byType(Rail)).dy, top + 44);
+    },
+    skip: !Platform.isMacOS,
+  );
+
+  testWidgets(
+    'stationary player releases the retained background on invalidation',
+    (t) async {
+      app.themeEngine.prefs = const ThemeEnginePrefs(
+        glassMode: GlassMode.ultra,
+      );
+      app.queue = [fakeTrack('first')];
+      addTearDown(() => appRenderPause.setWindowHidden(false));
+      await boot(t);
+      final controller = t
+          .widget<SnapshotWidget>(find.byType(SnapshotWidget))
+          .controller;
+      Future<void> show() async {
+        app.openNowPlaying();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+        await t.pump(const Duration(milliseconds: 500));
+        expect(controller.allowSnapshotting, isTrue);
+      }
+
+      Future<void> close() async {
+        app.closeNowPlaying();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 500));
+        expect(controller.allowSnapshotting, isFalse);
+      }
+
+      await show();
+      app.update(() => app.queue = [fakeTrack('next')]);
+      await t.pump();
+      expect(controller.allowSnapshotting, isFalse);
+      await close();
+      await show();
+      appRenderPause.setWindowHidden(true);
+      expect(controller.allowSnapshotting, isFalse);
+      appRenderPause.setWindowHidden(false);
+      await close();
+      await show();
+      t.binding.handleMemoryPressure();
+      expect(controller.allowSnapshotting, isFalse);
+      await close();
+    },
+    skip: !Platform.isWindows,
+  );
+
+  testWidgets(
+    'the page image excludes live progress and expires on a track change',
+    (t) async {
+      app.themeEngine.prefs = const ThemeEnginePrefs(
+        glassMode: GlassMode.ultra,
+      );
+      app.queue = [fakeTrack('live')];
+      app.playing = true;
+      await boot(t);
+      final controller = t
+          .widget<SnapshotWidget>(find.byType(SnapshotWidget))
+          .controller;
+      expect(
+        find.descendant(
+          of: find.byType(SnapshotWidget),
+          matching: find.byType(MiniPlayer),
+        ),
+        findsNothing,
+      );
+      app.openNowPlaying();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(controller.allowSnapshotting, isTrue);
+      app.position = 45;
+      app.closeNowPlaying();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 75));
+      expect(controller.allowSnapshotting, isTrue);
+      expect(underlayVisibility(t).visible, isTrue);
+      app.position = 46;
+      await t.pump(const Duration(milliseconds: 400));
+      expect(controller.allowSnapshotting, isFalse);
+      app.update(() => app.playing = false);
+      app.openNowPlaying();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(controller.allowSnapshotting, isTrue);
+      app.update(() => app.queue = [fakeTrack('changed')]);
+      await t.pump();
+      app.closeNowPlaying();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 75));
+      expect(controller.allowSnapshotting, isFalse);
+      await t.pump(const Duration(milliseconds: 400));
+      await t.runAsync(app.flushPlayerState);
+    },
+    skip: !Platform.isWindows,
   );
 
   testWidgets(

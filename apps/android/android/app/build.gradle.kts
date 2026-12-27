@@ -1,4 +1,8 @@
-import java.io.FileInputStream
+import com.android.build.api.artifact.SingleArtifact
+import com.android.apksig.ApkVerifier
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.cert.Certificate
 import java.util.Properties
 
 plugins {
@@ -7,26 +11,67 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val keystoreProperties = Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
-val hasKeyProperties = keystorePropertiesFile.exists()
-if (hasKeyProperties) {
-    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+// GitHub v1.7.3. Require exactly this signer on every installable update.
+object SonaraRelease {
+    const val fingerprint = "05cedb85d707ccb1253ce1c7a61011e4119f5ea60a9850eb69765893f930625b"
+
+    fun matches(certificate: Certificate?): Boolean {
+        if (certificate == null) return false
+        val digest = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+        return digest.joinToString("") { "%02x".format(it) } == fingerprint
+    }
 }
-val envStoreFile = System.getenv("SONARA_KEYSTORE_PATH")
-val envStorePassword = System.getenv("SONARA_KEYSTORE_PASSWORD")
-val envKeyAlias = System.getenv("SONARA_KEY_ALIAS")
-val envKeyPassword = System.getenv("SONARA_KEY_PASSWORD")
-val hasReleaseSigning =
-    (hasKeyProperties &&
-        !keystoreProperties.getProperty("storeFile").isNullOrBlank() &&
-        !keystoreProperties.getProperty("storePassword").isNullOrBlank() &&
-        !keystoreProperties.getProperty("keyAlias").isNullOrBlank() &&
-        !keystoreProperties.getProperty("keyPassword").isNullOrBlank()) ||
-        (!envStoreFile.isNullOrBlank() &&
-            !envStorePassword.isNullOrBlank() &&
-            !envKeyAlias.isNullOrBlank() &&
-            !envKeyPassword.isNullOrBlank())
+
+// CI builds an explicitly unsigned artifact for offline signing. Never mix
+// environment credentials with individual fields from a local keystore.
+val unsignedRelease = providers.environmentVariable("SONARA_UNSIGNED_RELEASE").orNull == "true"
+val signing = Properties()
+if (!unsignedRelease) {
+    val env = mapOf(
+        "storeFile" to System.getenv("SONARA_KEYSTORE_PATH"),
+        "storePassword" to System.getenv("SONARA_KEYSTORE_PASSWORD"),
+        "keyAlias" to System.getenv("SONARA_KEY_ALIAS"),
+        "keyPassword" to System.getenv("SONARA_KEY_PASSWORD"),
+    )
+    val localFile = rootProject.file("key.properties")
+    if (env.values.any { !it.isNullOrBlank() }) {
+        env.forEach { (name, value) -> if (value != null) signing.setProperty(name, value) }
+    } else if (localFile.isFile) {
+        localFile.inputStream().use { signing.load(it) }
+    }
+}
+val releaseStore = signing.getProperty("storeFile")?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+val releaseStorePassword = signing.getProperty("storePassword")
+val releaseAlias = signing.getProperty("keyAlias")
+val releaseKeyPassword = signing.getProperty("keyPassword")
+
+val verifyReleaseSigning = tasks.register("verifySonaraReleaseSigning") {
+    val store = releaseStore
+    val password = releaseStorePassword
+    val alias = releaseAlias
+    val keyPassword = releaseKeyPassword
+    val unsigned = unsignedRelease
+    doLast {
+        if (unsigned) return@doLast
+        check(store != null && store.isFile && !password.isNullOrBlank() &&
+            !alias.isNullOrBlank() && !keyPassword.isNullOrBlank()) {
+            "Missing Sonara release credentials. Configure android/key.properties or all four SONARA_KEY variables."
+        }
+        val cert = try {
+            val keys = KeyStore.getInstance(store, password.toCharArray())
+            if (keys.isKeyEntry(alias)) keys.getCertificate(alias) else null
+        } catch (_: Exception) {
+            throw GradleException("Cannot read Sonara release key. Check the keystore and credentials.")
+        }
+        check(SonaraRelease.matches(cert)) {
+            "Wrong Sonara release certificate. Expected the GitHub v1.7.3 signer (SHA-256 ${SonaraRelease.fingerprint})."
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseSigning)
+}
 
 android {
     namespace = "com.sw1m813.sonara"
@@ -58,30 +103,19 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseSigning) {
+        if (releaseStore != null) {
             create("release") {
-                val filePath =
-                    keystoreProperties.getProperty("storeFile")?.takeIf { it.isNotBlank() }
-                        ?: envStoreFile!!
-                storeFile = rootProject.file(filePath)
-                storePassword =
-                    keystoreProperties.getProperty("storePassword")?.takeIf { it.isNotBlank() }
-                        ?: envStorePassword!!
-                keyAlias =
-                    keystoreProperties.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
-                        ?: envKeyAlias!!
-                keyPassword =
-                    keystoreProperties.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
-                        ?: envKeyPassword!!
+                storeFile = releaseStore
+                storePassword = releaseStorePassword
+                keyAlias = releaseAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
 
     buildTypes {
         release {
-            // Uses release keystore from android/key.properties or SONARA_* env vars when present;
-            // otherwise falls back to debug signing so existing v1.2.0 installs upgrade seamlessly.
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -91,6 +125,37 @@ android {
             excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**")
             excludes += if (emulatorX64) "lib/arm64-v8a/**" else "lib/x86_64/**"
         }
+    }
+}
+
+// Also check what AGP actually produced before Flutter copies an APK for distribution.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val apks = variant.artifacts.get(SingleArtifact.APK)
+        val loader = variant.artifacts.getBuiltArtifactsLoader()
+        val unsigned = unsignedRelease
+        val verifyApk = tasks.register("verifySonaraReleaseApk") {
+            inputs.dir(apks)
+            doLast {
+                val artifacts = loader.load(apks.get())?.elements.orEmpty()
+                check(artifacts.isNotEmpty()) { "Missing Sonara release APK." }
+                for (artifact in artifacts) {
+                    val file = File(artifact.outputFile)
+                    val verification = ApkVerifier.Builder(file).build().verify()
+                    if (unsigned) {
+                        check(file.name.endsWith("-unsigned.apk") && !verification.isVerified &&
+                            verification.signerCertificates.isEmpty()) { "Expected an unsigned CI APK." }
+                    } else {
+                        check(verification.isVerified &&
+                            SonaraRelease.matches(verification.signerCertificates.singleOrNull())) {
+                            "Sonara APK signature does not match the GitHub v1.7.3 release."
+                        }
+                    }
+                }
+            }
+        }
+        tasks.matching { it.name == "copyFlutterApksRelease" || it.name == "assembleRelease" }
+            .configureEach { dependsOn(verifyApk) }
     }
 }
 

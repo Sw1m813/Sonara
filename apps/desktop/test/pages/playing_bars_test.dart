@@ -1,12 +1,20 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/music/live_spectrum.dart';
+import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/music/spectrum.dart';
 import 'package:sonara/pages/common.dart';
+import 'package:sonara/pages/home_sections.dart';
 import 'package:sonara/ui/frame_clock.dart';
+import 'package:sonara/ui/icons.dart' show Cover, Ico;
+
+import '../helpers/fakes.dart';
+import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
 Float32List _sine(double hz, {double amp = 0.6, double rate = 48000}) =>
     Float32List.fromList([
@@ -35,7 +43,7 @@ Widget _twoRows({required int currentIndex, required bool playing}) {
   );
 }
 
-void main() {
+void _testAnimatedRows() {
   testWidgets(
     'switching tracks starts the new row wave cleanly without carrying over the previous track collapse',
     (tester) async {
@@ -124,6 +132,89 @@ void main() {
       );
     },
   );
+}
+
+void main() {
+  if (Platform.isWindows) {
+    setUpAll(prepareEnv);
+
+    testWidgets('playing song art stays clear until hovered', (t) async {
+      setTestViewport(t, 1280, 800);
+      final track = fakeTrack('featured');
+      final app = createTestApp()
+        ..clearQueue()
+        ..queue = [track]
+        ..playing = true;
+      await t.pumpWidget(
+        appFor(
+          app,
+          child: SongGrid(
+            src: track.ref!.source,
+            section: m.Section(title: 'Songs', tracks: [track.ref!]),
+          ),
+        ),
+      );
+      await pumpFrames(t);
+      final art = find.byType(Cover);
+      final overlay = find.byWidgetPredicate(
+        (w) => w is Stack && w.children.firstOrNull is Cover,
+      );
+      expect(t.widget<Stack>(overlay).children, hasLength(1));
+      expect(find.byType(PlayingBars), findsNothing);
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(800, 700));
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(t.getCenter(art));
+      await t.pump();
+      final button = find.descendant(of: overlay, matching: find.byType(Ico));
+      expect(t.widget<Ico>(button).name, 'pause');
+      await mouse.moveTo(const Offset(800, 700));
+      await t.pump();
+      expect(t.widget<Stack>(overlay).children, hasLength(1));
+    });
+
+    testWidgets(
+      'current rows keep their numbers and hover controls without bars',
+      (tester) async {
+        for (final current in [0, 1]) {
+          await tester.pumpWidget(
+            _twoRows(currentIndex: current, playing: true),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(PlayingBars), findsNothing);
+          expect(find.text('1'), findsOneWidget);
+          expect(find.text('2'), findsOneWidget);
+        }
+        var taps = 0;
+        for (final playing in [true, false]) {
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Center(
+                child: RowIndex(
+                  n: 2,
+                  hover: true,
+                  current: true,
+                  playing: playing,
+                  onTap: () => taps++,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<Ico>(find.byType(Ico)).name,
+            playing ? 'pause' : 'play',
+          );
+          await tester.tap(find.byType(Ico));
+          await tester.pump();
+        }
+        expect(taps, 2);
+      },
+    );
+  } else {
+    _testAnimatedRows();
+  }
 
   late Duration t;
   late FrameClock clock;

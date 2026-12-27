@@ -104,7 +104,8 @@ export function lyrics({ id }) {
   throw e;
 }
 export function stream({ id, quality }) {
-  return { url: id === "bad" ? "file:///etc/hosts" : id === "own" ? `file://${host.dir}/index.js` : host.setting("server") + "/bin?q=" + quality };
+  if (id === "bad" || id === "own") return { url: fixtureUrls[id] };
+  return { url: host.setting("server") + "/bin?q=" + quality };
 }
 export function escape() { return import("../../outside.js"); }
 export function nowPlaying({ track }) { host.storage.set("k", ["now", track]); }
@@ -141,7 +142,11 @@ String writeFixture(
       ],
     }),
   );
-  w('index.js', fixtureJs);
+  final urls = {
+    'own': File(p.join(dir, 'index.js')).absolute.uri.toString(),
+    'bad': File(p.join(root, 'outside.js')).absolute.uri.toString(),
+  };
+  w('index.js', '$fixtureJs\nconst fixtureUrls = ${jsonEncode(urls)};\n');
   w(
     'lib/util.js',
     'export const helper = (x) => ({ id: x.id, name: x.name, artists: [] });',

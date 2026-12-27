@@ -82,10 +82,7 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     _subs = [
       _p.stream.position.listen((d) => onPosition?.call(d)),
       _p.stream.duration.listen((d) => onDuration?.call(d)),
-      _p.stream.playing.listen((v) {
-        LiveSpectrum.instance.playing = v;
-        onPlaying?.call(v);
-      }),
+      _p.stream.playing.listen((v) => onPlaying?.call(v)),
       // mpv reports eof-reached at the end of every file, even with another queued;
       // when the next one is queued mpv continues by itself, so it isn't the end
       _p.stream.completed.listen((done) {
@@ -107,8 +104,10 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
       n.setProperty('sub-auto', 'no');
       n.onLoadHooks.add(_onLoad);
       // Before anything plays: mpv starts its audio unit on the first play
-      LiveSpectrum.instance.install();
-      if (LiveSpectrum.instance.linuxFilter != null) _setAf();
+      if (LiveSpectrum.supported) {
+        LiveSpectrum.instance.install();
+        if (LiveSpectrum.instance.linuxFilter != null) _setAf();
+      }
     }
   }
 
@@ -210,12 +209,14 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     final gen = ++_openGen;
     _currentKey = key;
     _queuedKey = null;
-    LiveSpectrum.instance.reset(hold: true);
+    if (LiveSpectrum.supported) LiveSpectrum.instance.reset(hold: true);
     await _p.open(
       _media(s, key: key, start: start, rg: rg, gainDb: gainDb),
       play: play,
     );
-    if (gen == _openGen && play) LiveSpectrum.instance.resume();
+    if (LiveSpectrum.supported && gen == _openGen && play) {
+      LiveSpectrum.instance.resume();
+    }
   }
 
   /// Queues the next track in mpv to follow the current one without a gap. Replaces any track already queued.
@@ -566,7 +567,9 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
         eq = eqFilter(_eq);
       }
     }
-    final viz = _bitPerfect ? null : LiveSpectrum.instance.linuxFilter;
+    final viz = (_bitPerfect || !Platform.isLinux)
+        ? null
+        : LiveSpectrum.instance.linuxFilter;
     final full = [if (eq.isNotEmpty) eq, ?viz].join(',');
     await n.setProperty('af', full);
     _afHasGraphicEq = !_bitPerfect && !_useParametricEq && eq.isNotEmpty;
@@ -615,7 +618,7 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
 
   @override
   Future<void> play() {
-    LiveSpectrum.instance.resume();
+    if (LiveSpectrum.supported) LiveSpectrum.instance.resume();
     return _p.play();
   }
 
@@ -647,8 +650,10 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     // The visualizer taps mpv's output after its software volume; undo the
     // slider and preamp (not the sleep fade) so the bars don't follow volume.
     final eff = _effectiveVolumeSlider;
-    final amp = math.pow(mpvVolume(eff, gainDb: _preampDb) / 100, 3);
-    LiveSpectrum.instance.gain = amp > 1e-3 ? 1 / amp : 0;
+    if (LiveSpectrum.supported) {
+      final amp = math.pow(mpvVolume(eff, gainDb: _preampDb) / 100, 3);
+      LiveSpectrum.instance.gain = amp > 1e-3 ? 1 / amp : 0;
+    }
     return _p.setVolume(mpvVolume(eff, gainDb: _preampDb, fade: _fade));
   }
 
@@ -678,7 +683,7 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     _openGen++;
     _currentKey = null;
     _queuedKey = null;
-    LiveSpectrum.instance.reset(hold: true);
+    if (LiveSpectrum.supported) LiveSpectrum.instance.reset(hold: true);
     return _p.stop();
   }
 
@@ -687,7 +692,6 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     for (final s in _subs) {
       await s.cancel();
     }
-    LiveSpectrum.instance.playing = false;
     await _p.dispose();
   }
 }

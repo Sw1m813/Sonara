@@ -22,14 +22,15 @@ class ProfilePage extends StatelessWidget {
     final app = context.app;
     final l = context.l10n;
     final s = app.remote ? app.sources[app.sourceId] : null;
-    Widget page(List<Widget> children) => ScrollEdgeFade(
+    Widget page(List<Widget> children, {Widget? rankings}) => ScrollEdgeFade(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(40, 20, 40, 140),
+        padding: const EdgeInsets.fromLTRB(30, 20, 40, 140),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            BackBtn(onTap: app.back),
-            ...children,
+            for (final child in [BackBtn(onTap: app.back), ...children])
+              Padding(padding: const EdgeInsets.only(left: 10), child: child),
+            ?rankings,
           ],
         ),
       ),
@@ -60,34 +61,37 @@ class ProfilePage extends StatelessWidget {
       req: DataReq.profile(s.id),
       placeholder: page([Notice(l.stateLoading)]),
       frame: (n) => page([n]),
-      builder: (context, p) => page([
-        const SizedBox(height: 24),
-        FadeIn(
-          child: _Header(source: s, profile: p),
-        ),
-        const SizedBox(height: 32),
-        FadeIn(
-          delay: 60,
-          child: _Stats(source: s.id, profile: p),
-        ),
-        const SizedBox(height: 40),
-        Row(
+      builder: (context, p) => page(
+        [
+          const SizedBox(height: 24),
+          FadeIn(
+            child: _Header(source: s, profile: p),
+          ),
+          const SizedBox(height: 32),
+          FadeIn(
+            delay: 60,
+            child: _Stats(source: s.id, profile: p),
+          ),
+          const SizedBox(height: 40),
+        ],
+        rankings: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (p.topTracks.isNotEmpty) ...[
               SizedBox(
-                width: 616,
+                width: 626,
                 child: _TopSongs(source: s.id, profile: p),
               ),
               const SizedBox(width: 52),
-            ],
+            ] else
+              const SizedBox(width: 10),
             if (p.playlists.isNotEmpty)
               Expanded(
                 child: _Playlists(source: s.id, profile: p),
               ),
           ],
         ),
-      ]),
+      ),
     );
   }
 }
@@ -382,97 +386,90 @@ class _TopSongs extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionTitle(
-          profile.topTitle.isEmpty
-              ? context.l10n.profileMostPlayed
-              : profile.topTitle,
+        Padding(
+          padding: const EdgeInsets.only(left: 10),
+          child: SectionTitle(
+            profile.topTitle.isEmpty
+                ? context.l10n.profileMostPlayed
+                : profile.topTitle,
+          ),
         ),
         const SizedBox(height: 14),
-        Transform.translate(
-          offset: const Offset(-10, 0),
-          child: Column(
-            children: [
-              for (final (i, t) in tracks.indexed)
-                Builder(
-                  builder: (context) {
-                    final current = app.track.key == t.key;
-                    final off = t.ref?.unavailable ?? false;
-                    void play() => current
-                        ? app.togglePlay()
-                        : app.playList(
-                            [
-                              for (final x in tracks)
-                                if (!(x.ref?.unavailable ?? false)) x,
-                            ],
-                            start: tracks
-                                .where((x) => !(x.ref?.unavailable ?? false))
-                                .toList()
-                                .indexOf(t),
-                            name: profile.topTitle,
-                          );
-                    return Tap(
-                      onDoubleTap: off ? null : play,
-                      onMenu: (p) =>
-                          showMenu(context, p, trackMenu(context, t)),
-                      builder: (_, h, _) => AnimatedContainer(
-                        duration: fast,
-                        width: 636,
-                        height: 46,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: squircle(
-                          12,
-                          color: h || current
-                              ? P.surface
-                              : P.surface.withValues(alpha: 0),
-                        ),
-                        child: Row(
+        for (final (i, t) in tracks.indexed)
+          Builder(
+            builder: (context) {
+              final current = app.track.key == t.key;
+              final off = t.ref?.unavailable ?? false;
+              void play() => current
+                  ? app.togglePlay()
+                  : app.playList(
+                      [
+                        for (final x in tracks)
+                          if (!(x.ref?.unavailable ?? false)) x,
+                      ],
+                      start: tracks
+                          .where((x) => !(x.ref?.unavailable ?? false))
+                          .toList()
+                          .indexOf(t),
+                      name: profile.topTitle,
+                    );
+              return Tap(
+                onDoubleTap: off ? null : play,
+                onMenu: (p) => showMenu(context, p, trackMenu(context, t)),
+                builder: (_, h, _) => AnimatedContainer(
+                  duration: fast,
+                  width: 616,
+                  height: 46,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: squircle(
+                    12,
+                    color: h || current
+                        ? P.surface
+                        : P.surface.withValues(alpha: 0),
+                  ),
+                  child: Row(
+                    children: [
+                      RowIndex(
+                        n: i + 1,
+                        hover: h && !off,
+                        current: current,
+                        playing: app.playing,
+                        width: 18,
+                        align: Alignment.center,
+                        onTap: off ? null : play,
+                      ),
+                      const SizedBox(width: 14),
+                      Cover(t.cover, w: 38, h: 38, r: 6),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            RowIndex(
-                              n: i + 1,
-                              hover: h && !off,
-                              current: current,
-                              playing: app.playing,
-                              width: 18,
-                              align: Alignment.center,
-                              onTap: off ? null : play,
+                            tx(
+                              t.title,
+                              14,
+                              w: w700,
+                              c: current ? accent : (off ? P.faint : P.ink),
                             ),
-                            const SizedBox(width: 14),
-                            Cover(t.cover, w: 38, h: 38, r: 6),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  tx(
-                                    t.title,
-                                    14,
-                                    w: w700,
-                                    c: current
-                                        ? accent
-                                        : (off ? P.faint : P.ink),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  tx(t.artist, 12, w: w500, c: P.muted),
-                                ],
-                              ),
-                            ),
-                            if (rows[i].plays > 0)
-                              tx(
-                                context.l10n.countPlays(_num(rows[i].plays)),
-                                13,
-                                w: w600,
-                                c: P.faint,
-                              ),
+                            const SizedBox(height: 2),
+                            tx(t.artist, 12, w: w500, c: P.muted),
                           ],
                         ),
                       ),
-                    );
-                  },
+                      if (rows[i].plays > 0)
+                        tx(
+                          context.l10n.countPlays(_num(rows[i].plays)),
+                          13,
+                          w: w600,
+                          c: P.faint,
+                        ),
+                    ],
+                  ),
                 ),
-            ],
+              );
+            },
           ),
-        ),
       ],
     );
   }

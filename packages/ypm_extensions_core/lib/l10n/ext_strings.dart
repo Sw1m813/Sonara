@@ -94,12 +94,11 @@ class ExtStrings {
     'Disable real-time Gaussian blur to lower GPU usage',
   );
 
-  String get cardFontsTitle => _t('字体设置（支持中英文全替换）', 'Fonts (Full Latin & CJK)');
+  String get cardFontsTitle => _t('字体', 'Fonts');
   String get uiFontLabel => _t('界面主字体', 'UI Primary Font');
-  String get uiCjkFontLabel => _t('界面中文字体（CJK 回落）', 'UI Chinese / CJK Font');
+  String get uiCjkFontLabel => _t('界面中文字体', 'UI CJK Font');
   String get lyricsFontLabel => _t('歌词主字体', 'Lyrics Primary Font');
-  String get lyricsCjkFontLabel =>
-      _t('歌词中文字体（CJK 回落）', 'Lyrics Chinese / CJK Font');
+  String get lyricsCjkFontLabel => _t('歌词中文字体', 'Lyrics CJK Font');
   String get pickFontFile => _t('导入 .ttf/.otf/.ttc', 'Load .ttf/.otf/.ttc');
   String get resetFont => _t('恢复默认', 'Reset');
   String get fontLoadFailed => _t(
@@ -112,8 +111,8 @@ class ExtStrings {
     '仅应用于正在播放页与歌词页，不影响主界面',
     'Applies only to Now Playing & Lyrics without affecting the main UI',
   );
-  String get themeFullPresetsLabel =>
-      _t('总主题预设（同时应用到界面与歌词）', 'Full Themes (Apply to UI & Lyrics)');
+  String get themeFullLabel =>
+      _t('已导入的主题（界面与歌词）', 'Imported Themes (UI & Lyrics)');
   String get themeUiSlotLabel => _t('界面主题槽（仅覆盖主界面与控件）', 'UI Theme Slot');
   String get themeUiSlotHint => _t(
     '只修改按钮、卡片、导航栏、配色与界面字体，不影响歌词页',
@@ -148,7 +147,6 @@ class ExtStrings {
   String get shapeStyleLabel => _t('圆角轮廓风格', 'Corner Shape Style');
   String get shapeSquircle => _t('超椭圆', 'Squircle');
   String get shapeRounded => _t('标准圆角', 'Rounded');
-  String get shapeSharp => _t('锐利直角', 'Sharp');
   String get shapePill => _t('胶囊圆润', 'Pill');
   String get radiusScaleLabel => _t('全局圆角缩放', 'Radius Scale');
   String get surfaceOpacityLabel => _t('全局表面不透明度', 'Global Surface Opacity');
@@ -190,7 +188,6 @@ class ExtStrings {
   );
   String contrastWarningPrefix(String detail) =>
       _t('对比度警告：$detail', 'Contrast warning: $detail');
-  String get builtinPresetsLabel => _t('内置主题预设', 'Built-in Presets');
   String get importThemePackage => _t('导入 .ypmtheme 主题包', 'Import .ypmtheme');
   String get exportCurrentTheme =>
       _t('导出当前外观为 .ypmtheme', 'Export as .ypmtheme');
@@ -684,4 +681,21 @@ class ExtStrings {
   String get desktopLyricsElementsSection => _t('卡片元素', 'Card Elements');
   String get desktopLyricsTypographySection =>
       _t('字体与描边', 'Typography & Outline');
+
+  // Customizable soft glow & wave-float karaoke effects
+  String get lyricsKaraokeGlow => _t('逐字柔光效果', 'Word Soft Glow');
+  String get lyricsKaraokeGlowHint => _t(
+    '唱到每个字时柔和发光，长音更饱满并缓慢消散（页内与桌面悬浮窗共用）',
+    'Soft halo on active words with richer held notes (shared with desktop overlay)',
+  );
+  String get lyricsKaraokeGlowRadius => _t('柔光范围', 'Glow Spread');
+  String get lyricsKaraokeGlowIntensity => _t('柔光强度', 'Glow Intensity');
+  String get lyricsKaraokeFloat => _t('逐字缓慢浮起', 'Word Float-Up');
+  String get lyricsKaraokeFloatHint => _t(
+    '唱到当前字时轻柔上浮并保持波浪感，切行后复位',
+    'Gently floats each sung word upward until the next line',
+  );
+  String get lyricsKaraokePreviewLabel => _t('实时效果预览', 'Live Preview');
+  String get lyricsKaraokePreviewSample =>
+      _t('光影随旋律缓缓浮起', 'Soft glow floats with the beat');
 }

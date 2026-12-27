@@ -5,6 +5,7 @@ import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/music/source.dart';
 import 'package:sonara/state.dart';
 
+import '../helpers/hover_row.dart';
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
 class _SearchSource extends Source {
@@ -154,6 +155,7 @@ void main() {
 
     final titleFinder = find.text(hit.title);
     expect(titleFinder, findsOneWidget);
+    expectHoverRow(t, titleFinder);
 
     final gesture = await t.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer(location: Offset.zero);
@@ -178,6 +180,9 @@ void main() {
 
     expect(t.takeException(), isNull);
     expect(find.text('热门搜索'), findsOneWidget);
+
+    expectHoverRow(t, find.text('榜单词 0'));
+    expectHoverRow(t, find.text('榜单词 3'));
 
     final scrollView = find.byType(SingleChildScrollView);
     final column = find

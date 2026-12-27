@@ -2,8 +2,11 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart'
+    show LiquidGlass, LiquidGlassFallback;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'data.dart';
@@ -18,6 +21,7 @@ import 'pages/plugin_ui.dart';
 import 'pages/profile.dart';
 import 'pages/remote.dart';
 import 'extensions/connect_ui.dart';
+import 'extensions/theme_controller.dart' show GlassMode;
 import 'extensions/ext_settings_widgets.dart';
 import 'pages/settings.dart';
 import 'pages/sign_in_dialog.dart';
@@ -215,9 +219,43 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   late final AnimationController _npController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 560),
-    reverseDuration: const Duration(milliseconds: 420),
+    duration: Duration(milliseconds: mobileLayout ? 300 : 560),
+    reverseDuration: Duration(milliseconds: mobileLayout ? 240 : 420),
   );
+  bool _phoneGlassRequested = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!mobileLayout) return;
+    final app = context.app;
+    // Prepare the player effect after startup, outside the first opening frame.
+    if (!_phoneGlassRequested &&
+        !appRenderPaused &&
+        app.themeEngine.prefs.effectiveGlassMode != GlassMode.off) {
+      _phoneGlassRequested = true;
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) {
+        if (!mounted) return;
+        if (appRenderPaused ||
+            context.appRead.themeEngine.prefs.effectiveGlassMode ==
+                GlassMode.off) {
+          _phoneGlassRequested = false;
+          return;
+        }
+        LiquidGlass.prepareRoundedPanes();
+      });
+    }
+    // The controller stores the exact visible fraction, including while a
+    // drag is in progress. A reversal must start at that visible position.
+    if (app.npOpen == _npController.isForwardOrCompleted) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _npController.value = app.npOpen ? 1 : 0;
+    } else if (app.npOpen) {
+      _npController.animateTo(1, curve: Curves.easeOutCubic);
+    } else {
+      _npController.animateBack(0, curve: Curves.easeInOutCubic);
+    }
+  }
 
   @override
   void dispose() {
@@ -336,13 +374,14 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     final insets = MediaQuery.paddingOf(context);
     // Space the keyboard covers, so the page stays fully visible above it
     final ime = MediaQuery.viewInsetsOf(context).bottom;
-    return ListenableBuilder(
-      listenable: app.connect,
-      builder: (context, _) {
+    return connectSelection(
+      app.connect,
+      select: (c) =>
+          (c.isControllingRemote, app.hasQueue || c.shouldShowRemotePlayer),
+      builder: (chromeState) {
+        final (showBanner, showMini) = chromeState;
         final navH = MobileNavBar.extent;
-        final showBanner = app.connect.isControllingRemote;
         final bannerH = showBanner ? 32.0 : 0.0;
-        final showMini = app.hasQueue || app.connect.shouldShowRemotePlayer;
         final barH = showMini ? MobileMiniPlayer.extent : 0.0;
         final chrome = navH + insets.bottom + bannerH + barH;
         return Container(
@@ -350,14 +389,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           child: Stack(
             children: [
               Positioned.fill(
-                child: AnimatedBuilder(
+                child: _PhoneUnderlay(
                   animation: _npController,
-                  builder: (context, child) => Visibility(
-                    key: const ValueKey('phone-underlay'),
-                    visible: !app.npOpen || !_npController.isCompleted,
-                    maintainState: true,
-                    child: child!,
-                  ),
                   child: Stack(
                     children: [
                       const Positioned.fill(
@@ -1510,6 +1543,77 @@ class _LyricSeg extends StatefulWidget {
   required double dpr,
 }) => (position.round(), (width * progress * dpr).round(), lyric);
 
+/// Rebuild local progress controls only when a displayed value changes.
+/// The scrubber still handles pointer events at their original precision.
+class PlaybackProgressBuilder extends StatefulWidget {
+  const PlaybackProgressBuilder({
+    super.key,
+    required this.width,
+    required this.builder,
+    this.showTime = true,
+    this.showLyric = false,
+  });
+
+  final double width;
+  final WidgetBuilder builder;
+  final bool showTime, showLyric;
+
+  @override
+  State<PlaybackProgressBuilder> createState() =>
+      _PlaybackProgressBuilderState();
+}
+
+class _PlaybackProgressBuilderState extends State<PlaybackProgressBuilder> {
+  DistinctListenable<(int, int, int)>? _shown;
+  late AppState _app;
+  double _dpr = 2;
+
+  (int, int, int) _key() => miniProgressKey(
+    position: widget.showTime ? _app.position : 0,
+    progress: _app.progress,
+    lyric: widget.showLyric && _app.hasLyrics ? _app.lyricIndex : -1,
+    width: widget.width,
+    dpr: _dpr,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _app = context.app;
+    _dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2;
+    final shown = _shown;
+    if (shown == null || !identical(shown.source, _app.uiPos)) {
+      shown?.dispose();
+      _shown = DistinctListenable(_app.uiPos, _key);
+    }
+    _shown!
+      ..enabled = TickerMode.valuesOf(context).enabled
+      ..select = _key;
+  }
+
+  @override
+  void didUpdateWidget(PlaybackProgressBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.width != oldWidget.width ||
+        widget.showTime != oldWidget.showTime ||
+        widget.showLyric != oldWidget.showLyric) {
+      _shown!.select = _key;
+    }
+  }
+
+  @override
+  void dispose() {
+    _shown?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _shown!,
+    builder: (context, _) => widget.builder(context),
+  );
+}
+
 class _LyricSegState extends State<_LyricSeg> {
   static const w = 300.0;
 
@@ -2397,11 +2501,115 @@ class _MobileNavBarState extends State<MobileNavBar>
   }
 }
 
-/// Compact player bar above the bottom navigation: cover, title and the
-/// essential transport controls; tapping the song opens Now Playing.
+typedef _NowTrack = ({
+  bool isRemote,
+  bool isPlaying,
+  String title,
+  String subtitle,
+  String coverId,
+});
+
+_NowTrack _resolveNowTrack(AppState app) {
+  final c = app.connect;
+  final isRemote = c.shouldShowRemotePlayer;
+  final rt = c.remoteTrack;
+  final t = app.track;
+  return (
+    isRemote: isRemote,
+    isPlaying: isRemote ? c.remotePlaying : app.playing,
+    title: isRemote && rt != null ? rt.title : t.title,
+    subtitle: isRemote && rt != null
+        ? '${c.remoteDeviceLabel} · ${rt.artist}'
+        : t.artist,
+    coverId: isRemote && rt != null ? rt.coverUrl : t.cover,
+  );
+}
+
+Color _connectColor(AppState app, Color idle) {
+  final c = app.connect;
+  if (c.isControllingRemote) return accent;
+  return c.isAnyPeerConnected ? accent.withValues(alpha: 0.65) : idle;
+}
+
+Object _miniPlayerTarget(AppState app) {
+  final c = app.connect;
+  final remote = c.remoteTrack;
+  return c.shouldShowRemotePlayer
+      ? (c.connectedPeerId, remote?.trackId, remote?.title, c.remoteQueueIndex)
+      : (app.index, app.track.key);
+}
+
+/// Let taps and the existing upward drag compete normally. A completed
+/// horizontal gesture dispatches at most one command to its original player.
+class _MiniTrackSwipe extends StatefulWidget {
+  const _MiniTrackSwipe({
+    required this.target,
+    required this.previous,
+    required this.next,
+    required this.child,
+  });
+  final Object target;
+  final VoidCallback previous, next;
+  final Widget child;
+
+  @override
+  State<_MiniTrackSwipe> createState() => _MiniTrackSwipeState();
+}
+
+class _MiniTrackSwipeState extends State<_MiniTrackSwipe> {
+  Object? _target;
+  double _distance = 0;
+
+  void _finish(DragEndDetails details) {
+    final target = _target;
+    _target = null;
+    // A device switch may have arrived before the next frame rebuilds us.
+    if (target != _miniPlayerTarget(context.appRead)) return;
+    final velocity = details.primaryVelocity ?? 0;
+    final flick = velocity.abs() >= 480;
+    if (_distance.abs() < (flick ? 24 : 48)) return;
+    if (flick && velocity.sign != _distance.sign) return;
+    if (_distance < 0) {
+      widget.next();
+    } else {
+      widget.previous();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return Semantics(
+      customSemanticsActions: {
+        CustomSemanticsAction(label: l.actionPrev): widget.previous,
+        CustomSemanticsAction(label: l.actionNext): widget.next,
+      },
+      child: GestureDetector(
+        key: const ValueKey('mmini-swipe'),
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragDown: (_) {
+          _target = widget.target;
+          _distance = 0;
+        },
+        onHorizontalDragUpdate: (d) => _distance += d.delta.dx,
+        onHorizontalDragCancel: () => _target = null,
+        onHorizontalDragEnd: _finish,
+        // A drag that already won its arena receives onEnd even if the
+        // platform subsequently cancels the pointer.
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerCancel: (_) => _target = null,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
 class MobileMiniPlayer extends StatelessWidget {
   const MobileMiniPlayer({super.key});
-
   static const height = 64.0;
   static const floatingHeight = 58.0;
   static const gap = 8.0;
@@ -2411,131 +2619,128 @@ class MobileMiniPlayer extends StatelessWidget {
     ThemeMiniPlayerStyle.docked => height,
   };
 
+  Widget _ctl(String keyId, String tip, Widget icon, VoidCallback onTap) => Tap(
+    key: ValueKey(keyId),
+    tip: tip,
+    onTap: onTap,
+    builder: (_, _, p) => SizedBox.square(
+      dimension: 44,
+      child: Center(
+        child: PressScale(pressed: p, down: 0.86, child: icon),
+      ),
+    ),
+  );
+
+  Widget _thinProgress(double progress, {required bool floating}) {
+    Widget segment(Color color, {Widget? child}) {
+      if (!floating) return ColoredBox(color: color, child: child);
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: const BorderRadius.all(Radius.circular(1)),
+        ),
+        child: child,
+      );
+    }
+
+    return segment(
+      P.hover,
+      child: FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: progress.clamp(0.0, 1.0),
+        child: segment(accent),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final l = context.l10n;
-    final t = app.track;
-    Widget ctl(String icon, double size, String tip, VoidCallback onTap) => Tap(
-      key: ValueKey('mmini-$icon'),
-      tip: tip,
-      onTap: onTap,
-      builder: (_, h, p) => SizedBox(
-        width: 44,
-        height: 44,
-        child: Center(
-          child: PressScale(
-            pressed: p,
-            down: 0.86,
-            child: Ico(icon, size: size, color: P.ink),
-          ),
-        ),
+    final c = app.connect;
+    return connectSelection(
+      c,
+      select: (peer) => (
+        _resolveNowTrack(app),
+        _miniPlayerTarget(app),
+        _connectColor(app, P.muted),
       ),
-    );
-    return ListenableBuilder(
-      listenable: app.connect,
-      builder: (context, _) {
-        final c = app.connect;
-        final isRemote = c.shouldShowRemotePlayer;
-        final rt = c.remoteTrack;
-        final title = isRemote && rt != null ? rt.title : t.title;
-        final subtitle = isRemote && rt != null
-            ? '${c.remoteDeviceLabel} · ${rt.artist}'
-            : t.artist;
-        final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
-        final isPlaying = isRemote ? c.remotePlaying : app.playing;
+      builder: (selection) {
+        final (now, target, connectColor) = selection;
+        final VoidCallback previous = now.isRemote ? c.remotePrev : app.prev;
+        final VoidCallback next = now.isRemote ? c.remoteNext : app.next;
         final useBlur =
             !activeTheme.isDefault &&
             !activeTheme.reducedBlurMode &&
             !appRenderPaused &&
-            activeTheme.glassBlur > 0.1;
-        final useGlassAlpha =
-            useBlur ||
-            (!activeTheme.isDefault && activeTheme.glassOpacity < 0.999);
+            activeTheme.glassBlur > .1;
         final isMiniFloating =
             activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.floating;
         final barH = isMiniFloating ? floatingHeight : extent;
         final narrow = MediaQuery.sizeOf(context).width < 360;
-        final barBg = useGlassAlpha
-            ? P.floating.withValues(
-                alpha: activeTheme.glassOpacity.clamp(0.35, 1.0),
-              )
-            : P.floating;
+        final coverSize = narrow ? 32.0 : (isMiniFloating ? 36.0 : 44.0);
         final coverR = activeTheme.isDefault
             ? 12.0
-            : resolveRadius(activeTheme.radiusMd * 0.85, isButton: false);
+            : resolveRadius(activeTheme.radiusMd * 0.85);
         final glass = GlassSurface.enabled(context);
         final bar = GestureDetector(
           behavior: HitTestBehavior.translucent,
           onVerticalDragStart: (_) {},
           onVerticalDragUpdate: (_) {},
           onVerticalDragEnd: (d) {
-            // Conservative gesture: upward swipe only opens Now Playing; no horizontal skip.
-            if ((d.primaryVelocity ?? 0) < -280) {
-              app.openNowPlaying();
-            }
+            if ((d.primaryVelocity ?? 0) < -280) app.openNowPlaying();
           },
           child: Container(
             height: barH,
             decoration: glass || isMiniFloating
                 ? null
                 : BoxDecoration(
-                    color: barBg,
+                    color:
+                        useBlur ||
+                            (!activeTheme.isDefault &&
+                                activeTheme.glassOpacity < .999)
+                        ? P.floating.withValues(
+                            alpha: activeTheme.glassOpacity.clamp(.35, 1.0),
+                          )
+                        : P.floating,
                     border: Border(top: BorderSide(color: P.border ?? P.line)),
                   ),
             child: Stack(
               children: [
-                // Played part of the current song, as a thin line along the top edge
                 Positioned(
                   left: isMiniFloating ? 30 : 0,
                   right: isMiniFloating ? 30 : 0,
                   top: isMiniFloating ? barH - 5 : 0,
-                  child: SizedBox(
-                    height: 2,
-                    child: isRemote
-                        ? LayoutBuilder(
-                            builder: (context, box) => Stack(
-                              children: [
-                                Positioned.fill(
-                                  child: ColoredBox(color: P.hover),
+                  child: RepaintBoundary(
+                    key: const ValueKey('mmini-progress'),
+                    child: SizedBox(
+                      height: 2,
+                      child: now.isRemote
+                          ? connectSelection(
+                              c,
+                              select: (peer) => peer.remoteProgress,
+                              builder: (progress) => _thinProgress(
+                                progress,
+                                floating: isMiniFloating,
+                              ),
+                            )
+                          : LayoutBuilder(
+                              builder: (_, box) => PlaybackProgressBuilder(
+                                width: box.maxWidth,
+                                showTime: false,
+                                builder: (_) => _thinProgress(
+                                  app.progress,
+                                  floating: isMiniFloating,
                                 ),
-                                Positioned(
-                                  left: 0,
-                                  top: 0,
-                                  bottom: 0,
-                                  width: box.maxWidth * c.remoteProgress,
-                                  child: ColoredBox(color: accent),
-                                ),
-                              ],
-                            ),
-                          )
-                        : ValueListenableBuilder<double>(
-                            valueListenable: app.pos,
-                            builder: (context, _, _) => LayoutBuilder(
-                              builder: (context, box) => Stack(
-                                children: [
-                                  Positioned.fill(
-                                    child: ColoredBox(color: P.hover),
-                                  ),
-                                  Positioned(
-                                    left: 0,
-                                    top: 0,
-                                    bottom: 0,
-                                    width:
-                                        box.maxWidth *
-                                        app.progress.clamp(0.0, 1.0),
-                                    child: ColoredBox(color: accent),
-                                  ),
-                                ],
                               ),
                             ),
-                          ),
+                    ),
                   ),
                 ),
                 Positioned.fill(
                   child: Padding(
                     padding: isMiniFloating
-                        ? const EdgeInsets.only(left: 5, right: 10)
+                        ? const EdgeInsets.only(left: 13, right: 12)
                         : const EdgeInsets.only(left: 4, right: 4, top: 2),
                     child: Row(
                       children: [
@@ -2544,33 +2749,31 @@ class MobileMiniPlayer extends StatelessWidget {
                             key: const ValueKey('mmini-now'),
                             tip: l.miniOpenNowPlaying,
                             onTap: () => app.openNowPlaying(),
-                            onMenu: isRemote
+                            onMenu: now.isRemote
                                 ? null
                                 : (p) => showMenu(
                                     context,
                                     p,
-                                    trackMenu(context, t),
+                                    trackMenu(context, app.track),
                                   ),
-                            builder: (_, h, p) => Padding(
+                            builder: (_, _, _) => Padding(
                               padding: const EdgeInsets.all(4),
                               child: Row(
                                 children: [
-                                  if (!narrow || coverId.isNotEmpty) ...[
+                                  if (!narrow || now.coverId.isNotEmpty) ...[
+                                    if (isMiniFloating)
+                                      const SizedBox(width: 6),
                                     Cover(
-                                      coverId,
-                                      w: narrow
-                                          ? 32
-                                          : isMiniFloating
-                                          ? 40
-                                          : 44,
-                                      h: narrow
-                                          ? 32
-                                          : isMiniFloating
-                                          ? 40
-                                          : 44,
+                                      now.coverId,
+                                      w: coverSize,
+                                      h: coverSize,
                                       r: coverR,
                                     ),
-                                    SizedBox(width: narrow ? 6 : 10),
+                                    SizedBox(
+                                      width: narrow
+                                          ? 6
+                                          : (isMiniFloating ? 12 : 10),
+                                    ),
                                   ],
                                   Expanded(
                                     child: Column(
@@ -2579,13 +2782,13 @@ class MobileMiniPlayer extends StatelessWidget {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        tx(title, 14, w: w700, c: P.ink),
+                                        tx(now.title, 14, w: w700, c: P.ink),
                                         const SizedBox(height: 3),
                                         tx(
-                                          subtitle,
+                                          now.subtitle,
                                           12,
                                           w: w500,
-                                          c: isRemote ? accent : P.muted,
+                                          c: now.isRemote ? accent : P.muted,
                                         ),
                                       ],
                                     ),
@@ -2595,46 +2798,35 @@ class MobileMiniPlayer extends StatelessWidget {
                             ),
                           ),
                         ),
-                        ctl(
-                          'previous',
-                          22,
-                          l.actionPrev,
-                          isRemote ? c.remotePrev : app.prev,
-                        ),
-                        ctl(
-                          isPlaying ? 'pause' : 'play',
-                          28,
-                          isPlaying ? l.actionPause : l.actionPlay,
-                          isRemote ? c.remoteTogglePlay : app.togglePlay,
-                        ),
-                        ctl(
-                          'next',
-                          22,
-                          l.actionNext,
-                          isRemote ? c.remoteNext : app.next,
-                        ),
-                        Tap(
-                          key: const ValueKey('mmini-connect'),
-                          tip: 'Connect 设备接力与遥控',
-                          onTap: () => showConnectModal(context, app),
-                          builder: (_, h, p) => SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Center(
-                              child: PressScale(
-                                pressed: p,
-                                down: 0.86,
-                                child: ConnectGlyph(
-                                  size: 18,
-                                  color: c.isControllingRemote
-                                      ? accent
-                                      : (c.isAnyPeerConnected
-                                            ? accent.withValues(alpha: 0.65)
-                                            : P.muted),
-                                ),
-                              ),
-                            ),
+                        if (!isMiniFloating)
+                          _ctl(
+                            'mmini-previous',
+                            l.actionPrev,
+                            Ico('previous', size: 22, color: P.ink),
+                            previous,
                           ),
+                        _ctl(
+                          'mmini-${now.isPlaying ? 'pause' : 'play'}',
+                          now.isPlaying ? l.actionPause : l.actionPlay,
+                          Ico(
+                            now.isPlaying ? 'pause' : 'play',
+                            size: 28,
+                            color: P.ink,
+                          ),
+                          now.isRemote ? c.remoteTogglePlay : app.togglePlay,
+                        ),
+                        if (!isMiniFloating)
+                          _ctl(
+                            'mmini-next',
+                            l.actionNext,
+                            Ico('next', size: 22, color: P.ink),
+                            next,
+                          ),
+                        _ctl(
+                          'mmini-connect',
+                          ExtStrings.of(l.localeName).connectButtonTooltip,
+                          ConnectGlyph(size: 18, color: connectColor),
+                          () => showConnectModal(context, app),
                         ),
                       ],
                     ),
@@ -2647,36 +2839,56 @@ class MobileMiniPlayer extends StatelessWidget {
         if (isMiniFloating) {
           return _PhoneBarFrame(
             bottom: gap,
-            child: _PhoneCapsule(height: barH, child: bar),
+            child: _PhoneCapsule(
+              height: barH,
+              child: _MiniTrackSwipe(
+                target: target,
+                previous: previous,
+                next: next,
+                child: bar,
+              ),
+            ),
           );
         }
-        Widget out = bar;
         if (glass) {
-          out = GlassSurface(
+          return GlassSurface(
             tint: P.floating,
             dark: P.dark,
             cornerRadius: 0,
             interactive: false,
             child: bar,
           );
-        } else if (useBlur) {
-          out = ClipRect(
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(
-                sigmaX: activeTheme.glassBlur,
-                sigmaY: activeTheme.glassBlur,
-              ),
-              child: bar,
-            ),
-          );
         }
-        return out;
+        if (!useBlur) return bar;
+        return ClipRect(
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(
+              sigmaX: activeTheme.glassBlur,
+              sigmaY: activeTheme.glassBlur,
+            ),
+            child: bar,
+          ),
+        );
       },
     );
   }
 }
 
 // ───────────── Now Playing: rises from the bottom ─────────────
+
+/// Keep the underlying page mounted, muting its tickers while fully covered.
+class _PhoneUnderlay extends StatusTransitionWidget {
+  const _PhoneUnderlay({required super.animation, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Visibility(
+    key: const ValueKey('phone-underlay'),
+    visible: !animation.isCompleted,
+    maintainState: true,
+    child: child,
+  );
+}
 
 class NowPlayingHost extends StatefulWidget {
   const NowPlayingHost({super.key, required this.controller});
@@ -2693,6 +2905,8 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The phone drives the same controller from its drag surface and shell.
+    if (mobileLayout) return;
     final open = context.app.npOpen;
     if (open && _c.status != AnimationStatus.forward && _c.value < 1) {
       _c.forward();
@@ -2709,12 +2923,19 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
       animation: _c,
       builder: (context, child) {
         if (_c.value == 0) return const SizedBox.shrink();
-        final t = _c.status == AnimationStatus.reverse
+        final t = mobileLayout
+            ? _c.value
+            : _c.status == AnimationStatus.reverse
             ? Curves.easeInCubic.transform(_c.value)
             : const SpringCurve(bounce: 0.04).transform(_c.value);
         return FractionalTranslation(
           translation: Offset(0, 1 - t),
-          child: child,
+          child: mobileLayout
+              ? LiquidGlassFallback(
+                  enabled: _c.isAnimating && GlassSurface.enabled(context),
+                  child: child!,
+                )
+              : child,
         );
       },
       child: Shortcuts(
@@ -2727,7 +2948,14 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
               onInvoke: (_) => context.appRead.closeNowPlaying(),
             ),
           },
-          child: const Focus(autofocus: true, child: NowPlayingPage()),
+          child: mobileLayout
+              ? RepaintBoundary(
+                  child: Focus(
+                    autofocus: true,
+                    child: NowPlayingPage(phoneController: _c),
+                  ),
+                )
+              : const Focus(autofocus: true, child: NowPlayingPage()),
         ),
       ),
     );

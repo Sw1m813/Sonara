@@ -14,7 +14,6 @@ import '../music/models.dart' as m;
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
-import 'common.dart';
 import 'remote.dart' show Art;
 import 'links.dart';
 
@@ -442,13 +441,7 @@ class _StationHeroState extends State<_StationHero> {
               ),
             ],
             _HeroText(
-              eyebrow: Row(
-                children: [
-                  PlayingBars(playing: on && app.playing, rest: 0.7),
-                  const SizedBox(width: 8),
-                  tx(mode.title, 12, w: w700, c: accent),
-                ],
-              ),
+              eyebrow: tx(mode.title, 12, w: w700, c: accent),
               title: t?.title ?? mode.title,
               sub: t?.artist ?? mode.subtitle,
               titleLinks: t == null
@@ -1517,19 +1510,17 @@ class _SongCell extends StatelessWidget {
                 builder: (_, _, _) => Stack(
                   children: [
                     Cover(t.cover, w: 40, h: 40, r: 6),
-                    if ((h && !off) || current)
+                    if (h && !off)
                       Container(
                         width: 40,
                         height: 40,
                         alignment: Alignment.center,
                         decoration: squircle(6, color: ba(0.4)),
-                        child: current && !h
-                            ? PlayingBars(playing: app.playing, color: white)
-                            : Ico(
-                                current && app.playing ? 'pause' : 'play',
-                                size: 20,
-                                color: white,
-                              ),
+                        child: Ico(
+                          current && app.playing ? 'pause' : 'play',
+                          size: 20,
+                          color: white,
+                        ),
                       ),
                   ],
                 ),

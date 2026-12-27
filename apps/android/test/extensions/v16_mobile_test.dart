@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart' as p;
 import 'package:sonara/data.dart';
 import 'package:sonara/extensions/karaoke_lyric_text.dart';
 import 'package:sonara/l10n/l10n.dart';
@@ -11,10 +10,9 @@ import 'package:sonara/pages/settings.dart';
 import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
 
-void _clearPrefs() {
-  final f = File(p.join(AppState.supportDir(), 'prefs.json'));
-  if (f.existsSync()) f.deleteSync();
-}
+import '../helpers/fakes.dart';
+
+void _clearPrefs() => clearSupportFiles();
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,8 +20,7 @@ void main() {
   tearDown(_clearPrefs);
 
   test('simulateKaraokeLrc defaults to true on Android', () {
-    final app = AppState();
-    addTearDown(app.dispose);
+    final app = createTestApp();
     expect(app.simulateKaraokeLrc, isTrue);
   });
 
@@ -35,35 +32,44 @@ void main() {
     expect(yrc.lines.first.words, hasLength(2));
   });
 
-  testWidgets(
-    'KaraokeLyricText renders smart pseudo-karaoke via CjkText.rich',
-    (t) async {
-      final app = AppState();
-      addTearDown(app.dispose);
-      await t.pumpWidget(
-        AppScope(
-          state: app,
-          child: Localizations(
-            locale: const Locale('zh'),
-            delegates: AppLocalizations.localizationsDelegates,
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: KaraokeLyricText(
-                line: const LyricLine('手机端逐字测试歌词', '', 1000, null, 5000),
-                text: '手机端逐字测试歌词',
-                style: ts(18),
-                activeColor: P.ink,
-                inactiveColor: P.muted,
-              ),
+  testWidgets('Simulated karaoke preserves the original mobile CJK paragraph', (
+    t,
+  ) async {
+    final app = createTestApp();
+    await t.pumpWidget(
+      AppScope(
+        state: app,
+        child: Localizations(
+          locale: const Locale('zh'),
+          delegates: AppLocalizations.localizationsDelegates,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: KaraokeLyricText(
+              line: const LyricLine('手机端逐字测试歌词', '', 1000, null, 5000),
+              text: '手机端逐字测试歌词',
+              style: ts(18),
+              activeColor: P.ink,
+              inactiveColor: P.muted,
             ),
           ),
         ),
-      );
-      await t.pump();
-      expect(find.byType(CjkText), findsOneWidget);
-      expect(t.takeException(), isNull);
-    },
-  );
+      ),
+    );
+    await t.pump();
+    expect(find.byType(CjkText), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  test('Android removes RECORD_AUDIO permission and Visualizer code', () {
+    final manifest = File('android/app/src/main/AndroidManifest.xml')
+        .readAsStringSync();
+    expect(manifest, isNot(contains('RECORD_AUDIO')));
+    final mainActivity = File(
+      'android/app/src/main/kotlin/com/sw1m813/sonara/MainActivity.kt',
+    ).readAsStringSync();
+    expect(mainActivity, isNot(contains('Visualizer')));
+    expect(mainActivity, isNot(contains('RECORD_AUDIO')));
+  });
 
   test('SettingsTab includes audio and lyrics tabs on Android', () {
     expect(

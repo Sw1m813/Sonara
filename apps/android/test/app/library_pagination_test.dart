@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -37,15 +38,23 @@ class _PagedSource extends Source {
   Future<List<m.Album>> savedAlbums({int offset = 0}) async => const [];
 }
 
-String _writeStaleErrorPlugin(String root) {
-  final dir = p.join(root, 'stale-error-plugin');
+class _HeldPageSource extends _PagedSource {
+  final lastPage = Completer<m.TrackPage>();
+
+  @override
+  Future<m.TrackPage> liked({int offset = 0}) =>
+      offset == 4 ? lastPage.future : super.liked(offset: offset);
+}
+
+String _writeStaleErrorPlugin(String root, {String id = 'stale-error-plugin'}) {
+  final dir = p.join(root, id);
   void write(String rel, String text) => (File(
     p.join(dir, rel),
   )..parent.createSync(recursive: true)).writeAsStringSync(text);
   write(
     'plugin.json',
     jsonEncode({
-      'id': 'stale-error-plugin',
+      'id': id,
       'name': 'Stale Error Plugin',
       'version': '1.0.0',
       'main': 'index.js',
@@ -193,6 +202,79 @@ void main() {
         [1],
       ]);
     });
+  });
+
+  test('disposing before the queued library load starts skips it', () async {
+    final app = AppState()..clearQueue();
+    app.sources.add(_PagedSource());
+    app.setSource('paged');
+    final lib = app.library!;
+    app.dispose();
+    await pumpEventQueue();
+    expect(lib.loading, isEmpty);
+    expect(lib.tracks, isEmpty);
+    expect(lib.errors, isEmpty);
+  });
+
+  testWidgets('a disposed library rejects a pending batch and the last page', (
+    t,
+  ) async {
+    final source = _HeldPageSource();
+    final app = AppState()..clearQueue();
+    app.sources.add(source);
+    app.setSource('paged');
+    final lib = app.library!;
+    await t.pump();
+    expect(lib.tracks.map((t) => t.ref!.id), ['1', '2']);
+    expect(lib.loading, contains('tracks'));
+    app.dispose();
+    await t.pump(const Duration(milliseconds: 200));
+    expect(lib.tracks.map((t) => t.ref!.id), ['1', '2']);
+    source.lastPage.complete(
+      const m.TrackPage(
+        tracks: [m.Track(id: 'late', name: 'Late')],
+      ),
+    );
+    await t.pump();
+    expect(lib.loading, isEmpty);
+    expect(lib.tracks.map((t) => t.ref!.id), ['1', '2']);
+  });
+
+  test('a cached plugin refetch can finish after disposal', () async {
+    final tmp = Directory.systemTemp.createTempSync('ypm_disposed_library_');
+    addTearDown(() {
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    });
+    final source = await PluginSource.start(
+      _writeStaleErrorPlugin(tmp.path, id: 'disposed-library-plugin'),
+      dataRoot: p.join(tmp.path, 'plugin-data'),
+    );
+    final app = AppState()..clearQueue();
+    final prefix = '${app.cacheSpace(source.id)}/library';
+    app.cache.put('$prefix/tracks', Policies.mine, [
+      {'id': 'cached', 'name': 'Cached song', 'duration': 180000},
+    ]);
+    app.cache.put('$prefix/albums', Policies.mine, []);
+    app.cache.put('$prefix/artists', Policies.mine, []);
+    app.sources.add(source);
+    app.setSource(source.id);
+    final lib = app.library!;
+    final visible = Completer<void>();
+    app.addListener(() {
+      if (!visible.isCompleted && lib.tracks.isNotEmpty) visible.complete();
+    });
+    try {
+      await visible.future.timeout(const Duration(seconds: 5));
+      expect(lib.tracks.single.ref!.id, 'cached');
+    } finally {
+      // Closing the plugin completes the outstanding request with an error.
+      app.dispose();
+      await source.close();
+    }
+    await pumpEventQueue();
+    expect(lib.tracks.single.ref!.id, 'cached');
+    expect(lib.loading, isEmpty);
+    expect(lib.errors, isEmpty);
   });
 
   group('AppState library pagination', () {

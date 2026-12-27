@@ -16,6 +16,7 @@ import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
 import 'package:sonara/ui.dart' show Cover, Ico, Scrubber;
 
+import '../helpers/fakes.dart' show setTestViewport;
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
 class _LyricsSource extends Source {
@@ -189,7 +190,21 @@ void main() {
       expect(lyricsBoundaryElement, isNotNull);
       final lyricsBoundarySize =
           (lyricsBoundaryElement!.renderObject as RenderBox).size;
-      expect(lyricsBoundarySize.width, lessThanOrEqualTo(780));
+      // Reserve only the measured glow outside the 780px lyric column.
+      // The 760px text width leaves 20px of the right gutter inside it.
+      final bleed = app.karaokeGlowEnabled
+          ? KaraokeLyricText.glowBleed(app.karaokeGlowRadius)
+          : 0.0;
+      final gutter = (bleed - 20).clamp(40.0, 124.0);
+      // The shaped paragraph is only as wide as its text. Its row keeps
+      // the full wrapping width and the same tap area for short lyrics.
+      final row = find
+          .ancestor(of: lineOne, matching: find.byType(AnimatedOpacity))
+          .first;
+      expect(t.getSize(row).width, 760);
+      expect(t.getSize(lineOne).width, lessThan(t.getSize(row).width));
+      expect(lyricsBoundarySize.width, 780 + 2 * gutter);
+      expect(lyricsBoundarySize.width, lessThan(1440));
       expect(lyricsBoundarySize.height, greaterThan(200));
 
       app.position = 4;
@@ -408,7 +423,9 @@ void main() {
 
       final firstText = find.descendant(
         of: find.byType(NowPlayingPage),
-        matching: find.text(firstLine),
+        matching: find.byWidgetPredicate(
+          (w) => w is CjkText && w.data == firstLine,
+        ),
       );
       expect(firstText, findsOneWidget);
 
@@ -428,23 +445,21 @@ void main() {
       final center = t.getCenter(firstText);
       final pointer = TestPointer(1, PointerDeviceKind.mouse);
       t.binding.handlePointerEvent(pointer.hover(center));
-      t.binding.handlePointerEvent(pointer.scroll(const Offset(0, -10)));
+      t.binding.handlePointerEvent(pointer.scroll(const Offset(0, 40)));
       await t.pump(const Duration(milliseconds: 100));
       expect(t.takeException(), isNull);
 
-      // The browsing arrow seeks to the selected cue and highlights it.
-      await t.tap(find.byKey(const ValueKey('lyric-seek-pill')));
+      // Tapping the first line seeks to its timestamp (0:25) and highlights/enlarges it.
+      await t.tap(firstText);
       for (var i = 0; i < 12; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }
       expect(app.position, closeTo(25, 0.01));
       expect(app.lyricIndex, 0);
       expect(rowOpacity().opacity, closeTo(1.0, 0.01));
-      // Full-size text deliberately drops Transform to keep glyphs crisp.
-      expect(
-        find.ancestor(of: firstText, matching: find.byType(Transform)),
-        findsNothing,
-      );
+      // Keep the karaoke state mounted but paint full-size glyphs directly.
+      expect(rowTransform().transform.isIdentity(), isTrue);
+      expect(rowTransform().filterQuality, isNull);
 
       // Closing Now Playing at 0:25 shows the active line in the mini-player.
       app.closeNowPlaying();
@@ -493,9 +508,7 @@ void main() {
       ),
     ]);
 
-    t.view.physicalSize = const Size(1440, 900);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.reset);
+    setTestViewport(t, 1440, 900);
 
     await t.pumpWidget(appFor(app));
     await t.runAsync(
@@ -514,10 +527,7 @@ void main() {
     expect(t.takeException(), isNull);
 
     Finder lyricRow(String text) => find.byWidgetPredicate(
-      (w) =>
-          w is Text &&
-          w.style?.fontSize == 40 &&
-          w.textSpan?.toPlainText() == text,
+      (w) => w is CjkText && w.style?.fontSize == 40 && w.data == text,
     );
     int builtRows() => t
         .widgetList<CjkText>(find.byType(CjkText))
@@ -544,17 +554,13 @@ void main() {
       return y > 240 && y < 790;
     }
 
-    final selectedTime = find.descendant(
-      of: find.byType(NowPlayingPage),
-      matching: find.text('01:40'),
-    );
-    for (var i = 0; i < 600 && selectedTime.evaluate().isEmpty; i++) {
-      t.binding.handlePointerEvent(pointer.scroll(const Offset(0, 10)));
+    for (var i = 0; i < 60 && !line100InViewport(); i++) {
+      t.binding.handlePointerEvent(pointer.scroll(const Offset(0, 50)));
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(line100InViewport(), isTrue);
-    expect(selectedTime, findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('lyric-seek-pill')));
+
+    await t.tap(lyricRow('Virtual line 100'));
     for (var i = 0; i < 21; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
@@ -644,9 +650,7 @@ void main() {
       ),
     ]);
     app.miniLyric = true;
-    t.view.physicalSize = const Size(1440, 900);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.reset);
+    setTestViewport(t, 1440, 900);
     await t.pumpWidget(appFor(app));
     await t.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -668,7 +672,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     final beforeText = find.descendant(
       of: find.byType(NowPlayingPage),
-      matching: find.text(before),
+      matching: find.byWidgetPredicate((w) => w is CjkText && w.data == before),
     );
     AnimatedOpacity rowOpacity() => t.widget<AnimatedOpacity>(
       find

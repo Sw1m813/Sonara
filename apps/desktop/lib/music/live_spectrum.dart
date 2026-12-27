@@ -1,7 +1,7 @@
 // Live spectrum of what mpv is playing, for the six capsule bars.
 //
-// macOS and Windows use the native audio tap (native/audio_tap.c: mpv's
-// CoreAudio unit / WASAPI loopback), which also runs the analysis
+// macOS uses the native audio tap (native/audio_tap.c: mpv's
+// CoreAudio unit), which also runs the analysis
 // (native/spectrum.c, the C twin of [SpectrumAnalyzer]) once per frame for
 // every consumer: the Dynamic Island and these bars. On
 // Linux the system ffmpeg is complete, so mpv's own filters measure the six
@@ -19,6 +19,10 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'spectrum.dart';
 
 class LiveSpectrum {
+  /// Only these platforms still draw bars. Keep this check ahead of instance
+  /// access so other builds allocate no analyzer or sample buffers.
+  static bool get supported => Platform.isMacOS || Platform.isLinux;
+
   LiveSpectrum._([
     this._readTapFn,
     this._readRateFn,
@@ -54,7 +58,7 @@ class LiveSpectrum {
   double _sampleRate() => _readRateFn?.call() ?? _tapRate();
   void _clearRing() => _clearTapFn != null ? _clearTapFn() : _tapClear();
 
-  /// The native tap analyzes (production on macOS/Windows); tests inject the
+  /// The native tap analyzes on macOS. Tests inject the
   /// raw samples instead and run [SpectrumAnalyzer] here.
   bool get _nativeBands => _readTapFn == null && !_linux;
   final _bands = Float64List(spectrumBands);
@@ -67,7 +71,7 @@ class LiveSpectrum {
 
   /// Sets up the native tap. Call once before the first track plays.
   void install() {
-    if (_available || !(Platform.isMacOS || Platform.isWindows)) return;
+    if (_available || !Platform.isMacOS) return;
     try {
       _available = _tapInstall() == 1;
       if (_available) _tapSetGain(_gain);
@@ -85,30 +89,6 @@ class LiveSpectrum {
   }
 
   double _gain = 1;
-
-  bool _wantPlaying = false;
-  bool _visible = true;
-
-  void _syncCapture() {
-    if (_available && Platform.isWindows) {
-      _tapActive((_wantPlaying && _visible) ? 1 : 0);
-    }
-  }
-
-  /// Whether the app is playing. Windows captures the whole output device,
-  /// so capture only runs while the app plays AND the window is visible.
-  set playing(bool on) {
-    _wantPlaying = on;
-    _syncCapture();
-  }
-
-  /// Suspends WASAPI loopback capture when the window is hidden or minimized,
-  /// and resumes automatically once visible again if playback is still active.
-  void setVisible(bool visible) {
-    if (_visible == visible) return;
-    _visible = visible;
-    _syncCapture();
-  }
 
   final _pcm = Float32List(spectrumWindow);
   final _analyzer = SpectrumAnalyzer();
@@ -327,12 +307,6 @@ double _dbToAmp(double db) => math.pow(10, db / 20).toDouble();
   assetId: 'package:sonara/qjs',
 )
 external int _tapInstall();
-
-@Native<Void Function(Int32)>(
-  symbol: 'ypm_tap_active',
-  assetId: 'package:sonara/qjs',
-)
-external void _tapActive(int on);
 
 @Native<Void Function(Double)>(
   symbol: 'ypm_tap_set_gain',

@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -48,6 +49,21 @@ Float32List _signal(int frame, {double rate = 48000}) {
 }
 
 void main() {
+  if (Platform.isWindows || Platform.isAndroid) {
+    test('the native plugin runtime ships without audio capture or spectrum exports', () {
+      final path = Platform.isWindows
+          ? File('build/native_assets/windows/ypm_qjs.dll').absolute.path
+          : 'libypm_qjs.so';
+      final lib = DynamicLibrary.open(path);
+      addTearDown(lib.close);
+      expect(lib.providesSymbol('qjs_new'), isTrue);
+      expect(lib.providesSymbol('ypm_tap_install'), isFalse);
+      expect(lib.providesSymbol('ypm_tap_bands'), isFalse);
+      expect(lib.providesSymbol('ypm_spectrum_test_step'), isFalse);
+    });
+    return;
+  }
+
   test('the C analyzer (native/spectrum.c) matches SpectrumAnalyzer', () {
     final dart = SpectrumAnalyzer();
     final c = Float64List(spectrumBands);

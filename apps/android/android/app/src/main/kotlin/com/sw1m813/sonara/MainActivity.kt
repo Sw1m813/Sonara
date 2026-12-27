@@ -5,7 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.audiofx.Visualizer
+import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -28,11 +28,9 @@ class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
     private var pendingNotification: MethodChannel.Result? = null
     private var backChannel: MethodChannel? = null
+    private var mediaChannel: MethodChannel? = null
     private var handlingBack = false
     private var pendingAllFiles: MethodChannel.Result? = null
-    private var pendingRecord: MethodChannel.Result? = null
-    private var visualizer: Visualizer? = null
-    private var spectrumChannel: MethodChannel? = null
     private var multicastLock: WifiManager.MulticastLock? = null
 
     private val audioPermission: String
@@ -118,40 +116,6 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        // Beat bars on the phone player: the spectrum of what the app itself is
-        // playing. Android only exposes it through the system Visualizer, which
-        // needs the microphone permission; Dart falls back to a simulated groove
-        // when it is refused or the device returns silence.
-        val spectrum = MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            "yesplaymusic/spectrum",
-        )
-        spectrumChannel = spectrum
-        spectrum.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "requestPermission" -> {
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        result.success(true)
-                    } else {
-                        pendingRecord?.success(false)
-                        pendingRecord = result
-                        requestPermissions(
-                            arrayOf(Manifest.permission.RECORD_AUDIO),
-                            7303,
-                        )
-                    }
-                }
-                "start" -> result.success(startVisualizer())
-                "stop" -> {
-                    stopVisualizer()
-                    result.success(null)
-                }
-                else -> result.notImplemented()
-            }
-        }
-
         // Back at the root of the stack: keep the process alive in the background
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yesplaymusic/window")
             .setMethodCallHandler { call, result ->
@@ -218,15 +182,16 @@ class MainActivity : FlutterActivity() {
         backChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yesplaymusic/back")
 
         val media = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yesplaymusic/media")
+        mediaChannel = media
         PlaybackService.channel = media
         media.setMethodCallHandler { call, result ->
             when (call.method) {
                 "update" -> {
                     val state = call.arguments as? Map<*, *>
                     if (state != null) {
-                        ensureService()
                         @Suppress("UNCHECKED_CAST")
                         PlaybackService.update(state as Map<String, Any?>)
+                        if (PlaybackService.needsService) ensureService()
                     }
                     result.success(null)
                 }
@@ -275,10 +240,12 @@ class MainActivity : FlutterActivity() {
                     val enabled = args?.get("enabled") as? Boolean ?: false
                     val volume = (args?.get("volume") as? Number)?.toInt() ?: 50
                     val maxVolume = (args?.get("maxVolume") as? Number)?.toInt() ?: 100
-                    if (enabled && isActivityForeground) {
+                    val muted = args?.get("muted") as? Boolean ?: false
+                    val peerId = args?.get("peerId") as? String
+                    PlaybackService.setRemoteVolumeMode(enabled, volume, maxVolume, muted, peerId)
+                    if (enabled && isActivityForeground && PlaybackService.needsService) {
                         ensureService()
                     }
-                    PlaybackService.setRemoteVolumeMode(enabled, volume, maxVolume)
                     result.success(null)
                 }
                 "ensureForeground" -> {
@@ -330,93 +297,8 @@ class MainActivity : FlutterActivity() {
         })
     }
 
-    // ───── Spectrum for the beat bars ─────
-
-    /** Bars the visualizer reports; the low end sits in the middle of the row. */
-    private val bandCount = 17
-
-    /** Band edges (Hz), log spaced, shared with the bars' centre-out layout. */
-    private val bandEdges = DoubleArray(bandCount + 1) { i ->
-        40.0 * Math.pow(12000.0 / 40.0, i.toDouble() / bandCount)
-    }
-
-    /** Microphone permission is only needed to read the sound; without it the
-     *  bars fall back to their simulated groove. */
-    private fun startVisualizer(): Boolean {
-        if (visualizer != null) return true
-        return try {
-            @Suppress("DEPRECATION")
-            val v = Visualizer(0) // 0 = the global output mix
-            v.captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
-            v.setDataCaptureListener(
-                object : Visualizer.OnDataCaptureListener {
-                    override fun onWaveFormDataCapture(
-                        visualizer: Visualizer?,
-                        waveform: ByteArray?,
-                        samplingRate: Int,
-                    ) {
-                    }
-
-                    override fun onFftDataCapture(
-                        visualizer: Visualizer?,
-                        fft: ByteArray?,
-                        samplingRate: Int,
-                    ) {
-                        if (fft == null) return
-                        spectrumChannel?.invokeMethod("bands", bands(fft))
-                    }
-                },
-                Visualizer.getMaxCaptureRate(),
-                false,
-                true,
-            )
-            v.enabled = true
-            visualizer = v
-            true
-        } catch (_: Exception) {
-            stopVisualizer()
-            false
-        }
-    }
-
-    private fun stopVisualizer() {
-        val v = visualizer ?: return
-        visualizer = null
-        try {
-            v.enabled = false
-            v.release()
-        } catch (_: Exception) {
-            // Already gone
-        }
-    }
-
-    /**
-     * Peak magnitude per band, 0–1. The FFT is a DC byte followed by real/imag
-     * pairs of signed bytes, so a byte magnitude tops out at 128·√2; the square
-     * root lifts quiet passages into the visible part of the bars.
-     */
-    private fun bands(fft: ByteArray): List<Double> {
-        val bins = fft.size / 2
-        // Visualizer doesn't report the rate; 44.1 kHz is close enough for the
-        // log bands (48 kHz would only shift them slightly)
-        val hzPerBin = 44100.0 / fft.size
-        val out = ArrayList<Double>(bandCount)
-        for (b in 0 until bandCount) {
-            val lo = (bandEdges[b] / hzPerBin).toInt().coerceIn(1, bins - 1)
-            val hi = (bandEdges[b + 1] / hzPerBin).toInt().coerceIn(lo + 1, bins)
-            var peak = 0.0
-            for (k in lo until hi) {
-                val re = fft[k * 2].toDouble()
-                val im = fft[k * 2 + 1].toDouble()
-                val m = Math.hypot(re, im)
-                if (m > peak) peak = m
-            }
-            out.add(Math.sqrt((peak / 128.0).coerceAtMost(1.0)))
-        }
-        return out
-    }
-
     private fun ensureService() {
+        if (PlaybackService.isRunning) return
         val intent = Intent(this, PlaybackService::class.java)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -519,22 +401,38 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         pendingInstall?.second?.success("failed")
         pendingInstall = null
-        stopVisualizer()
         try {
             if (multicastLock?.isHeld == true) {
                 multicastLock?.release()
             }
         } catch (_: Exception) {}
-        PlaybackService.connectChannel = null
+        if (PlaybackService.channel === mediaChannel) {
+            PlaybackService.channel = null
+            PlaybackService.connectChannel = null
+        }
         super.onDestroy()
     }
 
     private var isActivityForeground = false
+    // Let Android dispatch volume keys exactly once, including auto-repeat and in-call overrides.
+    private val updateVolumeRoute: () -> Unit = {
+        val controller = PlaybackService.remoteController
+        mediaController = controller
+        volumeControlStream = if (controller == null) {
+            AudioManager.STREAM_MUSIC
+        } else {
+            AudioManager.USE_DEFAULT_STREAM_TYPE
+        }
+    }
 
     /** Answers a pending [requestAllFiles] once the user comes back from the system screen. */
     override fun onResume() {
         super.onResume()
         isActivityForeground = true
+        PlaybackService.onVolumeRouteChanged = updateVolumeRoute
+        updateVolumeRoute()
+        // A first state update in the background may have been denied a service start.
+        if (PlaybackService.needsService) ensureService()
         pendingInstall?.let { (file, result) ->
             pendingInstall = null
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -552,6 +450,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         isActivityForeground = false
+        if (PlaybackService.onVolumeRouteChanged === updateVolumeRoute) {
+            PlaybackService.onVolumeRouteChanged = null
+        }
+        mediaController = null
         super.onPause()
     }
 
@@ -647,14 +549,6 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 7303) {
-            pendingRecord?.success(
-                grantResults.isNotEmpty() &&
-                    grantResults[0] == PackageManager.PERMISSION_GRANTED
-            )
-            pendingRecord = null
-            return
-        }
         if (requestCode == 7302) {
             pendingNotification?.success(
                 grantResults.isNotEmpty() &&

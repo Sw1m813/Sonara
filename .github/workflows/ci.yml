@@ -189,11 +189,17 @@ jobs:
       - run: flutter analyze
       - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/dock_art_settings_test.dart
       - run: flutter test --dart-define=SONARA_TEST_PHONE=true test/updater_test.dart test/pages/online_update_test.dart
-      - run: flutter build apk --release
+      - name: Build unsigned APK for offline release signing
+        env:
+          SONARA_UNSIGNED_RELEASE: "true"
+        run: |
+          flutter build apk --release
+          mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: android-release-apk
-          path: apps/android/build/app/outputs/flutter-apk/app-release.apk
+          name: android-release-unsigned
+          if-no-files-found: error
+          path: apps/android/build/app/outputs/flutter-apk/app-release-unsigned.apk
 
   compliance:
     name: GPL-3.0 & Upstream Attribution Check

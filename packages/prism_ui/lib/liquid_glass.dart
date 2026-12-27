@@ -533,6 +533,58 @@ class LiquidGlass extends StatelessWidget {
 
   final Widget? child;
 
+  /// Request the ordinary rounded-pane shader before its first animated use.
+  /// Shares the in-flight request and failure handling with visible panes.
+  static void prepareRoundedPanes() {
+    _GlassProgram.preblurred.request(_warmRoundedPane);
+  }
+
+  static Future<void> _warmRoundedPane() async {
+    // Loading alone can defer driver compilation until the next page is
+    // painted. Submit a tiny offscreen draw instead of invalidating the UI.
+    const rect = Rect.fromLTWH(0, 0, 4, 4);
+    ui.Image? atlas;
+    final layer = _LiquidGlassLayer()
+      ..program = _GlassProgram.preblurred._program
+      ..preblurred = true
+      ..rect = rect
+      ..shape = LiquidGlassCorners.circular(2)._placed(rect);
+    try {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawColor(_white, BlendMode.src);
+      final picture = recorder.endRecording();
+      try {
+        atlas = picture.toImageSync(4, 4);
+      } finally {
+        picture.dispose();
+      }
+      layer._captureFrom(
+        0,
+        atlas,
+        (
+          sample: (
+            origin: Offset.zero,
+            step: const Offset(1, 1),
+            centers: rect.deflate(.5),
+          ),
+          dpPerPixel: 1,
+          heldFrost: 0,
+          haze: null,
+          veil: _transparent,
+        ),
+        BlendMode.srcOver,
+        layer.style,
+      );
+      final image = await layer._captured!.toImage(4, 4);
+      image.dispose();
+    } catch (error) {
+      debugPrint('Liquid glass: skipped shader warm-up ($error)');
+    } finally {
+      layer.dispose();
+      atlas?.dispose();
+    }
+  }
+
   /// Builds the scenes of [capture] without panes, for a snapshot: offscreen
   /// a pane has no backdrop to bend and comes out a flat tint.
   static T withoutPanes<T>(T Function() capture) {

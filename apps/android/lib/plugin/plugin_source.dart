@@ -118,6 +118,8 @@ Future<void> _worker(_Boot b) async {
       case 'language':
         rt.language = msg[1] as String;
         L = l10nForTag(rt.language);
+      case 'gc':
+        rt.hintIdleGc();
       case 'answer':
         final c = asks.remove(msg[1]);
         if (c == null) break;
@@ -181,6 +183,12 @@ class PluginSource extends Source {
   void setLanguage(String tag) {
     if (_closed != null || _dead) return;
     _to.send(['language', tag]);
+  }
+
+  /// Hints the plugin isolate to run QuickJS GC while the app is idle/backgrounded.
+  void hintIdleGc() {
+    if (_closed != null || _dead) return;
+    _to.send(['gc']);
   }
 
   /// Translates static text (e.g. plugin.json fields) with `locales/<language>.json` in the plugin directory.

@@ -9,17 +9,23 @@ import 'package:sonara/theme.dart';
 import 'package:sonara/ui/icons.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
+import '../helpers/theme_fixtures.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'All 6 built-in v3 themes load and apply distinct full-app tokens',
+    'Legacy v3 archives still import with distinct full-app tokens',
     () async {
       final app = AppState();
       try {
         for (final id in BuiltinThemes.allBuiltinIds) {
-          final ok = await app.themeEngine.applyThemeById(id, persist: false);
-          expect(ok, isTrue, reason: 'Failed to apply built-in theme $id');
+          final ok = await app.themeEngine.applyPackageBytes(
+            themeFixture(id),
+            saveToLibrary: false,
+            persist: false,
+          );
+          expect(ok, isTrue, reason: 'Failed to import theme $id');
           expect(activeTheme.hasPackage, isTrue);
           if (BuiltinThemes.builtinLyricsIds.contains(id)) {
             expect(activeTheme.hasLyricsPackage, isTrue);
@@ -32,8 +38,9 @@ void main() {
           }
         }
         // Verify Vinyl Noir settings
-        await app.themeEngine.applyThemeById(
-          BuiltinThemes.vinylNoirId,
+        await app.themeEngine.applyPackageBytes(
+          themeFixture(BuiltinThemes.vinylNoirId),
+          saveToLibrary: false,
           persist: false,
         );
         expect(activeTheme.shapeStyle, ThemeShapeStyle.pill);
@@ -43,14 +50,15 @@ void main() {
         expect(activeTheme.scrubberStyle, ThemeScrubberStyle.pill);
         expect(activeTheme.lyricHighlightStyle, ThemeLyricHighlight.glow);
 
-        // Verify Editorial Sharp dual-mode + sharp corners
-        await app.themeEngine.applyThemeById(
-          BuiltinThemes.editorialSharpId,
+        // The retired shape is normalized without losing other tokens.
+        await app.themeEngine.applyPackageBytes(
+          themeFixture(BuiltinThemes.editorialSharpId),
+          saveToLibrary: false,
           persist: false,
         );
         expect(activeTheme.hasBothThemeModes, isTrue);
-        expect(activeTheme.shapeStyle, ThemeShapeStyle.sharp);
-        expect(resolveRadius(20), lessThanOrEqualTo(4.0));
+        expect(activeTheme.shapeStyle, ThemeShapeStyle.pill);
+        expect(resolveRadius(20), greaterThan(20));
         expect(activeTheme.miniPlayerStyle, ThemeMiniPlayerStyle.docked);
 
         // Verify v3 export -> re-import round-trip preserves v3 fields
@@ -59,7 +67,7 @@ void main() {
         );
         final decoded = YpmThemePackageLoader.loadFromBytes(exported);
         expect(decoded.manifest.schemaVersion, 3);
-        expect(decoded.manifest.shape.style, ThemeShapeStyle.sharp);
+        expect(decoded.manifest.shape.style, ThemeShapeStyle.pill);
         expect(
           decoded.manifest.layout.miniPlayerStyle,
           ThemeMiniPlayerStyle.docked,
@@ -150,8 +158,9 @@ void main() {
           final baseAccent = accent;
 
           // 1. Apply standalone Lyrics theme -> main UI slot untouched
-          final okLy = await app.themeEngine.applyThemeById(
-            BuiltinThemes.lyricsVinylStageId,
+          final okLy = await app.themeEngine.applyPackageBytes(
+            themeFixture(BuiltinThemes.lyricsVinylStageId),
+            saveToLibrary: false,
             persist: true,
           );
           expect(okLy, isTrue);
@@ -163,8 +172,9 @@ void main() {
           expect(accent, baseAccent);
 
           // 2. Apply UI theme into UI slot -> Lyrics slot untouched
-          final okUi = await app.themeEngine.applyThemeById(
-            BuiltinThemes.editorialSharpId,
+          final okUi = await app.themeEngine.applyPackageBytes(
+            themeFixture(BuiltinThemes.editorialSharpId),
+            saveToLibrary: false,
             targetScope: ThemeScope.ui,
             persist: true,
           );

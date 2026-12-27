@@ -13,7 +13,29 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-class AppBinding extends WidgetsFlutterBinding {
+/// A Windows tray hide can leave the Flutter child view 'inactive', which
+/// normally still produces frames. Only gate ordinary frame requests. The
+/// engine needs forced frames for metrics changes and the first rasterized
+/// frame to initialize the tray icon when launched minimized.
+mixin WindowFrameScheduling on WidgetsBinding {
+  bool _windowPaused = false;
+
+  @override
+  bool get framesEnabled =>
+      super.framesEnabled && (!_windowPaused || !firstFrameRasterized);
+
+  void setMainWindowPaused(bool paused) {
+    if (_windowPaused == paused) return;
+    // Complete one pending offstage layout to mute tickers and release glass
+    // if the engine is still scheduling. Never force a frame in the tray.
+    if (paused) scheduleFrame();
+    _windowPaused = paused;
+    // Coalesce any number of hidden updates into the first visible frame.
+    if (!paused) scheduleFrame();
+  }
+}
+
+class AppBinding extends WidgetsFlutterBinding with WindowFrameScheduling {
   /// Call on the first line of main instead of WidgetsFlutterBinding.ensureInitialized.
   static void init() => AppBinding();
 

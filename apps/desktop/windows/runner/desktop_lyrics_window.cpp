@@ -69,7 +69,278 @@ RECT ToRectPx(float x, float y, float w, float h) {
               static_cast<LONG>(std::ceil(y + h))};
 }
 
+// Fast 2-pass separable box blur on premultiplied 32-bit ARGB pixels (O(W*H))
+// producing a smooth Gaussian-like diffuse glow with zero hard edges.
+void ApplySeparableBoxBlurPARGB(Gdiplus::Bitmap& bmp, int radius,
+                               std::vector<uint32_t>& tmp) {
+  const int w = static_cast<int>(bmp.GetWidth());
+  const int h = static_cast<int>(bmp.GetHeight());
+  if (w <= 1 || h <= 1 || radius <= 0) return;
+  const int r = std::clamp(radius, 1, 28);
+  const int win = r * 2 + 1;
+
+  Gdiplus::Rect lock_rect(0, 0, w, h);
+  Gdiplus::BitmapData bd{};
+  if (bmp.LockBits(&lock_rect,
+                   Gdiplus::ImageLockModeRead | Gdiplus::ImageLockModeWrite,
+                   PixelFormat32bppPARGB, &bd) != Gdiplus::Ok) {
+    return;
+  }
+
+  auto* base = static_cast<uint8_t*>(bd.Scan0);
+  const int stride = bd.Stride;
+  const size_t pixels = static_cast<size_t>(w) * h;
+  if (tmp.size() < pixels) tmp.resize(pixels);
+
+  for (int pass = 0; pass < 2; ++pass) {
+    // Horizontal pass: base -> tmp
+    for (int y = 0; y < h; ++y) {
+      const auto* src = reinterpret_cast<const uint32_t*>(base + y * stride);
+      uint32_t* dst = tmp.data() + static_cast<size_t>(y) * w;
+      uint32_t sa = 0, sr = 0, sg = 0, sb = 0;
+      for (int k = 0; k <= r; ++k) {
+        if (k < w) {
+          const uint32_t p = src[k];
+          sa += (p >> 24) & 0xFF;
+          sr += (p >> 16) & 0xFF;
+          sg += (p >> 8) & 0xFF;
+          sb += p & 0xFF;
+        }
+      }
+      for (int x = 0; x < w; ++x) {
+        dst[x] = ((sa / win) << 24) | ((sr / win) << 16) | ((sg / win) << 8) |
+                 (sb / win);
+        const int remove_x = x - r;
+        const int add_x = x + r + 1;
+        if (remove_x >= 0) {
+          const uint32_t p = src[remove_x];
+          sa -= (p >> 24) & 0xFF;
+          sr -= (p >> 16) & 0xFF;
+          sg -= (p >> 8) & 0xFF;
+          sb -= p & 0xFF;
+        }
+        if (add_x < w) {
+          const uint32_t p = src[add_x];
+          sa += (p >> 24) & 0xFF;
+          sr += (p >> 16) & 0xFF;
+          sg += (p >> 8) & 0xFF;
+          sb += p & 0xFF;
+        }
+      }
+    }
+
+    // Vertical pass: tmp -> base
+    for (int x = 0; x < w; ++x) {
+      uint32_t sa = 0, sr = 0, sg = 0, sb = 0;
+      for (int k = 0; k <= r; ++k) {
+        if (k < h) {
+          const uint32_t p = tmp[static_cast<size_t>(k) * w + x];
+          sa += (p >> 24) & 0xFF;
+          sr += (p >> 16) & 0xFF;
+          sg += (p >> 8) & 0xFF;
+          sb += p & 0xFF;
+        }
+      }
+      for (int y = 0; y < h; ++y) {
+        auto* dst = reinterpret_cast<uint32_t*>(base + y * stride);
+        dst[x] = ((sa / win) << 24) | ((sr / win) << 16) | ((sg / win) << 8) |
+                 (sb / win);
+        const int remove_y = y - r;
+        const int add_y = y + r + 1;
+        if (remove_y >= 0) {
+          const uint32_t p = tmp[static_cast<size_t>(remove_y) * w + x];
+          sa -= (p >> 24) & 0xFF;
+          sr -= (p >> 16) & 0xFF;
+          sg -= (p >> 8) & 0xFF;
+          sb -= p & 0xFF;
+        }
+        if (add_y < h) {
+          const uint32_t p = tmp[static_cast<size_t>(add_y) * w + x];
+          sa += (p >> 24) & 0xFF;
+          sr += (p >> 16) & 0xFF;
+          sg += (p >> 8) & 0xFF;
+          sb += p & 0xFF;
+        }
+      }
+    }
+  }
+
+  bmp.UnlockBits(&bd);
+}
+
+bool WordSlicesEqual(const std::vector<DesktopLyricsWindow::WordSlice>& a,
+                     const std::vector<DesktopLyricsWindow::WordSlice>& b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (a[i].text != b[i].text || std::fabs(a[i].frac - b[i].frac) > 0.005f ||
+        std::fabs(a[i].lift - b[i].lift) > 0.04f ||
+        std::fabs(a[i].glow - b[i].glow) > 0.01f) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool ConfigEquals(const DesktopLyricsWindow::Config& a,
+                  const DesktopLyricsWindow::Config& b) {
+  return a.style == b.style &&
+         std::fabs(a.font_size - b.font_size) < 0.05 &&
+         a.show_translation == b.show_translation &&
+         a.show_cover == b.show_cover &&
+         a.show_progress == b.show_progress &&
+         a.bold_font == b.bold_font &&
+         a.text_stroke == b.text_stroke &&
+         std::fabs(a.width_scale - b.width_scale) < 0.005 &&
+         a.bg_argb == b.bg_argb &&
+         std::fabs(a.bg_opacity - b.bg_opacity) < 0.005 &&
+         a.border_argb == b.border_argb &&
+         a.text_argb == b.text_argb &&
+         a.inactive_argb == b.inactive_argb &&
+         a.secondary_argb == b.secondary_argb &&
+         a.accent_argb == b.accent_argb &&
+         a.progress_argb == b.progress_argb &&
+         std::fabs(a.corner_radius - b.corner_radius) < 0.05 &&
+         std::fabs(a.cover_radius - b.cover_radius) < 0.05 &&
+         a.font_family == b.font_family &&
+         a.font_path == b.font_path &&
+         a.cjk_font_family == b.cjk_font_family &&
+         a.cjk_font_path == b.cjk_font_path &&
+         a.glow == b.glow &&
+         std::fabs(a.glow_radius - b.glow_radius) < 0.05 &&
+         std::fabs(a.glow_intensity - b.glow_intensity) < 0.005 &&
+         a.word_float == b.word_float &&
+         a.is_dark == b.is_dark;
+}
+
+bool ContainsCjk(const std::wstring& text) {
+  return std::any_of(text.begin(), text.end(), [](wchar_t c) {
+    return (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) ||
+           (c >= 0xD840 && c <= 0xD8BF) || (c >= 0xF900 && c <= 0xFAFF) ||
+           (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFFEF);
+  });
+}
+
+int AvailableStyle(const Gdiplus::FontFamily* family, bool bold) {
+  if (bold && family->IsStyleAvailable(Gdiplus::FontStyleBold)) {
+    return Gdiplus::FontStyleBold;
+  }
+  for (int style : {Gdiplus::FontStyleRegular, Gdiplus::FontStyleBold,
+                    Gdiplus::FontStyleItalic, Gdiplus::FontStyleBoldItalic}) {
+    if (family->IsStyleAvailable(style)) return style;
+  }
+  return Gdiplus::FontStyleRegular;
+}
+
 }  // namespace
+
+// FontLoader aliases are not installed Windows families. Load a managed
+// copy privately and keep the collection alive until the family is released.
+struct DesktopLyricsWindow::FontFace {
+  std::unique_ptr<Gdiplus::PrivateFontCollection> collection;
+  std::unique_ptr<Gdiplus::FontFamily> family;
+
+  bool Use(std::unique_ptr<Gdiplus::FontFamily> face) {
+    if (!face || !face->IsAvailable()) return false;
+    Gdiplus::Font probe(face.get(), 16.0f, AvailableStyle(face.get(), false),
+                        Gdiplus::UnitPixel);
+    if (!probe.IsAvailable()) return false;
+    family = std::move(face);
+    return true;
+  }
+
+  FontFace(const std::wstring& name, const std::wstring& path) {
+    if (!path.empty()) {
+      collection = std::make_unique<Gdiplus::PrivateFontCollection>();
+      if (collection->AddFontFile(path.c_str()) == Gdiplus::Ok) {
+        const int count = collection->GetFamilyCount();
+        // A TTC can expose several families. Prefer the requested face when
+        // named, otherwise a Flutter-only alias uses the first usable family.
+        if (count > 1 && !name.empty() &&
+            Use(std::make_unique<Gdiplus::FontFamily>(name.c_str(),
+                                                      collection.get()))) {
+          return;
+        }
+        if (count > 0) {
+          auto faces = std::make_unique<Gdiplus::FontFamily[]>(count);
+          int found = 0;
+          if (collection->GetFamilies(count, faces.get(), &found) == Gdiplus::Ok) {
+            for (int i = 0; i < found; ++i) {
+              if (faces[i].IsAvailable() &&
+                  Use(std::unique_ptr<Gdiplus::FontFamily>(faces[i].Clone()))) {
+                return;
+              }
+            }
+          }
+        }
+      }
+      collection.reset();
+    }
+    // A missing or unsupported managed file may still name an installed face.
+    if (!name.empty()) {
+      Use(std::make_unique<Gdiplus::FontFamily>(name.c_str()));
+    }
+  }
+};
+
+bool DesktopLyricsWindow::CanLoadFontFile(const std::wstring& path) {
+  if (path.empty() || path.find(L'\0') != std::wstring::npos) return false;
+  Gdiplus::GdiplusStartupInput input;
+  ULONG_PTR token = 0;
+  if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
+    return false;
+  }
+  // No system fallback here. Release the private collection before shutdown.
+  const bool usable = FontFace(L"", path).family != nullptr;
+  Gdiplus::GdiplusShutdown(token);
+  return usable;
+}
+
+std::vector<std::wstring> DesktopLyricsWindow::AvailableFontFamilies(
+    const std::vector<std::wstring>& candidates) {
+  std::vector<std::wstring> available;
+  if (candidates.empty()) return available;
+  Gdiplus::GdiplusStartupInput input;
+  ULONG_PTR token = 0;
+  if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
+    return available;
+  }
+  for (const auto& name : candidates) {
+    if (name.empty() || name.find(L'\0') != std::wstring::npos) continue;
+    // Use the renderer's face validation, without its default substitution.
+    FontFace face(name, L"");
+    if (face.family) available.push_back(name);
+  }
+  Gdiplus::GdiplusShutdown(token);
+  return available;
+}
+
+void DesktopLyricsWindow::ClearFontCache() {
+  cjk_font_.reset();
+  primary_font_.reset();
+  word_widths_.clear();
+  word_scale_ = 0;
+  last_render_.valid = false;
+}
+
+const Gdiplus::FontFamily* DesktopLyricsWindow::FontFamilyFor(bool cjk) {
+  // A single explicit override should only load one private collection.
+  if (cjk && (!cfg_.cjk_font_family.empty() || !cfg_.cjk_font_path.empty()) &&
+      (cfg_.cjk_font_family != cfg_.font_family ||
+       cfg_.cjk_font_path != cfg_.font_path)) {
+    if (!cjk_font_) {
+      cjk_font_ = std::make_unique<FontFace>(cfg_.cjk_font_family, cfg_.cjk_font_path);
+    }
+    if (cjk_font_->family) return cjk_font_->family.get();
+  }
+  if (!primary_font_) {
+    primary_font_ = std::make_unique<FontFace>(cfg_.font_family, cfg_.font_path);
+    if (!primary_font_->family) {
+      primary_font_ = std::make_unique<FontFace>(L"Microsoft YaHei UI", L"");
+    }
+  }
+  return primary_font_->family ? primary_font_->family.get()
+                               : Gdiplus::FontFamily::GenericSansSerif();
+}
 
 DesktopLyricsWindow::DesktopLyricsWindow(StateCallback on_state_changed,
                                          ActionCallback on_action,
@@ -151,6 +422,7 @@ void DesktopLyricsWindow::Destroy() {
     hwnd_ = nullptr;
   }
   ClearCoverBitmap();
+  ClearFontCache();
   if (class_registered_) {
     UnregisterClassW(kClassName, GetModuleHandleW(nullptr));
     class_registered_ = false;
@@ -191,6 +463,7 @@ void DesktopLyricsWindow::SetVisible(bool visible) {
   } else {
     SavePosition();
     ShowWindow(hwnd_, SW_HIDE);
+    std::vector<uint32_t>().swap(blur_scratch_);
   }
   NotifyState();
 }
@@ -212,6 +485,7 @@ void DesktopLyricsWindow::SetLocked(bool locked) {
 
 void DesktopLyricsWindow::SetStyle(Style style) {
   if (cfg_.style == style) return;
+  word_widths_.clear();
   cfg_.style = style;
   has_saved_style_ = true;
   hover_zone_ = HitZone::kNone;
@@ -228,7 +502,8 @@ void DesktopLyricsWindow::UpdateLyrics(const std::wstring& primary,
                                        const std::wstring& translation,
                                        const std::wstring& subtitle,
                                        bool playing, double song_progress,
-                                       double karaoke_progress) {
+                                       double karaoke_progress,
+                                       std::vector<WordSlice> words) {
   const std::wstring next_p = primary.empty() ? L"Sonara" : primary;
   const double next_sp = std::clamp(song_progress, 0.0, 1.0);
   const double next_kp =
@@ -237,7 +512,8 @@ void DesktopLyricsWindow::UpdateLyrics(const std::wstring& primary,
       subtitle_ == subtitle && playing_ == playing &&
       std::fabs(song_progress_ - next_sp) < 0.001 &&
       ((karaoke_progress_ < 0.0) == (next_kp < 0.0)) &&
-      std::fabs(karaoke_progress_ - next_kp) < 0.005) {
+      std::fabs(karaoke_progress_ - next_kp) < 0.005 &&
+      WordSlicesEqual(words_, words)) {
     return;
   }
   primary_ = next_p;
@@ -246,28 +522,49 @@ void DesktopLyricsWindow::UpdateLyrics(const std::wstring& primary,
   playing_ = playing;
   song_progress_ = next_sp;
   karaoke_progress_ = next_kp;
+  if (!word_widths_.empty() &&
+      (words_.size() != words.size() ||
+       !std::equal(words_.begin(), words_.end(), words.begin(),
+                   [](const WordSlice& a, const WordSlice& b) {
+                     return a.text == b.text;
+                   }))) {
+    word_widths_.clear();
+  }
+  words_ = std::move(words);
   if (visible_) Render();
 }
 
 void DesktopLyricsWindow::Configure(const Config& cfg) {
-  const bool style_changed = cfg_.style != cfg.style;
-  cfg_ = cfg;
+  Config next = cfg;
+  next.font_size = std::clamp(next.font_size, 16.0, 56.0);
+  next.bg_opacity = std::clamp(next.bg_opacity, 0.0, 1.0);
+  next.corner_radius = std::clamp(next.corner_radius, 0.0, 36.0);
+  next.cover_radius = std::clamp(next.cover_radius, 0.0, 28.0);
+  next.width_scale = std::clamp(next.width_scale, 0.75, 1.4);
+  next.glow_radius = std::clamp(next.glow_radius, 4.0, 36.0);
+  next.glow_intensity = std::clamp(next.glow_intensity, 0.1, 1.0);
+  if (ConfigEquals(cfg_, next)) return;
+  if (cfg_.font_family != next.font_family || cfg_.font_path != next.font_path ||
+      cfg_.cjk_font_family != next.cjk_font_family ||
+      cfg_.cjk_font_path != next.cjk_font_path) {
+    ClearFontCache();
+  } else {
+    word_widths_.clear();
+  }
+  const bool style_changed = cfg_.style != next.style;
+  cfg_ = std::move(next);
   if (style_changed) {
     hover_zone_ = HitZone::kNone;
     tracking_nc_mouse_ = false;
     tracking_client_mouse_ = false;
   }
-  cfg_.font_size = std::clamp(cfg_.font_size, 16.0, 56.0);
-  cfg_.bg_opacity = std::clamp(cfg_.bg_opacity, 0.0, 1.0);
-  cfg_.corner_radius = std::clamp(cfg_.corner_radius, 0.0, 36.0);
-  cfg_.cover_radius = std::clamp(cfg_.cover_radius, 0.0, 28.0);
-  cfg_.width_scale = std::clamp(cfg_.width_scale, 0.75, 1.4);
   if (visible_) Render();
 }
 
 void DesktopLyricsWindow::SetCoverBytes(const uint8_t* data, size_t len) {
   if (!gdiplus_ready_) return;
   ClearCoverBitmap();
+  ++cover_gen_;
   if (!data || len == 0 || len > 4 * 1024 * 1024) {
     if (visible_ && cfg_.style == Style::kCard) Render();
     return;
@@ -393,62 +690,244 @@ void DesktopLyricsWindow::ShowContextMenu(POINT screen_pt) {
 
 void DesktopLyricsWindow::DrawKaraokeText(
     Gdiplus::Graphics& g, const std::wstring& text, const Gdiplus::Font& font,
-    const Gdiplus::RectF& rect, const Gdiplus::StringFormat& fmt,
+    const Gdiplus::RectF& layout, const Gdiplus::StringFormat& fmt,
     uint32_t active_argb, uint32_t inactive_argb, double karaoke_progress,
-    bool glow, float scale) {
-  if (glow && karaoke_progress != 0.0) {
-    Gdiplus::SolidBrush glow_brush(ToGdiColor(active_argb, 64));
-    for (float ox = -1.2f; ox <= 1.2f; ox += 2.4f) {
-      Gdiplus::RectF gr = rect;
-      gr.X += ox * scale;
-      g.DrawString(text.c_str(), -1, &font, gr, &fmt, &glow_brush);
+    bool glow, float scale, bool center_align, float lift_scale) {
+  const bool can_glow =
+      glow && cfg_.glow_radius > 0.5 && cfg_.glow_intensity > 0.01;
+  const int blur_r = std::clamp(
+      static_cast<int>(std::lround(cfg_.glow_radius * 0.55 * scale)), 2, 24);
+  const int glow_pad = blur_r * 2 + static_cast<int>(std::ceil(10.0f * scale));
+  Gdiplus::RectF rect = layout;
+  if (can_glow) {
+    // Leave room for two blur passes at the physical edges of the layered
+    // window. Keep the normal card/cover and classic margins when sufficient.
+    const float inset = 2.0f * blur_r + 2.0f * scale;
+    const float right = std::min(layout.GetRight(), win_w_ - inset);
+    rect.X = std::max(layout.X, inset);
+    rect.Width = std::max(1.0f, right - rect.X);
+  }
+
+  auto draw_stroke_or_shadow = [&](const Gdiplus::Font& face,
+                                   const std::wstring& s,
+                                   const Gdiplus::RectF& r,
+                                   const Gdiplus::StringFormat& sf) {
+    if (cfg_.text_stroke) {
+      const BYTE outline_alpha = cfg_.is_dark ? 210 : 185;
+      Gdiplus::SolidBrush outline_brush(
+          cfg_.is_dark ? Gdiplus::Color(outline_alpha, 0, 0, 0)
+                       : Gdiplus::Color(outline_alpha, 255, 255, 255));
+      const float d = std::max(0.85f, 1.05f * scale);
+      const float offsets[4][2] = {{-d, 0.0f}, {d, 0.0f}, {0.0f, -d}, {0.0f, d}};
+      for (const auto& off : offsets) {
+        Gdiplus::RectF orr = r;
+        orr.X += off[0];
+        orr.Y += off[1];
+        g.DrawString(s.c_str(), -1, &face, orr, &sf, &outline_brush);
+      }
+    } else if (cfg_.is_dark) {
+      Gdiplus::SolidBrush shadow_brush(Gdiplus::Color(150, 0, 0, 0));
+      Gdiplus::RectF sr = r;
+      sr.X += 1.0f * scale;
+      sr.Y += 1.5f * scale;
+      g.DrawString(s.c_str(), -1, &face, sr, &sf, &shadow_brush);
+    }
+  };
+
+  // Per-word path with true offscreen soft Gaussian-like glow and wave-float.
+  if (!words_.empty()) {
+    // On mixed lines use the same face to measure, glow and paint each word.
+    std::unique_ptr<Gdiplus::Font> latin;
+    if ((!cfg_.cjk_font_family.empty() || !cfg_.cjk_font_path.empty()) &&
+        ContainsCjk(primary_) && FontFamilyFor(true) != FontFamilyFor(false) &&
+        std::any_of(words_.begin(), words_.end(), [](const WordSlice& word) {
+          return !ContainsCjk(word.text);
+        })) {
+      const auto* family = FontFamilyFor(false);
+      latin = std::make_unique<Gdiplus::Font>(
+          family, font.GetSize(), AvailableStyle(family, cfg_.bold_font),
+          Gdiplus::UnitPixel);
+    }
+    auto word_font = [&](const WordSlice& word) -> const Gdiplus::Font* {
+      return latin && !ContainsCjk(word.text) ? latin.get() : &font;
+    };
+    Gdiplus::StringFormat typo(Gdiplus::StringFormat::GenericTypographic());
+    typo.SetFormatFlags(typo.GetFormatFlags() |
+                        Gdiplus::StringFormatFlagsMeasureTrailingSpaces |
+                        Gdiplus::StringFormatFlagsNoClip |
+                        Gdiplus::StringFormatFlagsNoWrap);
+    typo.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+
+    // Only the fill, lift and glow change during a line. Shape the words
+    // once per text, font configuration and monitor scale.
+    if (word_scale_ != scale || word_widths_.size() != words_.size()) {
+      word_scale_ = scale;
+      word_widths_.resize(words_.size());
+      for (size_t i = 0; i < words_.size(); ++i) {
+        Gdiplus::RectF box{};
+        g.MeasureString(words_[i].text.c_str(), -1, word_font(words_[i]),
+                        Gdiplus::PointF(0.0f, 0.0f), &typo, &box);
+        word_widths_[i] = std::max(0.0f, box.Width);
+      }
+    }
+    const auto& widths = word_widths_;
+    float total_w = 0.0f;
+    float glow_left = 0.0f, glow_right = 0.0f;
+    for (size_t i = 0; i < words_.size(); ++i) {
+      if (words_[i].glow > 0.015f && !words_[i].text.empty()) {
+        if (glow_right == 0.0f) glow_left = total_w;
+        glow_right = total_w + widths[i];
+      }
+      total_w += widths[i];
+    }
+
+    if (total_w > 1.0f && total_w <= rect.Width + 2.0f) {
+      const float start_x =
+          center_align ? (rect.X + (rect.Width - total_w) * 0.5f) : rect.X;
+
+      // Blur just the lit span. Keep both blur passes' full kernel even
+      // when the first or last glyph sits near the window edge.
+      if (can_glow && glow_right > glow_left) {
+        const int ox =
+            static_cast<int>(std::floor(start_x + glow_left)) - glow_pad;
+        const int rx =
+            static_cast<int>(std::ceil(start_x + glow_right)) + glow_pad;
+        const int oy =
+            static_cast<int>(std::floor(rect.Y - 8.0f * scale)) - glow_pad;
+        const int ry =
+            static_cast<int>(std::ceil(rect.GetBottom() + 6.0f * scale)) +
+            glow_pad;
+        const int bw = rx - ox;
+        const int bh = ry - oy;
+        if (bw > 2 && bh > 2) {
+          Gdiplus::Bitmap glow_bmp(bw, bh, PixelFormat32bppPARGB);
+          Gdiplus::Graphics gg(&glow_bmp);
+          gg.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
+          gg.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+          gg.Clear(Gdiplus::Color(0, 0, 0, 0));
+
+          float cx = start_x;
+          for (size_t i = 0; i < words_.size(); ++i) {
+            const auto& ws = words_[i];
+            if (ws.glow > 0.015f && !ws.text.empty()) {
+              const float lift_px =
+                  cfg_.word_float ? (ws.lift * scale * lift_scale) : 0.0f;
+              const BYTE alpha = static_cast<BYTE>(std::clamp(
+                  std::lround(ws.glow * cfg_.glow_intensity * 230.0), 0L,
+                  255L));
+              Gdiplus::SolidBrush gb(ToGdiColor(active_argb, alpha));
+              Gdiplus::RectF gr(cx - ox, rect.Y + lift_px - oy,
+                                widths[i] + 4.0f * scale, rect.Height);
+              gg.DrawString(ws.text.c_str(), -1, word_font(ws), gr, &typo, &gb);
+            }
+            cx += widths[i];
+          }
+          ApplySeparableBoxBlurPARGB(glow_bmp, blur_r, blur_scratch_);
+          g.DrawImage(&glow_bmp, static_cast<float>(ox),
+                      static_cast<float>(oy));
+        }
+      }
+
+      // Draw crisp per-word stroke/shadow, inactive base, and active sweep.
+      float cx = start_x;
+      for (size_t i = 0; i < words_.size(); ++i) {
+        const auto& ws = words_[i];
+        const float lift_px =
+            cfg_.word_float ? (ws.lift * scale * lift_scale) : 0.0f;
+        const Gdiplus::RectF wr(cx, rect.Y + lift_px, widths[i] + 4.0f * scale,
+                                rect.Height);
+        if (!ws.text.empty()) {
+          const auto* face = word_font(ws);
+          draw_stroke_or_shadow(*face, ws.text, wr, typo);
+          if (ws.frac <= 0.001f) {
+            Gdiplus::SolidBrush ib(ToGdiColor(inactive_argb));
+            g.DrawString(ws.text.c_str(), -1, face, wr, &typo, &ib);
+          } else if (ws.frac >= 0.999f) {
+            Gdiplus::SolidBrush ab(ToGdiColor(active_argb));
+            g.DrawString(ws.text.c_str(), -1, face, wr, &typo, &ab);
+          } else {
+            Gdiplus::SolidBrush ib(ToGdiColor(inactive_argb));
+            g.DrawString(ws.text.c_str(), -1, face, wr, &typo, &ib);
+            const float fill_w =
+                widths[i] * std::clamp(ws.frac, 0.0f, 1.0f);
+            if (fill_w > 0.3f) {
+              Gdiplus::GraphicsState saved = g.Save();
+              const float overhang = 4.0f * scale;
+              g.SetClip(Gdiplus::RectF(cx - overhang, wr.Y - 4.0f * scale,
+                                       fill_w + overhang,
+                                       wr.Height + 8.0f * scale),
+                        Gdiplus::CombineModeIntersect);
+              Gdiplus::SolidBrush ab(ToGdiColor(active_argb));
+              g.DrawString(ws.text.c_str(), -1, face, wr, &typo, &ab);
+              g.Restore(saved);
+            }
+          }
+        }
+        cx += widths[i];
+      }
+      return;
     }
   }
 
-  if (cfg_.text_stroke) {
-    const BYTE outline_alpha = cfg_.is_dark ? 210 : 185;
-    Gdiplus::SolidBrush outline_brush(
-        cfg_.is_dark ? Gdiplus::Color(outline_alpha, 0, 0, 0)
-                     : Gdiplus::Color(outline_alpha, 255, 255, 255));
-    const float d = std::max(0.85f, 1.05f * scale);
-    const float offsets[4][2] = {{-d, 0.0f}, {d, 0.0f}, {0.0f, -d}, {0.0f, d}};
-    for (const auto& off : offsets) {
-      Gdiplus::RectF orr = rect;
-      orr.X += off[0];
-      orr.Y += off[1];
-      g.DrawString(text.c_str(), -1, &font, orr, &fmt, &outline_brush);
+  // Fallback / overflow single-line path with true soft offscreen blur glow.
+  if (can_glow && karaoke_progress != 0.0) {
+    Gdiplus::RectF measured{};
+    g.MeasureString(text.c_str(), -1, &font, rect, &fmt, &measured);
+    if (measured.Width <= 1.0f) measured = rect;
+    const int ox =
+        std::max(0, static_cast<int>(std::floor(measured.X)) - glow_pad);
+    const int oy =
+        std::max(0, static_cast<int>(std::floor(measured.Y)) - glow_pad);
+    const int rx = std::min(
+        win_w_,
+        static_cast<int>(std::ceil(measured.X + measured.Width)) + glow_pad);
+    const int ry = std::min(
+        win_h_,
+        static_cast<int>(std::ceil(measured.Y + measured.Height)) + glow_pad);
+    const int bw = rx - ox;
+    const int bh = ry - oy;
+    if (bw > 2 && bh > 2) {
+      Gdiplus::Bitmap glow_bmp(bw, bh, PixelFormat32bppPARGB);
+      Gdiplus::Graphics gg(&glow_bmp);
+      gg.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
+      gg.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+      gg.Clear(Gdiplus::Color(0, 0, 0, 0));
+      const BYTE alpha = static_cast<BYTE>(std::clamp(
+          std::lround(0.72 * cfg_.glow_intensity * 220.0), 0L, 255L));
+      Gdiplus::SolidBrush gb(ToGdiColor(active_argb, alpha));
+      Gdiplus::RectF gr(rect.X - ox, rect.Y - oy, rect.Width, rect.Height);
+      gg.DrawString(text.c_str(), -1, &font, gr, &fmt, &gb);
+      ApplySeparableBoxBlurPARGB(glow_bmp, blur_r, blur_scratch_);
+      g.DrawImage(&glow_bmp, static_cast<float>(ox), static_cast<float>(oy));
     }
-  } else if (cfg_.is_dark) {
-    Gdiplus::SolidBrush shadow_brush(Gdiplus::Color(150, 0, 0, 0));
-    Gdiplus::RectF sr = rect;
-    sr.X += 1.0f * scale;
-    sr.Y += 1.5f * scale;
-    g.DrawString(text.c_str(), -1, &font, sr, &fmt, &shadow_brush);
   }
+
+  draw_stroke_or_shadow(font, text, rect, fmt);
 
   if (karaoke_progress < 0.0) {
-    Gdiplus::SolidBrush solid(ToGdiColor(playing_ ? active_argb : cfg_.text_argb));
+    Gdiplus::SolidBrush solid(
+        ToGdiColor(playing_ ? active_argb : cfg_.text_argb));
     g.DrawString(text.c_str(), -1, &font, rect, &fmt, &solid);
     return;
   }
 
-  // Measure actual rendered string width so clip sweep tracks the visible glyphs.
   Gdiplus::RectF measured{};
   g.MeasureString(text.c_str(), -1, &font, rect, &fmt, &measured);
   if (measured.Width <= 1.0f) {
     measured = rect;
   }
 
-  // Unfilled base pass.
   Gdiplus::SolidBrush base_brush(ToGdiColor(inactive_argb));
   g.DrawString(text.c_str(), -1, &font, rect, &fmt, &base_brush);
 
-  // Clipped active karaoke pass.
   const float fill_w =
       measured.Width * static_cast<float>(std::clamp(karaoke_progress, 0.0, 1.0));
   if (fill_w > 0.5f) {
     Gdiplus::GraphicsState saved = g.Save();
-    g.SetClip(Gdiplus::RectF(measured.X, rect.Y - 4.0f * scale, fill_w,
+    const float overhang = 4.0f * scale;
+    const float right = karaoke_progress >= 1.0 ? overhang : 0.0f;
+    g.SetClip(Gdiplus::RectF(measured.X - overhang, rect.Y - 4.0f * scale,
+                             fill_w + overhang + right,
                              rect.Height + 8.0f * scale),
               Gdiplus::CombineModeIntersect);
     Gdiplus::SolidBrush active_brush(ToGdiColor(active_argb));
@@ -488,31 +967,28 @@ void DesktopLyricsWindow::RenderClassic(Gdiplus::Graphics& g, float scale) {
     }
   }
 
-  Gdiplus::FontFamily custom_fam(cfg_.font_family.c_str());
-  Gdiplus::FontFamily fallback_fam(L"Microsoft YaHei UI");
-  const Gdiplus::FontFamily* use_family =
-      (!cfg_.font_family.empty() && custom_fam.IsAvailable())
-          ? &custom_fam
-          : (fallback_fam.IsAvailable()
-                 ? &fallback_fam
-                 : Gdiplus::FontFamily::GenericSansSerif());
+  const auto* main_family = FontFamilyFor(ContainsCjk(primary_));
+  const auto* sub_family = FontFamilyFor(ContainsCjk(translation_));
 
   const float main_px = static_cast<float>(cfg_.font_size) * scale;
   const float sub_px = std::max(12.0f * scale, main_px * 0.56f);
-  const auto main_style =
-      cfg_.bold_font ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular;
-  Gdiplus::Font main_font(use_family, main_px, main_style, Gdiplus::UnitPixel);
-  Gdiplus::Font sub_font(use_family, sub_px, Gdiplus::FontStyleRegular,
+  Gdiplus::Font main_font(main_family, main_px,
+                          AvailableStyle(main_family, cfg_.bold_font),
+                          Gdiplus::UnitPixel);
+  Gdiplus::Font sub_font(sub_family, sub_px, AvailableStyle(sub_family, false),
                          Gdiplus::UnitPixel);
 
   Gdiplus::StringFormat fmt;
   fmt.SetAlignment(Gdiplus::StringAlignmentCenter);
   fmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
   fmt.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
-  fmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+  fmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap |
+                     Gdiplus::StringFormatFlagsNoClip);
 
   const float pad_x = 22.0f * scale;
-  const float main_y = has_trans ? 10.0f * scale : 6.0f * scale;
+  const float main_y =
+      (has_trans ? 10.0f * scale : 6.0f * scale) +
+      (cfg_.word_float ? 2.0f * scale : 0.0f);
   const float main_h = has_trans ? (win_h_ * 0.52f) : (win_h_ - 12.0f * scale);
   Gdiplus::RectF main_rect(pad_x, main_y, win_w_ - pad_x * 2.0f, main_h);
 
@@ -521,7 +997,8 @@ void DesktopLyricsWindow::RenderClassic(Gdiplus::Graphics& g, float scale) {
           ? cfg_.inactive_argb
           : ((cfg_.text_argb & 0x00FFFFFF) | (0x90u << 24));
   DrawKaraokeText(g, primary_, main_font, main_rect, fmt, cfg_.accent_argb,
-                  inactive_argb, karaoke_progress_, cfg_.glow, scale);
+                  inactive_argb, karaoke_progress_, cfg_.glow, scale, true,
+                  1.0f);
 
   if (has_trans) {
     Gdiplus::RectF sub_rect(pad_x, main_y + main_h - 4.0f * scale,
@@ -632,36 +1109,32 @@ void DesktopLyricsWindow::RenderCard(Gdiplus::Graphics& g, float scale) {
   const float top_line_w =
       (!locked_ && hovered_) ? std::max(80.0f * scale, (card_x + card_w) - text_x - controls_reserve) : text_w;
 
-  Gdiplus::FontFamily custom_fam(cfg_.font_family.c_str());
-  Gdiplus::FontFamily fallback_fam(L"Microsoft YaHei UI");
-  const Gdiplus::FontFamily* use_family =
-      (!cfg_.font_family.empty() && custom_fam.IsAvailable())
-          ? &custom_fam
-          : (fallback_fam.IsAvailable()
-                 ? &fallback_fam
-                 : Gdiplus::FontFamily::GenericSansSerif());
+  const auto& second_line =
+      (cfg_.show_translation && !translation_.empty()) ? translation_ : subtitle_;
+  const auto* main_family = FontFamilyFor(ContainsCjk(primary_));
+  const auto* sub_family = FontFamilyFor(ContainsCjk(second_line));
 
   const float main_px = std::clamp(static_cast<float>(cfg_.font_size) * 0.68f,
                                    15.0f, 24.0f) *
                         scale;
   const float sub_px = std::max(11.5f * scale, main_px * 0.68f);
-  const auto main_style =
-      cfg_.bold_font ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular;
-  Gdiplus::Font main_font(use_family, main_px, main_style, Gdiplus::UnitPixel);
-  Gdiplus::Font sub_font(use_family, sub_px, Gdiplus::FontStyleRegular,
+  Gdiplus::Font main_font(main_family, main_px,
+                          AvailableStyle(main_family, cfg_.bold_font),
+                          Gdiplus::UnitPixel);
+  Gdiplus::Font sub_font(sub_family, sub_px, AvailableStyle(sub_family, false),
                          Gdiplus::UnitPixel);
 
   Gdiplus::StringFormat lfmt;
   lfmt.SetAlignment(Gdiplus::StringAlignmentNear);
   lfmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
   lfmt.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
-  lfmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+  lfmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap |
+                      Gdiplus::StringFormatFlagsNoClip);
 
-  const std::wstring second_line =
-      (cfg_.show_translation && !translation_.empty()) ? translation_
-                                                       : subtitle_;
   const bool has_second = !second_line.empty();
-  const float main_y = has_second ? (cov_y + 4.0f * scale) : (cov_y + 12.0f * scale);
+  const float main_y =
+      (has_second ? (cov_y + 4.0f * scale) : (cov_y + 12.0f * scale)) +
+      (cfg_.word_float ? 2.5f * scale : 0.0f);
   const float main_h = 34.0f * scale;
   const Gdiplus::RectF main_rect(text_x, main_y, top_line_w, main_h);
 
@@ -671,7 +1144,8 @@ void DesktopLyricsWindow::RenderCard(Gdiplus::Graphics& g, float scale) {
           : ((cfg_.text_argb & 0x00FFFFFF) |
              (cfg_.is_dark ? (0x88u << 24) : (0x66u << 24)));
   DrawKaraokeText(g, primary_, main_font, main_rect, lfmt, cfg_.accent_argb,
-                  inactive_argb, karaoke_progress_, cfg_.glow, scale);
+                  inactive_argb, karaoke_progress_, cfg_.glow, scale, false,
+                  0.78f);
 
   if (has_second) {
     Gdiplus::RectF sub_rect(text_x, main_y + main_h - 4.0f * scale, text_w,
@@ -821,6 +1295,41 @@ void DesktopLyricsWindow::Render() {
     win_y_ = rc.top;
   }
 
+  const int sp_q = static_cast<int>(std::lround(std::clamp(song_progress_, 0.0, 1.0) * 500.0));
+  const int kp_q = karaoke_progress_ < 0.0
+                       ? -1
+                       : static_cast<int>(std::lround(std::clamp(karaoke_progress_, 0.0, 1.0) * 200.0));
+  if (last_render_.valid && last_render_.dpi == dpi &&
+      last_render_.win_w == win_w_ && last_render_.win_h == win_h_ &&
+      last_render_.locked == locked_ && last_render_.hovered == hovered_ &&
+      last_render_.hover_zone == hover_zone_ &&
+      last_render_.playing == playing_ && last_render_.song_prog_q == sp_q &&
+      last_render_.karaoke_prog_q == kp_q &&
+      last_render_.cover_gen == cover_gen_ &&
+      last_render_.primary == primary_ &&
+      last_render_.translation == translation_ &&
+      last_render_.subtitle == subtitle_ &&
+      WordSlicesEqual(last_render_.words, words_) &&
+      ConfigEquals(last_render_.cfg, cfg_)) {
+    return;
+  }
+  last_render_.valid = true;
+  last_render_.dpi = dpi;
+  last_render_.win_w = win_w_;
+  last_render_.win_h = win_h_;
+  last_render_.locked = locked_;
+  last_render_.hovered = hovered_;
+  last_render_.hover_zone = hover_zone_;
+  last_render_.playing = playing_;
+  last_render_.song_prog_q = sp_q;
+  last_render_.karaoke_prog_q = kp_q;
+  last_render_.cover_gen = cover_gen_;
+  last_render_.primary = primary_;
+  last_render_.translation = translation_;
+  last_render_.subtitle = subtitle_;
+  last_render_.words = words_;
+  last_render_.cfg = cfg_;
+
   HDC screen_dc = GetDC(nullptr);
   HDC mem_dc = CreateCompatibleDC(screen_dc);
   BITMAPINFO bi{};
@@ -889,6 +1398,11 @@ LRESULT CALLBACK DesktopLyricsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp,
 LRESULT DesktopLyricsWindow::HandleMessage(UINT msg, WPARAM wp,
                                            LPARAM lp) noexcept {
   switch (msg) {
+    case WM_FONTCHANGE:
+      // Installed fonts can change while the selected family name stays put.
+      ClearFontCache();
+      if (visible_) Render();
+      return 0;
     case WM_NCHITTEST:
       if (locked_) return HTTRANSPARENT;
       // Card style handles client-area buttons & progress seek directly.

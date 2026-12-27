@@ -27,10 +27,18 @@ void main() {
       addTearDown(tester.view.reset);
       const channel = MethodChannel('sonara/desktop_lyrics');
       final calls = <String>[];
+      final configurations = <Map<Object?, Object?>>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
         call,
       ) async {
         calls.add(call.method);
+        if (call.method == 'availableFontFamilies') {
+          expect(call.arguments as List, contains('KaiTi'));
+          return ['KaiTi', 'SimSun'];
+        }
+        if (call.method == 'configure') {
+          configurations.add(call.arguments as Map<Object?, Object?>);
+        }
         return null;
       });
       addTearDown(
@@ -64,6 +72,39 @@ void main() {
       expect(app.desktopLyrics.visible, isTrue);
       await tapSetting(strings.desktopLyricsLock);
       expect(app.desktopLyrics.locked, isTrue);
+      if (Platform.isWindows) {
+        final font = find.byKey(const Key('desktop-lyrics-font'));
+        expect(font, findsOneWidget);
+        expect(calls, isNot(contains('availableFontFamilies')));
+        await tester.ensureVisible(font);
+        await tester.pump(const Duration(milliseconds: 350));
+        Future<void> openFonts() async {
+          await tester.tap(font);
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+
+        await openFonts();
+        String label(String family) => ExtConfig.systemFonts
+            .firstWhere((f) => f.family == family)
+            .label(language);
+        expect(find.text(label('Roboto')), findsNothing);
+        await tester.tap(find.text(label('KaiTi')));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(configurations.last['fontFamily'], 'KaiTi');
+        expect(configurations.last['cjkFontFamily'], 'KaiTi');
+        expect(app.desktopLyrics.locked, isTrue);
+        await openFonts();
+        await tester.tap(find.text(label('SimSun')));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(configurations.last['cjkFontFamily'], 'SimSun');
+        await openFonts();
+        await tester.tap(find.text(strings.desktopLyricsFollowTheme).last);
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(app.desktopLyrics.overlayFontFamily, isNull);
+        expect(configurations.last['cjkFontFamily'], isNot('SimSun'));
+        expect(app.desktopLyrics.locked, isTrue);
+      }
       if (Platform.isMacOS) {
         final scale = find.byWidgetPredicate(
           (w) => w is ExtRangeStepper && w.label == L.desktopLyricsScale,

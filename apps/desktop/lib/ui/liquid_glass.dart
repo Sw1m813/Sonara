@@ -21,6 +21,7 @@ class GlassHost extends StatelessWidget {
           ? LiquidGlassQuality.ultra
           : LiquidGlassQuality.standard,
       child: LiquidGlassHost(
+        paused: appRenderPaused,
         // AppKit samples the live native backdrop directly on macOS.
         enabled: enabled && !NativeGlass.supported,
         child: LiquidGlassGroup(child: child),
@@ -411,7 +412,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
         );
     final pane = TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: style.tint),
-      duration: MediaQuery.disableAnimationsOf(context)
+      duration: appRenderPaused || MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : themeDuration(fast),
       builder: (context, tint, child) => NativeGlass.supported

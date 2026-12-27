@@ -33,10 +33,13 @@ void main() {
         await t.pump(const Duration(milliseconds: 100));
       }
       final folder = Platform.isMacOS ? 'macos_app_icons' : 'app_icons';
+      Finder preview(int id) => find.image(
+        ResizeImage(AssetImage('assets/$folder/$id.png'), width: 48),
+      );
       for (var id = 1; id <= 12; id++) {
-        expect(find.image(AssetImage('assets/$folder/$id.png')), findsWidgets);
+        expect(preview(id), findsOneWidget);
       }
-      final option = find.image(AssetImage('assets/$folder/8.png'));
+      final option = preview(8);
       await t.ensureVisible(option);
       await t.tap(option);
       await t.pump();

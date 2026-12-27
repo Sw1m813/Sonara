@@ -27,7 +27,7 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 
 ## 简体中文
 
-> **[v1.7.4 更新日志](./CHANGELOG.md)**　iPhone 与 iPad 版登场，Mac 修复跨行歌词高亮与 Dock 图标恢复问题。<br>
+> **[v1.7.4 更新日志](./CHANGELOG.md)**　iPhone 与 iPad 版登场，Mac 改善跨行歌词高亮与 Dock 图标恢复，Windows 和 Android 更新播控与歌词交互。<br>
 > **AI 开发指南 / 统一主题与插件 Skill**：[`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
 
 ### 液态玻璃 · Windows
@@ -64,9 +64,8 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
   - L1 同音源直调 / L2 跨源匹配 / L3 本地无损 HTTP `Range 206` 串流，支持 Android 物理音量键遥控对端音量。
 - **`.ypmtheme` 双槽全域外观与主题引擎（Schema v3）**
   - **界面主题槽（`scope: "ui"`）与歌词界面主题槽（`scope: "lyrics"`）彻底分离**：导入总主题（`scope: "full"`）时同时填入两个槽位，随后可单独替换、重置或导出任一槽位（总主题 / 仅界面主题 / 仅歌词主题）。
-  - **独立歌词视觉域**：歌词主题独立拥有专属背景（纯色、图片、渐变、模糊、压暗与颗粒）、歌词文字/次要文字/强调色、布局（经典/居中/黑胶/沉浸）、封面圆角、进度条、歌词高亮与频谱着色，不影响主界面配色与深浅模式。
+  - **独立歌词视觉域**：歌词主题独立拥有专属背景（纯色、图片、渐变、模糊、压暗与颗粒）、歌词文字/次要文字/强调色、布局（经典/居中/黑胶/沉浸）、封面圆角、进度条、逐字高亮，不影响主界面配色与深浅模式。
   - **中英文全字符集字体替换**：界面与歌词均提供主字体 + 独立中文/CJK 回落字体槽位，支持 `.ttf`/`.otf`/`.ttc` 字体文件导入与 10+ 常见中文预设（微软雅黑/等线/黑体/宋体/楷体/仿宋/思源黑体/思源宋体/更纱黑体/苹方），译文与歌词测量统一应用回落链。
-  - 内置 6 套示范 v3 主题：4 套总主题（**Minimal Glass**、**Warm Paper**、**Vinyl Noir**、**Editorial Sharp**）+ 2 套独立歌词主题（**Vinyl Stage**、**Neon Immersive**）。
 - **专业音频与信号链（Pro Audio & Signal Path）**
   - 桌面端支持输出设备枚举与切换、WASAPI/CoreAudio 独占模式（失败自动回退共享模式）、可选 **Bit-Perfect 纯直通** 与最大音量保护上限。
   - 双端支持 **参数均衡器（PEQ）** 与 **AutoEQ / EqualizerAPO 文本导入**，按输出设备独立保存配置，并展示实时 `音源 → 解码 → 音效处理 → 重采样 → 输出` 信号链卡片。
@@ -146,7 +145,7 @@ iPhone 和 iPad 共用 [v1.7.4 未签名 IPA](https://github.com/Sw1m813/Sonara/
 
 ## English
 
-> **[What's new in v1.7.4](./CHANGELOG.md)** — Sonara comes to iPhone and iPad. On Mac, highlights follow wrapped lyrics and the Dock remembers your icon.<br>
+> **[What's new in v1.7.4](./CHANGELOG.md)** — Sonara comes to iPhone and iPad. On Mac, highlights follow wrapped lyrics and the Dock remembers your icon. Windows and Android get new playback controls and lyrics gestures.<br>
 > **Theme & Plugin Development Skill**: [`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
 
 ### Liquid Glass for Windows
@@ -174,7 +173,7 @@ After confirmation, Sonara downloads the matching package from this repository a
 ### Highlights
 
 - **Cross-Device Connect**: Zero-config LAN discovery (UDP `37422` + mDNS `5353`), 6-digit PIN pairing, pinned RSA-2048 TLS (`wss://` + `https://`), L1/L2/L3 handoff & lossless HTTP `Range 206` streaming, and Android hardware volume-key control.
-- **`.ypmtheme` Dual-Slot Theme Engine v3**: Separate **UI (`scope: "ui"`)** and **Lyrics (`scope: "lyrics"`)** theme slots (`scope: "full"` fills both on import), independent Lyrics backdrop/colors/layout/scrubber/fonts, full-charset Latin + Chinese/CJK font replacement (`.ttf`/`.otf`/`.ttc` + `cjkFamily`/`cjkWeights`/`fallback` + 10+ CJK system presets), scoped export (`full`/`ui`/`lyrics`), and 6 built-in themes: **Minimal Glass**, **Warm Paper**, **Vinyl Noir**, **Editorial Sharp**, plus standalone Lyrics themes **Vinyl Stage** and **Neon Immersive**.
+- **`.ypmtheme` Dual-Slot Theme Engine v3**: Separate **UI (`scope: "ui"`)** and **Lyrics (`scope: "lyrics"`)** theme slots (`scope: "full"` fills both on import), independent Lyrics backdrop/colors/layout/scrubber/fonts, full-charset Latin + Chinese/CJK font replacement (`.ttf`/`.otf`/`.ttc` + `cjkFamily`/`cjkWeights`/`fallback` + 10+ CJK system presets), and scoped export (`full`/`ui`/`lyrics`).
 - **QuickJS Plugins & API `3.2.0` Compatibility**:
   - `appVersion` is decoupled from `pluginApiVersion` (`3.2.0`), so plugins declaring `minAppVersion: "3.2.0"` load cleanly on both desktop and Android.
   - Supports `playEnded`, `lookupLyrics` (`text` / `lrc` / `elrc` / `ttml` / `yrc` / `qrc` and legacy `{lrc}`/`{lines}`), `host.player.play()` / `host.player.pause()`, `AudioStream.expiresAt`, and desktop `images` fallback.

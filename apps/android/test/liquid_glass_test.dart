@@ -18,6 +18,7 @@ import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
 import 'package:sonara/ui.dart';
 
+import 'helpers/fakes.dart' show createTestApp, setTestViewport;
 import 'pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
 void main() {
@@ -28,6 +29,330 @@ void main() {
         .toSet();
     return atlases.fold<int>(0, (sum, img) => sum + img.width * img.height);
   }
+
+  testWidgets('a moving clip only skips fully covered glass', (tester) async {
+    final app = createTestApp();
+    final shift = ValueNotifier<double>(0);
+    addTearDown(shift.dispose);
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: GlassHost(
+          mode: GlassMode.ultra,
+          child: Center(
+            child: Transform.translate(
+              offset: const Offset(71, -80),
+              child: ClipRect(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: shift,
+                  builder: (_, dy, child) =>
+                      Transform.translate(offset: Offset(0, dy), child: child),
+                  child: const SizedBox(
+                    width: 120,
+                    height: 60,
+                    child: GlassSurface(
+                      tint: Color(0xff123456),
+                      dark: true,
+                      cornerRadius: 24,
+                      child: SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(LiquidGlassDebug.lastCapture!.panes, hasLength(1));
+    for (final dy in [59.0, 60.0, 120.0, -70.0, -59.0, 0.0]) {
+      shift.value = dy;
+      await tester.pump();
+      expect(
+        LiquidGlassDebug.lastCapture!.panes,
+        hasLength(dy.abs() < 60 ? 1 : 0),
+        reason: 'translation $dy',
+      );
+    }
+    await tester.pumpWidget(const SizedBox());
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  });
+
+  testWidgets(
+    'sliding cards share the theme but keep distinct sample positions',
+    (tester) async {
+      final app = AppState();
+      addTearDown(app.dispose);
+      final shift = ValueNotifier<double>(0);
+      addTearDown(shift.dispose);
+      await tester.pumpWidget(
+        appFor(
+          app,
+          child: GlassHost(
+            mode: GlassMode.standard,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xff000000), Color(0xffffffff)],
+                ),
+              ),
+              child: ValueListenableBuilder<double>(
+                valueListenable: shift,
+                builder: (_, x, child) => Transform.translate(
+                  offset: Offset(x, 0),
+                  child: LiquidGlassPage(moving: x <= 12, child: child!),
+                ),
+                child: LiquidGlassSiblings(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: 12,
+                    children: [
+                      for (var i = 0; i < 4; i++)
+                        const SizedBox(
+                          width: 140,
+                          height: 120,
+                          child: GlassSurface(
+                            tint: Color(0xff123456),
+                            dark: true,
+                            cornerRadius: 14,
+                            child: SizedBox.expand(),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final before = LiquidGlassDebug.lastCapture!.panes;
+      expect(before, hasLength(4));
+      expect(before.map((p) => p.place).toSet(), hasLength(1));
+      shift.value = 12;
+      await tester.pump();
+      final after = LiquidGlassDebug.lastCapture!.panes;
+      expect(after.map((p) => p.place).toSet(), hasLength(1));
+      final pixels = await tester.runAsync(after.first.atlas.toByteData);
+      int red(int i) {
+        final p = after[i];
+        expect(p.pane.left, before[i].pane.left + 12);
+        final point =
+            p.place.topLeft + (p.pane.center - p.slot.topLeft) * p.scale;
+        return pixels!.getUint8(
+          (point.dy.floor() * p.atlas.width + point.dx.floor()) * 4,
+        );
+      }
+
+      expect(red(3) - red(0), greaterThan(100));
+
+      // Stop moving. Each category returns to its own slot as on main.
+      shift.value = 16;
+      await tester.pump();
+      final settled = LiquidGlassDebug.lastCapture!.panes;
+      expect(settled.map((p) => p.place).toSet(), hasLength(4));
+      expect(settled.first.pane.left, before.first.pane.left + 16);
+    },
+  );
+  testWidgets('a stationary glass rail follows atlas updates and repacking', (
+    tester,
+  ) async {
+    setTestViewport(tester, 480, 940);
+    final key = GlobalKey();
+    const red = Color(0xffdc3020), blue = Color(0xff2050dc);
+    const glass = GlassSurface(
+      tint: Color(0xff222222),
+      dark: true,
+      cornerRadius: 20,
+      interactive: false,
+      child: SizedBox.expand(),
+    );
+
+    Future<void> frame(Color color, {bool card = false}) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: RepaintBoundary(
+            key: key,
+            child: GlassHost(
+              mode: GlassMode.ultra,
+              child: Stack(
+                children: [
+                  Positioned.fill(child: ColoredBox(color: color)),
+                  const Positioned(
+                    left: 12,
+                    top: 12,
+                    bottom: 12,
+                    width: 72,
+                    child: RepaintBoundary(child: glass),
+                  ),
+                  if (card)
+                    const Positioned(
+                      left: 120,
+                      top: 100,
+                      width: 320,
+                      height: 160,
+                      child: glass,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Check the composited rail, since the atlas itself can be up to date
+      // while a cached shader is still sampling the previous one.
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = boundary.toImageSync();
+      final pixels = await tester.runAsync(image.toByteData);
+      image.dispose();
+      for (var y = 48; y < 900; y += 16) {
+        final i = (480 * y + 48) * 4;
+        final delta = pixels!.getUint8(i) - pixels.getUint8(i + 2);
+        expect(color == red ? delta : -delta, greaterThan(60), reason: 'y=$y');
+        // A hole in the rail would still have the right hue. Compare with
+        // the bare backdrop in the gap between the rail and the card.
+        final outside = (480 * y + 100) * 4;
+        var difference = 0;
+        for (var c = 0; c < 3; c++) {
+          difference += (pixels.getUint8(i + c) - pixels.getUint8(outside + c))
+              .abs();
+        }
+        expect(difference, greaterThan(8), reason: 'missing glass at y=$y');
+      }
+    }
+
+    await frame(red);
+    final width = LiquidGlassDebug.lastCapture!.panes.single.atlas.width;
+    await frame(blue, card: true);
+    expect(
+      LiquidGlassDebug.lastCapture!.panes.first.atlas.width,
+      greaterThan(width),
+    );
+    await frame(red, card: true);
+    await frame(blue);
+  });
+
+  testWidgets('scrolling behind a fixed capsule invalidates the atlas', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: GlassHost(
+          mode: GlassMode.standard,
+          child: Stack(
+            children: [
+              ListView.builder(
+                controller: scroll,
+                itemCount: 60,
+                itemExtent: 48,
+                itemBuilder: (_, i) => ColoredBox(
+                  color: i.isEven
+                      ? const Color(0xff17304a)
+                      : const Color(0xffcc7777),
+                ),
+              ),
+              const Positioned(
+                left: 40,
+                top: 64,
+                width: 180,
+                height: 48,
+                child: GlassSurface(
+                  tint: Color(0xff222222),
+                  dark: true,
+                  cornerRadius: 24,
+                  child: SizedBox.expand(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = LiquidGlassDebug.lastCapture!.panes.single;
+    expect(first.scale, lessThan(tester.view.devicePixelRatio));
+    scroll.jumpTo(36);
+    await tester.pump();
+    final second = LiquidGlassDebug.lastCapture!.panes.single;
+    expect(second.pane, first.pane);
+    expect(second.atlas, isNot(same(first.atlas)));
+    expect(first.atlas.debugDisposed, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    expect(second.atlas.debugDisposed, isTrue);
+  });
+
+  testWidgets('pausing offstage releases captures and resumes the same pane', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    Widget scene(bool paused) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery.fromView(
+        view: tester.view,
+        child: Offstage(
+          offstage: paused,
+          child: LiquidGlassHost(
+            enabled: true,
+            paused: paused,
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: RepaintBoundary(
+                    child: ColoredBox(color: Color(0xff5177b4)),
+                  ),
+                ),
+                Center(
+                  child: LiquidGlass(
+                    key: key,
+                    style: const LiquidGlassStyle(
+                      tint: Color(0x55000000),
+                      contrast: -.5,
+                    ),
+                    child: const SizedBox(width: 160, height: 48),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(scene(false));
+    await tester.pumpAndSettle();
+    final pane = key.currentContext;
+    final first = LiquidGlassDebug.lastCapture!.panes.single.atlas;
+    final recorders = LiquidGlassDebug.atlasRecorders;
+    await tester.pumpWidget(scene(false));
+    expect(LiquidGlassDebug.atlasRecorders, recorders);
+    expect(LiquidGlassDebug.lastCapture!.panes.single.atlas, same(first));
+
+    final captures = LiquidGlassDebug.captures;
+    await tester.pumpWidget(scene(true));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(first.debugDisposed, isTrue);
+    expect(LiquidGlassDebug.heldCaptures, 0);
+    expect(LiquidGlassDebug.captures, captures);
+
+    await tester.pumpWidget(scene(false));
+    await tester.pumpAndSettle();
+    expect(key.currentContext, same(pane));
+    expect(LiquidGlassDebug.heldCaptures, 1);
+    final resumed = LiquidGlassDebug.lastCapture!.panes.single.atlas;
+    expect(resumed, isNot(same(first)));
+    expect(resumed.debugDisposed, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(resumed.debugDisposed, isTrue);
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  });
 
   test('quality survives serialization and reduced blur takes precedence', () {
     for (final mode in GlassMode.values) {

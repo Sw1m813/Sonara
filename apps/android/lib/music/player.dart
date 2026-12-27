@@ -21,7 +21,6 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../net/proxy.dart';
 import 'eq.dart';
-import 'live_spectrum.dart';
 import 'models.dart';
 
 /// The playback engine the app uses; tests swap in a fake without libmpv.
@@ -82,10 +81,7 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     _subs = [
       _p.stream.position.listen((d) => onPosition?.call(d)),
       _p.stream.duration.listen((d) => onDuration?.call(d)),
-      _p.stream.playing.listen((v) {
-        LiveSpectrum.instance.playing = v;
-        onPlaying?.call(v);
-      }),
+      _p.stream.playing.listen((v) => onPlaying?.call(v)),
       // mpv reports eof-reached at the end of every file, even with another queued;
       // when the next one is queued mpv continues by itself, so it isn't the end
       _p.stream.completed.listen((done) {
@@ -113,9 +109,6 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
         n.setProperty('vid', 'no');
       }
       n.onLoadHooks.add(_onLoad);
-      // Before anything plays: mpv starts its audio unit on the first play
-      LiveSpectrum.instance.install();
-      if (LiveSpectrum.instance.linuxFilter != null) _setAf();
     }
   }
 
@@ -184,7 +177,6 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
 
   /// Keys of the playing and queued tracks (as given to open / queueNext).
   String? _currentKey, _queuedKey;
-  int _openGen = 0;
   @override
   String? get queuedKey => _queuedKey;
   @override
@@ -214,15 +206,12 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     String rg = 'no',
     double gainDb = 0,
   }) async {
-    final gen = ++_openGen;
     _currentKey = key;
     _queuedKey = null;
-    LiveSpectrum.instance.reset(hold: true);
     await _p.open(
       _media(s, key: key, start: start, rg: rg, gainDb: gainDb),
       play: play,
     );
-    if (gen == _openGen && play) LiveSpectrum.instance.resume();
   }
 
   /// Queues the next track in mpv to follow the current one without a gap. Replaces any track already queued.
@@ -541,9 +530,7 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
         eq = eqFilter(_eq);
       }
     }
-    final viz = _bitPerfect ? null : LiveSpectrum.instance.linuxFilter;
-    final full = [if (eq.isNotEmpty) eq, ?viz].join(',');
-    await n.setProperty('af', full);
+    await n.setProperty('af', eq);
     _afHasGraphicEq = !_bitPerfect && !_useParametricEq && eq.isNotEmpty;
 
     if (!_bitPerfect && _useParametricEq && peqUsesExtendedFilters(_peq)) {
@@ -568,18 +555,8 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
             _peq,
             supportedFilters: _supportedPeqFilters,
           );
-          final fallbackFull = [if (eq.isNotEmpty) eq, ?viz].join(',');
-          await n.setProperty('af', fallbackFull);
+          await n.setProperty('af', eq);
         }
-      }
-    }
-
-    if (viz != null) {
-      if ((await n.getProperty('af')).contains(vizLabel)) {
-        LiveSpectrum.instance.attachFilter(n.getProperty);
-      } else {
-        LiveSpectrum.instance.attachFilter(null);
-        await n.setProperty('af', eq);
       }
     }
   }
@@ -590,7 +567,6 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
 
   @override
   Future<void> play() {
-    LiveSpectrum.instance.resume();
     return _p.play();
   }
 
@@ -622,8 +598,6 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     // The visualizer taps mpv's output after its software volume; undo the
     // slider and preamp (not the sleep fade) so the bars don't follow volume.
     final eff = _effectiveVolumeSlider;
-    final amp = math.pow(mpvVolume(eff, gainDb: _preampDb) / 100, 3);
-    LiveSpectrum.instance.gain = amp > 1e-3 ? 1 / amp : 0;
     return _p.setVolume(mpvVolume(eff, gainDb: _preampDb, fade: _fade));
   }
 
@@ -650,10 +624,8 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
 
   @override
   Future<void> stop() {
-    _openGen++;
     _currentKey = null;
     _queuedKey = null;
-    LiveSpectrum.instance.reset(hold: true);
     return _p.stop();
   }
 
@@ -662,7 +634,6 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     for (final s in _subs) {
       await s.cancel();
     }
-    LiveSpectrum.instance.playing = false;
     await _p.dispose();
   }
 }

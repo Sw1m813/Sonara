@@ -269,3 +269,7 @@ QJS_API int64_t qjs_memory(qjs_t *q) {
   JS_ComputeMemoryUsage(q->rt, &u);
   return u.malloc_size;
 }
+
+QJS_API void qjs_gc(qjs_t *q) {
+  if (q && q->rt) JS_RunGC(q->rt);
+}

@@ -14,7 +14,6 @@ import 'cover_color.dart';
 import 'global_shortcuts.dart';
 import 'l10n/l10n.dart';
 import 'log.dart';
-import 'music/live_spectrum.dart';
 import 'music/player.dart';
 import 'media_session.dart';
 import 'net/proxy.dart';
@@ -27,12 +26,17 @@ import 'updater.dart';
 import 'version.dart';
 import 'theme.dart';
 
+const _bgImageCacheMaxSize = 24;
+const _bgImageCacheMaxBytes = 16 << 20;
+const _fgImageCacheMaxSize = 120;
+const _fgImageCacheMaxBytes = 120 << 20;
+
 Future<void> main() async {
   AppBinding.init();
   // Cap decoded image memory so browsing large playlists does not grow RAM unbounded.
   PaintingBinding.instance.imageCache
-    ..maximumSize = 120
-    ..maximumSizeBytes = 120 << 20;
+    ..maximumSize = _fgImageCacheMaxSize
+    ..maximumSizeBytes = _fgImageCacheMaxBytes;
   // Open the log first so errors during later initialization are recorded too
   AppLog.init(p.join(AppState.supportDir(), 'logs'));
   AppLog.captureErrors();
@@ -94,10 +98,6 @@ class _SonaraState extends State<Sonara> {
   late final _media = MediaSession(state);
   late final _notifications = TrackNotificationService(state);
   late final AppLifecycleListener _lifecycle;
-  bool _lifecyclePaused = false;
-
-  void _onWindowPausedChanged() => _syncRenderPaused();
-
   bool _markScheduled = false;
 
   void _markTreeNeedsBuild() {
@@ -117,7 +117,8 @@ class _SonaraState extends State<Sonara> {
   }
 
   void _markTreeNow() {
-    if (!mounted) return;
+    // A single rebuild on resume will include all intervening theme changes.
+    if (!mounted || appRenderPaused) return;
     void mark(Element e) {
       if (!e.mounted) return;
       e.markNeedsBuild();
@@ -128,13 +129,29 @@ class _SonaraState extends State<Sonara> {
   }
 
   void _syncRenderPaused() {
-    final effective = _lifecyclePaused || windowPaused.value;
-    if (appRenderPaused == effective) return;
-    appRenderPaused = effective;
+    final effective = appRenderPaused;
+    final binding = WidgetsBinding.instance;
+    if (Platform.isWindows && binding is WindowFrameScheduling) {
+      binding.setMainWindowPaused(effective);
+    }
+    CoverColors.instance.setPreloadPaused(effective);
     FrameClock.instance.setPaused(effective);
-    LiveSpectrum.instance.setVisible(!effective);
     state.connect.setAppBackgrounded(effective);
-    if (!effective) _markTreeNeedsBuild();
+    final cache = PaintingBinding.instance.imageCache;
+    if (effective) {
+      // Shrink the LRU without invalidating references still held by mounted
+      // images. Re-resolving those on a visibility change wastes GPU uploads.
+      if (!Platform.isWindows) cache.clearLiveImages();
+      cache
+        ..maximumSize = _bgImageCacheMaxSize
+        ..maximumSizeBytes = _bgImageCacheMaxBytes;
+      state.hintPluginsIdleGc();
+    } else {
+      cache
+        ..maximumSize = _fgImageCacheMaxSize
+        ..maximumSizeBytes = _fgImageCacheMaxBytes;
+      _markTreeNeedsBuild();
+    }
   }
 
   @override
@@ -143,30 +160,17 @@ class _SonaraState extends State<Sonara> {
     state.addListener(_onState);
     state.themeEngine.addListener(_onThemeChanged);
     CoverColors.instance.addListener(_onCoverColorsChanged);
-    windowPaused.addListener(_onWindowPausedChanged);
+    appRenderPause.addListener(_syncRenderPaused);
+    appRenderPause.lifecycle(WidgetsBinding.instance.lifecycleState);
+    CoverColors.instance.setPreloadPaused(appRenderPaused);
     _keys.attach();
     _globalKeys.attach();
     _media.attach();
     _notifications.attach();
     // Refetch the library when the window comes back to the front (a song may have just been liked in the official client)
     _lifecycle = AppLifecycleListener(
-      onShow: () {
-        _lifecyclePaused = false;
-        _syncRenderPaused();
-      },
-      onResume: () {
-        _lifecyclePaused = false;
-        _syncRenderPaused();
-        state.onAppResume();
-      },
-      onHide: () {
-        _lifecyclePaused = true;
-        _syncRenderPaused();
-      },
-      onPause: () {
-        _lifecyclePaused = true;
-        _syncRenderPaused();
-      },
+      onStateChange: appRenderPause.lifecycle,
+      onResume: state.onAppResume,
       onExitRequested: () async {
         await _globalKeys.detach();
         await state.flushPlayerState().timeout(
@@ -242,7 +246,7 @@ class _SonaraState extends State<Sonara> {
     state.removeListener(_onState);
     state.themeEngine.removeListener(_onThemeChanged);
     CoverColors.instance.removeListener(_onCoverColorsChanged);
-    windowPaused.removeListener(_onWindowPausedChanged);
+    appRenderPause.removeListener(_syncRenderPaused);
     _keys.detach();
     _globalKeys.detach();
     _media.detach();

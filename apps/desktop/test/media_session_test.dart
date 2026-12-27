@@ -2,106 +2,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/data.dart';
 import 'package:sonara/media_session.dart';
-import 'package:sonara/music/eq.dart';
-import 'package:sonara/music/models.dart' as m;
-import 'package:sonara/music/player.dart';
-import 'package:sonara/music/source.dart';
+import 'package:sonara/music/player.dart' show PlaybackEngine;
+import 'package:sonara/shortcut_config.dart';
 import 'package:sonara/state.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
-class _StubSource extends Source {
-  @override
-  final m.SourceInfo info = const m.SourceInfo(id: 'local', name: 'local');
+import 'helpers/fakes.dart';
 
-  @override
-  final Set<String> ops = {Op.stream};
-
-  @override
-  Future<m.AudioStream> stream(String id, {String quality = 'high'}) async =>
-      m.AudioStream(url: 'file:///music/$id.flac', type: 'flac');
-}
-
-class _StubEngine implements PlaybackEngine {
-  @override
-  void Function(Duration)? onPosition, onDuration;
-  @override
-  void Function(bool)? onPlaying;
-  @override
-  void Function()? onCompleted;
-  @override
-  void Function(String)? onError;
-  @override
-  void Function(String key)? onAdvanced;
-
-  @override
-  String? get queuedKey => null;
-
-  @override
-  Duration duration = const Duration(seconds: 180);
-
-  Duration? sought;
-
-  @override
-  Future<Duration> readDuration() async => duration;
-
-  @override
-  Future<void> open(
-    m.AudioStream s, {
-    required String key,
-    bool play = true,
-    Duration? start,
-    String rg = 'no',
-    double gainDb = 0,
-  }) async {}
-
-  @override
-  Future<void> queueNext(
-    m.AudioStream s, {
-    required String key,
-    String rg = 'no',
-    double gainDb = 0,
-  }) async {}
-
-  @override
-  Future<void> dropQueued() async {}
-
-  @override
-  Future<void> setReplayGain(String rg, double gainDb) async {}
-
-  @override
-  Future<void> setEq(EqSettings s) async {}
-
-  @override
-  Future<void> play() async {}
-
-  @override
-  Future<void> pause() async {}
-
-  @override
-  Future<void> seek(Duration d) async => sought = d;
-
-  @override
-  Future<void> setVolume(double v) async {}
-
-  @override
-  Future<void> setFade(double f) async {}
-
-  @override
-  Future<void> stop() async {}
-
-  @override
-  Future<void> dispose() async {}
-}
-
-Track _track(String id, {String cover = ''}) => Track.of(
-  m.Track(
-    id: id,
-    name: 'Song $id',
-    source: 'local',
-    duration: 180000,
-    artists: const [m.Artist(id: 'a1', name: 'Artist')],
-    album: m.Album(id: 'al1', name: 'Album', imageUrl: cover),
-  ),
-);
+Track _track(String id, {String cover = ''}) => fakeTrack(id, cover: cover);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -114,9 +22,9 @@ void main() {
 
   setUp(() {
     prevFactory = AppState.engineFactory;
-    AppState.engineFactory = _StubEngine.new;
+    AppState.engineFactory = FakePlaybackEngine.new;
     app = AppState();
-    app.sources.add(_StubSource());
+    app.sources.add(StubSource());
     app.clearQueue();
     if (app.shuffle) app.toggleShuffle();
     app.setLoopMode(LoopMode.all);
@@ -162,6 +70,167 @@ void main() {
       isLinux: true,
     );
   }
+
+  const peer = PairedDeviceRecord(
+    deviceId: 'volume-peer',
+    deviceName: 'Speaker',
+    hosts: ['127.0.0.1'],
+    port: 37421,
+    fingerprintSha256: 'test',
+    token: 'test',
+    pairedAtMs: 1,
+  );
+
+  Future<void> remoteUpdate(
+    int revision, {
+    bool playing = true,
+    bool empty = false,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final snapshot = PlaybackSnapshot(
+      originDeviceId: peer.deviceId,
+      revision: revision,
+      timestampMs: now,
+      playing: playing,
+      positionMs: 12000,
+      positionCapturedAtMs: now,
+      durationMs: 200000,
+      volume: .25,
+      muted: false,
+      shuffle: true,
+      repeatMode: ConnectRepeatMode.one,
+      currentTrack: empty
+          ? null
+          : const ConnectTrackRef(
+              sourceId: 'test',
+              trackId: 'remote-id',
+              title: 'Remote title',
+              artist: 'Remote artist',
+              album: 'Remote album',
+              durationMs: 200000,
+            ),
+    );
+    await app.connect.debugReceiveMessage(
+      ConnectMessage(
+        type: ConnectMessageType.stateUpdate,
+        id: 'state-$revision',
+        payload: {'snapshot': snapshot.toJson()},
+      ),
+      fromPeer: peer,
+    );
+    await pumpEventQueue();
+  }
+
+  for (final android in [true, false]) {
+    test('system session follows active output, Android = $android', () async {
+      session = MediaSession(
+        app,
+        channel: channel,
+        isAndroid: android,
+        isWindows: !android,
+        isMacOS: false,
+        isLinux: false,
+      );
+      session.attach();
+      if (!android) {
+        app.playList([_track('local')]);
+        app.pause();
+        await pumpEventQueue();
+      }
+      outgoing.clear();
+      app.connect.debugSetClientConnection(true, peer);
+      await remoteUpdate(1);
+      expect(app.connect.shouldShowRemotePlayer, isTrue);
+      Map lastUpdate() =>
+          outgoing.lastWhere((c) => c.method == 'update').arguments as Map;
+      expect(lastUpdate()['title'], 'Remote title');
+      expect(lastUpdate()['artist'], 'Remote artist');
+      expect(lastUpdate()['playing'], isTrue);
+      expect(lastUpdate()['position'], closeTo(12, 1));
+      expect(lastUpdate()['duration'], 200);
+      expect(lastUpdate()['shuffle'], isTrue);
+      expect(lastUpdate()['repeatMode'], 'one');
+      if (android) expect(lastUpdate()['remote'], isTrue);
+      outgoing.clear();
+      await remoteUpdate(2);
+      expect(outgoing, isEmpty);
+      await remoteUpdate(3, playing: false);
+      expect(lastUpdate()['playing'], isFalse);
+      expect(lastUpdate()['title'], 'Remote title');
+      await remoteUpdate(4, playing: false, empty: true);
+      expect(outgoing.last.method, 'clear');
+      app.connect.debugSetClientConnection(false, null);
+      await pumpEventQueue();
+      if (android) {
+        expect(outgoing.last.method, 'clear');
+      } else {
+        expect(lastUpdate()['title'], 'Song local');
+        expect(lastUpdate()['playing'], isFalse);
+      }
+      session.detach();
+      outgoing.clear();
+      app.connect.debugSetClientConnection(true, peer);
+      await remoteUpdate(5);
+      expect(outgoing, isEmpty);
+    });
+  }
+
+  test(
+    'volume shortcuts step the selected peer and leave local mute intact',
+    () async {
+      app.setVolume(.72);
+      app.toggleMute();
+      app.connect.debugSetClientConnection(true, peer);
+      await remoteUpdate(1);
+      app.runShortcutAction(ShortcutAction.volumeUp);
+      expect(app.connect.remoteVolume, closeTo(.35, .0001));
+      app.runShortcutAction(ShortcutAction.volumeUp);
+      expect(app.connect.remoteVolume, closeTo(.45, .0001));
+      app.runShortcutAction(ShortcutAction.volumeDown);
+      expect(app.connect.remoteVolume, closeTo(.35, .0001));
+      expect(app.muted, isTrue);
+      expect(app.volume, .72);
+      app.connect.debugSetClientConnection(false, null);
+      expect(app.effectiveVolume, 0);
+      app.runShortcutAction(ShortcutAction.mute);
+      expect(app.effectiveVolume, .72);
+    },
+  );
+
+  test('muted shortcuts do not jump to an old loud setting or skip a step', () {
+    app.setVolume(.91);
+    app.toggleMute();
+    app.runShortcutAction(ShortcutAction.volumeDown);
+    expect(app.effectiveVolume, 0);
+    expect(app.volume, .91);
+    app.runShortcutAction(ShortcutAction.mute);
+    expect(app.effectiveVolume, .91);
+    app.setVolume(0);
+    app.runShortcutAction(ShortcutAction.volumeUp);
+    expect(app.effectiveVolume, closeTo(.1, .0001));
+    app.runShortcutAction(ShortcutAction.volumeDown);
+    expect(app.muted, isTrue);
+    app.runShortcutAction(ShortcutAction.mute);
+    expect(app.effectiveVolume, closeTo(.1, .0001));
+    app.setVolume(.5);
+    for (var i = 0; i < 5; i++) {
+      app.runShortcutAction(ShortcutAction.volumeDown);
+    }
+    expect(app.muted, isTrue);
+    expect(app.volume, 0);
+  });
+
+  test('setting media volume does not briefly restore muted volume', () async {
+    session.attach();
+    app.setVolume(.92);
+    app.toggleMute();
+    final heard = <double>[];
+    app.addListener(() => heard.add(app.effectiveVolume));
+    await dispatch('volume', .12);
+    expect(heard, [.12]);
+    await dispatch('volume', double.nan);
+    expect(app.effectiveVolume, .12);
+  });
 
   test('syncs shuffle, repeat, liked, and clear state changes', () async {
     session.attach();

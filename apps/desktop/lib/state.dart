@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, MethodChannel, rootBundle;
 import 'package:flutter/widgets.dart';
@@ -132,12 +132,25 @@ class AppState extends ChangeNotifier {
     _restorePlayer();
     _loadSearchHistory();
     pos.addListener(_savePlayerSoon);
+    _uiPos = ValueNotifier(position);
+    appRenderPause.addListener(_syncPositionListener);
+    _syncPositionListener();
   }
 
   Timer? _trimTimer;
 
+  // Opening and closing the player need not invalidate an unchanged route.
+  // Count actual app updates even if Flutter coalesces several in one frame.
+  int _pageRevision = 0;
+  int get pageRevision => _pageRevision;
+
   @override
   void notifyListeners() {
+    _pageRevision++;
+    _notifyViews();
+  }
+
+  void _notifyViews() {
     super.notifyListeners();
     if (_playerStructureDirty) {
       _playerStructureDirty = false;
@@ -326,17 +339,18 @@ class AppState extends ChangeNotifier {
   void openNowPlaying([NpTab? tab]) {
     if (tab != null) npTab = tab;
     npOpen = true;
-    notifyListeners();
+    _notifyViews();
   }
 
   void closeNowPlaying() {
+    if (!npOpen) return;
     npOpen = false;
-    notifyListeners();
+    _notifyViews();
   }
 
   void setNpTab(NpTab t) {
     npTab = t;
-    notifyListeners();
+    _notifyViews();
   }
 
   // ───── Music sources ─────
@@ -463,14 +477,30 @@ class AppState extends ChangeNotifier {
     if (src.trackCount == 0) return;
     local = src;
     sources.add(src);
-    final out = _buildLocalShelf(src);
+    _publishLocalShelf(_buildLocalShelf(src));
+  }
+
+  void _publishLocalShelf(List<Album> out) {
     libraryAlbums = out;
     _libraries.remove('local');
-    if (out.isNotEmpty && !out.any((a) => a.id == shelfId)) {
+    var selected = out.indexWhere((a) => a.id == shelfId);
+    if (selected < 0 && out.isNotEmpty) {
+      selected = 0;
       shelfId = out.first.id;
     }
     notifyListeners();
-    unawaited(CoverColors.instance.preload(out.map((a) => a.cover)));
+    if (out.isEmpty || !localMode || appRenderPaused) return;
+    // Show the shelf as soon as the index is ready. Warm the selected album
+    // and its neighbors first. Visible cards request their own colors as the
+    // shelf scrolls, without queuing every album on the disk at startup.
+    const radius = 12;
+    CoverColors.instance.preload([
+      out[selected].cover,
+      for (var step = 1; step <= radius; step++) ...[
+        if (selected + step < out.length) out[selected + step].cover,
+        if (selected >= step) out[selected - step].cover,
+      ],
+    ]).ignore();
   }
 
   /// Adds a music folder and runs an incremental scan. Not added if it's already in the list (or inside an existing folder).
@@ -616,6 +646,7 @@ class AppState extends ChangeNotifier {
     }
 
     if (local != null) await sources.remove(local!.id);
+    if (gen != _scanGen) return false;
     local = src;
     sources.add(src);
     final lyricsPrefix = '${src.id}/lyrics/';
@@ -630,16 +661,7 @@ class AppState extends ChangeNotifier {
       unawaited(_loadLyrics(current));
     }
 
-    final out = _buildLocalShelf(src);
-    if (gen != _scanGen) return false;
-    libraryAlbums = out;
-    _libraries.remove('local');
-    await CoverColors.instance.preload(out.map((a) => a.cover));
-
-    if (out.isNotEmpty) {
-      if (!out.any((a) => a.id == shelfId)) shelfId = out.first.id;
-    }
-    notifyListeners();
+    _publishLocalShelf(_buildLocalShelf(src));
     return true;
   }
 
@@ -2129,7 +2151,7 @@ class AppState extends ChangeNotifier {
 
   /// The current source's library. null while waiting for the chosen plugin to load or when no local music was found.
   SourceLibrary? get library {
-    if (pendingPluginSource) return null;
+    if (_disposed || pendingPluginSource) return null;
     final id = sourceId;
     if (id == 'local' && !hasLibrary) return null;
     final s = sources[id];
@@ -2176,8 +2198,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // A throttled batch can fire while the next page is still in flight.
+  // Check its owner at publication time, not just when each request returns.
+  LibraryPagePublisher<T> _libraryPublisher<T>(
+    bool Function() stale,
+    void Function(List<T>) show, {
+    bool progressive = true,
+  }) => LibraryPagePublisher<T>(
+    progressive: progressive,
+    publish: (items) {
+      if (!stale()) show(items);
+    },
+    notify: () {
+      if (!stale()) notifyListeners();
+    },
+  );
+
   Future<void> _loadLibrary(Source s, SourceLibrary lib) async {
     bool stale() => _libraries[s.id] != lib;
+    if (stale()) return; // The initial load was queued in a microtask.
     Future<void> part(String name, Future<void> Function() load) async {
       lib.loading.add(name);
       lib.errors.remove(name);
@@ -2197,10 +2236,7 @@ class AppState extends ChangeNotifier {
       Future<(List<T>, bool)> Function(int offset) load,
       void Function(List<T>) show,
     ) async {
-      final publisher = LibraryPagePublisher<T>(
-        publish: show,
-        notify: notifyListeners,
-      );
+      final publisher = _libraryPublisher<T>(stale, show);
       try {
         for (var i = 0; i < 400; i++) {
           final (got, more) = await load(publisher.items.length);
@@ -2320,9 +2356,9 @@ class AppState extends ChangeNotifier {
       }
       notifyListeners();
       final all = <Object?>[];
-      final publisher = LibraryPagePublisher<T>(
-        publish: show,
-        notify: notifyListeners,
+      final publisher = _libraryPublisher<T>(
+        stale,
+        show,
         progressive: had is! List,
       );
       var publishAtEnd = false;
@@ -2961,6 +2997,19 @@ class AppState extends ChangeNotifier {
   final ValueNotifier<double> pos = ValueNotifier(0);
   double get position => pos.value;
   set position(double v) => pos.value = v;
+
+  /// Main-window progress and lyrics catch up once when the view returns.
+  late final ValueNotifier<double> _uiPos;
+  ValueListenable<double> get uiPos => _uiPos;
+
+  void _syncPositionListener() {
+    pos.removeListener(_publishPosition);
+    if (appRenderPaused) return;
+    pos.addListener(_publishPosition);
+    _publishPosition();
+  }
+
+  void _publishPosition() => _uiPos.value = position;
 
   /// Current track's duration in seconds, if known.
   double get playbackDuration => track.seconds > 0
@@ -5234,11 +5283,11 @@ class AppState extends ChangeNotifier {
   }
 
   void setVolume(double v) {
+    if (!v.isFinite) return;
     if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
       connect.remoteSetVolume(v);
       return;
     }
-    if (!v.isFinite) return;
     volume = v.clamp(0.0, 1.0);
     muted = volume == 0;
     _engine?.setVolume(effectiveVolume);
@@ -5246,18 +5295,26 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Changes volume by [d] (0–1); unmutes first if muted.
+  /// Step the selected output. Lowering volume while muted must stay silent.
   void volumeBy(double d) {
-    if (muted) {
-      muted = false;
-      if (volume == 0) volume = 0.1;
+    if (!d.isFinite || d == 0) return;
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      connect.remoteVolumeBy(d);
+      return;
     }
-    setVolume(volume + d);
+    if (muted && d < 0) return;
+    final next = effectiveVolume + d;
+    // Repeated 10% steps can leave a non-zero floating-point residue.
+    setVolume(next <= 1e-9 ? 0 : next);
   }
 
   void toggleMute() {
     if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
       connect.remoteToggleMute();
+      return;
+    }
+    if (muted && volume == 0) {
+      setVolume(.1);
       return;
     }
     muted = !muted;
@@ -5331,12 +5388,58 @@ class AppState extends ChangeNotifier {
   /// Optional simulated smooth karaoke sweep for standard line-timed LRC.
   bool simulateKaraokeLrc = _prefs()['simulateKaraokeLrc'] != false;
 
+  // Native lyrics and media controls read these fields synchronously.
+  // Update the field before publishing the preference change.
+  void _saveSetting(String key, Object value) {
+    _savePrefs({key: value});
+    notifyListeners();
+  }
+
   void setSimulateKaraokeLrc(bool on) {
     if (simulateKaraokeLrc == on) return;
     simulateKaraokeLrc = on;
-    _savePrefs({'simulateKaraokeLrc': on});
+    _saveSetting('simulateKaraokeLrc', on);
     _broadcastLyricsChanged();
-    notifyListeners();
+  }
+
+  /// Soft diffuse glow halo on active karaoke words (shared with desktop overlay).
+  bool karaokeGlowEnabled = _prefs()['karaokeGlowEnabled'] != false;
+  double karaokeGlowRadius =
+      ((_prefs()['karaokeGlowRadius'] as num?)?.toDouble() ?? 16.0).clamp(
+        4.0,
+        36.0,
+      );
+  double karaokeGlowIntensity =
+      ((_prefs()['karaokeGlowIntensity'] as num?)?.toDouble() ?? 0.70).clamp(
+        0.1,
+        1.0,
+      );
+  bool karaokeWordFloat = _prefs()['karaokeWordFloat'] != false;
+
+  void setKaraokeGlowEnabled(bool on) {
+    if (karaokeGlowEnabled == on) return;
+    karaokeGlowEnabled = on;
+    _saveSetting('karaokeGlowEnabled', on);
+  }
+
+  void setKaraokeGlowRadius(double radius) {
+    final next = radius.clamp(4.0, 36.0);
+    if ((karaokeGlowRadius - next).abs() < 0.05) return;
+    karaokeGlowRadius = next;
+    _saveSetting('karaokeGlowRadius', next);
+  }
+
+  void setKaraokeGlowIntensity(double intensity) {
+    final next = intensity.clamp(0.1, 1.0);
+    if ((karaokeGlowIntensity - next).abs() < 0.005) return;
+    karaokeGlowIntensity = next;
+    _saveSetting('karaokeGlowIntensity', next);
+  }
+
+  void setKaraokeWordFloat(bool on) {
+    if (karaokeWordFloat == on) return;
+    karaokeWordFloat = on;
+    _saveSetting('karaokeWordFloat', on);
   }
 
   /// Effective playback timestamp in ms including per-track lyric offset.
@@ -5503,21 +5606,25 @@ class AppState extends ChangeNotifier {
     return ans;
   }
 
-  /// Tapping a lyric seeks to that line.
-  void seekLyric(int i) {
+  /// Use one offset-adjusted target for the preview clock and the actual seek.
+  double? lyricSeekTime(int i) {
     final ls = lyricLines;
-    if (i < 0 || i >= ls.length) return;
-    if (ls[i].start >= untimedLyricStart) return; // untimed text can't seek
+    if (i < 0 || i >= ls.length || ls[i].start >= untimedLyricStart) {
+      return null;
+    }
     final target = (ls[i].start - lyricOffsetMs) / 1000;
-    final maxDur = track.seconds > 0
-        ? track.seconds.toDouble()
-        : double.infinity;
-    seekTo(target.clamp(0.0, maxDur));
+    final total = playbackDuration;
+    return target.clamp(0.0, total > 0 ? total : double.infinity);
+  }
+
+  void seekLyric(int i) {
+    final seconds = lyricSeekTime(i);
+    if (seconds != null) seekTo(seconds);
   }
 
   Future<void> _loadLyrics(Track t) async {
     final ref = t.ref;
-    if (ref == null || _lyricsKey == t.key) return;
+    if (_disposed || ref == null || _lyricsKey == t.key) return;
     final useProvider =
         lyricsSourceId.isNotEmpty && lyricsSourceId != ref.source;
     if (!useProvider && _applyCachedLyrics(t)) {
@@ -6231,9 +6338,18 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Hints all loaded QuickJS plugin isolates to collect idle cyclic garbage.
+  void hintPluginsIdleGc() {
+    for (final s in plugins) {
+      s.hintIdleGc();
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    // Invalidate initial loads and background refetches before closing sources.
+    _libraries.clear();
     // Cancel both the pending track debounce and any lyrics already in
     // flight before disposing the desktop overlay and player listeners.
     _syncGeneration++;
@@ -6276,6 +6392,8 @@ class AppState extends ChangeNotifier {
     audioCache.dispose();
     cache.dispose();
     sources.closeAll();
+    appRenderPause.removeListener(_syncPositionListener);
+    _uiPos.dispose();
     pos.dispose();
     _playerSave?.cancel();
     super.dispose();

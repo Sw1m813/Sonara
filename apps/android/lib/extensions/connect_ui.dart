@@ -1,6 +1,10 @@
 // Copyright (c) 2026 Sw1m813
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -11,12 +15,35 @@ import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/now_playing_glass.dart';
 import '../ui/dialog.dart';
 import '../ui/tap.dart';
 import '../ui/toggle.dart';
 import 'connect_controller.dart';
 import 'connect_qr_scanner.dart';
 import 'ext_settings_widgets.dart';
+
+/// Filter Connect ticks for views that only depend on a few fields. An
+/// enclosing app, locale or layout rebuild always creates a fresh selection.
+Widget connectSelection<T>(
+  ConnectController connect, {
+  required T Function(ConnectController) select,
+  required Widget Function(T) builder,
+}) {
+  T? previous;
+  Widget? content;
+  return ListenableBuilder(
+    listenable: connect,
+    builder: (_, _) {
+      final value = select(connect);
+      if (content == null || value != previous) {
+        previous = value;
+        content = builder(value);
+      }
+      return content!;
+    },
+  );
+}
 
 /// Crisp vector Connect icon drawn without external PNG asset dependencies.
 class ConnectGlyph extends StatelessWidget {
@@ -158,21 +185,131 @@ class ConnectActiveBanner extends StatelessWidget {
   }
 }
 
-/// Pure-widgets draggable horizontal volume slider for remote Connect volume control.
+/// Keep the readout and the rail on the same local value while the peer
+/// acknowledges earlier commands. Never queue a write past pointer release.
+class MobileConnectVolume extends StatefulWidget {
+  const MobileConnectVolume({
+    super.key,
+    required this.connect,
+    this.coverReadout,
+  });
+
+  final ConnectController connect;
+  final Widget Function(String text)? coverReadout;
+
+  @override
+  State<MobileConnectVolume> createState() => _MobileConnectVolumeState();
+}
+
+class _MobileConnectVolumeState extends State<MobileConnectVolume> {
+  double? _preview, _lastSent;
+  Timer? _cooldown;
+  String? _peerId;
+
+  void _update(double value) {
+    if (_preview == null) _peerId = widget.connect.connectedPeerId;
+    setState(() => _preview = value);
+    if (_cooldown == null && value != _lastSent) _send(value);
+  }
+
+  void _send(double value) {
+    if (_peerId != widget.connect.connectedPeerId) return;
+    _lastSent = value;
+    widget.connect.remoteSetVolume(value);
+    _cooldown = Timer(const Duration(milliseconds: 50), () {
+      _cooldown = null;
+      final latest = _preview;
+      if (latest != null && latest != _lastSent) _send(latest);
+    });
+  }
+
+  void _finish({bool cancel = false}) {
+    _cooldown?.cancel();
+    _cooldown = null;
+    final value = _preview;
+    if (value == null) return;
+    setState(() => _preview = null);
+    if (!cancel &&
+        _peerId == widget.connect.connectedPeerId &&
+        (value != _lastSent || value != widget.connect.remoteEffectiveVolume)) {
+      widget.connect.remoteSetVolume(value);
+    }
+    _lastSent = null;
+  }
+
+  @override
+  void dispose() {
+    _cooldown?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = _preview ?? widget.connect.remoteEffectiveVolume;
+    final percent = '${(value * 100).round()}%';
+    final onCover = widget.coverReadout != null;
+    return Row(
+      children: [
+        Expanded(
+          child: ConnectVolumeSlider(
+            value: value,
+            height: 44,
+            onChanged: _update,
+            onEnd: _finish,
+            onCancel: () => _finish(cancel: true),
+            trackBuilder: (v) {
+              final rail = GlassSeekRail(
+                fraction: v,
+                height: 5,
+                dragging: _preview != null,
+              );
+              if (!onCover) {
+                return TransportBackdrop(light: !P.dark, child: rail);
+              }
+              if (!NowPlayingGlass.enabled(context)) return rail;
+              return Stack(
+                fit: StackFit.expand,
+                children: [const PhoneSeekLens(height: 5), rail],
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 36,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child:
+                widget.coverReadout?.call(percent) ??
+                tx(percent, 11, w: w600, c: P.faint, tnum: true),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A horizontal gesture leaves vertical scrolling to the device picker.
 class ConnectVolumeSlider extends StatelessWidget {
   const ConnectVolumeSlider({
     super.key,
     required this.value,
     required this.onChanged,
+    this.onEnd,
+    this.onCancel,
     this.activeColor,
     this.trackColor,
+    this.trackBuilder,
     this.height = 24,
   });
 
   final double value;
   final ValueChanged<double> onChanged;
+  final VoidCallback? onEnd, onCancel;
   final Color? activeColor;
   final Color? trackColor;
+  final Widget Function(double value)? trackBuilder;
   final double height;
 
   @override
@@ -188,38 +325,73 @@ class ConnectVolumeSlider extends StatelessWidget {
           onChanged((local.dx / w).clamp(0.0, 1.0));
         }
 
+        if (mobileLayout && trackBuilder != null) {
+          // A vertical scroll can cancel the tap and leave the horizontal
+          // recognizer alone in the arena. Require real horizontal movement.
+          return RawGestureDetector(
+            behavior: HitTestBehavior.opaque,
+            gestures: {
+              TapGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                    TapGestureRecognizer.new,
+                    (tap) => tap.onTapUp = (d) {
+                      update(d.localPosition);
+                      onEnd?.call();
+                    },
+                  ),
+              HorizontalDragGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                    HorizontalDragGestureRecognizer
+                  >(HorizontalDragGestureRecognizer.new, (drag) {
+                    drag.onlyAcceptDragOnThreshold = true;
+                    drag.gestureSettings = const DeviceGestureSettings(
+                      touchSlop: 6,
+                    );
+                    drag.onStart = (d) => update(d.localPosition);
+                    drag.onUpdate = (d) => update(d.localPosition);
+                    drag.onEnd = (_) => onEnd?.call();
+                    drag.onCancel = onCancel;
+                  }),
+            },
+            child: SizedBox(height: height, child: trackBuilder!(v)),
+          );
+        }
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown: (d) => update(d.localPosition),
           onHorizontalDragStart: (d) => update(d.localPosition),
           onHorizontalDragUpdate: (d) => update(d.localPosition),
+          onHorizontalDragEnd: (_) => onEnd?.call(),
+          onHorizontalDragCancel: onCancel,
           child: SizedBox(
             height: height,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                Container(height: 4, decoration: squircle(2, color: track)),
-                Container(
-                  height: 4,
-                  width: w * v,
-                  decoration: squircle(2, color: fill),
-                ),
-                Positioned(
-                  left: (w * v - 6).clamp(
-                    0.0,
-                    (w - 12).clamp(0.0, double.infinity),
-                  ),
-                  child: Container(
-                    width: 12,
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: fill,
-                      shape: BoxShape.circle,
+            child:
+                trackBuilder?.call(v) ??
+                Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    Container(height: 4, decoration: squircle(2, color: track)),
+                    Container(
+                      height: 4,
+                      width: w * v,
+                      decoration: squircle(2, color: fill),
                     ),
-                  ),
+                    Positioned(
+                      left: (w * v - 6).clamp(
+                        0.0,
+                        (w - 12).clamp(0.0, double.infinity),
+                      ),
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: fill,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
           ),
         );
       },
@@ -284,7 +456,7 @@ class ConnectPinPromptOverlay extends StatelessWidget {
                     const SizedBox(height: 18),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
+                        horizontal: 22,
                         vertical: 12,
                       ),
                       decoration: squircle(
@@ -292,7 +464,7 @@ class ConnectPinPromptOverlay extends StatelessWidget {
                         color: P.ground,
                         side: BorderSide(color: accent.withValues(alpha: 0.45)),
                       ),
-                      child: tx(formatted, 32, w: w700, c: accent, tnum: true),
+                      child: tx(formatted, 34, w: w700, c: accent, tnum: true),
                     ),
                     const SizedBox(height: 18),
                     Row(
@@ -449,14 +621,13 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
           tx(_pinError, 12, w: w500, c: const Color(0xFFFF6B6B), lines: 3),
         ],
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Row(
           children: [
             _SmallBtn(
               label: s.connectResendPrompt,
               onTap: () => _startPinFlow(target),
             ),
+            const Spacer(),
             _SmallBtn(
               label: s.connectBackToList,
               onTap: () => setState(() {
@@ -468,6 +639,31 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
           ],
         ),
       ],
+    );
+  }
+
+  Widget _remoteButtons(ConnectController c, bool playing, ExtStrings s) {
+    final previous = _SmallBtn(label: s.connectPrevLabel, onTap: c.remotePrev);
+    final play = _SmallBtn(
+      label: playing ? s.connectPauseLabel : s.connectPlayLabel,
+      accented: true,
+      onTap: c.remoteTogglePlay,
+    );
+    final next = _SmallBtn(label: s.connectNextLabel, onTap: c.remoteNext);
+    final back = _SmallBtn(
+      label: s.connectSwitchBackShort,
+      onTap: () => c.switchOutputToThisDevice(),
+    );
+    if (mobileLayout) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [previous, play, next, back],
+      );
+    }
+    const gap = SizedBox(width: 8);
+    return Row(
+      children: [previous, gap, play, gap, next, const Spacer(), back],
     );
   }
 
@@ -496,6 +692,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 1. This device row (tap to pull playback back here when remote is playing).
               _DeviceRowCard(
                 name: s.connectThisDeviceRow(c.config.deviceName),
                 subtitle: controllingRemote
@@ -528,6 +725,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                   child: tx(s.connectL3Notice, 12, w: w500, c: P.ink, lines: 2),
                 ),
               ],
+              // 2. Remote playback control card when connected peer has a track.
               if (remotePlaying) ...[
                 const SizedBox(height: 12),
                 Container(
@@ -550,6 +748,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                       ),
                       const SizedBox(height: 6),
                       tx(remote!.currentTrack!.title, 15, w: w700, c: P.ink),
+                      const SizedBox(height: 2),
                       tx(remote.currentTrack!.artist, 12, w: w500, c: P.muted),
                       const SizedBox(height: 10),
                       ClipRRect(
@@ -567,7 +766,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 6),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -592,56 +791,42 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                         children: [
                           tx(s.connectVolumeLabel, 11, w: w600, c: P.muted),
                           const SizedBox(width: 8),
-                          Expanded(
-                            child: ConnectVolumeSlider(
-                              value: c.remoteVolume,
-                              onChanged: c.remoteSetVolume,
+                          if (mobileLayout)
+                            Expanded(
+                              child: MobileConnectVolume(
+                                key: ValueKey(c.connectedPeerId),
+                                connect: c,
+                              ),
+                            )
+                          else ...[
+                            Expanded(
+                              child: ConnectVolumeSlider(
+                                value: c.remoteEffectiveVolume,
+                                onChanged: c.remoteSetVolume,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 34,
-                            child: tx(
-                              '${(c.remoteVolume * 100).round()}%',
-                              11,
-                              w: w600,
-                              c: P.faint,
-                              tnum: true,
-                              align: TextAlign.right,
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: 34,
+                              child: tx(
+                                '${(c.remoteEffectiveVolume * 100).round()}%',
+                                11,
+                                w: w600,
+                                c: P.faint,
+                                tnum: true,
+                                align: TextAlign.right,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _SmallBtn(
-                            label: s.connectPrevLabel,
-                            onTap: c.remotePrev,
-                          ),
-                          _SmallBtn(
-                            label: remote.playing
-                                ? s.connectPauseLabel
-                                : s.connectPlayLabel,
-                            accented: true,
-                            onTap: c.remoteTogglePlay,
-                          ),
-                          _SmallBtn(
-                            label: s.connectNextLabel,
-                            onTap: c.remoteNext,
-                          ),
-                          _SmallBtn(
-                            label: s.connectSwitchBackShort,
-                            onTap: () => c.switchOutputToThisDevice(),
-                          ),
-                        ],
-                      ),
+                      _remoteButtons(c, remote.playing, s),
                     ],
                   ),
                 ),
               ],
+              // 3. Remembered paired devices.
               if (paired.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 tx(s.connectPairedCardTitle, 12, w: w600, c: P.muted),
@@ -682,6 +867,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                     ),
                   ),
               ],
+              // 4. Nearby auto-discovered unpaired devices.
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -817,7 +1003,7 @@ class _DeviceRowCard extends StatelessWidget {
   }
 }
 
-/// Full Connect Settings, QR pairing & Diagnostics section for Android Settings.
+/// Full Connect Settings & Network Diagnostics section rendered inside Settings.
 class ConnectSettingsSection extends StatefulWidget {
   const ConnectSettingsSection({super.key, required this.connect});
   final ConnectController connect;
@@ -827,20 +1013,29 @@ class ConnectSettingsSection extends StatefulWidget {
 }
 
 class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
-  final _uriCtrl = TextEditingController();
   final _hostCtrl = TextEditingController();
-  final _portCtrl = TextEditingController(text: '$ypmConnectDefaultPort');
+  final _portCtrl = TextEditingController();
   final _fpCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
+  final _uriCtrl = TextEditingController();
+  final _listenPortCtrl = TextEditingController();
   String _feedback = '';
 
   @override
+  void initState() {
+    super.initState();
+    _portCtrl.text = '$ypmConnectDefaultPort';
+    _listenPortCtrl.text = '${widget.connect.config.port}';
+  }
+
+  @override
   void dispose() {
-    _uriCtrl.dispose();
     _hostCtrl.dispose();
     _portCtrl.dispose();
     _fpCtrl.dispose();
     _codeCtrl.dispose();
+    _uriCtrl.dispose();
+    _listenPortCtrl.dispose();
     super.dispose();
   }
 
@@ -868,28 +1063,43 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                 ),
               ),
               const ExtDivider(),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+              ExtSettingRow(
+                label: s.connectPortLabel,
+                hint: c.candidateHosts.isEmpty
+                    ? ''
+                    : '${s.connectThisAddress}: ${c.candidateHosts.join(", ")}',
+                trailing: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    _SmallBtn(
-                      label: 'QR',
-                      accented: true,
-                      onTap: () => showConnectQrScanner(
-                        context,
-                        onScanned: (payload) => c.pairManual(
-                          hosts: payload.hosts,
-                          port: payload.port,
-                          fingerprintSha256: payload.fingerprintSha256,
-                          code: payload.code,
+                    if (Platform.isAndroid || Platform.isIOS)
+                      _SmallBtn(
+                        label: 'QR',
+                        accented: true,
+                        onTap: () => showConnectQrScanner(
+                          context,
+                          onScanned: (payload) => c.pairManual(
+                            hosts: payload.hosts,
+                            port: payload.port,
+                            fingerprintSha256: payload.fingerprintSha256,
+                            code: payload.code,
+                          ),
                         ),
+                      ),
+                    SizedBox(
+                      width: 84,
+                      child: _TextInputField(
+                        controller: _listenPortCtrl,
+                        hint: '${ExtConfig.connectDefaultPort}',
                       ),
                     ),
                     _SmallBtn(
-                      label: s.connectTitle,
-                      onTap: () => showConnectModal(context, c.app),
+                      label: s.actionSave,
+                      onTap: () {
+                        final p = int.tryParse(_listenPortCtrl.text.trim());
+                        if (p != null) c.setPort(p);
+                      },
                     ),
                     _SmallBtn(
                       label: s.actionRefresh,
@@ -902,46 +1112,55 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                 const ExtDivider(),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: Column(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: squircle(12, color: white),
-                          child: QrImageView(
-                            data: pairUri,
-                            size: 136,
-                            backgroundColor: white,
-                          ),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: squircle(12, color: white),
+                        child: QrImageView(
+                          data: pairUri,
+                          size: 112,
+                          backgroundColor: white,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Center(
-                        child: tx(
-                          c.pairingCode,
-                          24,
-                          w: w800,
-                          c: accent,
-                          tnum: true,
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            tx(
+                              c.pairingCode.isEmpty ? '------' : c.pairingCode,
+                              26,
+                              w: w800,
+                              c: accent,
+                              tnum: true,
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _SmallBtn(
+                                  label: s.actionCopy,
+                                  accented: true,
+                                  onTap: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: pairUri),
+                                    );
+                                    setState(
+                                      () => _feedback = s.connectCopiedToast,
+                                    );
+                                  },
+                                ),
+                                _SmallBtn(
+                                  label: s.actionRefresh,
+                                  onTap: c.rotatePairingCode,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _SmallBtn(
-                            label: s.actionCopy,
-                            onTap: () {
-                              Clipboard.setData(ClipboardData(text: pairUri));
-                              setState(() => _feedback = s.connectCopiedToast);
-                            },
-                          ),
-                          _SmallBtn(
-                            label: s.actionRefresh,
-                            onTap: c.rotatePairingCode,
-                          ),
-                        ],
                       ),
                     ],
                   ),
@@ -958,25 +1177,34 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
             children: [
               const SizedBox(height: 8),
               tx(s.connectManualHint, 12, w: w500, c: P.muted, lines: 2),
-              const SizedBox(height: 8),
-              _TextInputField(
-                controller: _uriCtrl,
-                hint: 'ypmconnect://v1?...',
-              ),
-              const SizedBox(height: 8),
-              _SmallBtn(
-                label: s.actionPair,
-                accented: true,
-                onTap: () => c.pairWithUri(_uriCtrl.text),
-              ),
               const SizedBox(height: 10),
-              _TextInputField(
-                controller: _hostCtrl,
-                hint: s.connectManualHostPlaceholder,
-              ),
-              const SizedBox(height: 6),
               Row(
                 children: [
+                  Expanded(
+                    child: _TextInputField(
+                      controller: _uriCtrl,
+                      hint: 'ypmconnect://v1?...',
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _SmallBtn(
+                    label: s.actionPair,
+                    accented: true,
+                    onTap: () => c.pairWithUri(_uriCtrl.text),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: _TextInputField(
+                      controller: _hostCtrl,
+                      hint: s.connectManualHostPlaceholder,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: _TextInputField(
                       controller: _portCtrl,
@@ -989,19 +1217,28 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              _TextInputField(controller: _fpCtrl, hint: s.connectFingerprint),
               const SizedBox(height: 8),
-              _SmallBtn(
-                label: s.connectManualConnectBtn,
-                onTap: () => c.pairManual(
-                  hosts: [_hostCtrl.text.trim()],
-                  port:
-                      int.tryParse(_portCtrl.text.trim()) ??
-                      ExtConfig.connectDefaultPort,
-                  fingerprintSha256: _fpCtrl.text.trim(),
-                  code: _codeCtrl.text.trim(),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: _TextInputField(
+                      controller: _fpCtrl,
+                      hint: s.connectFingerprint,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _SmallBtn(
+                    label: s.connectManualConnectBtn,
+                    onTap: () => c.pairManual(
+                      hosts: [_hostCtrl.text.trim()],
+                      port:
+                          int.tryParse(_portCtrl.text.trim()) ??
+                          ExtConfig.connectDefaultPort,
+                      fingerprintSha256: _fpCtrl.text.trim(),
+                      code: _codeCtrl.text.trim(),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
             ],
@@ -1010,53 +1247,57 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
 
         final logsCard = ExtSectionCard(
           title: s.connectLogsCardTitle,
+          trailing: Wrap(
+            spacing: 8,
+            children: [
+              _SmallBtn(
+                label: s.connectSelfLoopbackBtn,
+                onTap: () async {
+                  final ok = await c.runLoopbackHealthCheck();
+                  if (mounted) setState(() => _feedback = ok ? 'OK' : 'FAILED');
+                },
+              ),
+              _SmallBtn(
+                label: s.connectCopyLogs,
+                onTap: () {
+                  Clipboard.setData(
+                    ClipboardData(text: c.diagnostics.asText()),
+                  );
+                  setState(() => _feedback = s.connectCopiedToast);
+                },
+              ),
+            ],
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 8),
               tx(
-                'mDNS: ${c.mdnsStatus} · RTT: ${c.lastRttMs}ms · ${c.candidateHosts.join(", ")}',
-                11,
+                'mDNS: ${c.mdnsStatus}  ·  Peers: ${c.serverPeers.length}  ·  RTT: ${c.lastRttMs}ms',
+                12,
                 w: w500,
                 c: P.muted,
-                lines: 3,
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _SmallBtn(
-                    label: s.connectSelfLoopbackBtn,
-                    onTap: () async {
-                      final ok = await c.runLoopbackHealthCheck();
-                      if (!mounted) return;
-                      setState(() => _feedback = ok ? 'OK' : 'FAILED');
-                    },
-                  ),
-                  _SmallBtn(
-                    label: s.connectCopyLogs,
-                    onTap: () {
-                      Clipboard.setData(
-                        ClipboardData(text: c.diagnostics.asText()),
-                      );
-                      setState(() => _feedback = s.connectCopiedToast);
-                    },
-                  ),
-                ],
-              ),
+              if (!c.firewallAllowed && c.firewallHint.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: squircle(10, color: const Color(0x28F6C453)),
+                  child: tx(c.firewallHint, 11, w: w500, c: P.ink, lines: 3),
+                ),
+              ],
               if (_feedback.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 tx(_feedback, 12, w: w600, c: accent),
               ],
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Container(
                 width: double.infinity,
                 constraints: const BoxConstraints(
-                  minHeight: 72,
-                  maxHeight: 140,
+                  minHeight: 80,
+                  maxHeight: 160,
                 ),
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(10),
                 decoration: squircle(
                   10,
                   color: P.ground,
@@ -1085,7 +1326,7 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
             tx(s.connectTitle, 22, w: w700, c: P.ink),
             const SizedBox(height: 6),
             tx(s.connectSubtitle, 13, w: w500, c: P.muted, lines: 3),
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
             ExtTwoColumnLayout(
               left: [statusCard],
               right: [manualCard, logsCard],

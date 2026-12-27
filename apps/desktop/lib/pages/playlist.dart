@@ -754,15 +754,17 @@ class _PlaylistPageState extends State<PlaylistPage> {
           ),
         ),
         Positioned(
-          left: 412,
-          right: 40,
+          // Reserve real space for both rounded ends of the track rows.
+          left: 404,
+          right: 32,
           top: 84,
           bottom: 0,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
+              Container(
                 height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Row(
                   children: [
                     GestureDetector(
@@ -850,7 +852,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
               ),
               const SizedBox(height: 20),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
                   children: [
                     SizedBox(
@@ -872,36 +874,33 @@ class _PlaylistPageState extends State<PlaylistPage> {
                 ),
               ),
               const SizedBox(height: 7),
-              Container(height: 1, color: P.line),
+              Container(
+                height: 1,
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+                color: P.line,
+              ),
               Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) => OverflowBox(
-                    alignment: Alignment.topCenter,
-                    maxWidth: box.maxWidth + 16,
-                    minWidth: box.maxWidth + 16,
-                    child: rows.isEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.fromLTRB(28, 51, 0, 0),
-                            child: tx(
-                              _filter.text.isEmpty
-                                  ? l.playlistEmpty
-                                  : l.playlistNoMatch(_filter.text),
-                              14,
-                              w: w600,
-                              c: P.faint,
-                            ),
-                          )
-                        : ScrollEdgeFade(
-                            fadeStart: false,
-                            child: _trackList(rows),
-                          ),
-                  ),
-                ),
+                child: rows.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(28, 51, 0, 0),
+                        child: tx(
+                          _filter.text.isEmpty
+                              ? l.playlistEmpty
+                              : l.playlistNoMatch(_filter.text),
+                          14,
+                          w: w600,
+                          c: P.faint,
+                        ),
+                      )
+                    : ScrollEdgeFade(fadeStart: false, child: _trackList(rows)),
               ),
               if (_selecting)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _batchBar(context, rows),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _batchBar(context, rows),
+                  ),
                 ),
             ],
           ),

@@ -16,21 +16,16 @@ import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
 import 'package:sonara/ui.dart' show Cover, Ico, Scrubber;
 
+import '../helpers/fakes.dart';
+import '../helpers/hover_row.dart';
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
-class _LyricsSource extends Source {
-  _LyricsSource(this._lrc);
-  final String _lrc;
-
-  @override
-  m.SourceInfo get info => const m.SourceInfo(id: 'test', name: 'Test');
-
-  @override
-  Set<String> get ops => const {Op.lyrics};
-
-  @override
-  Future<m.Lyrics> lyrics(String id) async => m.Lyrics(lrc: _lrc);
-}
+Source _lyricsSource(String lrc) => StubSource(
+  id: 'test',
+  name: 'Test',
+  ops: const {Op.lyrics},
+  onLyrics: (_) async => m.Lyrics(lrc: lrc),
+);
 
 void main() {
   late AppState app;
@@ -69,6 +64,35 @@ void main() {
     return t.getRect(cover);
   }
 
+  testWidgets('queue hover bounds include both sides of the cover', (t) async {
+    addTearDown(app.dispose);
+    setTestViewport(t, 1280, 800);
+    app.playList([
+      for (var i = 0; i < 24; i++)
+        Track.of(
+          m.Track(
+            id: 'q$i',
+            source: 'nosrc',
+            name: 'Queue item $i',
+            duration: 180000,
+          ),
+        ),
+    ], shuffled: false);
+    await t.pumpWidget(appFor(app));
+    app.openNowPlaying(NpTab.queue);
+    await pumpFrames(t);
+    final cover = find
+        .descendant(
+          of: find.byType(NowPlayingPage),
+          matching: find.byWidgetPredicate((w) => w is Cover && w.w == 45),
+        )
+        .first;
+    expect(cover, findsOneWidget);
+    final bounds = expectHoverRow(t, cover);
+    expect(t.getRect(cover).left, closeTo(40, .01));
+    expect(t.getRect(cover).left - bounds.left, closeTo(10, .01));
+  });
+
   testWidgets('右侧封面随窗口宽高自适应且不侵入左侧歌词区，受限时垂直居中', (t) async {
     addTearDown(app.dispose);
     final r1280 = await measureCover(t, const Size(1280, 800));
@@ -93,9 +117,7 @@ void main() {
     'full Now Playing progress is inside a dedicated repaint boundary',
     (t) async {
       addTearDown(app.dispose);
-      t.view.physicalSize = const Size(1280, 800);
-      t.view.devicePixelRatio = 1;
-      addTearDown(t.view.reset);
+      setTestViewport(t, 1280, 800);
 
       await t.pumpWidget(appFor(app));
       app.openNowPlaying(NpTab.lyrics);
@@ -121,7 +143,7 @@ void main() {
       });
       expect(boundaryElement, isNotNull);
       final boundarySize = (boundaryElement!.renderObject as RenderBox).size;
-      expect(boundarySize.height, closeTo(72, 0.01));
+      expect(boundarySize.height, closeTo(50, 0.01));
       expect(boundarySize.width, lessThan(1000));
     },
   );
@@ -130,7 +152,7 @@ void main() {
     'position ticks within one lyric line do not rebuild lyric rows',
     (t) async {
       addTearDown(app.dispose);
-      app.sources.add(_LyricsSource('[00:00.00]Line one\n[00:20.00]Line two'));
+      app.sources.add(_lyricsSource('[00:00.00]Line one\n[00:20.00]Line two'));
       app.playList(const [
         Track(
           title: 'Line Rebuild',
@@ -147,9 +169,7 @@ void main() {
         ),
       ]);
 
-      t.view.physicalSize = const Size(1440, 900);
-      t.view.devicePixelRatio = 1;
-      addTearDown(t.view.reset);
+      setTestViewport(t, 1440, 900);
 
       await t.pumpWidget(appFor(app));
       await t.runAsync(
@@ -189,7 +209,21 @@ void main() {
       expect(lyricsBoundaryElement, isNotNull);
       final lyricsBoundarySize =
           (lyricsBoundaryElement!.renderObject as RenderBox).size;
-      expect(lyricsBoundarySize.width, lessThanOrEqualTo(780));
+      // Reserve only the measured glow outside the 780px lyric column.
+      // The 760px text width leaves 20px of the right gutter inside it.
+      final bleed = app.karaokeGlowEnabled
+          ? KaraokeLyricText.glowBleed(app.karaokeGlowRadius)
+          : 0.0;
+      final gutter = (bleed - 20).clamp(40.0, 124.0);
+      // The shaped paragraph is only as wide as its text. Its row keeps
+      // the full wrapping width and the same tap area for short lyrics.
+      final row = find
+          .ancestor(of: lineOne, matching: find.byType(AnimatedOpacity))
+          .first;
+      expect(t.getSize(row).width, 760);
+      expect(t.getSize(lineOne).width, lessThan(t.getSize(row).width));
+      expect(lyricsBoundarySize.width, 780 + 2 * gutter);
+      expect(lyricsBoundarySize.width, lessThan(1440));
       expect(lyricsBoundarySize.height, greaterThan(200));
 
       app.position = 4;
@@ -198,7 +232,7 @@ void main() {
       expect(identical(lyricElement.widget, originalWidget), isTrue);
       expect(
         find.descendant(of: page, matching: find.text('0:04')),
-        findsNWidgets(2),
+        findsOneWidget,
       );
 
       app.position = 20;
@@ -222,9 +256,7 @@ void main() {
 
   testWidgets('底部播放栏与正在播放页循环按钮支持三态切换并切换单曲循环图标', (t) async {
     addTearDown(app.dispose);
-    t.view.physicalSize = const Size(1280, 800);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.reset);
+    setTestViewport(t, 1280, 800);
 
     app.playList([
       Track.of(
@@ -289,9 +321,7 @@ void main() {
     'long track artist credits stay within left column and ellipsize',
     (t) async {
       addTearDown(app.dispose);
-      t.view.physicalSize = const Size(1280, 800);
-      t.view.devicePixelRatio = 1;
-      addTearDown(t.view.reset);
+      setTestViewport(t, 1280, 800);
 
       final artists = [
         for (var i = 1; i <= 25; i++)
@@ -346,7 +376,7 @@ void main() {
       const firstLine = 'Twenty-five seconds in, first lyric line';
       const secondLine = 'At forty seconds, second lyric line';
       app.sources.add(
-        _LyricsSource('[00:25.00]$firstLine\n[00:40.00]$secondLine'),
+        _lyricsSource('[00:25.00]$firstLine\n[00:40.00]$secondLine'),
       );
       app.playList(const [
         Track(
@@ -365,9 +395,7 @@ void main() {
       ]);
       app.miniLyric = true;
 
-      t.view.physicalSize = const Size(1440, 900);
-      t.view.devicePixelRatio = 1;
-      addTearDown(t.view.reset);
+      setTestViewport(t, 1440, 900);
 
       await t.pumpWidget(appFor(app));
       await t.runAsync(
@@ -408,7 +436,9 @@ void main() {
 
       final firstText = find.descendant(
         of: find.byType(NowPlayingPage),
-        matching: find.text(firstLine),
+        matching: find.byWidgetPredicate(
+          (w) => w is CjkText && w.data == firstLine,
+        ),
       );
       expect(firstText, findsOneWidget);
 
@@ -440,11 +470,9 @@ void main() {
       expect(app.position, closeTo(25, 0.01));
       expect(app.lyricIndex, 0);
       expect(rowOpacity().opacity, closeTo(1.0, 0.01));
-      // Full-size text deliberately drops Transform to keep glyphs crisp.
-      expect(
-        find.ancestor(of: firstText, matching: find.byType(Transform)),
-        findsNothing,
-      );
+      // Keep the karaoke state mounted but paint full-size glyphs directly.
+      expect(rowTransform().transform.isIdentity(), isTrue);
+      expect(rowTransform().filterQuality, isNull);
 
       // Closing Now Playing at 0:25 shows the active line in the mini-player.
       app.closeNowPlaying();
@@ -476,7 +504,7 @@ void main() {
         '[${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}.00]';
     final lrc = [for (var i = 0; i < 160; i++) '${stamp(i)}Virtual line $i']
         .join('\n');
-    app.sources.add(_LyricsSource(lrc));
+    app.sources.add(_lyricsSource(lrc));
     app.playList(const [
       Track(
         title: 'Virtualized Lyrics',
@@ -493,9 +521,7 @@ void main() {
       ),
     ]);
 
-    t.view.physicalSize = const Size(1440, 900);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.reset);
+    setTestViewport(t, 1440, 900);
 
     await t.pumpWidget(appFor(app));
     await t.runAsync(
@@ -514,10 +540,7 @@ void main() {
     expect(t.takeException(), isNull);
 
     Finder lyricRow(String text) => find.byWidgetPredicate(
-      (w) =>
-          w is Text &&
-          w.style?.fontSize == 40 &&
-          w.textSpan?.toPlainText() == text,
+      (w) => w is CjkText && w.style?.fontSize == 40 && w.data == text,
     );
     int builtRows() => t
         .widgetList<CjkText>(find.byType(CjkText))
@@ -565,7 +588,7 @@ void main() {
       expect(app.lyricIndex, -1);
 
       app.sources.add(
-        _LyricsSource('[00:00.00]Starts immediately\n[00:10.00]Next'),
+        _lyricsSource('[00:00.00]Starts immediately\n[00:10.00]Next'),
       );
       app.playList(const [
         Track(
@@ -615,7 +638,7 @@ void main() {
     const before = 'Last line before the break';
     const after = 'First line after the break';
     app.sources.add(
-      _LyricsSource(
+      _lyricsSource(
         '[00:00.00]Opening line\n'
         '[00:05.00]$before\n'
         '[00:10.00]\n'
@@ -640,9 +663,7 @@ void main() {
       ),
     ]);
     app.miniLyric = true;
-    t.view.physicalSize = const Size(1440, 900);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.reset);
+    setTestViewport(t, 1440, 900);
     await t.pumpWidget(appFor(app));
     await t.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -664,7 +685,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     final beforeText = find.descendant(
       of: find.byType(NowPlayingPage),
-      matching: find.text(before),
+      matching: find.byWidgetPredicate((w) => w is CjkText && w.data == before),
     );
     AnimatedOpacity rowOpacity() => t.widget<AnimatedOpacity>(
       find

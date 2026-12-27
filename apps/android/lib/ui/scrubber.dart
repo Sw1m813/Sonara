@@ -19,6 +19,7 @@ class Scrubber extends StatefulWidget {
     this.onCancel,
     this.vertical = false,
     this.onScroll,
+    this.retainHoverOnRelease = true,
   });
   final Widget Function(BuildContext context, double? hoverAt, bool dragging)
   builder;
@@ -28,6 +29,7 @@ class Scrubber extends StatefulWidget {
   /// The gesture was cancelled by the system (no release): nothing is committed.
   final VoidCallback? onCancel;
   final bool vertical;
+  final bool retainHoverOnRelease;
   final ValueChanged<double>? onScroll;
 
   @override
@@ -58,6 +60,7 @@ class _ScrubberState extends State<Scrubber> {
 
   void _end() {
     if (!_drag) return;
+    if (!widget.retainHoverOnRelease) _hover = null;
     _setDrag(false);
     widget.onCommit?.call(_last);
   }

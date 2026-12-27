@@ -105,6 +105,10 @@ void main() {
     );
     await tester.pump();
 
+    await tester.pump(const Duration(milliseconds: 64));
+    expect(controller.offset, inExclusiveRange(0, 300));
+    expect(oldSong.durationReads, initialReads);
+    await tester.pumpAndSettle();
     expect(controller.offset, 300);
     expect(
       tester.widget<CustomPaint>(rail).painter!.shouldRepaint(oldPaint),

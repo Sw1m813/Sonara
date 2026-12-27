@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -12,6 +13,16 @@ Float32List _sine(double hz, {double amp = 0.5, double rate = 48000}) =>
     ]);
 
 void main() {
+  test('only macOS and Linux can display the live spectrum', () {
+    expect(LiveSpectrum.supported, Platform.isMacOS || Platform.isLinux);
+    if (Platform.isWindows || Platform.isAndroid) {
+      final live = LiveSpectrum.forTest(available: false)..install();
+      expect(live.available, isFalse);
+      expect(live.linuxFilter, isNull);
+      expect(live.targets(Duration.zero), isNull);
+    }
+  });
+
   test('the filter quotes the whole graph by its byte length', () {
     final f = vizFilter;
     expect(f, startsWith('@$vizLabel:lavfi=graph=%${vizGraph.length}%'));

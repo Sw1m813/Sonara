@@ -188,6 +188,7 @@ class CoverColors extends ChangeNotifier {
   final _foregroundQueue = Queue<_CoverColorRequest>();
   final _preloadQueue = Queue<_CoverColorRequest>();
   var _runningExtractions = 0;
+  bool _preloadPaused = false;
   // Insertion-ordered map (oldest first, most recently used last) for LRU eviction.
   final _diskEntries = <String, int>{};
 
@@ -241,12 +242,13 @@ class CoverColors extends ChangeNotifier {
     }
   }
 
-  /// Gets colors synchronously; returns null and starts computing if not ready yet.
+  /// Return cached colors immediately. Only a visible view should initiate a
+  /// decode on a cache miss. Explicit loads can still run while hidden.
   CoverPalette? peek(String coverId) {
     if (coverId.isEmpty) return null;
     final hit = _cache[coverId];
     if (hit == null) {
-      load(coverId);
+      if (!_preloadPaused) load(coverId);
       return null;
     }
     final argb = _diskEntries.remove(coverId);
@@ -280,7 +282,17 @@ class CoverColors extends ChangeNotifier {
     return request.completer.future;
   }
 
+  /// Stop speculative work while hidden. An explicit load (for example the
+  /// current track) may still promote a queued thumbnail and finish normally.
+  void setPreloadPaused(bool paused) {
+    if (_preloadPaused == paused) return;
+    _preloadPaused = paused;
+    if (!paused) _pumpQueue();
+  }
+
   Future<void> preload(Iterable<String> coverIds) {
+    // Do not accumulate cover requests as the queue advances in the tray.
+    if (_preloadPaused) return Future.value();
     final seen = <String>{};
     final futures = <Future<CoverPalette>>[];
     for (final coverId in coverIds) {
@@ -346,6 +358,7 @@ class CoverColors extends ChangeNotifier {
     _requests.clear();
     _foregroundQueue.clear();
     _preloadQueue.clear();
+    _preloadPaused = false;
     _diskEntries.clear();
     _diskPath = null;
     _maxEntries = defaultMaxEntries;
@@ -375,7 +388,7 @@ class CoverColors extends ChangeNotifier {
       final request = _foregroundQueue.removeFirst();
       if (request.queued) return request;
     }
-    while (_preloadQueue.isNotEmpty) {
+    while (!_preloadPaused && _preloadQueue.isNotEmpty) {
       final request = _preloadQueue.removeFirst();
       if (request.queued) return request;
     }
@@ -507,9 +520,7 @@ class CoverColors extends ChangeNotifier {
       );
       final frame = await codec.getNextFrame();
       image = frame.image;
-      final bytes = await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      );
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (bytes == null) return null;
       return CoverPalette.fromPixels(bytes.buffer.asUint8List());
     } catch (_) {

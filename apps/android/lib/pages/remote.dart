@@ -866,13 +866,14 @@ class _DiscoverState extends State<_Discover> {
   void _load() {
     final app = context.appRead;
     _error = null;
+    // A cached selection must also invalidate any earlier in-flight request.
+    final serial = ++_serial;
     final have = app.peekData(_req);
     if (have != null) {
       _got(have);
       return;
     }
     _cur = null;
-    final serial = ++_serial;
     if (app.sources[widget.source] == null) return;
     app
         .getData(_req)

@@ -55,6 +55,9 @@ external Pointer<Utf8> _qjsError(Pointer<_Qjs> q);
 @Native<Int64 Function(Pointer<_Qjs>)>(symbol: 'qjs_memory')
 external int _qjsMemory(Pointer<_Qjs> q);
 
+@Native<Void Function(Pointer<_Qjs>)>(symbol: 'qjs_gc')
+external void _qjsGc(Pointer<_Qjs> q);
+
 /// An error thrown in JS and not caught. [message] includes the name, message and stack.
 class JsError implements Exception {
   JsError(this.message);
@@ -170,6 +173,13 @@ class JsRuntime {
 
   /// Memory currently in use (bytes).
   int get memory => _qjsMemory(_q);
+
+  /// Hints the QuickJS runtime to collect cyclic garbage while the app is idle
+  /// or backgrounded.
+  void hintIdleGc() {
+    if (disposed || _inside) return;
+    _qjsGc(_q);
+  }
 
   void dispose() {
     if (disposed) return;

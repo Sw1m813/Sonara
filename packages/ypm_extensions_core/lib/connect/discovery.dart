@@ -75,6 +75,7 @@ class ConnectMdnsDiscovery {
   final Map<String, DiscoveredPeer> _peers = {};
   bool _running = false;
   bool _lowPower = false;
+  bool _paused = false;
   String _lastError = '';
   String _deviceName = '';
   String Function()? _hostProvider;
@@ -84,6 +85,7 @@ class ConnectMdnsDiscovery {
 
   bool get isRunning => _running;
   bool get isLowPower => _lowPower;
+  bool get isPaused => _paused;
   Duration get currentBeaconInterval =>
       _lowPower ? lowPowerBeaconInterval : activeBeaconInterval;
   String get lastError => _lastError;
@@ -255,11 +257,29 @@ class ConnectMdnsDiscovery {
   void setLowPowerMode(bool lowPower) {
     if (_lowPower == lowPower) return;
     _lowPower = lowPower;
-    if (_running) _rescheduleBeaconTimer();
+    if (_running && !_paused) _rescheduleBeaconTimer();
+  }
+
+  /// Pauses outgoing periodic beacon broadcasts (0 idle wakeups) while keeping
+  /// the UDP listener alive to answer direct probes from peers.
+  void setPaused(bool paused) {
+    if (_paused == paused) return;
+    _paused = paused;
+    if (!_running) return;
+    if (_paused) {
+      _beaconTimer?.cancel();
+      _beaconTimer = null;
+    } else {
+      _rescheduleBeaconTimer();
+    }
   }
 
   void _rescheduleBeaconTimer() {
     _beaconTimer?.cancel();
+    if (_paused) {
+      _beaconTimer = null;
+      return;
+    }
     _beaconTimer = Timer.periodic(
       currentBeaconInterval,
       (_) => unawaited(_sendBeacon(probe: false)),

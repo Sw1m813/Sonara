@@ -226,6 +226,9 @@ class PluginRuntime {
 
   void setSetting(String key, String value) => _settings[key] = value;
 
+  /// Requests a non-blocking QuickJS garbage collection pass when idle/backgrounded.
+  void hintIdleGc() => _js.hintIdleGc();
+
   void dispose() {
     for (final t in _timers.values) {
       t.cancel();

@@ -30,13 +30,13 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }
+      Finder preview(int id) => find.image(
+        ResizeImage(AssetImage('assets/app_icons/$id.png'), width: 48),
+      );
       for (var id = 1; id <= 12; id++) {
-        expect(
-          find.image(AssetImage('assets/app_icons/$id.png')),
-          findsWidgets,
-        );
+        expect(preview(id), findsOneWidget);
       }
-      final option = find.image(const AssetImage('assets/app_icons/8.png'));
+      final option = preview(8);
       await t.ensureVisible(option);
       await t.tap(option);
       await t.pump();
