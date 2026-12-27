@@ -4,6 +4,48 @@
 
 ## [未发布 / Unreleased]
 
+## [v1.7.4] — 2026-12-27
+
+### iPhone 与 iPad 版登场，逐字歌词更流畅
+
+#### 🍎 macOS · Apple Silicon 与 Intel
+
+- **播放页与桌面歌词**　修复了长句换行时，上一行的高亮和辉光提前照亮下一行文字的问题。即使两行字形靠得很近，逐字高亮也会沿着当前行推进。
+- **Dock 图标**　播放时可在 Dock 显示专辑封面。暂停播放、关闭封面显示或歌曲没有封面时，Dock 会恢复你在设置中选好的图标。切回默认图标后，外观跟随系统。
+- **Intel 版**　为 Intel Mac 提供独立的 x64 安装包。使用 Apple 芯片的 Mac 请选择 ARM64 版。
+
+#### 📱 iOS 与 iPadOS
+
+- **原生界面与迷你播放器**　使用 SwiftUI 和系统液态玻璃控件。在 iPhone 上，轻点底部迷你播放器即可展开播放页。在宽屏布局下，iPad 的底部播放栏可以直接切歌、暂停和打开队列。
+- **本地音乐库**　从「文件」导入歌曲、整个文件夹和 LRC 歌词。切到其他应用后可继续播放，也可在锁定屏幕和控制中心切歌或调整进度。
+- **逐字歌词**　歌词高亮跟随屏幕刷新，保留原始逐字时间。长句换行时，高亮会顺着歌词继续移动。暂停、拖动进度或切换歌词来源后，画面会重新对齐播放位置。
+
+#### 🎨 应用图标
+
+- iPhone、iPad 和 Mac 沿用 Sonara 原版声波、金色点缀和 12 款配色，默认使用蓝色的 03 号。图标按 Apple 的分层格式制作，支持系统的浅色、深色和着色外观。
+
+iPhone 和 iPad 共用未签名 IPA，需要自行签名后才能安装。详见 [Xcode 本地签名指南](apps/android/ios/SIGNING.md)。
+
+### English · Sonara comes to iPhone and iPad with smoother lyrics
+
+#### 🍎 macOS · Apple Silicon and Intel
+
+- **Now Playing and desktop lyrics** — Fixed a highlight and glow that could spill onto the next line before it was sung. The highlight now follows the current line even when letters on adjacent lines nearly touch.
+- **Dock icon** — When playback pauses, you turn off Dock artwork or a track has no cover, Sonara restores the icon you chose in Settings. Choosing the default icon again lets macOS manage its appearance.
+- **Intel Macs** — A separate x64 disk image is available for Intel Macs. Choose ARM64 for a Mac with Apple silicon.
+
+#### 📱 iOS and iPadOS
+
+- **Native controls and mini-player** — Sonara uses SwiftUI and system Liquid Glass controls. Tap the mini-player on iPhone to open Now Playing. On a wide iPad layout, skip tracks, pause playback and open the queue directly from the bottom bar.
+- **Local library** — Import songs, entire folders and LRC lyrics from Files. Keep listening in the background and skip tracks or seek from the Lock Screen and Control Center.
+- **Word-by-word lyrics** — Highlights follow the display refresh rate and preserve the original word timings across line breaks. They resync with playback when you pause, seek or switch lyric sources.
+
+#### 🎨 App icons
+
+- Sonara keeps its original waveform, gold accent and all 12 color choices on iPhone, iPad and Mac. Blue 03 remains the default. The icons use Apple’s layered format for light, dark and tinted appearances.
+
+The iPhone and iPad IPA requires signing before installation. See the [Xcode signing guide](apps/android/ios/SIGNING.md).
+
 ## [v1.7.3] — 2026-12-26
 
 ### 更流畅的液态玻璃，焕然一新的 Android

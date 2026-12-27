@@ -406,7 +406,7 @@ class _AppIconPicker extends StatelessWidget {
                           ),
                           child: RepaintBoundary(
                             child: Image.asset(
-                              'assets/app_icons/$id.png',
+                              AppState.appIconAsset(id),
                               width: 48,
                               height: 48,
                               excludeFromSemantics: true,
@@ -1623,7 +1623,7 @@ class _AboutTab extends StatelessWidget {
         child: Column(
           children: [
             Image.asset(
-              'assets/app_icons/${context.app.appIcon}.png',
+              AppState.appIconAsset(context.app.appIcon),
               width: 96,
               height: 96,
             ),

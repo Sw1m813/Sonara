@@ -18,9 +18,9 @@
 
 **Sonara for iOS & iPadOS**
 
-iPhone 和 iPad 版目前仅提供源码。请参阅[构建与签名指南](ios/README.md)、[SwiftUI 界面](ios/Runner/Native)和[播放器桥接代码](lib/ios)。
+iPhone 和 iPad 共用 [v1.7.4 未签名 IPA](https://github.com/Sw1m813/Sonara/releases/tag/v1.7.4)，安装前需要自行签名。请参阅[构建说明](ios/README.md)、[本地签名指南](ios/SIGNING.md)、[SwiftUI 界面](ios/Runner/Native)和[播放器桥接代码](lib/ios)。
 
-The iPhone and iPad app is available as source code only. See the [build and signing guide](ios/README.md), [SwiftUI views](ios/Runner/Native), and [playback bridge](lib/ios).
+The [v1.7.4 unsigned IPA](https://github.com/Sw1m813/Sonara/releases/tag/v1.7.4) for iPhone and iPad requires signing before installation. See the [build instructions](ios/README.md), [signing guide](ios/SIGNING.md), [SwiftUI views](ios/Runner/Native), and [playback bridge](lib/ios).
 
 ## 界面预览
 

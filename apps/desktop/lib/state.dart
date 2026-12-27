@@ -5761,15 +5761,25 @@ class AppState extends ChangeNotifier {
   static int iconFromPrefs(Object? value) =>
       value is int && value >= 1 && value <= 12 ? value : 3;
 
+  static String appIconAsset(int id) => Platform.isMacOS
+      ? 'assets/macos_app_icons/$id.png'
+      : 'assets/app_icons/$id.png';
+
   int _appIcon = iconFromPrefs(_prefs()['appIcon']);
   int get appIcon => _appIcon;
   bool _changingIcon = false;
+  int _iconRevision = 0;
 
   Future<bool> _applyIcon(int id) async {
     try {
-      Object argument = id;
-      if (Platform.isLinux || Platform.isMacOS) {
-        final data = await rootBundle.load('assets/app_icons/$id.png');
+      final revision = ++_iconRevision;
+      Object? argument = id;
+      if (Platform.isMacOS && id == 3) {
+        argument = null;
+      } else if (Platform.isLinux || Platform.isMacOS) {
+        final data = await rootBundle.load(appIconAsset(id));
+        // A slow startup restore must not replace a newer icon selection.
+        if (revision != _iconRevision) return false;
         argument = data.buffer.asUint8List(
           data.offsetInBytes,
           data.lengthInBytes,
