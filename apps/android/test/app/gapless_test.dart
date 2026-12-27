@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,17 @@ import 'package:sonara/music/source.dart';
 import 'package:sonara/state.dart';
 
 import '../music/local_source_test.dart' show wav;
+
+class _CountingQueue extends UnmodifiableListView<Track> {
+  _CountingQueue(super.source);
+  int reads = 0;
+
+  @override
+  Track operator [](int index) {
+    reads++;
+    return super[index];
+  }
+}
 
 /// Fake local source: every track is a file:// URL.
 class _Local extends Source {
@@ -160,7 +172,13 @@ class _Engine implements PlaybackEngine {
   @override
   Future<void> setVolume(double v) async {}
   @override
-  Future<void> setFade(double f) async => fade = f;
+  Future<void> setFade(double f) async {
+    fadeCalls++;
+    fade = f;
+  }
+
+  int fadeCalls = 0;
+
   @override
   Future<void> stop() async {
     current = null;
@@ -221,6 +239,27 @@ void main() {
       app.removeListener(onUpdate);
     }
   }
+
+  test(
+    'position events read the next song without walking the queue',
+    () async {
+      await start(['a', 'b']);
+      final original = app.queue;
+      final counted = _CountingQueue([
+        ...original,
+        ...List.filled(5000, _t('tail')),
+      ]);
+      app.queue = counted;
+      try {
+        for (var i = 1; i <= 10; i++) {
+          engine.at(i / 10);
+        }
+        expect(counted.reads, lessThan(200));
+      } finally {
+        app.queue = original;
+      }
+    },
+  );
 
   test(
     'position sampling keeps exact 100 ms steps and immediate rewinds',
@@ -792,6 +831,16 @@ void main() {
     engine.at(162);
     await _tick();
     expect(engine.queuedRg, 'track');
+  });
+
+  test('sleep timer leaves mpv alone until the fade window', () async {
+    await start(['a']);
+    app.setSleepTimer(const Duration(minutes: 30));
+    final calls = engine.fadeCalls;
+    await Future<void>.delayed(const Duration(milliseconds: 550));
+    expect(engine.fadeCalls, calls);
+    app.setSleepTimer(null);
+    expect(engine.fade, 1);
   });
 
   test('睡眠定时：最后 20 秒渐弱，到点暂停并还原音量', () async {

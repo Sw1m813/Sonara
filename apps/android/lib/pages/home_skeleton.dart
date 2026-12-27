@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme.dart';
+import 'discover_layout.dart';
 
 /// Loading skeleton for the home page (final "插件源 · 首页加载中（骨架）" and "首页与发现 · 骨架组件"):
 /// draws only card and cover outlines, positioned and sized like the real components, so the layout doesn't jump when content arrives.
@@ -15,16 +16,25 @@ class HomeSkeleton extends StatelessWidget {
   final List<String> layout;
 
   @override
-  Widget build(BuildContext context) => ClipRect(
-    child: SingleChildScrollView(
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(40, 20, 40, 140),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [...head, SkeletonSections(layout)],
+  Widget build(BuildContext context) {
+    final discover = DiscoverLayout.of(context) != null;
+    return ClipRect(
+      child: SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: discover
+            ? DiscoverLayout.padding
+            : const EdgeInsets.fromLTRB(40, 20, 40, 140),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ...head,
+            if (discover) const CategoryBones(),
+            SkeletonSections(layout),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// The skeleton's section part (no title or scrolling), used separately by the Discover page below its top categories.
@@ -51,7 +61,10 @@ class _SkeletonSectionsState extends State<SkeletonSections>
 
   @override
   Widget build(BuildContext context) {
-    final secs = [for (final x in widget.layout) ?_section(x)];
+    final discover = DiscoverLayout.of(context);
+    final top = discover == null ? 32.0 : DiscoverLayout.sectionTop;
+    final gap = discover == null ? 48.0 : DiscoverLayout.sectionGap;
+    final secs = [for (final x in widget.layout) ?_section(x, discover)];
     return Shine(
       animation: _c,
       child: Column(
@@ -59,7 +72,7 @@ class _SkeletonSectionsState extends State<SkeletonSections>
         children: [
           for (final (i, w) in secs.indexed)
             Padding(
-              padding: EdgeInsets.only(top: i == 0 ? 32 : 48),
+              padding: EdgeInsets.only(top: i == 0 ? top : gap),
               child: w,
             ),
         ],
@@ -123,47 +136,52 @@ class CategoryBones extends StatelessWidget {
   static const _chipW = <double>[56.0, 56, 56, 56, 56, 56, 56, 56, 68, 84];
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      if (cards) ...[
-        const SizedBox(height: 32),
-        SizedBox(
-          height: 48,
-          child: Row(
-            children: [
-              Expanded(
-                child: ClipRect(
-                  child: OverflowBox(
-                    alignment: Alignment.centerLeft,
-                    maxWidth: double.infinity,
-                    child: Row(
-                      children: [
-                        for (final (i, w) in _cardW.indexed) ...[
-                          if (i > 0) const SizedBox(width: 12),
-                          _box(w: w, h: 48, r: 14),
+  Widget build(BuildContext context) {
+    final discover = DiscoverLayout.of(context) != null;
+    final height = discover ? DiscoverLayout.tabHeight : 48.0;
+    final gap = discover ? DiscoverLayout.tabGap : 12.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (cards) ...[
+          SizedBox(height: discover ? DiscoverLayout.tabTop : 32),
+          SizedBox(
+            height: height,
+            child: Row(
+              children: [
+                Expanded(
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: Alignment.centerLeft,
+                      maxWidth: double.infinity,
+                      child: Row(
+                        children: [
+                          for (final (i, w) in _cardW.indexed) ...[
+                            if (i > 0) SizedBox(width: gap),
+                            _box(w: w, h: height, r: 14),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              _dot(40),
-            ],
+                SizedBox(width: gap),
+                _dot(40),
+              ],
+            ),
           ),
-        ),
+        ],
+        for (var r = 0; r < chips; r++) ...[
+          SizedBox(height: r == 0 ? 16 : 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [for (final w in _chipW) _box(w: w, h: 36, r: 18)],
+          ),
+        ],
       ],
-      for (var r = 0; r < chips; r++) ...[
-        SizedBox(height: r == 0 ? 16 : 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [for (final w in _chipW) _box(w: w, h: 36, r: 18)],
-        ),
-      ],
-    ],
-  );
+    );
+  }
 }
 
 class _Slide extends GradientTransform {
@@ -175,11 +193,20 @@ class _Slide extends GradientTransform {
       Matrix4.translationValues(bounds.width * dx, 0, 0);
 }
 
-Widget? _section(String spec) {
+Widget? _section(String spec, DiscoverLayout? discover) {
   final i = spec.indexOf(':');
   final style = i < 0 ? spec : spec.substring(0, i);
   final n = i < 0 ? 0 : int.tryParse(spec.substring(i + 1)) ?? 0;
   if (n <= 0) return null;
+  if (discover != null &&
+      (style == 'shelf' || style == 'grid' || style == 'grid+')) {
+    return _discoverCards(
+      discover,
+      n,
+      shelf: style == 'shelf',
+      head: style != 'grid',
+    );
+  }
   return switch (style) {
     'modes' => _Modes(n),
     'shelf' => _Shelf(n),
@@ -208,8 +235,12 @@ Widget _head(double title, [List<Widget> trailing = const []]) => SizedBox(
   height: 32,
   child: Row(
     children: [
-      _box(w: title, h: 20, r: 6, c: _bone),
-      const Spacer(),
+      Expanded(
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _box(w: title, h: 20, r: 6, c: _bone),
+        ),
+      ),
       ...trailing,
     ],
   ),
@@ -217,12 +248,60 @@ Widget _head(double title, [List<Widget> trailing = const []]) => SizedBox(
 
 List<Widget> get _pager => [_dot(32), const SizedBox(width: 8), _dot(32)];
 
+/// Draw only visible shelf columns or the first two rows of a lazy grid.
+Widget _discoverCards(
+  DiscoverLayout layout,
+  int count, {
+  required bool shelf,
+  required bool head,
+}) {
+  final cols = layout.columns;
+  final rows = shelf
+      ? layout.shelfRows(count)
+      : (count / cols).ceil().clamp(1, 2);
+  final scrolls = shelf && count > cols * rows;
+  final w = layout.cardWidth;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (head) ...[
+        _head(96, scrolls ? _pager : const []),
+        const SizedBox(height: 10),
+      ],
+      for (var row = 0; row < rows; row++) ...[
+        if (row > 0) const SizedBox(height: DiscoverLayout.rowGap),
+        Row(
+          spacing: DiscoverLayout.gap,
+          children: [
+            for (var col = 0; col < cols && row * cols + col < count; col++)
+              SizedBox(
+                width: w,
+                height: layout.cardHeight,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: _box(w: w, h: w, r: 14),
+                ),
+              ),
+          ],
+        ),
+      ],
+    ],
+  );
+}
+
 class _Modes extends StatelessWidget {
   const _Modes(this.n);
   final int n;
 
   @override
   Widget build(BuildContext context) {
+    if (DiscoverLayout.of(context) != null) {
+      return Column(
+        spacing: 12,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [for (var i = 0; i < n; i++) _box(h: 80, r: 16)],
+      );
+    }
     final heroes = n.clamp(1, 2);
     final rows = n - heroes;
     return Column(
@@ -325,16 +404,17 @@ class _Shelf extends StatelessWidget {
 class _Songs extends StatelessWidget {
   const _Songs(this.count);
   final int count;
-  static const per = 12, cols = 3;
 
   @override
   Widget build(BuildContext context) {
+    final discover = DiscoverLayout.of(context) != null;
+    final per = discover ? 5 : 12, cols = discover ? 1 : 3;
     final shown = count.clamp(0, per);
     final perCol = (shown / cols).ceil();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _head(200, [
+        _head(discover ? 96 : 200, [
           _box(w: 98, h: 32, r: 16),
           if (count > per) ...[const SizedBox(width: 16), ..._pager],
         ]),
@@ -379,15 +459,28 @@ class _Charts extends StatelessWidget {
       const SizedBox(height: 16),
       SizedBox(
         height: 268,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < 4; i++) ...[
-              if (i > 0) const SizedBox(width: 16),
-              Expanded(child: i < count ? _box(r: 20) : const SizedBox()),
-            ],
-          ],
-        ),
+        child: DiscoverLayout.of(context) != null
+            ? SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                child: Row(
+                  spacing: 16,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < count && i < 4; i++)
+                      _box(w: 280, r: 20),
+                  ],
+                ),
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < 4; i++) ...[
+                    if (i > 0) const SizedBox(width: 16),
+                    Expanded(child: i < count ? _box(r: 20) : const SizedBox()),
+                  ],
+                ],
+              ),
       ),
     ],
   );

@@ -14,6 +14,7 @@ import '../music/models.dart' as m;
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'discover_layout.dart';
 import 'remote.dart' show Art;
 import 'links.dart';
 
@@ -57,7 +58,12 @@ class _Head extends StatelessWidget {
           child: Row(
             children: [
               Flexible(
-                child: tx(title, 20, w: w700, f: F.semi),
+                child: tx(
+                  title,
+                  DiscoverLayout.of(context) == null ? 20 : 18,
+                  w: w700,
+                  f: F.semi,
+                ),
               ),
               if (sub.isNotEmpty) ...[
                 const SizedBox(width: 12),
@@ -639,7 +645,7 @@ class _ShelfState extends State<Shelf> {
   }
 
   void _edges() {
-    if (!_c.hasClients) return;
+    if (!mounted || !_c.hasClients) return;
     final p = _c.position;
     final prev = p.pixels > 1, next = p.pixels < p.maxScrollExtent - 1;
     if (prev != _prev || next != _next) {
@@ -657,7 +663,7 @@ class _ShelfState extends State<Shelf> {
   }
 
   void _page(int dir, double step) {
-    if (!_c.hasClients) return;
+    if (!mounted || !_c.hasClients) return;
     final p = _c.position;
     _c.animateTo(
       (p.pixels + dir * step).clamp(0, p.maxScrollExtent),
@@ -666,66 +672,63 @@ class _ShelfState extends State<Shelf> {
     );
   }
 
-  List<Widget> _cards(BuildContext context, double w) {
-    final app = context.appRead;
-    final src = widget.src, s = widget.section;
-    final ts = [for (final t in s.tracks) Track.of(t.withSource(src))];
-    return [
-      for (final p in s.playlists)
-        _ShelfCard(
-          w: w,
-          image: p.imageUrl,
-          title: p.name,
-          sub: p.subtitle.isNotEmpty
-              ? p.subtitle
-              : (p.trackCount > 0
-                    ? context.l10n.countTracks(p.trackCount)
-                    : p.owner),
-          plays: p.plays,
-          onTap: () => app.go(AppState.remoteRoute('playlist', src, p.id)),
-          onMenu: (pos) =>
-              showMenu(context, pos, remotePlaylistMenu(context, src, p)),
+  Widget _discoverShelf(DiscoverLayout layout, int count) {
+    final rows = layout.shelfRows(count);
+    final columns = (count / rows).ceil();
+    final w = layout.cardWidth;
+    final stride = w + DiscoverLayout.gap;
+    final step = stride * layout.columns;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Head(
+          widget.section.title,
+          sub: widget.section.subtitle,
+          trailing: columns > layout.columns
+              ? _pager(
+                  prev: _prev,
+                  next: _next,
+                  onPrev: () => _page(-1, step),
+                  onNext: () => _page(1, step),
+                )
+              : const [],
         ),
-      for (final a in s.albums)
-        _ShelfCard(
-          w: w,
-          image: a.imageUrl,
-          title: a.name,
-          sub: a.artists.map((x) => x.name).join('、'),
-          onTap: () => app.go(AppState.remoteRoute('album', src, a.id)),
-          onMenu: (pos) =>
-              showMenu(context, pos, remoteAlbumMenu(context, src, a)),
-        ),
-      for (var i = 0; i < ts.length; i++)
-        _ShelfCard(
-          w: w,
-          image: ts[i].cover,
-          title: ts[i].title,
-          sub: ts[i].artist,
-          onTap: () => app.playList(ts, start: i, name: s.title),
-          onMenu: (p) => showMenu(context, p, trackMenu(context, ts[i])),
-        ),
-      for (final a in s.artists)
-        _ShelfCard(
-          w: w,
-          round: true,
-          image: a.imageUrl,
-          title: a.name,
-          sub: '',
-          onTap: () => app.go(AppState.remoteRoute('artist', src, a.id)),
-          onMenu: (pos) => showMenu(
-            context,
-            pos,
-            remoteArtistMenu(
-              context,
-              src,
-              id: a.id,
-              name: a.name,
-              cover: a.imageUrl,
+        const SizedBox(height: 10),
+        SizedBox(
+          height: rows * layout.cardHeight + (rows - 1) * DiscoverLayout.rowGap,
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (_) {
+              _edges();
+              return false;
+            },
+            child: ListView.builder(
+              controller: _c,
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.zero,
+              scrollCacheExtent: ScrollCacheExtent.pixels(stride),
+              itemCount: columns,
+              itemExtentBuilder: (i, _) => i == columns - 1 ? w : stride,
+              itemBuilder: (context, col) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var r = 0; r < rows && col * rows + r < count; r++) ...[
+                    if (r > 0) const SizedBox(height: DiscoverLayout.rowGap),
+                    _sectionCard(
+                      context,
+                      widget.src,
+                      widget.section,
+                      col * rows + r,
+                      w,
+                      shelf: true,
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
-    ];
+      ],
+    );
   }
 
   @override
@@ -744,9 +747,14 @@ class _ShelfState extends State<Shelf> {
           s.albums.length +
           s.tracks.length +
           s.artists.length;
+      final layout = DiscoverLayout.of(context);
+      if (layout != null) return _discoverShelf(layout, count);
       // Use two rows only when both fill a screen; otherwise one row, so two half-filled rows don't leave a gap at the end
       final rows = count >= 2 * (n + 1) ? 2 : 1;
-      final cards = _cards(context, w);
+      final cards = List.generate(
+        count,
+        (i) => _sectionCard(context, widget.src, s, i, w, shelf: true),
+      );
       final cols = (cards.length / rows).ceil();
       final scrolls = cols * (w + gap) - gap > c.maxWidth;
       final step = (w + gap) * n;
@@ -814,6 +822,82 @@ class _ShelfState extends State<Shelf> {
   );
 }
 
+// Shelves and grids use the same item actions. Only a shelf includes tracks.
+Widget _sectionCard(
+  BuildContext context,
+  String src,
+  m.Section s,
+  int index,
+  double w, {
+  bool shelf = false,
+}) {
+  final app = context.appRead;
+  if (index < s.playlists.length) {
+    final p = s.playlists[index];
+    return _ShelfCard(
+      w: w,
+      image: p.imageUrl,
+      title: p.name,
+      sub: p.subtitle.isNotEmpty
+          ? p.subtitle
+          : (!shelf && p.owner.isNotEmpty
+                ? p.owner
+                : (p.trackCount > 0
+                      ? context.l10n.countTracks(p.trackCount)
+                      : p.owner)),
+      plays: p.plays,
+      onTap: () => app.go(AppState.remoteRoute('playlist', src, p.id)),
+      onMenu: (pos) =>
+          showMenu(context, pos, remotePlaylistMenu(context, src, p)),
+    );
+  }
+  index -= s.playlists.length;
+  if (index < s.albums.length) {
+    final a = s.albums[index];
+    return _ShelfCard(
+      w: w,
+      image: a.imageUrl,
+      title: a.name,
+      sub: a.artists.map((x) => x.name).join('、'),
+      onTap: () => app.go(AppState.remoteRoute('album', src, a.id)),
+      onMenu: (pos) => showMenu(context, pos, remoteAlbumMenu(context, src, a)),
+    );
+  }
+  index -= s.albums.length;
+  if (shelf) {
+    if (index < s.tracks.length) {
+      final track = Track.of(s.tracks[index].withSource(src));
+      return _ShelfCard(
+        w: w,
+        image: track.cover,
+        title: track.title,
+        sub: track.artist,
+        onTap: () => app.playList(
+          [for (final t in s.tracks) Track.of(t.withSource(src))],
+          start: index,
+          name: s.title,
+        ),
+        onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
+      );
+    }
+    index -= s.tracks.length;
+  }
+  final a = s.artists[index];
+  return _ShelfCard(
+    w: w,
+    round: true,
+    image: a.imageUrl,
+    title: a.name,
+    sub: '',
+    onTap: () => app.go(AppState.remoteRoute('artist', src, a.id)),
+    onMenu: (pos) => showMenu(
+      context,
+      pos,
+      remoteArtistMenu(context, src, id: a.id, name: a.name, cover: a.imageUrl),
+    ),
+  );
+}
+
 class _ShelfCard extends StatelessWidget {
   const _ShelfCard({
     required this.w,
@@ -840,42 +924,99 @@ class _ShelfCard extends StatelessWidget {
   Widget build(BuildContext context) => Tap(
     onTap: onTap,
     onMenu: onMenu,
-    builder: (_, h, _) => GlassArtworkCard(
-      enabled: !round,
-      width: w,
-      child: Column(
-        crossAxisAlignment: round
-            ? CrossAxisAlignment.center
-            : CrossAxisAlignment.start,
-        children: [
-          AnimatedScale(
-            duration: fast,
-            scale: h ? 1.03 : 1,
-            child: Stack(
-              children: [
-                LayoutBuilder(
-                  builder: (_, box) => image.isEmpty
-                      ? Art('', size: box.maxWidth, round: round)
-                      : Cover(
-                          image,
-                          w: box.maxWidth,
-                          h: box.maxWidth,
-                          r: round ? w / 2 : 14,
-                        ),
+    builder: (_, h, _) => switch (DiscoverLayout.of(context)) {
+      final layout? => _compact(layout, h),
+      null => GlassArtworkCard(
+        enabled: !round,
+        width: w,
+        child: Column(
+          crossAxisAlignment: round
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
+          children: [
+            AnimatedScale(
+              duration: fast,
+              scale: h ? 1.03 : 1,
+              child: Stack(
+                children: [
+                  LayoutBuilder(
+                    builder: (_, box) => image.isEmpty
+                        ? Art('', size: box.maxWidth, round: round)
+                        : Cover(
+                            image,
+                            w: box.maxWidth,
+                            h: box.maxWidth,
+                            r: round ? w / 2 : 14,
+                          ),
+                  ),
+                  if (plays > 0)
+                    Positioned(top: 8, right: 8, child: PlaysPill(plays)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            tx(title, 15, w: w700, c: h ? accent : P.ink, lines: 2),
+            if (sub.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              tx(sub, 13, w: w500, c: P.faint),
+            ],
+          ],
+        ),
+      ),
+    },
+  );
+
+  Widget _compact(DiscoverLayout layout, bool hover) => SizedBox(
+    width: w,
+    height: layout.cardHeight,
+    child: Column(
+      crossAxisAlignment: round
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        Stack(
+          children: [
+            Art(image, size: w, round: round),
+            if (plays > 0)
+              Positioned(
+                top: 4,
+                right: 4,
+                left: 4,
+                child: Align(
+                  alignment: Alignment.topRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: PlaysPill(plays, compact: true),
+                  ),
                 ),
-                if (plays > 0)
-                  Positioned(top: 8, right: 8, child: PlaysPill(plays)),
-              ],
+              ),
+          ],
+        ),
+        const SizedBox(height: 7),
+        SizedBox(
+          height: layout.titleHeight,
+          child: tx(
+            title,
+            DiscoverLayout.titleSize,
+            w: w700,
+            c: hover ? accent : P.ink,
+            h: DiscoverLayout.lineHeight,
+          ),
+        ),
+        if (sub.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          SizedBox(
+            height: layout.subtitleHeight,
+            child: tx(
+              sub,
+              DiscoverLayout.subtitleSize,
+              w: w500,
+              c: P.muted,
+              h: DiscoverLayout.lineHeight,
             ),
           ),
-          const SizedBox(height: 12),
-          tx(title, 15, w: w700, c: h ? accent : P.ink, lines: 2),
-          if (sub.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            tx(sub, 13, w: w500, c: P.faint),
-          ],
         ],
-      ),
+      ],
     ),
   );
 }
@@ -901,7 +1042,8 @@ class CategoryCards extends StatefulWidget {
   final bool expanded;
   final ValueChanged<bool> onExpand;
 
-  static const gap = 12.0, h = 48.0;
+  static double get gap => mobileLayout ? DiscoverLayout.tabGap : 12;
+  static double get h => mobileLayout ? DiscoverLayout.tabHeight : 48;
 
   @override
   State<CategoryCards> createState() => _CategoryCardsState();
@@ -934,7 +1076,7 @@ class _CategoryCardsState extends State<CategoryCards> {
   }
 
   void _edges() {
-    if (!_c.hasClients) return;
+    if (!mounted || !_c.hasClients) return;
     final p = _c.position;
     final prev = p.pixels > 1, next = p.pixels < p.maxScrollExtent - 1;
     if (prev != _prev || next != _next) {
@@ -951,8 +1093,10 @@ class _CategoryCardsState extends State<CategoryCards> {
     _edges();
     final c = _on.currentContext;
     if (c == null || widget.expanded) return;
-    Scrollable.ensureVisible(
-      c,
+    final target = c.findRenderObject();
+    if (!_c.hasClients || target == null || !target.attached) return;
+    _c.position.ensureVisible(
+      target,
       alignment: 0.5,
       alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
       duration: animate ? const Duration(milliseconds: 360) : Duration.zero,
@@ -972,7 +1116,7 @@ class _CategoryCardsState extends State<CategoryCards> {
 
   @override
   Widget build(BuildContext context) {
-    const g = CategoryCards.gap;
+    final g = CategoryCards.gap;
     final button = IconBtn(
       widget.expanded ? 'chevron-up' : 'chevron-down',
       size: BtnSize.m,
@@ -988,7 +1132,7 @@ class _CategoryCardsState extends State<CategoryCards> {
           Expanded(
             child: Wrap(spacing: g, runSpacing: g, children: _cards()),
           ),
-          const SizedBox(width: g),
+          SizedBox(width: g),
           SizedBox(
             height: CategoryCards.h,
             child: Center(child: button),
@@ -996,7 +1140,7 @@ class _CategoryCardsState extends State<CategoryCards> {
         ],
       );
     }
-    const fade = 48.0;
+    final fade = mobileLayout ? 16.0 : 48.0;
     return SizedBox(
       height: CategoryCards.h,
       child: Row(
@@ -1019,7 +1163,7 @@ class _CategoryCardsState extends State<CategoryCards> {
                 child: Row(
                   children: [
                     for (final (i, c) in _cards().indexed) ...[
-                      if (i > 0) const SizedBox(width: g),
+                      if (i > 0) SizedBox(width: g),
                       c,
                     ],
                   ],
@@ -1027,7 +1171,7 @@ class _CategoryCardsState extends State<CategoryCards> {
               ),
             ),
           ),
-          const SizedBox(width: g),
+          SizedBox(width: g),
           button,
         ],
       ),
@@ -1061,7 +1205,7 @@ Color categoryDot(String name, {bool onInk = false}) {
   return dots[h % dots.length];
 }
 
-/// A category card: colored dot + name, 48 high, radius 14.
+/// A category card: colored dot and label.
 class _GroupCard extends StatelessWidget {
   const _GroupCard({
     super.key,
@@ -1079,11 +1223,13 @@ class _GroupCard extends StatelessWidget {
     builder: (_, h, p) => PressScale(
       pressed: p,
       down: 0.97,
-      child: GlassCard(
-        enabled: !on,
+      child: GlassButton(
+        dark: on ? !P.dark : P.dark,
         duration: fast,
         height: CategoryCards.h,
-        padding: const EdgeInsets.only(left: 16, right: 18),
+        padding: mobileLayout
+            ? const EdgeInsets.symmetric(horizontal: 12)
+            : const EdgeInsets.only(left: 16, right: 18),
         decoration: squircle(
           14,
           color: on
@@ -1094,15 +1240,23 @@ class _GroupCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 8,
-              height: 8,
+              width: mobileLayout ? 6 : 8,
+              height: mobileLayout ? 6 : 8,
               decoration: BoxDecoration(
                 color: categoryDot(item.title, onInk: on),
                 shape: BoxShape.circle,
               ),
             ),
-            const SizedBox(width: 10),
-            tx(item.title, 16, w: w700, f: F.semi, c: on ? P.ground : null),
+            SizedBox(width: mobileLayout ? 6 : 10),
+            Flexible(
+              child: tx(
+                item.title,
+                mobileLayout ? 14 : 16,
+                w: w700,
+                f: F.semi,
+                c: on ? P.ground : null,
+              ),
+            ),
           ],
         ),
       ),
@@ -1190,8 +1344,7 @@ class CategoryChip extends StatelessWidget {
       pressed: p,
       down: 0.95,
       child: GlassButton(
-        enabled: !selected,
-        dark: P.dark,
+        dark: selected ? !P.dark : P.dark,
         duration: fast,
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1233,11 +1386,12 @@ class CardGrid extends StatelessWidget {
   Widget sliver() => SliverLayoutBuilder(
     builder: (context, c) {
       final width = c.crossAxisExtent;
-      final n = ((width + gap) / (180 + gap)).floor().clamp(
-        mobileLayout ? 2 : 3,
-        10,
-      );
-      final w = ((width - gap * (n - 1)) / n).floorToDouble();
+      final layout = DiscoverLayout.of(context);
+      final n =
+          layout?.columns ??
+          ((width + gap) / (180 + gap)).floor().clamp(mobileLayout ? 2 : 3, 10);
+      final w =
+          layout?.cardWidth ?? ((width - gap * (n - 1)) / n).floorToDouble();
       final count =
           section.playlists.length +
           section.albums.length +
@@ -1256,12 +1410,14 @@ class CardGrid extends StatelessWidget {
             itemCount: rows,
             itemBuilder: (context, row) => Padding(
               padding: EdgeInsets.only(
-                top: row == 0 ? 6 : 32,
-                bottom: row == rows - 1 ? 6 : 0,
+                top: layout != null
+                    ? (row == 0 ? 0 : DiscoverLayout.rowGap)
+                    : (row == 0 ? 6 : 32),
+                bottom: layout == null && row == rows - 1 ? 6 : 0,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: gap,
+                spacing: layout == null ? gap : DiscoverLayout.gap,
                 children: [
                   for (int i = row * n; i < math.min(count, (row + 1) * n); i++)
                     _card(context, i, w),
@@ -1309,62 +1465,8 @@ class CardGrid extends StatelessWidget {
     );
   }
 
-  Widget _card(BuildContext context, int index, double w) {
-    final app = context.appRead;
-    final s = section;
-    if (index < s.playlists.length) {
-      final p = s.playlists[index];
-      return _ShelfCard(
-        w: w,
-        image: p.imageUrl,
-        title: p.name,
-        sub: p.subtitle.isNotEmpty
-            ? p.subtitle
-            : (p.owner.isNotEmpty
-                  ? p.owner
-                  : (p.trackCount > 0
-                        ? context.l10n.countTracks(p.trackCount)
-                        : '')),
-        plays: p.plays,
-        onTap: () => app.go(AppState.remoteRoute('playlist', src, p.id)),
-        onMenu: (pos) =>
-            showMenu(context, pos, remotePlaylistMenu(context, src, p)),
-      );
-    }
-    index -= s.playlists.length;
-    if (index < s.albums.length) {
-      final a = s.albums[index];
-      return _ShelfCard(
-        w: w,
-        image: a.imageUrl,
-        title: a.name,
-        sub: a.artists.map((x) => x.name).join('、'),
-        onTap: () => app.go(AppState.remoteRoute('album', src, a.id)),
-        onMenu: (pos) =>
-            showMenu(context, pos, remoteAlbumMenu(context, src, a)),
-      );
-    }
-    final a = s.artists[index - s.albums.length];
-    return _ShelfCard(
-      w: w,
-      round: true,
-      image: a.imageUrl,
-      title: a.name,
-      sub: '',
-      onTap: () => app.go(AppState.remoteRoute('artist', src, a.id)),
-      onMenu: (pos) => showMenu(
-        context,
-        pos,
-        remoteArtistMenu(
-          context,
-          src,
-          id: a.id,
-          name: a.name,
-          cover: a.imageUrl,
-        ),
-      ),
-    );
-  }
+  Widget _card(BuildContext context, int index, double w) =>
+      _sectionCard(context, src, section, index, w);
 }
 
 // ───── Songs: paged grid ─────
@@ -1725,20 +1827,23 @@ String playsText(int n) => formatShortCount(n, currentLocale);
 
 /// Play count pill at the top right of the cover: headphone icon + number.
 class PlaysPill extends StatelessWidget {
-  const PlaysPill(this.plays, {super.key});
+  const PlaysPill(this.plays, {super.key, this.compact = false});
+  final bool compact;
   final int plays;
 
   @override
   Widget build(BuildContext context) => Container(
-    height: 22,
-    padding: const EdgeInsets.fromLTRB(7, 0, 8, 0),
+    height: compact ? 18 : 22,
+    padding: compact
+        ? const EdgeInsets.symmetric(horizontal: 5)
+        : const EdgeInsets.fromLTRB(7, 0, 8, 0),
     decoration: squircle(11, color: ba(0.5)),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Ico('headphones', size: 16, color: white),
-        const SizedBox(width: 4),
-        tx(playsText(plays), 11, w: w700, c: white, tnum: true),
+        Ico('headphones', size: compact ? 12 : 16, color: white),
+        SizedBox(width: compact ? 2 : 4),
+        tx(playsText(plays), compact ? 10 : 11, w: w700, c: white, tnum: true),
       ],
     ),
   );

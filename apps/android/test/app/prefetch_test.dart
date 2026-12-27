@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/cover_color.dart';
 import 'package:sonara/data.dart';
@@ -10,6 +11,7 @@ import 'package:sonara/music/player.dart';
 import 'package:sonara/music/replay_gain.dart';
 import 'package:sonara/music/source.dart';
 import 'package:sonara/state.dart';
+import 'package:sonara/theme.dart' show appRenderPause;
 
 /// Records every opened key; playback never advances by itself.
 class _Engine implements PlaybackEngine {
@@ -90,6 +92,7 @@ class _Remote extends Source {
 
   final streamCalls = <String>[];
   final lyricCalls = <String>[];
+  final delayedStreams = <String, Completer<void>>{};
 
   @override
   final m.SourceInfo info = const m.SourceInfo(id: 'remote', name: 'remote');
@@ -106,6 +109,7 @@ class _Remote extends Source {
   @override
   Future<m.AudioStream> stream(String id, {String quality = 'high'}) async {
     streamCalls.add(id);
+    if (delayedStreams[id] case final gate?) await gate.future;
     if (hlsIds.contains(id)) {
       return m.AudioStream(url: '$base/$id/index.m3u8', type: 'm3u8');
     }
@@ -254,8 +258,12 @@ void main() {
     for (final id in gates.keys.toList()) {
       release(id);
     }
+    for (final gate in remote.delayedStreams.values) {
+      if (!gate.isCompleted) gate.complete();
+    }
     await Future<void>.delayed(const Duration(milliseconds: 300));
     app.dispose();
+    appRenderPause.lifecycle(AppLifecycleState.resumed);
     AppState.engineFactory = AudioEngine.new;
     AppState.prefetchDelay = const Duration(milliseconds: 1200);
     CoverColors.instance.resetForTest();
@@ -314,6 +322,114 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(extracted, isNot(contains('cover-g')));
   });
+
+  test('screen off keeps adjacent audio and current lyrics, then restores lookahead', () async {
+    final covers = <String>[];
+    CoverColors.instance.debugExtractor = (id) async {
+      covers.add(id);
+      return null;
+    };
+    appRenderPause.lifecycle(AppLifecycleState.paused);
+    await start([
+      for (final id in ['screen-a', 'screen-b', 'screen-c', 'screen-d'])
+        t(id, cover: 'art-$id'),
+    ]);
+    await until(() => cached('screen-b'));
+    engine.onPosition!(const Duration(seconds: 162));
+    await until(() => engine.queuedKey == key('screen-b'));
+    expect(remote.streamCalls, ['screen-a', 'screen-b']);
+    expect(remote.lyricCalls, ['screen-a']);
+    expect(covers, isEmpty);
+
+    appRenderPause.lifecycle(AppLifecycleState.resumed);
+    await until(() => cached('screen-d'));
+    expect(remote.lyricCalls, contains('screen-d'));
+    expect(covers, contains('art-screen-d'));
+    expect(counts['screen-b'], 1);
+  });
+
+  test('a local next song prevents background downloads beyond it', () async {
+    appRenderPause.lifecycle(AppLifecycleState.hidden);
+    await start([
+      t('here', source: 'local'),
+      t('next', source: 'local'),
+      t('far'),
+    ]);
+    engine.onPosition!(const Duration(seconds: 161));
+    await until(() => engine.queuedKey == 'local:next');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(remote.streamCalls, isEmpty);
+    expect(remote.lyricCalls, isEmpty);
+    appRenderPause.lifecycle(AppLifecycleState.inactive);
+    await until(() => cached('far'));
+  });
+
+  test(
+    'hiding during a plugin lookup discards the late speculative stream',
+    () async {
+      final lateStream = remote.delayedStreams['late'] = Completer<void>();
+      await start([t('current'), t('adjacent'), t('late')]);
+      await until(() => remote.streamCalls.contains('late'));
+      appRenderPause.lifecycle(AppLifecycleState.hidden);
+      lateStream.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(counts['late'], isNull);
+      expect(counts['adjacent'], 1);
+      appRenderPause.lifecycle(AppLifecycleState.resumed);
+      await until(() => cached('late'));
+      expect(counts['late'], 1);
+    },
+  );
+
+  test(
+    'pausing cancels speculative work and leaves the playing download intact',
+    () async {
+      gate('playing');
+      await start([t('playing'), t('later')]);
+      await until(() => counts['playing'] == 1);
+      app.pause();
+      release('playing');
+      await until(() => cached('playing'));
+      expect(counts['later'], isNull);
+      gate('later');
+      app.play();
+      await until(() => counts['later'] == 1);
+      app.pause();
+      expect(app.audioCache.inflight('remote@guest/later'), isNull);
+      expect(counts['playing'], 1);
+      release('later');
+    },
+  );
+
+  test('an immediate resume retries a cancelled lookahead download', () async {
+    gate('later');
+    await start([t('playing'), t('later')]);
+    await until(() => counts['later'] == 1);
+    app.pause();
+    app.play();
+    release('later');
+    await until(() => cached('later'));
+    expect(counts['playing'], 1);
+    expect(counts['later'], 2);
+  });
+
+  test(
+    'an immediate pause after a skip preserves the selected download',
+    () async {
+      gate('selected');
+      await start([t('old'), t('selected'), t('untouched')]);
+      await until(() => counts['selected'] == 1);
+      app.next();
+      app.pause();
+      appRenderPause.lifecycle(AppLifecycleState.hidden);
+      release('selected');
+      await until(() => engine.opened.contains(key('selected')));
+      await until(() => cached('selected'));
+      expect(app.playing, isFalse);
+      expect(counts['selected'], 1);
+      expect(counts['untouched'], isNull);
+    },
+  );
 
   test('switching to a track being preloaded promotes its download', () async {
     gate('b');

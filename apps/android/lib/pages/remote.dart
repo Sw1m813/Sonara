@@ -21,6 +21,7 @@ import '../ui.dart';
 import 'album.dart';
 import 'artist.dart';
 import 'common.dart';
+import 'discover_layout.dart';
 import 'home_sections.dart';
 import 'home_skeleton.dart';
 import 'library.dart' show addedText;
@@ -439,7 +440,7 @@ class _Card extends StatelessWidget {
     onTap: onTap,
     onMenu: onMenu,
     builder: (_, h, _) => GlassArtworkCard(
-      enabled: !round,
+      enabled: !round && DiscoverLayout.of(context) == null,
       width: width,
       child: Column(
         crossAxisAlignment: round
@@ -620,7 +621,7 @@ class RemoteHomePage extends StatelessWidget {
   static String? _spec(m.Section x) => switch (x.style) {
     'modes' => 'modes:${x.modes.length}',
     'shelf' =>
-      'shelf:${x.playlists.length + x.albums.length + x.tracks.length}',
+      'shelf:${x.playlists.length + x.albums.length + x.tracks.length + x.artists.length}',
     'songs' => 'songs:${x.tracks.length}',
     'charts' => 'charts:${x.playlists.length}',
     'grid' =>
@@ -666,7 +667,10 @@ class RemoteHomePage extends StatelessWidget {
     ];
     // Plugin not loaded yet: show the skeleton first
     if (s == null && !app.pluginsLoaded) {
-      return HomeSkeleton(head: head, layout: app.homeLayout(_key));
+      final skeleton = HomeSkeleton(head: head, layout: app.homeLayout(_key));
+      return discover && mobileLayout
+          ? DiscoverLayout.wrap(skeleton)
+          : skeleton;
     }
     if (s == null) return _Scroll(children: [...head, _missing(source)]);
     if (!s.can(discover ? Op.browse : Op.home)) {
@@ -729,6 +733,7 @@ List<Widget> browseSections(
   String layoutKey,
   m.Browse browse, {
   String? family,
+  bool discover = false,
   List<String> restorationPrefix = const [],
 }) {
   final secs = browse.sections
@@ -742,6 +747,9 @@ List<Widget> browseSections(
       )
       .toList();
   if (secs.isEmpty) return [Notice(context.l10n.remoteNoContent)];
+  double top(int i) => discover
+      ? (i == 0 ? DiscoverLayout.sectionTop : DiscoverLayout.sectionGap)
+      : (i == 0 ? 32 : 48);
   final layout = [
     for (final x in secs)
       if (homeSection(source, x) != null) ?RemoteHomePage._spec(x),
@@ -765,11 +773,11 @@ List<Widget> browseSections(
           )
           case final w?)
         if (mobileLayout && w is CardGrid) ...[
-          SizedBox(height: i == 0 ? 32 : 48),
+          SizedBox(height: top(i)),
           w,
         ] else
           Padding(
-            padding: EdgeInsets.only(top: x == secs.first ? 32 : 48),
+            padding: EdgeInsets.only(top: top(i)),
             child: w,
           )
       else
@@ -986,69 +994,96 @@ class _DiscoverState extends State<_Discover> {
     );
   }
 
+  // Keep adjacent shelves in the same lazy list. A separate sliver for each
+  // shelf would still lay out the first child of every shelf off screen.
+  Iterable<Widget> _slivers(List<Widget> items) sync* {
+    var start = 0;
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item is! CardGrid) continue;
+      if (start < i) yield SliverList.list(children: items.sublist(start, i));
+      yield item.sliver();
+      start = i + 1;
+    }
+    if (start < items.length) {
+      yield SliverList.list(children: items.sublist(start));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    // Cache is gone (account switched, plugin settings changed): fetch again
+    // A tab switch may already have started another request by the next frame.
     if (_cur != null && app.peekData(_req) == null) {
+      final serial = _serial;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(_load);
+        if (mounted && serial == _serial) setState(_load);
       });
     }
     final cur = _cur, err = _error;
-    final loading = cur == null && err == null;
-    final sections = cur == null || err != null
-        ? const <Widget>[]
-        : browseSections(
-            context,
-            widget.source,
-            _layoutKey,
-            cur,
-            family: _familyKey,
-            restorationPrefix: ['discover', widget.source, _page],
-          );
-    final Widget body;
-    if (err != null) {
-      body = Notice(
-        errorText(err),
-        action: context.l10n.actionRetry,
-        onAction: () => setState(_load),
-      );
-    } else if (cur == null) {
-      body = SkeletonSections(_layoutOf(_layoutKey, _familyKey));
-    } else {
-      body = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: sections,
+    final header = [...widget.head, _bars(cur == null && err == null)];
+    final sections = <Widget>[
+      if (err != null)
+        Notice(
+          errorText(err),
+          action: context.l10n.actionRetry,
+          onAction: () => setState(_load),
+        )
+      else if (cur == null)
+        SkeletonSections(_layoutOf(_layoutKey, _familyKey))
+      else
+        ...browseSections(
+          context,
+          widget.source,
+          _layoutKey,
+          cur,
+          family: _familyKey,
+          discover: mobileLayout,
+          restorationPrefix: ['discover', widget.source, _page],
+        ),
+    ];
+    final key = scrollRestoreKey([
+      'discover',
+      widget.source,
+      _page,
+      'vertical',
+    ]);
+    final token = cur != null
+        ? identityHashCode(cur)
+        : (err != null ? 'error' : 'loading');
+    if (!mobileLayout) {
+      return _Scroll(
+        restorationKey: key,
+        restoreToken: token,
+        children: [...header, ...sections],
       );
     }
-    return _Scroll(
-      restorationKey: scrollRestoreKey([
-        'discover',
-        widget.source,
-        _page,
-        'vertical',
-      ]),
-      restoreToken: cur != null
-          ? identityHashCode(cur)
-          : (err != null ? 'error' : 'loading'),
-      children: [
-        ...widget.head,
-        _bars(loading),
-        if (sections.any((item) => item is CardGrid))
-          ...sections
-        else
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
-            switchInCurve: Curves.easeOut,
-            layoutBuilder: (cur, prev) =>
-                Stack(alignment: Alignment.topLeft, children: [...prev, ?cur]),
-            child: KeyedSubtree(
-              key: ValueKey(cur != null ? _cacheKey : (err != null ? 2 : 0)),
-              child: body,
-            ),
+    // The header survives channel changes. Do not cross-fade two feeds (and
+    // all of their image streams and glass layers) while switching tabs.
+    return DiscoverLayout.wrap(
+      ScrollEdgeFade(
+        child: RestoredSingleChildScrollView(
+          store: app.scrollMemory,
+          restorationKey: key,
+          restoreToken: token,
+          sliver: true,
+          padding: DiscoverLayout.padding,
+          child: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: header,
+                ),
+              ),
+              SliverMainAxisGroup(
+                key: ValueKey(_cacheKey),
+                slivers: _slivers(sections).toList(),
+              ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 }
@@ -1132,7 +1167,10 @@ class _DiscoverBarsState extends State<_DiscoverBars> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (widget.tabs.isNotEmpty) ...[const SizedBox(height: 32), _cards()],
+        if (widget.tabs.isNotEmpty) ...[
+          SizedBox(height: mobileLayout ? DiscoverLayout.tabTop : 32),
+          _cards(),
+        ],
         for (final (i, row) in widget.filters.indexed)
           if (row.isNotEmpty) ...[
             SizedBox(height: i == 0 ? 16 : 8),

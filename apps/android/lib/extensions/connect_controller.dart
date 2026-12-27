@@ -121,6 +121,9 @@ class ConnectController extends ChangeNotifier {
   ConnectServer? _server;
   ConnectClient? _client;
   ConnectMdnsDiscovery? _discovery;
+  Future<void> _serviceTransition = Future<void>.value();
+  int _serviceGeneration = 0;
+  MethodChannel? _multicastChannel;
 
   bool _initialized = false;
   bool _initializing = false;
@@ -134,7 +137,7 @@ class ConnectController extends ChangeNotifier {
   int _lastQueueReqVersion = -1;
   int _lastQueueReqAtMs = 0;
   final List<String> _l3TempCoverFiles = [];
-  MethodChannel? _volumeChannel;
+  MethodChannel? _nativeChannel;
   ({String? peerId, int volume, bool muted})? _lastVolumeMode;
   Timer? _volumeModeRetry;
   bool _firewallAllowed = true;
@@ -347,6 +350,7 @@ class ConnectController extends ChangeNotifier {
       _pairingManager = PairingManager(initialDevices: config.pairedDevices);
       _pairingManager!.rotateCode();
       candidateHosts = await listCandidateAddresses();
+      if (_disposed) return;
 
       _server = ConnectServer(
         identity: identity!,
@@ -359,6 +363,7 @@ class ConnectController extends ChangeNotifier {
         onSnapshotRequested: buildLocalSnapshot,
         onMessage: _handleServerMessage,
         onPeersChanged: (peers) {
+          if (_disposed) return;
           final previousPeerId = connectedPeerId;
           serverPeers = peers;
           _clearChangedPeer(previousPeerId);
@@ -471,6 +476,7 @@ class ConnectController extends ChangeNotifier {
   Future<void> setEnabled(bool enabled) async {
     config = config.copyWith(enabled: enabled);
     await _saveConfig();
+    if (_disposed || config.enabled != enabled) return;
     if (enabled) {
       await startService();
     } else {
@@ -491,9 +497,10 @@ class ConnectController extends ChangeNotifier {
     final clamped = port.clamp(1024, 65535);
     config = config.copyWith(port: clamped);
     await _saveConfig();
-    if (isServerRunning) {
+    if (!_disposed && isServerRunning && config.port == clamped) {
       await stopService();
-      await startService();
+      // A second edit during shutdown should bind the latest configured port.
+      if (!_disposed && config.enabled) await startService();
     }
     _notify();
   }
@@ -734,52 +741,103 @@ class ConnectController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> startService() async {
+  @visibleForTesting
+  void debugAttachService(
+    ConnectServer server,
+    ConnectMdnsDiscovery discovery,
+  ) {
+    _server = server;
+    _discovery = discovery;
+  }
+
+  // The native lock is not reference counted. A late stop must finish before
+  // another start can acquire the lock and bind the same discovery sockets.
+  Future<void> _serializeService(Future<void> Function() change) {
+    final operation = _serviceTransition.then((_) => change());
+    _serviceTransition = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  Future<void> startService() {
+    final generation = _serviceGeneration;
+    return _serializeService(() => _startService(generation));
+  }
+
+  Future<void> _startService(int generation) async {
+    bool cancelled() => _disposed || generation != _serviceGeneration;
     final server = _server;
-    if (server == null || identity == null) return;
+    final discovery = _discovery;
+    if (cancelled() || server == null || discovery == null) return;
     try {
       candidateHosts = await listCandidateAddresses();
+      if (cancelled()) return;
       final boundPort = await server.start(port: config.port);
-      if (Platform.isAndroid) {
+      if (cancelled()) return;
+      final channel = _nativeChannel;
+      if (channel != null) {
+        if (_multicastChannel == null) {
+          try {
+            if (await channel.invokeMethod<bool>('acquireMulticastLock') ==
+                true) {
+              _multicastChannel = channel;
+            }
+          } catch (_) {}
+        }
+        if (cancelled()) return;
         try {
-          await _androidChannel.invokeMethod('acquireMulticastLock');
-          await _androidChannel.invokeMethod('ensureForeground');
+          await channel.invokeMethod('ensureForeground');
         } catch (_) {}
+        if (cancelled()) return;
       }
-      await _discovery?.start(
+      // The app may have gone into the background before discovery existed.
+      _syncPowerProfile();
+      await discovery.start(
         deviceName: config.deviceName,
         hostProvider: () =>
             candidateHosts.isNotEmpty ? candidateHosts.first : '',
         hostsProvider: () => candidateHosts,
         portProvider: () => boundPort,
-        fingerprintSha256: identity!.fingerprintSha256,
+        fingerprintSha256: server.identity.fingerprintSha256,
       );
+      if (cancelled()) return;
       _ensureTimersRunning();
       _statusMessage = 'Running on port $boundPort';
-      if (Platform.isWindows) {
+      if (channel == null && Platform.isWindows) {
         unawaited(_checkWindowsFirewall());
       }
     } catch (e) {
       diagnostics.add('E', 'server', 'Start failed: $e');
       _statusMessage = 'Start failed: $e';
+    } finally {
+      if (cancelled() || !discovery.isRunning) await _releaseMulticastLock();
     }
     _notify();
   }
 
-  Future<void> stopService() async {
+  Future<void> _releaseMulticastLock() async {
+    final channel = _multicastChannel;
+    if (channel == null) return;
+    _multicastChannel = null;
+    try {
+      await channel.invokeMethod('releaseMulticastLock');
+    } catch (_) {}
+  }
+
+  Future<void> stopService() {
+    _serviceGeneration++;
+    return _serializeService(_stopService);
+  }
+
+  Future<void> _stopService() async {
     _stopTimers();
     _pairPromptTimer?.cancel();
     _autoReconnectTimer?.cancel();
     _discovery?.stop();
-    await _client?.disconnect();
+    await _releaseMulticastLock();
+    await _client?.disconnect(suppressCallback: _disposed);
     await _server?.stop();
     _activeOutputPeerId = null;
     await _syncAndroidRemoteVolume();
-    if (Platform.isAndroid) {
-      try {
-        await _androidChannel.invokeMethod('releaseMulticastLock');
-      } catch (_) {}
-    }
     _statusMessage = 'Stopped';
     _notify();
   }
@@ -1602,14 +1660,14 @@ class ConnectController extends ChangeNotifier {
 
   @visibleForTesting
   void attachAndroidVolumeChannel(MethodChannel channel) {
-    _volumeChannel = channel;
+    _nativeChannel = channel;
     channel.setMethodCallHandler(_handleAndroidCallback);
     _lastVolumeMode = null;
     unawaited(_syncAndroidRemoteVolume());
   }
 
   Future<void> _syncAndroidRemoteVolume({bool retry = true}) async {
-    final channel = _volumeChannel;
+    final channel = _nativeChannel;
     if (channel == null) return;
     final peerId = shouldInterceptAndroidVolume ? connectedPeerId : null;
     final enabled = peerId != null;
@@ -2284,16 +2342,14 @@ class ConnectController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _volumeModeRetry?.cancel();
-    _volumeChannel?.setMethodCallHandler(null);
+    _nativeChannel?.setMethodCallHandler(null);
     unawaited(_syncAndroidRemoteVolume());
-    _volumeChannel = null;
+    _nativeChannel = null;
     app.removeListener(_onAppStateChanged);
     _stopTimers();
     _pairPromptTimer?.cancel();
     _autoReconnectTimer?.cancel();
-    _discovery?.stop();
-    unawaited(_client?.disconnect(suppressCallback: true));
-    unawaited(_server?.stop());
+    unawaited(stopService());
     unawaited(_cleanupL3Resources());
     unawaited(loopbackProxy.stop());
     super.dispose();

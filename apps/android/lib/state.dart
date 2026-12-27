@@ -146,7 +146,7 @@ class AppState extends ChangeNotifier {
     _loadSearchHistory();
     pos.addListener(_savePlayerSoon);
     _uiPos = ValueNotifier(position);
-    appRenderPause.addListener(_syncPositionListener);
+    appRenderPause.addListener(_onVisibilityChanged);
     _syncPositionListener();
   }
 
@@ -2166,10 +2166,12 @@ class AppState extends ChangeNotifier {
 
   void _scheduleRefresh([Duration delay = const Duration(seconds: 2)]) {
     _refreshTimer?.cancel();
+    if (_disposed || appRenderPaused || !remote) return;
     _refreshTimer = Timer(delay, _refreshIdle);
   }
 
   void _refreshIdle() {
+    if (_disposed || appRenderPaused) return;
     final s = remote ? sources[sourceId] : null;
     if (s is PluginSource) {
       _watchCache();
@@ -3083,6 +3085,13 @@ class AppState extends ChangeNotifier {
   late final ValueNotifier<double> _uiPos;
   ValueListenable<double> get uiPos => _uiPos;
 
+  void _onVisibilityChanged() {
+    _syncPositionListener();
+    _scheduleRefresh();
+    // Opening a track promotes its existing download before reconciling.
+    if (playing && _engineOnTrack) _schedulePrefetch();
+  }
+
   void _syncPositionListener() {
     pos.removeListener(_publishPosition);
     if (appRenderPaused) return;
@@ -3292,7 +3301,8 @@ class AppState extends ChangeNotifier {
   }
 
   void _broadcastLyricsChanged() {
-    final snapshot = playerLyricsSnapshot();
+    // Build the structured word list once, only if an authorized plugin listens.
+    late final snapshot = playerLyricsSnapshot();
     _broadcast(
       Op.lyricsChanged,
       (s) => s.lyricsChanged(snapshot),
@@ -3403,6 +3413,7 @@ class AppState extends ChangeNotifier {
   /// The audio cache key whose speculative download is in progress, if any.
   String? _preloadingAudioKey;
   bool _prefetchPumping = false;
+  bool _prefetchPending = false;
 
   /// Playback URLs fetched ahead of time, by track key. Non-cacheable streams
   /// (HLS/DASH) only ever exist here; cacheable ones matter until their disk
@@ -3413,21 +3424,24 @@ class AppState extends ChangeNotifier {
 
   /// Queue entries after the current one in play order; wraps with repeat-all,
   /// empty with repeat-one. The same song can appear more than once.
-  List<Track> _upcoming() {
-    final out = <Track>[];
-    if (queue.isEmpty || repeatMode == LoopMode.one) return out;
+  Iterable<Track> _upcoming() sync* {
+    if (queue.isEmpty || repeatMode == LoopMode.one) return;
     for (var step = 1; step < queue.length; step++) {
       var i = index + step;
       if (i >= queue.length) {
         if (repeatMode != LoopMode.all) break;
         i -= queue.length;
       }
-      out.add(queue[i]);
+      yield queue[i];
     }
-    return out;
   }
 
-  Track? get _nextTrack => _upcoming().firstOrNull;
+  // Called on each engine position event, even with the screen off.
+  Track? get _nextTrack {
+    if (queue.length < 2 || repeatMode == LoopMode.one) return null;
+    if (index + 1 < queue.length) return queue[index + 1];
+    return repeatMode == LoopMode.all ? queue.first : null;
+  }
 
   /// The lookahead targets right now: queue entries needing remote audio
   /// caching (up to 3, by audio cache key), lyrics-capable entries (up to 5)
@@ -3438,7 +3452,7 @@ class AppState extends ChangeNotifier {
     List<DataReq<m.Lyrics>> lyrics,
     List<String> covers,
   })
-  _prefetchTargets() {
+  _prefetchTargets({bool audioOnly = false}) {
     final audio = <(Track, String)>[];
     final lyrics = <DataReq<m.Lyrics>>[];
     final covers = <String>[];
@@ -3446,10 +3460,15 @@ class AppState extends ChangeNotifier {
     final seenLyrics = <String>{};
     final seenCovers = <String>{};
     final current = track.key;
-    for (final t in _upcoming()) {
+    // A local or repeated next song must not cause a later remote song to
+    // download in the background. Only the adjacent entry can play gaplessly.
+    final hidden = appRenderPaused;
+    final metadata = !hidden && !audioOnly;
+    for (final t in hidden ? _upcoming().take(1) : _upcoming()) {
       if (audio.length >= _prefetchAudioCount &&
-          lyrics.length >= _prefetchMetaCount &&
-          covers.length >= _prefetchMetaCount) {
+          (!metadata ||
+              (lyrics.length >= _prefetchMetaCount &&
+                  covers.length >= _prefetchMetaCount))) {
         break;
       }
       final ref = t.ref;
@@ -3460,6 +3479,7 @@ class AppState extends ChangeNotifier {
         final key = '${cacheSpace(ref.source)}/${ref.id}';
         if (seenAudio.add(key)) audio.add((t, key));
       }
+      if (!metadata) continue;
       final src = sources[ref.source];
       if (lyrics.length < _prefetchMetaCount &&
           src != null &&
@@ -3481,11 +3501,11 @@ class AppState extends ChangeNotifier {
   /// stops right away); starting new work waits out the debounce so rapid
   /// skipping costs no plugin requests.
   void _schedulePrefetch() {
-    _reconcilePrefetch();
     _prefetchTimer?.cancel();
     _prefetchTimer = null;
-    if (!playing || queue.isEmpty) return;
+    if (_disposed || !playing || queue.isEmpty) return;
     final targets = _prefetchTargets();
+    _reconcilePrefetch(targets.audio);
     final hasWork =
         targets.audio.isNotEmpty ||
         targets.lyrics.isNotEmpty ||
@@ -3497,17 +3517,17 @@ class AppState extends ChangeNotifier {
   /// Cancels speculative work that no longer matches the live queue. Runs
   /// immediately on every queue mutation (a removed track's download stops
   /// right away, never waiting out the debounce).
-  void _reconcilePrefetch() {
-    final wantedAudio = {for (final (_, key) in _prefetchTargets().audio) key};
+  void _reconcilePrefetch([List<(Track, String)>? audio]) {
+    final targets = audio ?? _prefetchTargets(audioOnly: true).audio;
     final preloading = _preloadingAudioKey;
     if (preloading != null &&
-        !wantedAudio.contains(preloading) &&
+        !targets.any((t) => t.$2 == preloading) &&
         preloading != _cachingAudioKey) {
       audioCache.cancel(preloading);
       _preloadingAudioKey = null;
     }
     // Drop stream URLs for songs that fell out of the lookahead or expired
-    final upcomingKeys = {track.key, for (final t in _upcoming()) t.key};
+    final upcomingKeys = {track.key, for (final (t, _) in targets) t.key};
     _preloadedStreams.removeWhere(
       (key, s) =>
           !upcomingKeys.contains(key) ||
@@ -3517,6 +3537,7 @@ class AppState extends ChangeNotifier {
 
   /// Stops all speculative prefetching (engine stopped or cache cleared).
   void _cancelPrefetch() {
+    _prefetchPending = false;
     _prefetchTimer?.cancel();
     _prefetchTimer = null;
     final preloading = _preloadingAudioKey;
@@ -3536,6 +3557,7 @@ class AppState extends ChangeNotifier {
   /// One prefetch pass: lyrics and covers are fire-and-forget, audio downloads
   /// run through the serial pump.
   void _prefetchPass() {
+    if (_disposed || !playing || !_engineOnTrack) return;
     final targets = _prefetchTargets();
     for (final req in targets.lyrics) {
       if (peekData(req) == null) {
@@ -3555,7 +3577,12 @@ class AppState extends ChangeNotifier {
   /// mutated queue never completes stale work; failures are skipped for this
   /// pass and retried when the user reaches the song or a later pass runs.
   Future<void> _prefetchAudio() async {
-    if (_prefetchPumping) return;
+    if (_prefetchPumping) {
+      // Resuming can beat cancellation of the previous HTTP connection.
+      // Coalesce overlapping passes instead of losing the latest request.
+      _prefetchPending = true;
+      return;
+    }
     _prefetchPumping = true;
     final skip = <String>{};
     try {
@@ -3573,8 +3600,14 @@ class AppState extends ChangeNotifier {
             continue;
           }
         }
-        final targets = _prefetchTargets().audio;
-        bool wanted(String key) => targets.any((t) => t.$2 == key);
+        final targets = _prefetchTargets(audioOnly: true).audio;
+        // Playback, visibility and the queue may all change during disk I/O
+        // or while a plugin is resolving a stream.
+        bool wanted(String key) =>
+            !_disposed &&
+            playing &&
+            _engineOnTrack &&
+            _prefetchTargets(audioOnly: true).audio.any((t) => t.$2 == key);
         (Track, String)? next;
         for (final target in targets) {
           final key = target.$2;
@@ -3587,6 +3620,7 @@ class AppState extends ChangeNotifier {
         if (next == null) return;
         final t = next.$1;
         final key = next.$2;
+        if (!wanted(key) || audioCache.inflight(key) != null) continue;
         final ref = t.ref!;
         final preloaded = _preloadedStreams[t.key];
         m.AudioStream? s;
@@ -3603,7 +3637,7 @@ class AppState extends ChangeNotifier {
             skip.add(key);
             continue;
           }
-          if (!wanted(key) || !playing) continue;
+          if (!wanted(key)) continue;
           if (streamGen != _streamGen(ref.source)) continue;
           _preloadedStreams[t.key] = (
             source: ref.source,
@@ -3617,10 +3651,9 @@ class AppState extends ChangeNotifier {
           skip.add(key);
           continue;
         }
-        if (!wanted(key)) continue;
         if (audioCache.inflight(key) != null) continue;
         if (await audioCache.get(key) != null) continue;
-        if (!wanted(key)) continue;
+        if (!wanted(key) || audioCache.inflight(key) != null) continue;
         _preloadingAudioKey = key;
         try {
           await audioCache.cache(key, s);
@@ -3634,6 +3667,12 @@ class AppState extends ChangeNotifier {
       }
     } finally {
       _prefetchPumping = false;
+      if (_prefetchPending) {
+        _prefetchPending = false;
+        if (!_disposed && playing && _engineOnTrack) {
+          unawaited(_prefetchAudio());
+        }
+      }
     }
   }
 
@@ -3958,12 +3997,23 @@ class AppState extends ChangeNotifier {
     _clearSleep();
     if (d != null) {
       sleepAt = DateTime.now().add(d);
-      _sleepTick = Timer.periodic(
-        const Duration(milliseconds: 250),
-        (_) => _onSleepTick(),
-      );
+      // Volume is constant until the last 20 seconds. Avoid waking mpv four
+      // times a second during the entire sleep timer.
+      if (d > sleepFade) {
+        _sleepTick = Timer(d - sleepFade, _startSleepFade);
+      } else {
+        _startSleepFade();
+      }
     }
     notifyListeners();
+  }
+
+  void _startSleepFade() {
+    _sleepTick = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => _onSleepTick(),
+    );
+    _onSleepTick();
   }
 
   /// Stop when the current track ends.
@@ -4029,6 +4079,7 @@ class AppState extends ChangeNotifier {
 
   /// Brings the engine in line with the current state: reopens on song change, otherwise just toggles play/pause.
   Future<void> _sync() {
+    if (!playing && _engineOnTrack) _cancelPrefetch();
     final generation = ++_syncGeneration;
     final run = _syncTail.then((_) => _syncImpl(generation));
     _syncTail = run.catchError((Object e, StackTrace st) {
@@ -4090,6 +4141,7 @@ class AppState extends ChangeNotifier {
       _cachingAudioKey = audioKey;
       _preloadingAudioKey = null;
     }
+    if (!playing) _cancelPrefetch();
     // Cancels prefetch downloads that fell out of the lookahead right away;
     // the next pass is only re-debounced once this track actually opens
     _reconcilePrefetch();
@@ -6589,7 +6641,7 @@ class AppState extends ChangeNotifier {
     audioCache.dispose();
     cache.dispose();
     sources.closeAll();
-    appRenderPause.removeListener(_syncPositionListener);
+    appRenderPause.removeListener(_onVisibilityChanged);
     _uiPos.dispose();
     pos.dispose();
     _playerSave?.cancel();
