@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:sonara/pages/settings.dart';
+import 'package:sonara/state.dart';
 
 import '../helpers/fakes.dart';
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
@@ -62,7 +63,7 @@ void main() {
     final context = key.currentContext!;
     final icons = [
       for (var id = 1; id <= 12; id++)
-        ResizeImage(AssetImage('assets/app_icons/$id.png'), width: 48),
+        ResizeImage(AssetImage(AppState.appIconAsset(id)), width: 48),
     ];
     await t.runAsync(
       () =>
