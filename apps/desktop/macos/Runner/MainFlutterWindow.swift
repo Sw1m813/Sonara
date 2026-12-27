@@ -110,6 +110,15 @@ class MainFlutterWindow: NSWindow {
       switch call.method {
       case "titlebarHeight":
         result(titlebarHeight)
+      case "albumTicks":
+        if let steps = call.arguments as? Int, steps > 0 {
+          // Ask AppKit for the current input device on each gesture update.
+          let performer = NSHapticFeedbackManager.defaultPerformer
+          for _ in 0..<steps {
+            performer.perform(.alignment, performanceTime: .now)
+          }
+        }
+        result(nil)
       case "setAppIcon":
         guard let data = call.arguments as? FlutterStandardTypedData,
               let image = NSImage(data: data.data) else {

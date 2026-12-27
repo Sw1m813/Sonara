@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -382,15 +383,31 @@ class _ShelfTimelineData {
   final List<(int, String, int)> marks;
 }
 
+// AppKit picks the active feedback device, including a Force Touch click-drag
+// which Flutter delivers as a primary mouse drag. Never tick from animations.
+void _albumTicks(int steps) {
+  if (steps <= 0 || defaultTargetPlatform != TargetPlatform.macOS) return;
+  // A fast drag can cross many albums between frames. Send the distance
+  // in one message, with no pending timers after the gesture ends.
+  const channel = OptionalMethodChannel('yesplaymusic/window');
+  channel.invokeMethod<void>('albumTicks', steps).ignore();
+}
+
 /// Fade only the records, leaving the theme backdrop untouched.
 class _ShelfFade extends StatelessWidget {
-  const _ShelfFade({required this.enabled, required this.child});
+  const _ShelfFade({
+    required this.enabled,
+    required this.scrubbed,
+    required this.child,
+  });
   final bool enabled;
+  final bool scrubbed;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     if (!enabled) return child;
+    final entrance = context.dependOnInheritedWidgetOfExactType<PageEntrance>();
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (rect) => ScrollEdgeFade.buildGradient(
@@ -400,7 +417,12 @@ class _ShelfFade extends StatelessWidget {
         start: 1,
         end: 1,
       ).createShader(rect),
-      child: child,
+      // Cards first mounted by a fast jump must be visible in that frame,
+      // even with the page-wide glass transition turned off.
+      child: PageEntrance(
+        grouped: scrubbed || entrance?.grouped == true,
+        child: child,
+      ),
     );
   }
 }
@@ -427,6 +449,7 @@ class _AlbumsBodyState extends State<_AlbumsBody>
   )..addStatusListener((_) => mounted ? setState(() {}) : null);
   int _target = -1; // index to stop at; -1 means not positioned yet
   double? _drag; // continuous position while dragging
+  bool _scrubbed = false;
 
   /// Design size: shelf + timeline in a 760-high area (1440×900 window).
   static const _designH = 760.0;
@@ -507,15 +530,21 @@ class _AlbumsBodyState extends State<_AlbumsBody>
     );
   }
 
-  /// Selects record [i] and springs over to it.
-  void _goTo(List<Album> list, int i) {
+  /// Follow the finger during scrubbing. Repeatedly restarting a spring at
+  /// trackpad speed can leave the chosen album outside the mounted viewport.
+  void _goTo(List<Album> list, int i, {bool scrub = false}) {
     _target = i.clamp(0, list.length - 1);
     _drag = null;
-    _anim.animateTo(
-      _target.toDouble(),
-      duration: const Duration(milliseconds: 520),
-      curve: const SpringCurve(bounce: 0.06),
-    );
+    if (scrub) {
+      _scrubbed = true;
+      _anim.value = _target.toDouble();
+    } else {
+      _anim.animateTo(
+        _target.toDouble(),
+        duration: const Duration(milliseconds: 520),
+        curve: const SpringCurve(bounce: 0.06),
+      );
+    }
     final app = context.appRead;
     if (list[_target].id != app.shelfId) {
       app.update(() => app.shelfId = list[_target].id);
@@ -602,11 +631,16 @@ class _AlbumsBodyState extends State<_AlbumsBody>
                       },
                       onHorizontalDragUpdate: (d) {
                         if (_drag == null) return;
+                        final previous = _drag!.round().clamp(0, n - 1);
                         _drag = (_drag! - d.delta.dx / _dragPx).clamp(
                           -0.4,
                           n - 1 + 0.4,
                         );
                         _anim.value = _drag!;
+                        if (d.kind == PointerDeviceKind.trackpad ||
+                            d.kind == PointerDeviceKind.mouse) {
+                          _albumTicks((_drag!.round() - previous).abs());
+                        }
                       },
                       onHorizontalDragEnd: (d) {
                         if (_drag == null) return;
@@ -633,6 +667,7 @@ class _AlbumsBodyState extends State<_AlbumsBody>
                         },
                         child: _ShelfFade(
                           enabled: n > 1,
+                          scrubbed: _scrubbed,
                           child: AnimatedBuilder(
                             animation: _anim,
                             builder: (_, _) {
@@ -699,7 +734,7 @@ class _AlbumsBodyState extends State<_AlbumsBody>
   /// Timeline. Sorted by release time: when albums were added to the library, spread evenly per the design when all unknown;
   /// sorted by title: spread evenly in shelf order, with initials below (final · spine timeline D′).
   Widget _timeline(List<Album> list, int sel) {
-    void pick(int i) => _goTo(list, i);
+    void pick(int i, {bool scrub = false}) => _goTo(list, i, scrub: scrub);
     final sort = context.appRead.shelfSort;
     final data = _timelineDataFor(list, sort);
     final positions = data.positions;
@@ -1245,7 +1280,7 @@ class _Timeline extends StatefulWidget {
   /// Start and end of the ticks (years when sorted by release time, album index when sorted by title).
   final double from, to;
   final int current;
-  final ValueChanged<int> onPick;
+  final void Function(int index, {bool scrub}) onPick;
 
   /// Text above the pointer: arguments are the tick value at the cursor and the nearest album.
   final String Function(double pos, int nearest) hoverLabel;
@@ -1261,18 +1296,117 @@ class _TimelineState extends State<_Timeline> {
   double? _hx;
   // Kept after leaving so the pointer is drawn in place while fading out
   double _lastHx = 0;
+  double? _dragX;
+
+  // One stop per album, independent of the window scale and label density.
+  static const _stepPx = 24.0;
+  double _travel = 0;
+  int? _pan;
+  bool _horizontal = false;
+  Duration? _lastScroll;
+  // The parent may not have rebuilt since the last input in this frame.
+  int? _sent;
+  bool _snap = false;
+
+  @override
+  void didUpdateWidget(_Timeline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _snap = _sent == widget.current;
+    if (!identical(widget.positions, oldWidget.positions) ||
+        (widget.current != oldWidget.current && !_snap)) {
+      _resetPan();
+      _dragX = null;
+    }
+    _sent = null;
+  }
+
+  void _resetPan() {
+    _pan = null;
+    _horizontal = false;
+    _travel = 0;
+    _lastScroll = null;
+  }
+
+  void _select(int index, {required bool feedback}) {
+    final previous = _sent ?? widget.current;
+    final next = index.clamp(0, widget.positions.length - 1);
+    if (previous == next) return;
+    _sent = next;
+    _hx = null;
+    widget.onPick(next, scrub: true);
+    if (feedback) _albumTicks((next - previous).abs());
+  }
+
+  void _advance(double dx) {
+    if (!dx.isFinite || dx == 0) return;
+    if (_travel.sign != dx.sign) _travel = 0;
+    _travel += dx;
+    final steps = (_travel / _stepPx).truncate();
+    if (steps == 0) return;
+    _travel -= steps * _stepPx;
+    _select((_sent ?? widget.current) + steps, feedback: true);
+  }
+
+  void _panUpdate(PointerPanZoomUpdateEvent event) {
+    if (_pan != event.pointer) return;
+    if (event.scale != 1 || event.rotation != 0) {
+      _resetPan();
+      return;
+    }
+    // Lock the axis once, so crossing the starting point on the return
+    // stroke cannot turn a horizontal pan into a vertical gesture.
+    if (!_horizontal) {
+      final pan = event.pan;
+      if (pan.distanceSquared < 16) return;
+      if (pan.dx.abs() <= pan.dy.abs()) {
+        _resetPan();
+        return;
+      }
+      _horizontal = true;
+      _advance(-pan.dx);
+      return;
+    }
+    // Pan deltas move the content. Scroll signals move the viewport.
+    _advance(-event.panDelta.dx);
+  }
+
+  void _signal(PointerSignalEvent event) {
+    if (event is PointerScrollInertiaCancelEvent) _lastScroll = null;
+    if (event is! PointerScrollEvent || _pan != null || _dragX != null) return;
+    final delta = event.scrollDelta;
+    if (delta.dx.abs() <= delta.dy.abs()) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      if (event.kind == PointerDeviceKind.trackpad) {
+        final last = _lastScroll;
+        if (last == null ||
+            event.timeStamp - last > const Duration(milliseconds: 200)) {
+          _travel = 0;
+        }
+        _lastScroll = event.timeStamp;
+        _advance(delta.dx);
+      } else {
+        _resetPan();
+        _select(
+          (_sent ?? widget.current) + delta.dx.sign.toInt(),
+          feedback: false,
+        );
+      }
+    });
+  }
 
   int _nearest(double pos) {
-    var best = 0;
-    var bd = double.infinity;
-    for (var i = 0; i < widget.positions.length; i++) {
-      final dd = (widget.positions[i] - pos).abs();
-      if (dd < bd) {
-        bd = dd;
-        best = i;
+    // The positions are ordered. Avoid scanning the library on every move.
+    final stops = widget.positions;
+    var low = 0, high = stops.length - 1;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (pos <= (stops[mid] + stops[mid + 1]) / 2) {
+        high = mid;
+      } else {
+        low = mid + 1;
       }
     }
-    return best;
+    return low;
   }
 
   @override
@@ -1289,35 +1423,84 @@ class _TimelineState extends State<_Timeline> {
           final n = ((w - 3) / TicksPainter.step).floor();
           final hi = (_lastHx / TicksPainter.step).round().clamp(0, n);
           final hpos = from + hi * TicksPainter.step / span;
-          return MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onHover: (e) => setState(() => _hx = _lastHx = e.localPosition.dx),
-            onExit: (_) => setState(() => _hx = null),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapUp: (d) =>
-                  widget.onPick(_nearest(from + d.localPosition.dx / span)),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: curX),
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutCubic,
-                builder: (_, cx, _) => TweenAnimationBuilder<double>(
-                  tween: Tween(end: _hx != null ? 1 : 0),
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOut,
-                  builder: (_, t, _) => CustomPaint(
-                    size: Size(w, TicksPainter.height),
-                    painter: TicksPainter(
-                      curX: cx,
-                      hover: hi,
-                      hoverT: t,
-                      hoverLabel: t > 0
-                          ? widget.hoverLabel(hpos, _nearest(hpos))
-                          : '',
-                      from: from,
-                      to: to,
-                      marks: widget.marks,
-                      ink: P.dark ? white : darkInk,
+          void drag(double x, {required bool feedback}) {
+            if (widget.positions.length < 2) return;
+            final clamped = x.clamp(0.0, w - 3);
+            setState(() {
+              _dragX = clamped;
+              _hx = null;
+            });
+            _select(_nearest(from + clamped / span), feedback: feedback);
+          }
+
+          void endDrag() => setState(() => _dragX = null);
+
+          return Listener(
+            onPointerPanZoomStart: (e) {
+              _resetPan();
+              if (_dragX == null) _pan = e.pointer;
+            },
+            onPointerPanZoomUpdate: _panUpdate,
+            onPointerPanZoomEnd: (e) {
+              if (_pan == e.pointer) _resetPan();
+            },
+            onPointerSignal: _signal,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onHover: (e) =>
+                  setState(() => _hx = _lastHx = e.localPosition.dx),
+              onExit: (_) => setState(() => _hx = null),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                // Two-finger pans are handled above, independently of the
+                // absolute position used by a pressed pointer on the ruler.
+                supportedDevices: const {
+                  PointerDeviceKind.mouse,
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.stylus,
+                  PointerDeviceKind.invertedStylus,
+                },
+                dragStartBehavior: DragStartBehavior.down,
+                onHorizontalDragStart: (d) {
+                  _resetPan();
+                  drag(d.localPosition.dx, feedback: false);
+                },
+                onHorizontalDragUpdate: (d) {
+                  if (_dragX != null) {
+                    drag(
+                      d.localPosition.dx,
+                      feedback: d.kind == PointerDeviceKind.mouse,
+                    );
+                  }
+                },
+                onHorizontalDragEnd: (_) => endDrag(),
+                onHorizontalDragCancel: endDrag,
+                onTapUp: (d) =>
+                    widget.onPick(_nearest(from + d.localPosition.dx / span)),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: _dragX ?? curX),
+                  duration: _dragX != null || _snap
+                      ? Duration.zero
+                      : const Duration(milliseconds: 420),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, cx, _) => TweenAnimationBuilder<double>(
+                    tween: Tween(end: _hx != null ? 1 : 0),
+                    duration: const Duration(milliseconds: 120),
+                    curve: Curves.easeOut,
+                    builder: (_, t, _) => CustomPaint(
+                      size: Size(w, TicksPainter.height),
+                      painter: TicksPainter(
+                        curX: cx,
+                        hover: hi,
+                        hoverT: t,
+                        hoverLabel: t > 0
+                            ? widget.hoverLabel(hpos, _nearest(hpos))
+                            : '',
+                        from: from,
+                        to: to,
+                        marks: widget.marks,
+                        ink: P.dark ? white : darkInk,
+                      ),
                     ),
                   ),
                 ),
