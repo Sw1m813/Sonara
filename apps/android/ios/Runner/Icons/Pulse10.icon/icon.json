@@ -1,0 +1,37 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "extended-srgb:0.76863,0.90196,0.91765,1.00000",
+      "extended-srgb:0.61176,0.79216,0.83922,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Pulse",
+          "image-name": "Pulse.svg"
+        },
+        {
+          "name": "Accent",
+          "image-name": "Accent.svg"
+        }
+      ],
+      "name": "Sonara",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

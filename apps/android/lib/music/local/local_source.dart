@@ -966,6 +966,9 @@ void _walk(
   onDir();
   for (final e in items) {
     if (e is Directory) {
+      // iOS stages shared copies in Documents/Inbox. The native importer
+      // moves the selected content into the library under its final name.
+      if (Platform.isIOS && isRoot && p.basename(e.path) == 'Inbox') continue;
       if (!p.basename(e.path).startsWith('.')) {
         _walk(e, out, onDir);
       }

@@ -2,6 +2,8 @@
 // Pages pass a request to AppState for data (peekData / loadData); caching, storing and background
 // refetching all happen in AppState and SwrStore.
 
+import 'package:ypm_extensions_core/music_kit.dart';
+
 import '../music/models.dart' as m;
 import '../music/source.dart';
 import 'swr.dart';
@@ -103,7 +105,14 @@ class DataReq<T> {
     op: Op.browse,
     params: {'page': page},
     decode: _browse,
-    policy: Policies.browse,
+    // Keep the listener's Apple library out of the persistent catalog cache.
+    policy: source == MusicKitSource.id && page == 'apple-library'
+        ? const CachePolicy(
+            fresh: Duration(minutes: 1),
+            maxAge: Duration(minutes: 3),
+            persist: false,
+          )
+        : Policies.browse,
     direct: (s) => s.browse(page),
   );
 

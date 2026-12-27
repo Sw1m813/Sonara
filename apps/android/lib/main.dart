@@ -13,6 +13,7 @@ import 'analytics.dart';
 import 'binding.dart';
 import 'cover_color.dart';
 import 'global_shortcuts.dart';
+import 'ios/host.dart';
 import 'l10n/l10n.dart';
 import 'log.dart';
 import 'music/player.dart';
@@ -35,6 +36,8 @@ import 'ui/liquid_glass.dart';
 
 Future<void> main() async {
   AppBinding.init();
+  // iOS uses a headless Flutter engine. SwiftUI owns the entire view tree.
+  if (Platform.isIOS) return startIOS();
   // Cap decoded image memory on mobile devices to keep background RAM footprint low.
   PaintingBinding.instance.imageCache
     ..maximumSize = 80

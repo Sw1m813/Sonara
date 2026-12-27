@@ -1,11 +1,7 @@
 <p align="center">
   <img src="./apps/desktop/assets/app_icons/3.png" alt="Sonara" width="112" height="112" />
 </p>
-<h1 align="center">Sonora-MacOS</h1>
-
-这是 Sonara 的 macOS 开发分支。打开「设置 → 歌词与悬浮窗 → 显示悬浮歌词」即可使用桌面歌词。拖动右下角或用触控板双指捏合可调整整体大小，双击右下角恢复 100%。开启点击穿透后，可右键单击 Dock 栏中的 Sonara 图标，选择「悬浮窗大小」或「解锁拖动」。
-
-This branch tracks macOS development for Sonara. To enable desktop lyrics, open **Settings → Lyrics & Overlay → Show Desktop Lyrics**. Drag the lower-right corner or pinch on the trackpad to resize the overlay. Double-click the corner to return to 100%. When click-through is on, right-click Sonara in the Dock and choose **Overlay size** or **Unlock Dragging**.
+<h1 align="center">Sonara</h1>
 
 > **上游原仓库 / Upstream Repositories**：基于 [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic)（`v3.1.1`，最后一个 Flutter 稳定版）与 [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic)（`v3.1.2`）构建，原项目版权归原作者所有。  
 > Built on [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic) (`v3.1.1`, last Flutter release) and [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic) (`v3.1.2`). All credit for the base players belongs to the original authors.
@@ -102,7 +98,8 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 ├── skills/sonara-theme-and-plugin/ # 主题与插件开发 Skill（SKILL.md）
 ├── packages/ypm_extensions_core/   # 共享纯 Dart 核心（Connect / TLS / Theme Engine）
 ├── apps/desktop/                   # 桌面端（Windows / macOS 工程目录）
-├── apps/android/                   # Android 端
+├── apps/android/                   # Android 端与移动端共享核心
+│   └── ios/                        # iOS 和 iPadOS 的 SwiftUI 界面及 Xcode 工程
 ├── docs/                           # 验收清单与排查规划文档
 ├── CHANGELOG.md                    # 版本变更记录
 └── PATCHES.md                      # 相对 upstream-ref 修改的上游文件清单
@@ -133,6 +130,12 @@ flutter build apk --release --target-platform android-arm64
 macOS 12+ 可运行；macOS 26+ 使用系统 `NSGlassEffectView` 液态玻璃，旧版使用 AppKit 毛玻璃。窗口左上角保留系统红绿灯。构建需要 Flutter 3.50.1+、Xcode（macOS SDK 26+）和 CocoaPods。
 
 在 `apps/desktop` 中运行 `bash scripts/build-macos.sh arm64`，生成 `build/macos/packages/arm64/Sonara.app` 和带 SHA-256 校验文件的 ZIP。Intel 构建使用 `x64`。详见 [macOS 构建与验证](./apps/desktop/docs/macos.md)。
+
+**桌面歌词**　打开「设置 → 歌词与悬浮窗 → 显示悬浮歌词」即可使用桌面歌词。拖动右下角或用触控板双指捏合可调整整体大小，双击右下角恢复 100%。开启点击穿透后，可右键单击 Dock 栏中的 Sonara 图标，选择「悬浮窗大小」或「解锁拖动」。
+
+### iOS 与 iPadOS 源码构建
+
+iPhone 和 iPad 版目前仅提供源码，界面使用 SwiftUI，沿用 Sonara Android 版 `1.7.3+19` 的播放核心。iOS 与 iPadOS 共用 Bundle ID `com.Fclosesource.sonara`。请参阅[构建与签名指南](./apps/android/ios/README.md)，在 Mac 上使用 Xcode 编译并安装到设备。
 
 ### 已知差异与说明
 
@@ -201,6 +204,12 @@ cd ../android && flutter pub get && flutter analyze && flutter build apk --relea
 Runs on macOS 12+. macOS 26+ uses the system `NSGlassEffectView` Liquid Glass material; earlier releases use AppKit vibrancy. The window uses native traffic lights at the top left. Building requires Flutter 3.50.1+, Xcode with macOS SDK 26+, and CocoaPods.
 
 From `apps/desktop`, run `bash scripts/build-macos.sh arm64` to create `build/macos/packages/arm64/Sonara.app`, a ZIP, and its SHA-256 checksum. Use `x64` for Intel. See [macOS build and verification](./apps/desktop/docs/macos.md).
+
+**Desktop lyrics** · To enable desktop lyrics, open **Settings → Lyrics & Overlay → Show Desktop Lyrics**. Drag the lower-right corner or pinch on the trackpad to resize the overlay. Double-click the corner to return to 100%. When click-through is on, right-click Sonara in the Dock and choose **Overlay size** or **Unlock Dragging**.
+
+### Building for iOS and iPadOS
+
+The iPhone and iPad app is available as source code only. It uses SwiftUI and shares the playback engine from Sonara for Android `1.7.3+19`. The iOS and iPadOS builds share the bundle ID `com.Fclosesource.sonara`. Follow the [build and signing guide](./apps/android/ios/README.md) to install the app on your device using Xcode on a Mac.
 
 ### Known Gaps
 

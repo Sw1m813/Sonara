@@ -110,6 +110,7 @@ class ConnectController extends ChangeNotifier {
 
   PeerStateArbiter _arbiter = PeerStateArbiter(localDeviceId: 'pending');
   ConnectConfig config = ConnectConfig(
+    enabled: !Platform.isIOS,
     port: ypmConnectDefaultPort,
     deviceId: 'pending',
     deviceName: _defaultDeviceName(),
@@ -407,9 +408,17 @@ class ConnectController extends ChangeNotifier {
   }
 
   Future<ConnectConfig> _loadConfig() async {
-    final fallbackId = _randomId(Platform.isAndroid ? 'android' : 'desktop');
+    final fallbackId = _randomId(
+      Platform.isIOS
+          ? 'ios'
+          : Platform.isAndroid
+          ? 'android'
+          : 'desktop',
+    );
     final fallbackName = Platform.isAndroid
         ? 'Android Phone'
+        : Platform.isIOS
+        ? 'Sonara · iOS'
         : Platform.localHostname.isNotEmpty
         ? Platform.localHostname
         : 'Desktop Player';
@@ -429,7 +438,8 @@ class ConnectController extends ChangeNotifier {
       diagnostics.add('W', 'config', 'Failed to read config: $e');
     }
     return ConnectConfig(
-      enabled: true,
+      // Wait until the user opts into local network access on iOS.
+      enabled: !Platform.isIOS,
       port: ypmConnectDefaultPort,
       deviceId: fallbackId,
       deviceName: fallbackName,
@@ -2085,6 +2095,8 @@ class ConnectController extends ChangeNotifier {
 
   static String _defaultDeviceName() => Platform.isAndroid
       ? 'Android Phone'
+      : Platform.isIOS
+      ? 'Sonara · iOS'
       : Platform.localHostname.isNotEmpty
       ? Platform.localHostname
       : 'Desktop Player';

@@ -10,7 +10,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/music_kit.dart';
 
 import '../l10n/l10n.dart';
 import '../music/models.dart';
@@ -60,9 +62,14 @@ Future<void> _worker(_Boot b) async {
 
   // Error messages in this isolate also follow the app language
   L = l10nForTag(b.language);
+  final manifest = PluginManifest.parse(b.manifest);
+  final reviewed = Platform.isIOS && manifest.id == MusicKitSource.id
+      ? MusicKitSource.reviewedModules(b.dir, b.manifest)
+      : null;
   final rt = PluginRuntime(
     language: b.language,
-    manifest: PluginManifest.parse(b.manifest),
+    reviewedModules: reviewed,
+    manifest: manifest,
     dir: b.dir,
     dataDir: b.dataDir,
     settings: b.settings,
@@ -73,7 +80,7 @@ Future<void> _worker(_Boot b) async {
     onLog: (level, msg) => b.port.send(['log', level, msg]),
   )..onBroken = (why) => b.port.send(['broken', why]);
   try {
-    b.port.send(['ready', await rt.load()]);
+    b.port.send(['ready', await rt.load(), reviewed != null]);
   } catch (e, st) {
     // Async host calls are posted with Timer.run, one event-loop turn after the
     // plugin asked for them. A module that fails during loading can have such a
@@ -186,6 +193,8 @@ class PluginSource extends Source {
   final bool allowNetwork;
 
   final PluginManifest manifest;
+  MusicKitSource? _musicKit;
+  bool get musicKitVerified => _musicKit?.reviewed == true;
   final String dir, dataDir;
   final Map<String, String> _settings;
 
@@ -240,7 +249,12 @@ class PluginSource extends Source {
     Op.search,
     Op.hotSearches,
     Op.suggest, Op.library, Op.recent, Op.played, Op.liked, Op.isLiked, Op.like,
-    Op.album, Op.artist, Op.saveAlbum, Op.followArtist, Op.followedArtists, Op.savedAlbums,
+    Op.album,
+    Op.artist,
+    Op.saveAlbum,
+    Op.followArtist,
+    Op.followedArtists,
+    Op.savedAlbums,
     Op.playlists, Op.playlist, Op.savePlaylist, Op.createPlaylist,
     Op.renamePlaylist, Op.deletePlaylist, Op.addToPlaylist,
     Op.removeFromPlaylist, Op.movePlaylistTrack, Op.lyrics, Op.stream,
@@ -364,6 +378,18 @@ class PluginSource extends Source {
             for (final x in msg[1] as List)
               if (_known.contains(x)) x as String,
           };
+          if (Platform.isIOS &&
+              manifest.id == MusicKitSource.id &&
+              _exports.contains(Op.signIn)) {
+            _musicKit = MusicKitSource(
+              dataDir,
+              (options) => const MethodChannel(
+                'yesplaymusic/window',
+              ).invokeMapMethod<String, String>('musicKit.authorize', options),
+              reviewed: msg[2] == true,
+              network: allowNetwork,
+            );
+          }
           ready.complete();
         case 'failed':
           ready.completeError(
@@ -599,17 +625,45 @@ class PluginSource extends Source {
 
   // ── Account ──
 
-  Future<Account?> _account(String op) async {
-    final v = await invoke(op);
+  Future<Account?> _account(String op, [Map<String, Object?>? args]) async {
+    final v = await invoke(op, args);
     return v is Map ? Account.fromJson(v.cast()) : null;
   }
 
+  Future<Account?> _linkMusicKit(bool interactive) => _musicKit!.link<Account>(
+    interactive: interactive,
+    alive: () => !_dead && _closed == null,
+    deliver: (grant) => _account(Op.signIn, {'musicKit': grant}),
+  );
+
   @override
-  Future<Account?> signIn() => _account(Op.signIn);
+  Future<Account?> signIn() async {
+    if (_musicKit == null) return _account(Op.signIn);
+    final signedIn = await _linkMusicKit(true);
+    if (signedIn == null) {
+      throw SourceError(SourceErrorKind.signIn, L.toastNotSignedIn);
+    }
+    return signedIn;
+  }
+
   @override
-  Future<void> signOut() => invoke(Op.signOut);
+  Future<void> signOut() async {
+    try {
+      _musicKit?.disconnect();
+    } on FileSystemException {
+      await invoke(Op.signOut);
+      throw SourceError(SourceErrorKind.failed, L.toastSignOutFailed);
+    }
+    await invoke(Op.signOut);
+  }
+
   @override
-  Future<Account?> account() => _account(Op.account);
+  Future<Account?> account() async {
+    final current = await _account(Op.account);
+    if (current != null || _musicKit == null) return current;
+    return _linkMusicKit(false);
+  }
+
   @override
   Future<Profile> profile() async => Profile.fromJson(await _obj(Op.profile));
 
@@ -824,6 +878,7 @@ class PluginSource extends Source {
       L.pluginErrNotArray(info.name, Op.followedArtists),
     );
   }
+
   @override
   Future<List<Album>> savedAlbums({int offset = 0}) async {
     // Also accepts {albums, more}, same as what library returns

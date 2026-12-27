@@ -20,5 +20,6 @@ build/
 Thumbs.db
 
 # Temp staging & release outputs
+/outputs/
 .tmp_stage/
 apps/desktop/dist/

@@ -16,6 +16,12 @@
 
 </div>
 
+**Sonara for iOS & iPadOS**
+
+iPhone 和 iPad 版目前仅提供源码。请参阅[构建与签名指南](ios/README.md)、[SwiftUI 界面](ios/Runner/Native)和[播放器桥接代码](lib/ios)。
+
+The iPhone and iPad app is available as source code only. See the [build and signing guide](ios/README.md), [SwiftUI views](ios/Runner/Native), and [playback bridge](lib/ios).
+
 ## 界面预览
 
 | 首页 | 专辑 | 正在播放（封面） | 正在播放（歌词） |

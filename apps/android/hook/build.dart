@@ -22,11 +22,13 @@ void main(List<String> args) async {
         // 热重启时清 mpv 回调，见文件头注释。
         'native/mpv_guard.c',
         // Spectrum visualizer: CoreAudio / WASAPI capture, see the file header.
-        'native/audio_tap.c',
+        // The Darwin tap uses desktop-only CoreAudio APIs. On iOS mpv
+        // owns the audio unit and iOS handles the playback session.
+        if (os != OS.iOS) 'native/audio_tap.c',
         'native/spectrum.c',
         // Main window geometry; the runners include the header, this only
         // exports test entry points (test/app/window_placement_test.dart).
-        'native/window_placement.c',
+        if (os != OS.iOS) 'native/window_placement.c',
       ],
       includes: ['native'],
       // MSVC 只认 c11/c17，没有 gnu11

@@ -10,9 +10,8 @@ String get homeDir =>
 
 /// Opens a folder, file or http(s) URL with the system default program.
 void openExternal(String target) {
-  // Android has no xdg-open: ask the activity to fire an ACTION_VIEW intent,
-  // which hands http(s) links to the user's browser.
-  if (Platform.isAndroid) {
+  // Use the native URL handler on mobile. iOS presents the destination for confirmation.
+  if (Platform.isAndroid || Platform.isIOS) {
     const MethodChannel('yesplaymusic/window')
         .invokeMethod('openUrl', target)
         .ignore();

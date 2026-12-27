@@ -49,6 +49,7 @@ class PluginRuntime {
     required this.manifest,
     required this.dir,
     required this.dataDir,
+    this.reviewedModules,
     Map<String, String> settings = const {},
     String language = 'zh-CN',
     this.onLog,
@@ -75,6 +76,8 @@ class PluginRuntime {
 
   final PluginManifest manifest;
   final String dir, dataDir;
+  final Map<String, String>? reviewedModules;
+  Map<String, Object?>? _signInArguments;
 
   /// App UI language (BCP-47); host.language() returns it and host.t() uses it to find locales/.
   String get language => _language;
@@ -192,7 +195,19 @@ class PluginRuntime {
           }
         : null;
     if (trial != null) _trials.add(trial);
-    _enter('__ypm.call($id, ${jsonEncode(op)}, ${jsonEncode(params)})');
+    if (op == 'signIn' &&
+        reviewedModules != null &&
+        params?['musicKit'] is Map) {
+      // Keep credentials out of script source, JS error locations and traces.
+      _signInArguments = params;
+      try {
+        _enter('__ypm.linkMusicKit($id)');
+      } finally {
+        _signInArguments = null;
+      }
+    } else {
+      _enter('__ypm.call($id, ${jsonEncode(op)}, ${jsonEncode(params)})');
+    }
     // Sign-in waits for the user to act in a web page; getting a playback URL may rely on an external program and be slower.
     final limit = switch (op) {
       'signIn' => const Duration(minutes: 10),
@@ -239,6 +254,11 @@ class PluginRuntime {
 
   String? _host(String op, String json) {
     if (op == 'module') return _module(json);
+    if (op == 'takeMusicKit') {
+      final grant = _signInArguments;
+      _signInArguments = null;
+      return grant == null ? null : jsonEncode(grant);
+    }
     final a = jsonDecode(json);
     final args = a is Map<String, Object?> ? a : const <String, Object?>{};
     final out = switch (op) {
@@ -322,6 +342,9 @@ class PluginRuntime {
       ),
       'signInPrompt' => _signInPrompt(args),
       'webSignIn' => _webSignIn(args),
+      'spawn' when Platform.isIOS => throw HostError(
+        'Programs are unavailable on iOS',
+      ),
       'spawn' => _spawn(args),
       'proc.pid' => _proc(args).pid,
       'proc.write' => _procDo(args, (x) => x.write('${args['text']}')),
@@ -330,6 +353,9 @@ class PluginRuntime {
       'proc.stderr' => _proc(args).errorOutput,
       'proc.readLine' => _later(args, () => _proc(args).readLine()),
       'proc.wait' => _later(args, () => _proc(args).wait()),
+      'ipc.connect' when Platform.isIOS => throw HostError(
+        'IPC is unavailable on iOS',
+      ),
       'ipc.connect' => _later(args, () => _ipcConnect(args)),
       'ipc.write' => _later(
         args,
@@ -424,6 +450,11 @@ class PluginRuntime {
 
   /// Module loading: can only read files in the plugin directory (also after resolving symlinks).
   String _module(String name) {
+    if (reviewedModules case final modules?) {
+      final key = p.posix.normalize(name);
+      return modules[key] ??
+          (throw HostError('Module is not in the reviewed plugin'));
+    }
     final root = Directory(dir).resolveSymbolicLinksSync();
     final path = p.normalize(p.join(root, name));
     if (!p.isWithin(root, path)) throw HostError('outside the plugin: $name');
@@ -557,13 +588,12 @@ class PluginRuntime {
             : 'openURL: network access disabled by user policy',
       );
     }
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       final ask = onAsk;
       if (ask == null) throw HostError('openURL is not available here');
-      ask('openURL', {'url': u.toString()}).then<void>(
-        (_) {},
-        onError: (Object e) => onLog?.call('warn', '$e'),
-      );
+      ask('openURL', {
+        'url': u.toString(),
+      }).then<void>((_) {}, onError: (Object e) => onLog?.call('warn', '$e'));
       return null;
     }
     final (cmd, args) = Platform.isMacOS
@@ -915,6 +945,7 @@ class PluginRuntime {
 
   static const _credentialHeaders = {
     'authorization',
+    'music-user-token',
     'cookie',
     'proxy-authorization',
   };

@@ -27,6 +27,10 @@ class _Local extends Source {
   final Set<String> ops = {Op.stream};
 
   final listens = <String>[];
+  final sidecars = <String, m.Lyrics>{};
+
+  @override
+  Future<m.Lyrics> lyrics(String id) async => sidecars[id] ?? const m.Lyrics();
 
   @override
   Future<void> played(m.Track track) async => listens.add(track.id);
@@ -34,6 +38,34 @@ class _Local extends Source {
   @override
   Future<m.AudioStream> stream(String id, {String quality = 'high'}) async =>
       m.AudioStream(url: 'file:///music/$id.flac', type: 'flac', gain: -5);
+}
+
+class _Catalog extends _Local {
+  @override
+  m.SourceInfo get info => const m.SourceInfo(id: 'catalog', name: 'catalog');
+}
+
+class _Provider extends Source {
+  @override
+  final m.SourceInfo info = const m.SourceInfo(
+    id: 'provider',
+    name: 'provider',
+  );
+  @override
+  final Set<String> ops = {Op.lookupLyrics};
+  final requested = Completer<String>();
+  final reply = Completer<m.Lyrics>();
+
+  @override
+  Future<m.Lyrics?> lookupLyrics({
+    required String title,
+    required List<String> artists,
+    String album = '',
+    int durationMs = 0,
+  }) {
+    requested.complete(title);
+    return reply.future;
+  }
 }
 
 /// Fake engine: records opened / queued tracks; [finish] simulates the current track ending.
@@ -49,6 +81,7 @@ class _Engine implements PlaybackEngine {
   Duration durationOnOpen = Duration.zero;
   Duration? loadedDuration;
   Duration? sought;
+  Completer<void>? opening;
 
   @override
   Duration duration = Duration.zero;
@@ -98,6 +131,7 @@ class _Engine implements PlaybackEngine {
     queuedKey = null;
     duration = durationOnOpen;
     onDuration?.call(duration);
+    if (opening != null) await opening!.future;
   }
 
   @override
@@ -187,6 +221,168 @@ void main() {
       app.removeListener(onUpdate);
     }
   }
+
+  test(
+    'position sampling keeps exact 100 ms steps and immediate rewinds',
+    () async {
+      await start(['sampling']);
+      final sent = <int>[];
+      app.pos.addListener(() => sent.add((app.position * 1000).round()));
+      for (var ms = 0; ms <= 1000; ms += 25) {
+        engine.onPosition!(Duration(milliseconds: ms));
+      }
+      expect(sent, [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]);
+      engine.onPosition!(const Duration(milliseconds: 990));
+      expect(sent.last, 990);
+    },
+  );
+
+  test(
+    'only native lyric samples bypass throttling at line boundaries',
+    () async {
+      final local = app.sources['local'] as _Local;
+      local.ops.add(Op.lyrics);
+      local.sidecars['quick'] = const m.Lyrics(
+        lines: [
+          m.LyricLine(
+            start: 40,
+            text: '灯',
+            words: [m.LyricWord(start: 40, end: 90, text: '灯')],
+          ),
+          m.LyricLine(start: 90, text: '闪'),
+          m.LyricLine(start: 120),
+          m.LyricLine(start: 155, text: '再见'),
+        ],
+      );
+      await start(['quick']);
+      await waitForLyrics();
+      app.setLyricOffset(10);
+      final sent = <(int, int)>[];
+      app.pos.addListener(() {
+        sent.add(((app.position * 1000).round(), app.lyricIndex));
+      });
+      void sample(int ms) => engine.onPosition!(Duration(milliseconds: ms));
+      sample(0);
+      sample(30);
+      expect(sent, isEmpty);
+      app.onLyricClockReady = () {};
+      for (var ms = 0; ms <= 250; ms += 5) {
+        sample(ms);
+      }
+      expect(sent, [(30, 0), (80, 1), (110, -1), (145, 2), (245, 2)]);
+      app.resetLyricOffset();
+    },
+  );
+
+  test('native lyric clock waits for real samples on open and seek', () async {
+    var samePositionSamples = 0;
+    app.onLyricClockReady = () => samePositionSamples++;
+    final opening = engine.opening = Completer<void>();
+    await start(['clock']);
+    expect(app.playing, isTrue);
+    engine.at(2);
+    expect(app.position, 0);
+    expect(app.lyricClockRunning, isFalse);
+    opening.complete();
+    await _tick();
+    expect(app.lyricClockRunning, isFalse);
+    engine.at(0);
+    expect(app.lyricClockRunning, isTrue);
+    expect(samePositionSamples, 1);
+    engine.at(0);
+    expect(samePositionSamples, 1);
+
+    engine.at(64);
+    app.scrub(0.25);
+    engine.at(65);
+    expect(app.position, 45);
+    expect(app.lyricClockRunning, isFalse);
+    app.cancelScrub();
+    expect(app.position, 64);
+    expect(app.lyricClockRunning, isTrue);
+    expect(engine.sought, isNull);
+    app.scrub(0.1);
+    app.seek(0.1);
+    engine.at(65);
+    expect(app.position, 18);
+    expect(app.lyricClockRunning, isFalse);
+    await _tick();
+    expect(app.lyricClockRunning, isFalse);
+    engine.at(18.025);
+    expect(app.position, 18.025);
+    expect(app.lyricClockRunning, isTrue);
+    app.pause();
+    expect(app.lyricClockRunning, isFalse);
+    app.scrub(0.5);
+    app.clearQueue();
+    app.cancelScrub();
+    expect(app.position, 0);
+  });
+
+  test(
+    'gapless playback uses a provider for cached empty local lyrics',
+    () async {
+      final local = app.sources['local'] as _Local;
+      local.ops.add(Op.lyrics);
+      local.sidecars['a'] = const m.Lyrics(lrc: '[00:00.00]Sidecar');
+      final provider = _Provider();
+      app.sources.add(provider);
+      app.setLyricsSourceId(provider.id);
+      await app.getData(DataReq.lyrics('local', 'a'));
+      await app.getData(DataReq.lyrics('local', 'b'));
+      await start(['a', 'b']);
+      expect(app.lyricLines.single.text, 'Sidecar');
+      expect(provider.requested.isCompleted, isFalse);
+      engine.at(160);
+      await _tick();
+      expect(engine.queuedKey, _key('b'));
+      engine.finish();
+      await _tick();
+      expect(app.lyricClockRunning, isFalse);
+      engine.at(0);
+      expect(app.lyricClockRunning, isTrue);
+      expect(provider.requested.isCompleted, isTrue);
+      expect(await provider.requested.future, 'Song b');
+      provider.reply.complete(const m.Lyrics(lrc: '[00:00.00]Provider'));
+      await waitForLyrics();
+      expect(app.lyricLines.single.text, 'Provider');
+      app.setLyricsSourceId('');
+    },
+  );
+
+  test(
+    'cached default defeats a late reply only after switching back',
+    () async {
+      final catalog = _Catalog();
+      catalog.ops.add(Op.lyrics);
+      catalog.sidecars['a'] = const m.Lyrics(lrc: '[00:00.00]Catalog');
+      final provider = _Provider();
+      app.sources.add(catalog);
+      app.sources.add(provider);
+      await app.getData(DataReq.lyrics(catalog.id, 'a'));
+      app.setLyricsSourceId(provider.id);
+      app.playList([
+        Track.of(
+          const m.Track(
+            id: 'a',
+            name: 'Test',
+            source: 'catalog',
+            duration: 180000,
+          ),
+        ),
+      ]);
+      expect(
+        await provider.requested.future.timeout(const Duration(seconds: 3)),
+        'Test',
+      );
+      expect(app.lyricLines, isEmpty);
+      app.setLyricsSourceId('');
+      expect(app.lyricLines.single.text, 'Catalog');
+      provider.reply.complete(const m.Lyrics(lrc: '[00:00.00]Late'));
+      await _tick();
+      expect(app.lyricLines.single.text, 'Catalog');
+    },
+  );
 
   test('rescan refreshes cached and currently playing local lyrics', () async {
     final music = await Directory.systemTemp.createTemp('ypm_rescan_');

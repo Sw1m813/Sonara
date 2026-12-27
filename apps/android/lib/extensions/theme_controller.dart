@@ -933,7 +933,8 @@ class ThemeController extends ChangeNotifier {
       _bump();
 
       if (useLock) {
-        if (appRenderPaused) {
+        // SwiftUI owns the iOS scene. The headless engine never draws a frame.
+        if (appRenderPaused || Platform.isIOS) {
           await _clearLock();
         } else {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1163,9 +1164,8 @@ class ThemeController extends ChangeNotifier {
 
   bool _managedFont(String path) =>
       p.equals(p.dirname(path), _fontsDir.path) &&
-      RegExp(
-        r'^(ui|ui-cjk|lyrics|lyrics-cjk)-\d+\.[a-zA-Z0-9]+$',
-      ).hasMatch(p.basename(path));
+      RegExp(r'^(ui|ui-cjk|lyrics|lyrics-cjk)-\d+\.[a-zA-Z0-9]+$')
+          .hasMatch(p.basename(path));
 
   Future<void> _removeUnusedFont(String? path) async {
     if (path == null ||

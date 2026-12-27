@@ -375,18 +375,24 @@ class AppState extends ChangeNotifier {
     return '/album/${Uri.encodeComponent(id)}';
   }
 
-  static String get _home => homeDir;
+  static Future<void> Function()? activateIOSAudio;
+
+  static String get _home => Platform.isIOS && iosDocumentsDir != null
+      ? p.dirname(iosDocumentsDir!)
+      : homeDir;
 
   /// App data/cache directories on Android, resolved by main() with path_provider
   /// (Android has no HOME, so the desktop paths below don't exist there).
   static String? androidSupportDir;
   static String? androidCacheDir;
+  static String? iosDocumentsDir;
 
   /// Default folders to scan: ~/Music and ~/Documents/Music (those that exist).
   /// Can also be set with --dart-define=MUSIC_DIRS=/a:/b (separated by ; on Windows).
   static List<String> defaultMusicFolders() {
     // Android shared storage is not readable by path; folders must be picked explicitly.
     if (Platform.isAndroid) return const [];
+    if (Platform.isIOS) return [?iosDocumentsDir];
     const env = String.fromEnvironment('MUSIC_DIRS');
     final dirs = env.isNotEmpty
         ? env.split(Platform.isWindows ? ';' : ':')
@@ -412,6 +418,7 @@ class AppState extends ChangeNotifier {
   static String _cacheDir() {
     if (_testRoot case final t?) return p.join(t, 'cache');
     // Android has no HOME/APPDATA; main() resolves these with path_provider.
+    if (Platform.isIOS) return p.join(_home, 'Library', 'Caches', _appDirName);
     if (Platform.isAndroid && androidCacheDir != null) return androidCacheDir!;
     final env = Platform.environment;
     if (Platform.isMacOS && _home.isNotEmpty) {
@@ -782,7 +789,7 @@ class AppState extends ChangeNotifier {
     if (Platform.isAndroid && androidSupportDir != null) {
       return androidSupportDir!;
     }
-    if (Platform.isMacOS) {
+    if (Platform.isMacOS || Platform.isIOS) {
       return p.join(_home, 'Library', 'Application Support', _appDirName);
     }
     if (Platform.isWindows) {
@@ -814,10 +821,10 @@ class AppState extends ChangeNotifier {
     PluginSource.onClosing = _pluginClosing = (plugin) =>
         pluginUi.closePlugin(plugin);
     PluginSource.onAsk = _pluginAsk = (plugin, op, args) => switch (op) {
-      'webSignIn' => webSignIn(args),
+      'webSignIn' => _pluginWebSignIn(plugin, args),
       'openURL' => () async {
         final url = args['url']?.toString() ?? '';
-        if (url.isNotEmpty && Platform.isAndroid) {
+        if (url.isNotEmpty && (Platform.isAndroid || Platform.isIOS)) {
           await const MethodChannel('yesplaymusic/window')
               .invokeMethod<void>('openUrl', url);
         }
@@ -1684,6 +1691,21 @@ class AppState extends ChangeNotifier {
   // Each sign-in gets a number; after cancelling, late results from the plugin no longer count.
   final Map<String, int> _signInGen = {};
 
+  // Plugins can replace the host's error with a generic desktop WebView
+  // message. Remember only that the unsupported operation was requested.
+  // A plugin that succeeds via a fallback should still sign in normally.
+  final Set<String> _desktopWebSignIns = {};
+
+  Future<Object?> _pluginWebSignIn(
+    PluginSource plugin,
+    Map<String, Object?> args,
+  ) {
+    if (Platform.isIOS && signingIn.contains(plugin.id)) {
+      _desktopWebSignIns.add(plugin.id);
+    }
+    return webSignIn(args);
+  }
+
   Future<Object?> _signInPrompted(
     PluginSource plugin,
     Map<String, Object?> args,
@@ -1699,7 +1721,7 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  Future<void> signIn(Source s) async {
+  Future<void> signIn(Source s, {void Function()? onDesktopWebSignIn}) async {
     if (!signingIn.add(s.id)) return;
     final gen = _signInGen[s.id] = (_signInGen[s.id] ?? 0) + 1;
     bool current() => _signInGen[s.id] == gen;
@@ -1718,11 +1740,16 @@ class AppState extends ChangeNotifier {
       showToast(a == null ? L.stateSignedIn : L.toastSignedInAs(a.name));
     } on SourceError catch (e) {
       if (current()) {
-        showToast(e.reason.isEmpty ? L.toastNotSignedIn : e.reason);
+        if (onDesktopWebSignIn != null && _desktopWebSignIns.contains(s.id)) {
+          onDesktopWebSignIn();
+        } else {
+          showToast(e.reason.isEmpty ? L.toastNotSignedIn : e.reason);
+        }
       }
     } finally {
       if (current()) {
         signingIn.remove(s.id);
+        _desktopWebSignIns.remove(s.id);
         if (signInPrompt?.source == s.id) signInPrompt = null;
         notifyListeners();
       }
@@ -1736,6 +1763,7 @@ class AppState extends ChangeNotifier {
     if (id != null) {
       _signInGen[id] = (_signInGen[id] ?? 0) + 1;
       signingIn.remove(id);
+      _desktopWebSignIns.remove(id);
     }
     notifyListeners();
   }
@@ -1827,7 +1855,9 @@ class AppState extends ChangeNotifier {
   ];
 
   /// Default root directory for managed caches (`api`, `images`, `audio`, `cover_colors.json`).
-  static String defaultCacheRoot() => p.join(supportDir(), 'cache');
+  static String defaultCacheRoot() => Platform.isIOS
+      ? p.join(_cacheDir(), 'media')
+      : p.join(supportDir(), 'cache');
 
   static String _normalizeCachePath(String raw) {
     final trimmed = raw.trim();
@@ -3062,6 +3092,11 @@ class AppState extends ChangeNotifier {
   bool get _real => track.ref != null;
   bool get _engineOnTrack => _real && _engineKey == track.key;
 
+  // The native renderer may only extrapolate from a confirmed engine sample.
+  // A sample equal to the displayed position won't wake the pos notifier.
+  bool _awaitingLyricPosition = true;
+  void Function()? onLyricClockReady;
+
   PlaybackEngine get _eng => _engine ??= _makeEngine();
 
   /// Scrobbling: decides the timing and notifies every plugin that exports
@@ -3214,9 +3249,26 @@ class AppState extends ChangeNotifier {
     final e = engineFactory();
     e.onPosition = (d) {
       if (!_engineOnTrack || _scrubbing || _seeking > 0) return;
-      // mpv reports the position many times a second; 10 per second is enough for the UI, with immediate updates on seek.
+      // Compare integer milliseconds: subtracting seconds can turn a 100 ms
+      // sample into 0.099999... and skip a whole update.
+      final deltaMs = d.inMilliseconds - (position * 1000).round();
       final v = d.inMilliseconds / 1000;
-      if (v < position || v - position >= 0.1) position = v;
+      final first = _awaitingLyricPosition;
+      _awaitingLyricPosition = false;
+      if (first && onLyricClockReady != null) {
+        if (v == position) {
+          onLyricClockReady!();
+        } else {
+          position = v;
+        }
+      } else if (v < position ||
+          deltaMs >= 100 ||
+          (onLyricClockReady != null &&
+              playing &&
+              deltaMs > 0 &&
+              _crossesLyricBoundary(deltaMs))) {
+        position = v;
+      }
       if (_gaplessDurationPending && d > Duration.zero) {
         _gaplessDurationPending = false;
         if (_engineSeconds <= 0) unawaited(_readGaplessDuration(e, track.key));
@@ -3679,6 +3731,7 @@ class AppState extends ChangeNotifier {
       index = i;
     }
     final t = track;
+    _awaitingLyricPosition = true;
     position = 0;
     _scrubbing = false;
     _loadedKey = key;
@@ -3932,12 +3985,27 @@ class AppState extends ChangeNotifier {
       _stopEngine();
       return;
     }
+    // Request the iOS playback session before opening an AudioUnit or resuming
+    // playback. Restoring a paused queue must not interrupt another app.
+    if (Platform.isIOS && playing) {
+      try {
+        await activateIOSAudio?.call();
+      } catch (error) {
+        if (generation != _syncGeneration) return;
+        playing = false;
+        showToast(L.toastPlaybackError(error.toString()));
+        notifyListeners();
+        return;
+      }
+      if (generation != _syncGeneration) return;
+    }
     if (_loadedKey == t.key && _engineKey == t.key) {
       playing ? await _eng.play() : await _eng.pause();
       if (playing) _schedulePrefetch();
       return;
     }
     _loadedKey = t.key;
+    _awaitingLyricPosition = true;
     _scrubbing = false;
     _armedSig = null;
     _gaplessDurationPending = false;
@@ -4152,6 +4220,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _seekEngine(Duration to) {
+    _awaitingLyricPosition = true;
     _seeking++;
     _eng.seek(to).whenComplete(() => _seeking--);
   }
@@ -4492,6 +4561,7 @@ class AppState extends ChangeNotifier {
   void clearQueue() {
     queue = [];
     index = 0;
+    _scrubbing = false;
     position = 0;
     playing = false;
     queueFrom = '';
@@ -5469,6 +5539,27 @@ class AppState extends ChangeNotifier {
   /// Effective playback timestamp in ms including per-track lyric offset.
   int get effectiveLyricPositionMs => (position * 1000).round() + lyricOffsetMs;
 
+  /// Don't extrapolate a drag preview or advance while a stream opens or seeks.
+  bool get lyricClockRunning =>
+      playing &&
+      !_scrubbing &&
+      _seeking == 0 &&
+      !_awaitingLyricPosition &&
+      _engineOnTrack;
+
+  // The native renderer animates within one line. Forward the first sample
+  // of a new line or interlude without waiting for the next 100 ms update.
+  bool _crossesLyricBoundary(int deltaMs) {
+    final lines = lyricLines;
+    if (lines.isEmpty) return false;
+    final i = lyricAnchorIndex;
+    final current = effectiveLyricPositionMs;
+    final next = current + deltaMs;
+    final clear = i < 0 ? null : lines[i].clearAt;
+    if (clear != null && current < clear && next >= clear) return true;
+    return i + 1 < lines.length && next >= lines[i + 1].start;
+  }
+
   /// Computes karaoke fill progress `0..1` for [line] (or `-1` if plain solid highlight).
   double karaokeProgressForLine(LyricLine line) {
     if (line.start < 0 || line.start >= untimedLyricStart) return -1.0;
@@ -5508,6 +5599,13 @@ class AppState extends ChangeNotifier {
     if (src == null || !src.can(Op.lyrics)) return false;
     final cached = peekData(DataReq.lyrics(ref.source, ref.id));
     if (cached == null) return false;
+    // Prefetch stores source lyrics, not a result from the chosen provider.
+    // Only nonempty local sidecar or embedded lyrics take precedence over it.
+    if (lyricsSourceId.isNotEmpty &&
+        lyricsSourceId != ref.source &&
+        (ref.source != 'local' || cached.isEmpty)) {
+      return false;
+    }
     _lyricsRaw = cached;
     _lyrics = _parseLyrics(cached);
     _lyricsKey = t.key;
@@ -5723,6 +5821,8 @@ class AppState extends ChangeNotifier {
     if (lyricsSourceId == clean) return;
     lyricsSourceId = clean;
     _savePrefs({'lyricsSourceId': clean});
+    // Switching back can settle synchronously from cache without a new request.
+    _lyricsRequests.clear();
     _lyricsKey = null;
     if (hasQueue) {
       unawaited(_loadLyrics(track));
@@ -6320,6 +6420,9 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // Drop delayed track changes and late lyric replies before closing listeners.
+    _syncGeneration++;
+    _lyricsRequests.clear();
     _scanGen++;
     _scanSrc?.cancelScan();
     _pluginGen++; // plugins being auto-restarted aren't put back

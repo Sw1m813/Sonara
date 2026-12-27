@@ -105,6 +105,13 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
       n.setProperty('prefetch-playlist', 'yes');
       // Lyrics are loaded by the app; stop mpv auto-loading sidecar .lrc files as subtitles.
       n.setProperty('sub-auto', 'no');
+      if (Platform.isIOS) {
+        // Swift owns AVAudioSession and handles interruptions and route changes.
+        // Keep the demuxer in memory. Sonara already manages its own disk cache.
+        n.setProperty('audiounit-skip-session-management', 'yes');
+        n.setProperty('cache-on-disk', 'no');
+        n.setProperty('vid', 'no');
+      }
       n.onLoadHooks.add(_onLoad);
       // Before anything plays: mpv starts its audio unit on the first play
       LiveSpectrum.instance.install();

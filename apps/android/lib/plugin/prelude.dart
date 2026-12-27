@@ -525,6 +525,7 @@ Object.defineProperty(g, "__ypm", { value: Object.freeze({
       stack: e && e.stack ? String(e.stack) : "",
     }),
   ),
+  linkMusicKit: id => g.__ypm.call(id, "signIn", sync("takeMusicKit")),
   call: (id, name, params) => {
     Promise.resolve().then(() => {
       const f = mod && mod[name];
