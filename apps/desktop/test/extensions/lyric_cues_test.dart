@@ -57,6 +57,156 @@ class _Player extends AppState {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('a wrap never borrows ink or light from the next row', (t) async {
+    final font = FontLoader('WrappedWide')
+      ..addFont(
+        Future.value(
+          ByteData.sublistView(
+            File('assets/fonts/ArchivoExpanded-900.ttf').readAsBytesSync(),
+          ),
+        ),
+      );
+    await font.load();
+    final app = _Player();
+    addTearDown(app.dispose);
+    const active = Color(0xffffffff);
+    const pending = Color(0x6bffffff);
+    Future<void> check(
+      LyricLine line,
+      double time, {
+      required int split,
+      required double width,
+      required TextStyle style,
+    }) async {
+      final text = line.text;
+      app.position = time;
+      Future<ByteData> frame(Widget child) async {
+        final key = GlobalKey();
+        await t.pumpWidget(
+          AppScope(
+            state: app,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Center(
+                child: RepaintBoundary(
+                  key: key,
+                  child: SizedBox(width: width, child: child),
+                ),
+              ),
+            ),
+          ),
+        );
+        final paragraph = t.renderObject<RenderParagraph>(
+          find.byType(RichText),
+        );
+        final rows = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: text.length),
+          boxHeightStyle: ui.BoxHeightStyle.max,
+        );
+        expect(rows.first.top, lessThan(rows.last.top));
+        final boundary =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = boundary.toImageSync(pixelRatio: 2);
+        final data = (await t.runAsync(
+          () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+        ))!;
+        image.dispose();
+        return data;
+      }
+
+      final swept = await frame(
+        KaraokeLyricText(
+          line: line,
+          text: text,
+          style: style,
+          activeColor: active,
+          inactiveColor: pending,
+        ),
+      );
+      // Compare with independent foreground and pending glyph coverage.
+      // Coloring the pending row directly would double its alpha wherever
+      // neighboring glyphs overlap.
+      Widget ink(bool first) => Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: text.substring(0, split),
+              style: TextStyle(color: first ? active : const Color(0x00000000)),
+            ),
+            TextSpan(
+              text: text.substring(split),
+              style: TextStyle(color: first ? const Color(0x00000000) : active),
+            ),
+          ],
+        ),
+        style: style,
+      );
+      final sung = await frame(ink(true));
+      final future = await frame(ink(false));
+      var extra = 0;
+      var missing = 0;
+      for (var i = 3; i < swept.lengthInBytes; i += 4) {
+        final lit = sung.getUint8(i);
+        final expected = lit + future.getUint8(i) * pending.a * (1 - lit / 255);
+        final difference = swept.getUint8(i) - expected;
+        if (difference > 2) extra++;
+        if (difference < -2) missing++;
+      }
+      expect((extra, missing), (0, 0), reason: '$text at $time s');
+    }
+
+    const square = TextStyle(fontFamily: 'Ahem', fontSize: 40, height: 1);
+    // One long word wraps halfway through its duration.
+    await check(
+      const LyricLine('WWWWWW', '', 1000, null, 2200, [
+        LyricWordSpan('WWWWWW', 1000, 2200),
+      ]),
+      1.6,
+      split: 3,
+      width: 120,
+      style: square,
+    );
+    // Pending glyphs overlap under tight leading, without accumulating tint.
+    await check(
+      const LyricLine('WWWWWWWWW', '', 1000, null, 2200, [
+        LyricWordSpan('WWW', 1000, 1300),
+        LyricWordSpan('WWWWWW', 1800, 2200),
+      ]),
+      1.5,
+      split: 3,
+      width: 120,
+      style: square.copyWith(height: 0.9),
+    );
+    // A wide space is layout only. The second row waits through the rest.
+    await check(
+      const LyricLine('月　W空雲', '', 0, null, 2200, [
+        LyricWordSpan('月', 0, 200),
+        LyricWordSpan('W', 250, 400),
+        LyricWordSpan('空雲', 1800, 2200),
+      ]),
+      0.9,
+      split: 3,
+      width: 120,
+      style: square,
+    );
+    // Descenders can reach below the first row's selection box.
+    await check(
+      const LyricLine('gggggggg', '', 0, null, 2200, [
+        LyricWordSpan('gggg', 0, 400),
+        LyricWordSpan('gggg', 1800, 2200),
+      ]),
+      0.9,
+      split: 4,
+      width: 132,
+      style: const TextStyle(
+        fontFamily: 'WrappedWide',
+        fontWeight: FontWeight.w900,
+        fontSize: 40,
+        height: 1.1,
+      ),
+    );
+  });
+
   test('UTF-16 offsets preserve source pauses, spaces, and missing ends', () {
     final cues = lyricCues(
       _line,

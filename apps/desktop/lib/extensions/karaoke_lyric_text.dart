@@ -202,6 +202,8 @@ typedef _Fragment = ({
   double end,
 });
 
+typedef _InkLayer = ({TextPainter? painter, List<_Fragment> fragments});
+
 double _edge(_Fragment f, double fraction) {
   final feather = math.min(f.bounds.width * .42, f.bounds.height * .32);
   final delta = (f.bounds.width + 2 * feather) * fraction - feather;
@@ -221,10 +223,25 @@ Rect _litRect(_Fragment f, double x) {
 class _RenderSweep extends RenderProxyBox {
   _RenderSweep(this._config);
   _Sweep _config;
-  List<_Fragment>? _fragments;
+  List<_InkLayer>? _layers;
+
+  void _invalidateLayout() {
+    for (final layer in _layers ?? const <_InkLayer>[]) {
+      layer.painter?.dispose();
+    }
+    _layers = null;
+  }
+
+  @override
+  void dispose() {
+    _invalidateLayout();
+    super.dispose();
+  }
 
   set config(_Sweep value) {
-    if (_config.cues != value.cues) _fragments = null;
+    if (_config.cues != value.cues || _config.active != value.active) {
+      _invalidateLayout();
+    }
     if (attached && _config.time != value.time) {
       _config.time.removeListener(markNeedsPaint);
       value.time.addListener(markNeedsPaint);
@@ -248,10 +265,10 @@ class _RenderSweep extends RenderProxyBox {
   @override
   void performLayout() {
     super.performLayout();
-    _fragments = null;
+    _invalidateLayout();
   }
 
-  List<_Fragment> _measure(RenderParagraph paragraph) {
+  List<_InkLayer> _measure(RenderParagraph paragraph) {
     final result = <_Fragment>[];
     for (final cue in _config.cues) {
       final runs = paragraph.getBoxesForSelection(
@@ -316,14 +333,11 @@ class _RenderSweep extends RenderProxyBox {
       final right = after?.top == b.top
           ? ((after!.left - b.right) / 2).clamp(0.0, bleed)
           : bleed;
-      // Round a shared wrap boundary down the page by one logical pixel.
-      // Archivo's g extends below its measured line even at 1x. Moving both
-      // edges together keeps adjacent masks disjoint during the word lift.
       final mask = Rect.fromLTRB(
         b.left - left,
-        b.top == result.first.bounds.top ? b.top - bleed : b.top + 1,
+        b.top - bleed,
         b.right + right,
-        b.top == result.last.bounds.top ? b.bottom + bleed : b.bottom + 1,
+        b.bottom + bleed,
       );
       result[i] = (
         bounds: b,
@@ -333,11 +347,88 @@ class _RenderSweep extends RenderProxyBox {
         end: f.end,
       );
     }
-    return result;
+    if (result.isEmpty || result.first.bounds.top == result.last.bounds.top) {
+      return [(painter: null, fragments: result)];
+    }
+    return _wrappedLayers(paragraph, result);
+  }
+
+  // Selection boxes measure line advances. CJK ascenders can extend into the
+  // row above, while a Latin descender can cross into the row below. Isolate
+  // alternating rows so even overlapping ink never shares a sweep mask.
+  // Keep the entire styled string in both layouts for shaping and bidi.
+  List<_InkLayer> _wrappedLayers(
+    RenderParagraph paragraph,
+    List<_Fragment> fragments,
+  ) {
+    TextPainter layout(InlineSpan span) =>
+        TextPainter(
+          text: span,
+          textAlign: paragraph.textAlign,
+          textDirection: paragraph.textDirection,
+          textScaler: paragraph.textScaler,
+          maxLines: paragraph.maxLines,
+          ellipsis: paragraph.overflow == TextOverflow.ellipsis ? '…' : null,
+          locale: paragraph.locale,
+          strutStyle: paragraph.strutStyle,
+          textWidthBasis: paragraph.textWidthBasis,
+          textHeightBehavior: paragraph.textHeightBehavior,
+        )..layout(
+          minWidth: paragraph.constraints.minWidth,
+          maxWidth: paragraph.constraints.maxWidth,
+        );
+    final text = paragraph.text.toPlainText();
+    final rows = <String>[];
+    final parity = <double, int>{};
+    final measured = layout(paragraph.text);
+    var last = 0;
+    for (var i = 0; i < text.length;) {
+      final range = measured.getLineBoundary(TextPosition(offset: i));
+      if (!range.isValid) break;
+      // A hard line break is not part of either line's text range.
+      if (range.end <= i) {
+        i++;
+        continue;
+      }
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: range.start, extentOffset: range.end),
+        boxHeightStyle: ui.BoxHeightStyle.max,
+      );
+      for (final box in boxes) {
+        parity[box.top] = rows.length % 2;
+      }
+      rows.add(text.substring(last, range.end));
+      last = range.end;
+      i = range.end;
+    }
+    measured.dispose();
+    if (rows.isEmpty) return [(painter: null, fragments: fragments)];
+    rows[rows.length - 1] += text.substring(last);
+    final style = paragraph.text.style ?? const TextStyle();
+    final hidden = style.copyWith(color: const Color(0x00000000));
+    return [
+      for (var pass = 0; pass < 2; pass++)
+        (
+          painter: layout(
+            TextSpan(
+              style: style,
+              children: [
+                for (var i = 0; i < rows.length; i++)
+                  cjkSpan(rows[i], i % 2 == pass ? style : hidden),
+              ],
+            ),
+          ),
+          fragments: [
+            for (final f in fragments)
+              if ((parity[f.bounds.top] ?? 0) == pass) f,
+          ],
+        ),
+    ];
   }
 
   void _paintShadows(
-    PaintingContext context,
+    Canvas canvas,
+    VoidCallback draw,
     List<_Fragment> fragments,
     int now,
   ) {
@@ -352,7 +443,6 @@ class _RenderSweep extends RenderProxyBox {
     }
     final bounds = lit.getBounds();
     if (bounds.isEmpty) return;
-    final canvas = context.canvas;
     for (final shadow in _config.shadows) {
       final sigma = shadow.blurSigma;
       canvas.save();
@@ -364,7 +454,7 @@ class _RenderSweep extends RenderProxyBox {
           ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
       );
       canvas.clipPath(lit, doAntiAlias: false);
-      super.paint(context, Offset.zero);
+      draw();
       canvas.restore();
       canvas.restore();
     }
@@ -377,63 +467,71 @@ class _RenderSweep extends RenderProxyBox {
       super.paint(context, offset);
       return;
     }
-    final fragments = _fragments ??= _measure(paragraph);
+    final layers = _layers ??= _measure(paragraph);
     final now = _config.time.value;
     final canvas = context.canvas;
-    if (_config.shadows.isNotEmpty) {
-      canvas.save();
-      canvas.translate(offset.dx, offset.dy);
-      _paintShadows(context, fragments, now);
-      canvas.restore();
-    }
-    // Ink outside a measured selection must never light up in advance.
-    // Dim the whole paragraph except for the completed word masks.
-    final layer = (Offset.zero & size).inflate(24);
-    final pending = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(layer);
-    var complete = true;
-    final singing = <_Fragment>[];
-    for (final f in fragments) {
-      if (now >= f.end) {
-        pending.addRect(f.mask);
-      } else {
-        complete = false;
-        if (now > f.start) singing.add(f);
-      }
-    }
-    if (complete) {
-      super.paint(context, offset);
-      return;
-    }
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
-    canvas.saveLayer(layer, Paint());
-    super.paint(context, Offset.zero);
-    canvas.drawPath(
-      pending,
+    void draw(TextPainter? painter) {
+      if (painter == null) {
+        super.paint(context, Offset.zero);
+      } else {
+        painter.paint(canvas, Offset.zero);
+      }
+    }
+
+    if (_config.shadows.isNotEmpty) {
+      for (final layer in layers) {
+        _paintShadows(canvas, () => draw(layer.painter), layer.fragments, now);
+      }
+    }
+    if (layers.every((layer) => layer.fragments.every((f) => now >= f.end))) {
+      draw(null);
+      canvas.restore();
+      return;
+    }
+    // Merge the pending ink before applying opacity. Two unsung glyphs may
+    // touch on tightly spaced rows, and neither should brighten that seam.
+    final bounds = (Offset.zero & size).inflate(24);
+    canvas.saveLayer(
+      bounds,
       Paint()
-        ..isAntiAlias = false
-        ..color = _config.inactive
-        ..blendMode = BlendMode.srcIn,
+        ..colorFilter = ColorFilter.mode(_config.inactive, BlendMode.srcIn),
     );
-    for (final f in singing) {
-      canvas.drawRect(
-        f.mask,
-        Paint()
-          ..isAntiAlias = false
-          ..blendMode = BlendMode.clear,
-      );
+    for (final layer in layers) {
+      final pending = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(bounds);
+      for (final f in layer.fragments) {
+        if (now > f.start) pending.addRect(f.mask);
+      }
+      canvas.save();
+      canvas.clipPath(pending, doAntiAlias: false);
+      draw(layer.painter);
+      canvas.restore();
     }
     canvas.restore();
-    for (final f in singing) {
-      _paintWord(context, f, now);
+    for (final layer in layers) {
+      final complete = Path();
+      for (final f in layer.fragments) {
+        if (now >= f.end) complete.addRect(f.mask);
+      }
+      if (!complete.getBounds().isEmpty) {
+        canvas.save();
+        canvas.clipPath(complete, doAntiAlias: false);
+        draw(layer.painter);
+        canvas.restore();
+      }
+      for (final f in layer.fragments) {
+        if (now > f.start && now < f.end) {
+          _paintWord(canvas, () => draw(layer.painter), f, now);
+        }
+      }
     }
     canvas.restore();
   }
 
-  void _paintWord(PaintingContext context, _Fragment f, int now) {
-    final canvas = context.canvas;
+  void _paintWord(Canvas canvas, VoidCallback draw, _Fragment f, int now) {
     final rect = f.bounds;
     final duration = f.end - f.start;
     final fraction = (now - f.start) / duration;
@@ -464,12 +562,12 @@ class _RenderSweep extends RenderProxyBox {
       );
       // Keep the halo behind the moving edge, especially on held vowels.
       canvas.clipRect(_litRect(f, x), doAntiAlias: false);
-      super.paint(context, Offset.zero);
+      draw();
       canvas.restore();
     }
     canvas.clipRect(f.mask, doAntiAlias: false);
     canvas.saveLayer(f.mask, Paint());
-    super.paint(context, Offset.zero);
+    draw();
     canvas.drawRect(
       f.mask,
       Paint()
