@@ -28,6 +28,15 @@
 
 #### 📱 Android
 
+**构建 30 · 12 月 28 日补充更新**
+
+- **发现页**　分类标签和歌单排版向桌面版看齐。常见手机宽度下一排能看全三张封面，小屏或大字号下会自动减少列数。横滑歌单后进入其他页面，再回来时会保留浏览位置。
+- **滚动与切换**　滑到附近再加载歌单和封面。切换分类时保留顶部标签，避免同时绘制新旧两页内容。
+- **后台播放**　锁屏或切到后台后，暂停首页和发现页的自动刷新，只为紧接着要播放的歌曲预取音频，保留当前歌词和无缝切歌。长队列播放时，进度更新不再遍历整张歌单。
+- **睡眠定时与 Connect**　睡眠定时进入最后 20 秒才开始渐弱音量。修复 Connect 在后台启动且未连接设备时仍主动广播，以及设备发现启动失败后可能持续占用 Wi-Fi 多播锁的问题。
+
+**构建 29 · 首次发布**
+
 - 迷你播放器为封面留出更多间距，底部进度条改为圆头。左右滑动歌名或播控按钮即可切歌。
 - 播放页记住上次打开的封面或歌词页。拖动歌词可预览时间，点按可跳转。下拉顶部把手或使用系统返回键即可收起。
 - 修复 Connect 音量条无法拖动和远程播放时音量键调错设备的问题。
@@ -63,6 +72,15 @@ iPhone 和 iPad 共用未签名 IPA，需要自行签名后才能安装。详见
 - Reduced redraws and artwork decoding when minimized or in the tray. Fixed conflicting mute and volume shortcuts, clipped hover backgrounds, submenu arrow direction and blank icon previews.
 
 #### 📱 Android
+
+**Build 30 · December 28 update**
+
+- **Discover** — The category tabs and playlists now follow the desktop layout. Most phones show three full covers per row, with fewer columns on narrow screens or at larger text sizes. When you return, each shelf remembers how far you scrolled.
+- **Scrolling and switching tabs** — Playlists and artwork load as they approach the screen. Switching categories keeps the tabs in place and avoids drawing two feeds at once.
+- **Background playback** — Home and Discover stop refreshing when the screen locks or the app moves to the background. Only the next track's audio is prefetched. Current lyrics and gapless playback stay available. Progress updates no longer scan the entire queue.
+- **Sleep timer and Connect** — The volume fade starts in the final 20 seconds. Fixed Connect advertising when started in the background without a connected peer and holding the Wi-Fi multicast lock after discovery failed to start.
+
+**Build 29 · Initial release**
 
 - The mini-player gives artwork more room and rounds the progress bar ends. Swipe across the title or controls to skip tracks.
 - Now Playing remembers your last artwork or lyrics tab. Drag through lyrics to preview a time, then tap to seek. Pull down on the handle or use Android’s back gesture to close the player.

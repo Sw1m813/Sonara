@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-27
+
+### 构建 30 / Build 30 — 2026-12-28
+
+- 发现页采用桌面版的紧凑布局，按需加载歌单，保留横向浏览位置。 / Discover follows the desktop layout, loads playlists on demand and restores horizontal scroll positions.
+- 后台暂停页面刷新，仅为下一首预取音频。减少长队列播放和睡眠定时期间的重复计算。 / Pause feed refreshes in the background, prefetch only the next track and reduce work during playback and sleep timers.
+- 修复 Connect 在后台启动时的广播和多播锁清理问题。 / Fixed background advertising and multicast lock cleanup in Connect.
+
+### 构建 29 / Build 29
+
+- 轻扫迷你播放器切歌，记住上次打开的播放页，拖动歌词预览时间。 / Swipe the mini-player to skip tracks, resume the last Now Playing tab and preview timestamps while dragging lyrics.
+- 修复 Connect 音量拖动与远程音量键控制。 / Fixed the Connect volume slider and remote volume keys.
+
 ## [1.7.3] - 2026-12-26
 
 - 新增液态玻璃、悬浮底栏和独立搜索按钮，按需加载卡片。 / Added Liquid Glass, floating navigation, a dedicated search button and on-demand card loading.
