@@ -187,44 +187,47 @@ void main() {
       }
     });
 
-    testWidgets('the floating track and fill have round ends without a thumb', (
-      t,
-    ) async {
-      final app = await _mount(t);
-      final bar = t.getRect(_control('swipe'));
-      final track = t.getRect(_control('progress'));
-      expect(track.left - bar.left, 30);
-      expect(bar.right - track.right, 30);
-      expect(track.height, 2);
-      final segments = find.descendant(
-        of: _control('progress'),
-        matching: find.byType(DecoratedBox),
-      );
-      void verify(double fraction) {
-        expect(segments, findsNWidgets(2));
-        for (final box in t.widgetList<DecoratedBox>(segments)) {
-          final decoration = box.decoration as BoxDecoration;
-          expect(
-            decoration.borderRadius,
-            BorderRadius.circular(track.height / 2),
-          );
-        }
-        expect(t.getRect(segments.first), track);
-        final fill = t.getRect(segments.last);
-        expect(fill.left, track.left);
-        expect(fill.width, closeTo(track.width * fraction, .001));
-        expect(fill.height, track.height);
-      }
+    testWidgets(
+      'the floating progress uses a full-height desktop-style translucent fill',
+      (t) async {
+        final app = await _mount(t);
+        final bar = t.getRect(_control('swipe'));
+        final track = t.getRect(_control('progress'));
+        expect(track, bar);
+        final clip = t.widget<ClipRRect>(
+          find.descendant(
+            of: _control('progress'),
+            matching: find.byType(ClipRRect),
+          ),
+        );
+        expect(clip.borderRadius, BorderRadius.circular(bar.height / 2));
 
-      verify(app.progress);
-      final peer = app.connect;
-      for (final fraction in [0.0, .001, .25, 1.0]) {
-        peer.progress = fraction;
-        peer.moveTo('remote');
-        await t.pump();
-        verify(fraction);
-      }
-    });
+        final fillFinder = find.descendant(
+          of: _control('progress'),
+          matching: find.byType(ColoredBox),
+        );
+        void verify(double fraction, Color expectedColor) {
+          expect(fillFinder, findsOneWidget);
+          final box = t.widget<ColoredBox>(fillFinder);
+          expect(box.color, expectedColor);
+          final fill = t.getRect(fillFinder);
+          expect(fill.left, track.left);
+          expect(fill.top, track.top);
+          expect(fill.height, track.height);
+          expect(fill.width, closeTo(track.width * fraction, .001));
+        }
+
+        verify(app.progress, P.dark ? wa(0.18) : ba(0.08));
+        expect(find.text('2:04'), findsNothing);
+        final peer = app.connect;
+        for (final fraction in [0.0, .001, .25, 1.0]) {
+          peer.progress = fraction;
+          peer.moveTo('remote');
+          await t.pump();
+          verify(fraction, accent.withValues(alpha: 0.25));
+        }
+      },
+    );
 
     testWidgets(
       'swiping either the title or buttons skips once, taps stay separate',
@@ -321,7 +324,7 @@ void main() {
         expect(
           find.descendant(
             of: _control('progress'),
-            matching: find.byType(DecoratedBox),
+            matching: find.byType(ClipRRect),
           ),
           findsNothing,
         );

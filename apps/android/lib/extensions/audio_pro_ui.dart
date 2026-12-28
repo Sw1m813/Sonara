@@ -147,14 +147,12 @@ class SignalPathCompactCard extends StatelessWidget {
     final info = app.audioPro.signalPath;
     final stages = info.buildStages();
     final overallColor = _qualityColor(info.overallQuality);
-    return Container(
+    return ExtGlassPanel(
       width: double.infinity,
+      radius: 14,
       padding: const EdgeInsets.all(14),
-      decoration: squircle(
-        14,
-        color: P.raised,
-        side: BorderSide(color: P.line),
-      ),
+      fallbackColor: P.raised,
+      fallbackSide: BorderSide(color: P.line),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -250,6 +248,7 @@ Future<void> showSignalPathDialog(BuildContext context, AppState app) async {
             padding: const EdgeInsets.all(20),
             child: GlassCard(
               popup: true,
+              glassButtons: true,
               padding: const EdgeInsets.all(20),
               decoration: squircle(
                 20,

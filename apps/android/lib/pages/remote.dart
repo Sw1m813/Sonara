@@ -208,6 +208,34 @@ class Art extends StatelessWidget {
   }
 }
 
+/// Keep adjacent shelves and headers in a single lazy [SliverList] while
+/// allowing [CardGrid] to provide its own lazy row sliver.
+Iterable<Widget> _browseSlivers(List<Widget> items) sync* {
+  var start = 0;
+  for (var i = 0; i < items.length; i++) {
+    final item = items[i];
+    if (item is! CardGrid) continue;
+    if (start < i) {
+      yield SliverList.list(
+        children: [
+          for (final child in items.sublist(start, i))
+            Align(alignment: AlignmentDirectional.topStart, child: child),
+        ],
+      );
+    }
+    yield item.sliver();
+    start = i + 1;
+  }
+  if (start < items.length) {
+    yield SliverList.list(
+      children: [
+        for (final child in items.sublist(start))
+          Align(alignment: AlignmentDirectional.topStart, child: child),
+      ],
+    );
+  }
+}
+
 /// Page scaffold: scrollable, horizontal margins, room at the bottom for the player bar.
 class _Scroll extends StatelessWidget {
   const _Scroll({
@@ -240,18 +268,7 @@ class _Scroll extends StatelessWidget {
               sliver: mobileLayout,
               child: mobileLayout
                   ? SliverMainAxisGroup(
-                      slivers: [
-                        for (final item in children)
-                          if (item is CardGrid)
-                            item.sliver()
-                          else
-                            SliverToBoxAdapter(
-                              child: Align(
-                                alignment: AlignmentDirectional.topStart,
-                                child: item,
-                              ),
-                            ),
-                      ],
+                      slivers: _browseSlivers(children).toList(),
                     )
                   : body,
             ),
@@ -994,22 +1011,6 @@ class _DiscoverState extends State<_Discover> {
     );
   }
 
-  // Keep adjacent shelves in the same lazy list. A separate sliver for each
-  // shelf would still lay out the first child of every shelf off screen.
-  Iterable<Widget> _slivers(List<Widget> items) sync* {
-    var start = 0;
-    for (var i = 0; i < items.length; i++) {
-      final item = items[i];
-      if (item is! CardGrid) continue;
-      if (start < i) yield SliverList.list(children: items.sublist(start, i));
-      yield item.sliver();
-      start = i + 1;
-    }
-    if (start < items.length) {
-      yield SliverList.list(children: items.sublist(start));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final app = context.app;
@@ -1078,7 +1079,7 @@ class _DiscoverState extends State<_Discover> {
               ),
               SliverMainAxisGroup(
                 key: ValueKey(_cacheKey),
-                slivers: _slivers(sections).toList(),
+                slivers: _browseSlivers(sections).toList(),
               ),
             ],
           ),
@@ -1174,10 +1175,12 @@ class _DiscoverBarsState extends State<_DiscoverBars> {
         for (final (i, row) in widget.filters.indexed)
           if (row.isNotEmpty) ...[
             SizedBox(height: i == 0 ? 16 : 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [for (final c in row) _chip(c, open)],
+            LiquidGlassSiblings(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [for (final c in row) _chip(c, open)],
+              ),
             ),
           ],
         if (open) ...[

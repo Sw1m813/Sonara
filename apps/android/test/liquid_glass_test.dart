@@ -12,6 +12,7 @@ import 'package:sonara/extensions/theme_ui.dart';
 import 'package:sonara/extensions/ext_settings_widgets.dart';
 import 'package:sonara/pages/now_playing.dart';
 import 'package:sonara/pages/home_sections.dart';
+import 'package:sonara/pages/shortcuts_tab.dart';
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
@@ -687,4 +688,47 @@ void main() {
     await t.pumpWidget(const SizedBox());
     expect(LiquidGlassDebug.heldCaptures, 0);
   }, skip: !mobileLayout);
+
+  testWidgets(
+    'ExtGlassPanel, ExtActionChip, and ShortcutsTab keycaps use Liquid Glass when enabled',
+    (tester) async {
+      setTestViewport(tester, mobileLayout ? 390 : 1280, 900);
+      final app = createTestApp();
+      final mode = ValueNotifier<GlassMode>(GlassMode.ultra);
+      addTearDown(mode.dispose);
+      await tester.pumpWidget(
+        appFor(
+          app,
+          child: ValueListenableBuilder<GlassMode>(
+            valueListenable: mode,
+            builder: (_, currentMode, child) =>
+                GlassHost(mode: currentMode, child: child!),
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  ExtSectionCard(
+                    title: 'Signal',
+                    child: ExtGlassPanel(
+                      fallbackColor: P.raised,
+                      child: ExtActionChip(label: 'Refresh', onTap: () {}),
+                    ),
+                  ),
+                  const ShortcutsTab(supportsMediaKeys: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LiquidGlass).evaluate().length, greaterThan(15));
+      expect(find.byType(LiquidGlassSiblings), findsWidgets);
+
+      mode.value = GlassMode.off;
+      await tester.pumpAndSettle();
+      expect(find.byType(LiquidGlass), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      expect(LiquidGlassDebug.heldCaptures, 0);
+    },
+  );
 }

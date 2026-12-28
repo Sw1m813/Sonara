@@ -113,10 +113,22 @@ class Cover extends StatelessWidget {
     );
     if (scale != 1) img = Transform.scale(scale: scale, child: img);
     final child = SizedBox(width: w, height: h, child: img);
-    final baseR = activeTheme.hasCoverRadiusOverride
-        ? (r * (activeTheme.coverRadius / 24.0)).clamp(0.0, 36.0)
-        : r;
-    final effR = resolveRadius(baseR);
+    final minSide = w != null && h != null ? math.min(w!, h!) : (w ?? h);
+    final isCircle = minSide != null && minSide > 0 && r >= minSide * 0.49;
+    final double effR;
+    if (isCircle) {
+      effR = minSide / 2;
+    } else {
+      final baseR = activeTheme.hasCoverRadiusOverride
+          ? (r * (activeTheme.coverRadius / 24.0)).clamp(0.0, 36.0)
+          : r;
+      final resolved = resolveRadius(baseR);
+      // Keep song/album covers as rounded squares; never let theme scale turn
+      // a non-avatar square cover into a circle.
+      effR = minSide != null && minSide > 0
+          ? resolved.clamp(0.0, minSide * 0.38)
+          : resolved;
+    }
     final useRect =
         !activeTheme.isDefault &&
         activeTheme.shapeStyle == ThemeShapeStyle.rounded;

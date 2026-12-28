@@ -12,6 +12,7 @@
 #include <unordered_map>
 
 #include "desktop_lyrics_window.h"
+#include "track_banner_window.h"
 #include "media_session.h"
 #include "notifications.h"
 #include "taskbar_controls.h"
@@ -44,6 +45,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<WindowsNotifications> notifications_;
   std::unique_ptr<WebSignInHost> web_sign_in_;
   std::unique_ptr<DesktopLyricsWindow> desktop_lyrics_;
+  std::unique_ptr<TrackBannerWindow> track_banner_;
 
   // "yesplaymusic/window": drag, caption buttons and their state. The title
   // bar is drawn by Flutter; see WindowButtons in lib/shell.dart.

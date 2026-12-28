@@ -27,7 +27,6 @@ import '../version.dart';
 import '../theme.dart';
 import '../ui.dart';
 import '../ui/liquid_glass.dart' show GlassSurface;
-import '../ui/native_glass.dart';
 import 'common.dart';
 import 'plugin_diagnostics.dart';
 import '../extensions/audio_pro_ui.dart';
@@ -164,8 +163,8 @@ class _SettingsPageState extends State<SettingsPage> {
       (SettingsTab.about, 'info', l.settingsAbout),
     ];
     final currentNav = _nav.value;
-    final native = NativeGlass.supported && GlassSurface.enabled(context);
-    final hover = native ? P.ink.withValues(alpha: .09) : P.surface;
+    final glass = GlassSurface.enabled(context);
+    final hover = glass ? P.ink.withValues(alpha: .09) : P.surface;
     return Stack(
       children: [
         Positioned(left: 40, top: 20, child: BackBtn(onTap: app.back)),
@@ -204,7 +203,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       final sel = currentNav == tab;
                       final fg = sel || h ? P.ink : P.muted;
                       return GlassButton(
-                        enabled: native && sel,
+                        enabled: glass && sel,
                         dark: P.dark,
                         duration: fast,
                         height: 40,
@@ -259,7 +258,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: ScrollEdgeFade(
             child: SingleChildScrollView(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(0, 8, 40, 140),
+              padding: const EdgeInsets.fromLTRB(0, 8, 40, 180),
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
                 transitionBuilder: fadeOnly,
@@ -320,39 +319,20 @@ class _GeneralTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final app = context.appRead;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1048),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              children: [
-                _Section(
-                  title: l.settingsGeneral,
-                  child: const _GeneralPrefs(),
-                ),
-                const SizedBox(height: 28),
-                DesktopSystemWindowSection(app: app),
-              ],
-            ),
+    return ExtTwoColumnLayout(
+      left: [
+        _Section(title: l.settingsGeneral, child: const _GeneralPrefs()),
+        DesktopSystemWindowSection(app: app),
+      ],
+      right: [
+        _Section(
+          title: l.settingsStorage,
+          child: _Storage(
+            isWindows: isWindows,
+            pickCacheDirectory: pickCacheDirectory,
           ),
-          const SizedBox(width: 24),
-          Expanded(
-            child: Column(
-              children: [
-                _Section(
-                  title: l.settingsStorage,
-                  child: _Storage(
-                    isWindows: isWindows,
-                    pickCacheDirectory: pickCacheDirectory,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -482,24 +462,12 @@ class _AudioTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1048),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              children: [
-                _Section(title: l.settingsPlayback, child: const _Playback()),
-                const SizedBox(height: 28),
-                _Section(title: l.settingsEqualizer, child: const _Equalizer()),
-              ],
-            ),
-          ),
-          const SizedBox(width: 24),
-          Expanded(child: ProAudioSettingsSection(app: app)),
-        ],
-      ),
+    return ExtTwoColumnLayout(
+      left: [
+        _Section(title: l.settingsPlayback, child: const _Playback()),
+        _Section(title: l.settingsEqualizer, child: const _Equalizer()),
+      ],
+      right: [ProAudioSettingsSection(app: app)],
     );
   }
 }
@@ -511,21 +479,17 @@ class _LyricsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final es = ExtStrings.of(context.l10n.localeName);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1048),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: _Section(
-              title: es.settingsInAppLyrics,
-              child: const _LyricsCard(),
-            ),
-          ),
-          const SizedBox(width: 24),
-          Expanded(child: DesktopLyricsSettingsSection(app: app)),
-        ],
-      ),
+    final lyrics = app.desktopLyrics;
+    return ExtTwoColumnLayout(
+      left: [
+        _Section(title: es.settingsInAppLyrics, child: const _LyricsCard()),
+        if (lyrics.supportsTrackBanner) TrackBannerSettingsCard(app: app),
+        if (lyrics.supported) DesktopLyricsElementsCard(app: app),
+      ],
+      right: [
+        DesktopLyricsMainCard(app: app),
+        if (lyrics.supported) DesktopLyricsTypographyCard(app: app),
+      ],
     );
   }
 }
@@ -545,6 +509,7 @@ class _Section extends StatelessWidget {
           const SizedBox(height: 10),
           GlassCard(
             width: double.infinity,
+            glassButtons: true,
             padding: const EdgeInsets.symmetric(horizontal: 24),
             decoration: squircle(24, color: P.surface),
             child: child,
@@ -1230,13 +1195,22 @@ class _Equalizer extends StatelessWidget {
                         );
                         showToast(es.eqPresetSaved(clean));
                       },
-                      builder: (_, h, _) => Container(
-                        height: 30,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: squircle(15, color: h ? P.hover : P.raised),
-                        child: Center(
-                          widthFactor: 1,
-                          child: tx(es.eqSavePreset, 11, w: w700, c: P.ink),
+                      builder: (_, h, p) => PressScale(
+                        pressed: p,
+                        down: 0.95,
+                        child: GlassButton(
+                          dark: P.dark,
+                          duration: fast,
+                          height: 30,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: squircle(
+                            15,
+                            color: h ? P.hover : P.raised,
+                          ),
+                          child: Center(
+                            widthFactor: 1,
+                            child: tx(es.eqSavePreset, 11, w: w700, c: P.ink),
+                          ),
                         ),
                       ),
                     ),
@@ -1256,20 +1230,26 @@ class _Equalizer extends StatelessWidget {
                           );
                           showToast(es.eqPresetDeleted(activeSaved.name));
                         },
-                        builder: (_, h, _) => Container(
-                          height: 30,
-                          padding: const EdgeInsets.symmetric(horizontal: 9),
-                          decoration: squircle(
-                            15,
-                            color: h ? P.hover : P.raised,
-                          ),
-                          child: Center(
-                            widthFactor: 1,
-                            child: tx(
-                              '×',
-                              13,
-                              w: w700,
-                              c: const Color(0xFFFF453A),
+                        builder: (_, h, p) => PressScale(
+                          pressed: p,
+                          down: 0.95,
+                          child: GlassButton(
+                            dark: P.dark,
+                            duration: fast,
+                            height: 30,
+                            padding: const EdgeInsets.symmetric(horizontal: 9),
+                            decoration: squircle(
+                              15,
+                              color: h ? P.hover : P.raised,
+                            ),
+                            child: Center(
+                              widthFactor: 1,
+                              child: tx(
+                                '×',
+                                13,
+                                w: w700,
+                                c: const Color(0xFFFF453A),
+                              ),
                             ),
                           ),
                         ),
@@ -1383,50 +1363,79 @@ class _Equalizer extends StatelessWidget {
               ),
               tx(es.eqPreampManual, 12, w: w600, c: P.muted),
               const SizedBox(width: 8),
-              Tap(
-                onTap: eq.enabled
-                    ? () => app.setEq(
-                        eq.copyWith(manualPreampDb: eq.manualPreampDb - 0.5),
-                      )
-                    : null,
-                builder: (_, h, _) => Container(
-                  width: 26,
-                  height: 26,
-                  decoration: squircle(8, color: h ? P.hover : P.raised),
-                  child: Center(
-                    child: tx('−', 12, w: w700, c: P.ink),
-                  ),
-                ),
-              ),
-              Tap(
-                onTap: eq.enabled
-                    ? () => app.setEq(eq.copyWith(manualPreampDb: 0))
-                    : null,
-                builder: (_, _, _) => SizedBox(
-                  width: 56,
-                  child: tx(
-                    '${eq.manualPreampDb.toStringAsFixed(1)} dB',
-                    12,
-                    w: w700,
-                    c: eq.manualPreampDb < 0 ? P.ink : P.muted,
-                    tnum: true,
-                    align: TextAlign.center,
-                  ),
-                ),
-              ),
-              Tap(
-                onTap: eq.enabled
-                    ? () => app.setEq(
-                        eq.copyWith(manualPreampDb: eq.manualPreampDb + 0.5),
-                      )
-                    : null,
-                builder: (_, h, _) => Container(
-                  width: 26,
-                  height: 26,
-                  decoration: squircle(8, color: h ? P.hover : P.raised),
-                  child: Center(
-                    child: tx('+', 12, w: w700, c: P.ink),
-                  ),
+              LiquidGlassSiblings(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Tap(
+                      onTap: eq.enabled
+                          ? () => app.setEq(
+                              eq.copyWith(
+                                manualPreampDb: eq.manualPreampDb - 0.5,
+                              ),
+                            )
+                          : null,
+                      builder: (_, h, p) => PressScale(
+                        pressed: p,
+                        down: 0.94,
+                        child: GlassButton(
+                          dark: P.dark,
+                          duration: fast,
+                          width: 28,
+                          height: 28,
+                          decoration: squircle(
+                            14,
+                            color: h ? P.hover : P.raised,
+                          ),
+                          child: Center(
+                            child: tx('−', 12, w: w700, c: P.ink),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Tap(
+                      onTap: eq.enabled
+                          ? () => app.setEq(eq.copyWith(manualPreampDb: 0))
+                          : null,
+                      builder: (_, _, _) => SizedBox(
+                        width: 56,
+                        child: tx(
+                          '${eq.manualPreampDb.toStringAsFixed(1)} dB',
+                          12,
+                          w: w700,
+                          c: eq.manualPreampDb < 0 ? P.ink : P.muted,
+                          tnum: true,
+                          align: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                    Tap(
+                      onTap: eq.enabled
+                          ? () => app.setEq(
+                              eq.copyWith(
+                                manualPreampDb: eq.manualPreampDb + 0.5,
+                              ),
+                            )
+                          : null,
+                      builder: (_, h, p) => PressScale(
+                        pressed: p,
+                        down: 0.94,
+                        child: GlassButton(
+                          dark: P.dark,
+                          duration: fast,
+                          width: 28,
+                          height: 28,
+                          decoration: squircle(
+                            14,
+                            color: h ? P.hover : P.raised,
+                          ),
+                          child: Center(
+                            child: tx('+', 12, w: w700, c: P.ink),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -1811,6 +1820,7 @@ class _About extends StatelessWidget {
     final a = Analytics.instance;
     final l = context.l10n;
     return GlassCard(
+      glassButtons: true,
       padding: const EdgeInsets.all(24),
       decoration: squircle(24, color: P.surface),
       child: ListenableBuilder(
@@ -2332,6 +2342,7 @@ class _PluginSafeModeCard extends StatelessWidget {
     final active = app.pluginSafeMode;
     return GlassCard(
       enabled: !active,
+      glassButtons: true,
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       decoration: squircle(
@@ -2610,6 +2621,7 @@ class _OfficialCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = plugin;
     return GlassCard(
+      glassButtons: true,
       padding: const EdgeInsets.all(24),
       decoration: squircle(24, color: P.surface),
       child: Column(
@@ -2841,6 +2853,7 @@ class _PluginCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final sc = status.color ?? P.faint;
     return GlassCard(
+      glassButtons: true,
       decoration: squircle(24, color: P.surface),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

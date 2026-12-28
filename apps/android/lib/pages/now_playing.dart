@@ -2420,7 +2420,7 @@ class _PhoneTrackHeading extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 6),
-            child: Cover(t.cover, w: 44, h: 44, r: 12),
+            child: Cover(t.cover, w: 44, h: 44, r: 10),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -2698,8 +2698,19 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
   }
 
   Widget _row(LyricLine line, LyricMode mode, double scroll, int k, Color ink) {
-    final near = (1 - (k - scroll).abs()).clamp(0.0, 1.0);
+    final dist = (k - scroll).abs();
+    final near = (1 - dist).clamp(0.0, 1.0);
     final e = near * near * (3 - 2 * near);
+    final maxBlur =
+        activeTheme.hasLyricsPackage ||
+            activeTheme.hasInactiveLyricsBlurOverride
+        ? activeTheme.inactiveLyricsBlur
+        : 2.8;
+    final rawBlurSigma =
+        !appRenderPaused && !activeTheme.reducedBlurMode && maxBlur > 0.1
+        ? maxBlur * (1 - e)
+        : 0.0;
+    final blurSigma = (rawBlurSigma * 2).round() / 2.0;
     final hasTrans = line.trans.isNotEmpty;
     final primary = mode == LyricMode.trans && hasTrans
         ? line.trans
@@ -2716,8 +2727,8 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
       TextAlign.right => CrossAxisAlignment.end,
       _ => CrossAxisAlignment.start,
     };
-    return Opacity(
-      opacity: 0.45 + 0.55 * e,
+    Widget content = Opacity(
+      opacity: 0.42 + 0.58 * e,
       child: _crispScale(
         scale: 0.94 + 0.22 * e,
         alignment: scaleAlign,
@@ -2725,7 +2736,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: crossAlign,
           children: [
-            if ((k - scroll).abs() < 0.35)
+            if (dist < 0.35)
               KaraokeLyricText(
                 line: line,
                 text: primary,
@@ -2756,6 +2767,13 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
         ),
       ),
     );
+    if (blurSigma > 0.1) {
+      content = ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+        child: content,
+      );
+    }
+    return content;
   }
 
   @override
@@ -3624,9 +3642,15 @@ class _ImmersiveBackdrop extends StatelessWidget {
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
     );
     if (blur) {
-      img = ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 44, sigmaY: 44),
-        child: img,
+      img = ClipRect(
+        child: ImageFiltered(
+          imageFilter: ImageFilter.blur(
+            sigmaX: 44,
+            sigmaY: 44,
+            tileMode: TileMode.clamp,
+          ),
+          child: img,
+        ),
       );
     }
     return RepaintBoundary(

@@ -845,6 +845,7 @@ class _RestoredLazyListState extends State<_RestoredLazyList> {
   @override
   Widget build(BuildContext context) => ListView.builder(
     controller: _controller,
+    scrollCacheExtent: const ScrollCacheExtent.pixels(640),
     padding: widget.padding,
     itemCount: widget.itemCount,
     itemBuilder: widget.itemBuilder,

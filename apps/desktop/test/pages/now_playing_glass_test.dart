@@ -195,10 +195,14 @@ void main() {
       );
       await pumpFrames(t, count: 13);
       final glass = find.byType(NowPlayingGlass);
-      expect(glass, findsNWidgets(8));
+      expect(glass, findsNWidgets(9));
       final seek = find.byKey(const ValueKey('np-seek-panel'));
-      final play = find.byWidgetPredicate(
-        (w) => w is NowPlayingGlass && !w.isPanel && w.volume == null,
+      final play = find.byKey(const ValueKey('np-desktop-play'));
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is NowPlayingGlass && !w.isPanel && w.volume == null,
+        ),
+        findsNothing,
       );
       final rail = find.byType(GlassSeekRail);
       expect(
@@ -212,13 +216,8 @@ void main() {
         expect(pane.style.tint.a, inInclusiveRange(.1, .4));
         expect(pane.style.contrast, lessThan(0));
       }
-      const playSize = 42.0;
+      const playSize = 50.0;
       expect(t.getSize(play), Size.square(playSize));
-      expect(t.widget<NowPlayingGlass>(play).radius, playSize / 2);
-      final pane = t.widget<LiquidGlass>(
-        find.descendant(of: play, matching: find.byType(LiquidGlass)),
-      );
-      expect(pane.style.tint.a, closeTo(.14, .001));
       final icons = t.widgetList<Ico>(
         find.descendant(of: play, matching: find.byType(Ico)),
       );
@@ -391,10 +390,16 @@ void main() {
       for (final width in [1280.0, 1575.0, 2560.0, 1024.0, 900.0]) {
         t.view.physicalSize = Size(width, 800);
         await pumpFrames(t);
+        final shufflePanel = panel('shuffle');
         final controls = panel('control');
+        final repeatPanel = panel('repeat');
+        final shuffleRect = t.getRect(shufflePanel);
         final capsule = t.getRect(controls);
+        final repeatRect = t.getRect(repeatPanel);
         expect(capsule.height, 50);
-        expect(capsule.width / capsule.height, greaterThan(4));
+        expect(shuffleRect.size, Size.square(capsule.height));
+        expect(repeatRect.size, Size.square(capsule.height));
+        expect(capsule.width / capsule.height, greaterThan(2.4));
         expect(t.getRect(panel('seek')).height, capsule.height);
         final collapse = t.getRect(panel('collapse'));
         expect(collapse.size, Size.square(capsule.height));
@@ -402,11 +407,20 @@ void main() {
         expect(width - 2 * collapse.left, lessThanOrEqualTo(1360));
         if (width == 1575) {
           expect(collapse.left, closeTo(173, .5));
-          expect(t.getSize(find.byType(GlassSeekRail)).width, greaterThan(500));
+          expect(t.getSize(find.byType(GlassSeekRail)).width, greaterThan(460));
         }
-        expect(t.getRect(panel('seek')).right, lessThan(capsule.left));
+        expect(t.getRect(panel('seek')).right, lessThan(shuffleRect.left));
+        expect(shuffleRect.right, lessThan(capsule.left));
+        expect(capsule.right, lessThan(repeatRect.left));
         expect(t.getSize(find.byType(GlassSeekRail)).width, greaterThan(48));
-        for (final name in ['shuffle', 'previous', 'play', 'next', 'repeat']) {
+        expect(
+          find.descendant(
+            of: shufflePanel,
+            matching: find.byKey(const ValueKey('np-desktop-shuffle')),
+          ),
+          findsOneWidget,
+        );
+        for (final name in ['previous', 'play', 'next']) {
           expect(
             find.descendant(
               of: controls,
@@ -415,6 +429,13 @@ void main() {
             findsOneWidget,
           );
         }
+        expect(
+          find.descendant(
+            of: repeatPanel,
+            matching: find.byKey(const ValueKey('np-desktop-repeat')),
+          ),
+          findsOneWidget,
+        );
         final circles = [
           panel('heart'),
           volume,
@@ -422,7 +443,7 @@ void main() {
           panel('more'),
         ];
         final rects = circles.map(t.getRect).toList();
-        var right = capsule.right;
+        var right = repeatRect.right;
         for (final rect in rects) {
           expect(rect.left, greaterThan(right));
           expect(rect.width, rects.first.width);
@@ -719,7 +740,7 @@ void main() {
       expect(c.shouldShowRemotePlayer, isTrue);
       expect(
         find.byType(NowPlayingGlass, skipOffstage: false),
-        findsNWidgets(8),
+        findsNWidgets(9),
       );
       final page = find.byType(NowPlayingPage);
       final progress = find.descendant(

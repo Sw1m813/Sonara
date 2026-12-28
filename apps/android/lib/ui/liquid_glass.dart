@@ -27,7 +27,10 @@ class GlassHost extends StatelessWidget {
           child: LiquidGlassHost(
             paused: paused,
             enabled: enabled,
-            child: Offstage(offstage: paused, child: group),
+            child: ColoredBox(
+              color: P.ground,
+              child: Offstage(offstage: paused, child: group),
+            ),
           ),
         ),
       ),

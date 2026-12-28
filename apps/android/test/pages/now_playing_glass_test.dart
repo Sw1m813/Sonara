@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/liquid_glass.dart'
     show LiquidGlass, LiquidGlassDebug, LiquidGlassHost;
+import 'package:sonara/data.dart' show LyricLine;
 import 'package:sonara/extensions/connect_controller.dart';
 import 'package:sonara/extensions/connect_ui.dart'
     show
@@ -44,6 +45,18 @@ class _VolumePeer extends ConnectController {
     expect(action, ConnectCommandAction.setVolume);
     writes.add((device, extra['value']! as double));
   }
+}
+
+class _LyricTestApp extends AppState {
+  _LyricTestApp(this._lines, this._activeIndex);
+  final List<LyricLine> _lines;
+  final int _activeIndex;
+
+  @override
+  List<LyricLine> get lyricLines => _lines;
+
+  @override
+  int get lyricIndex => _activeIndex;
 }
 
 void main() {
@@ -280,18 +293,7 @@ void main() {
       expect(find.byType(NowPlayingGlass, skipOffstage: false), findsNothing);
       showConnectModal(t.element(find.byType(Shell)), app);
       await pumpFrames(t);
-      expect(t.widget<GlassSeekRail>(rail).fraction, closeTo(.42, .0001));
-      final dialogRect = t.getRect(slider);
-      final adjust = await t.startGesture(dialogRect.center);
-      await adjust.moveTo(point(dialogRect, .12));
-      await t.pump();
-      expect(find.text('12%'), findsOneWidget);
-      await adjust.up();
-      await t.pump();
-      expect(c.remoteVolume, closeTo(.12, .0001));
-      await t.drag(slider, const Offset(0, -48));
-      await t.pump();
-      expect(c.remoteVolume, closeTo(.12, .0001));
+      expect(slider, findsNothing);
       expect(closeDialogCard(), isTrue);
       await pumpFrames(t);
       expect(app.volume, localVolume);
@@ -576,4 +578,44 @@ void main() {
       expect(find.byType(GlassSeekRail), findsOneWidget);
     }
   }, skip: !mobileLayout);
+
+  testWidgets(
+    'cover page lyric peek blurs upper and lower lines while keeping center line sharp',
+    (t) async {
+      setTestViewport(t, 390, 844);
+      final app =
+          _LyricTestApp(const [
+              LyricLine('Previous lyric line', '', 0, null, 3000),
+              LyricLine('Current active lyric line', '', 3000, null, 6000),
+              LyricLine('Next upcoming lyric line', '', 6000, null, 9000),
+            ], 1)
+            ..clearQueue()
+            ..queue = [fakeTrack('blur-peek')]
+            ..index = 0;
+      addTearDown(app.dispose);
+      await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
+      await pumpFrames(t);
+
+      final prevText = find.text('Previous lyric line');
+      final curText = find.text('Current active lyric line');
+      final nextText = find.text('Next upcoming lyric line');
+      expect(prevText, findsOneWidget);
+      expect(curText, findsOneWidget);
+      expect(nextText, findsOneWidget);
+
+      expect(
+        find.ancestor(of: prevText, matching: find.byType(ImageFiltered)),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(of: nextText, matching: find.byType(ImageFiltered)),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(of: curText, matching: find.byType(ImageFiltered)),
+        findsNothing,
+      );
+    },
+    skip: !mobileLayout,
+  );
 }

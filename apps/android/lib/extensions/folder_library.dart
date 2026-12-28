@@ -345,14 +345,21 @@ class _FolderActionBtn extends StatelessWidget {
         decoration: squircle(
           8,
           color: accented
-              ? accent.withValues(alpha: p ? 0.78 : (h ? 0.9 : 1.0))
+              ? accent.withValues(
+                  alpha: (accent.a * (p ? 0.78 : (h ? 0.9 : 1.0))).clamp(
+                    0.0,
+                    1.0,
+                  ),
+                )
               : (p ? P.hover : P.raised),
         ),
         child: tx(
           label,
           12,
           w: w600,
-          c: accented ? (P.dark ? darkInk : white) : P.ink,
+          c: accented
+              ? (accent.computeLuminance() > 0.45 ? darkInk : white)
+              : P.ink,
         ),
       ),
     );

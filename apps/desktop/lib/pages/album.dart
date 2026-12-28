@@ -241,35 +241,43 @@ class _AlbumPageState extends State<AlbumPage> {
                           fadeStart: false,
                           child: ListView.builder(
                             controller: _tracksScroll,
+                            scrollCacheExtent: const ScrollCacheExtent.pixels(640),
                             padding: const EdgeInsets.only(
                               top: 12,
                               bottom: 200,
                             ),
                             itemCount: rows.length + 1,
-                            itemBuilder: (_, i) => i < rows.length
-                                ? Padding(
-                                    padding: const EdgeInsets.only(bottom: 2),
-                                    child: FadeIn(
-                                      delay: (i < 14 ? i : 14) * 20,
-                                      child: _AlbumTrackRow(
-                                        i: i,
-                                        track: rows[i].$1,
-                                        feat: rows[i].$2,
-                                        album: al,
-                                      ),
-                                    ),
-                                  )
-                                : Padding(
-                                    padding: const EdgeInsets.only(top: 22),
-                                    child: tx(
-                                      _footer(al, l),
-                                      12,
-                                      w: w500,
-                                      c: _faint,
-                                      lines: null,
-                                      h: 1.67,
-                                    ),
+                            itemBuilder: (_, i) {
+                              if (i >= rows.length) {
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 22),
+                                  child: tx(
+                                    _footer(al, l),
+                                    12,
+                                    w: w500,
+                                    c: _faint,
+                                    lines: null,
+                                    h: 1.67,
                                   ),
+                                );
+                              }
+                              final row = _AlbumTrackRow(
+                                i: i,
+                                track: rows[i].$1,
+                                feat: rows[i].$2,
+                                album: al,
+                              );
+                              final animateEntry =
+                                  i < 14 &&
+                                  (!_tracksScroll.hasClients ||
+                                      _tracksScroll.offset < 24);
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 2),
+                                child: animateEntry
+                                    ? FadeIn(delay: i * 20, child: row)
+                                    : row,
+                              );
+                            },
                           ),
                         ),
                       ),

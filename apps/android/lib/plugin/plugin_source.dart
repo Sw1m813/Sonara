@@ -871,15 +871,21 @@ class PluginSource extends Source {
   Future<void> followArtist(String id, bool on) =>
       invoke(Op.followArtist, {'id': id, 'on': on});
   @override
-  Future<SearchResult> followedArtists({int offset = 0}) async {
-    final v = await invoke(Op.followedArtists, {'offset': offset});
+  Future<SearchResult> followedArtists({
+    int offset = 0,
+    int limit = 100,
+  }) async {
+    final v = await invoke(Op.followedArtists, {
+      'offset': offset,
+      'limit': limit,
+    });
     if (v is Map) return SearchResult.fromJson(v.cast());
     if (v == null || v is List) {
       final list = [
         for (final a in v as List? ?? const [])
           if (a is Map) Artist.fromJson(a.cast()),
       ];
-      return SearchResult(artists: list, more: false);
+      return SearchResult(artists: list, more: list.isNotEmpty);
     }
     throw SourceError(
       SourceErrorKind.failed,

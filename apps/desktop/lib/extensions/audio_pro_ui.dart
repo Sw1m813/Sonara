@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
@@ -231,14 +232,12 @@ class SignalPathCompactCard extends StatelessWidget {
     final info = app.audioPro.signalPath;
     final stages = info.buildStages();
     final overallColor = _qualityColor(info.overallQuality);
-    return Container(
+    return ExtGlassPanel(
       width: double.infinity,
+      radius: 14,
       padding: const EdgeInsets.all(14),
-      decoration: squircle(
-        14,
-        color: P.raised,
-        side: BorderSide(color: P.line),
-      ),
+      fallbackColor: P.raised,
+      fallbackSide: BorderSide(color: P.line),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -375,8 +374,13 @@ class _OverlayFontRow extends StatelessWidget {
     return Tap(
       key: const Key('desktop-lyrics-font'),
       onTap: () async {
-        final fonts = await lyrics.availableOverlayFonts();
+        final results = await Future.wait([
+          lyrics.availableOverlayFonts(),
+          lyrics.installedOverlayFonts(),
+        ]);
         if (!context.mounted) return;
+        final fonts = results[0] as List<SystemFontPreset>;
+        final installed = results[1] as List<String>;
         final cjk = {for (final f in ExtConfig.cjkSystemFonts) f.family};
         final groups = [
           fonts.where((font) => cjk.contains(font.family)),
@@ -402,6 +406,20 @@ class _OverlayFontRow extends StatelessWidget {
                   onTap: () => select(null),
                 ),
                 MenuItem('folder', s.pickFontFile, onTap: () => _pickFile(s)),
+                if (installed.isNotEmpty)
+                  MenuItem(
+                    '',
+                    s.desktopLyricsAllSystemFonts,
+                    sub: [
+                      for (final family in installed)
+                        MenuItem(
+                          '',
+                          family,
+                          checked: selected == family,
+                          onTap: () => select(family),
+                        ),
+                    ],
+                  ),
               ],
               for (final group in groups)
                 if (group.isNotEmpty)
@@ -441,6 +459,301 @@ class DesktopLyricsSettingsSection extends StatelessWidget {
 
   final AppState app;
 
+  @override
+  Widget build(BuildContext context) {
+    final lyrics = app.desktopLyrics;
+    return ListenableBuilder(
+      listenable: lyrics,
+      builder: (_, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DesktopLyricsMainCard(app: app),
+          if (lyrics.supported) ...[
+            const SizedBox(height: 20),
+            DesktopLyricsElementsCard(app: app),
+            const SizedBox(height: 20),
+            DesktopLyricsTypographyCard(app: app),
+            if (lyrics.supportsTrackBanner) ...[
+              const SizedBox(height: 20),
+              TrackBannerSettingsCard(app: app),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Core desktop lyrics overlay settings (visibility, lock, style, alignment,
+/// opacity, scale, width).
+class DesktopLyricsMainCard extends StatelessWidget {
+  const DesktopLyricsMainCard({super.key, required this.app});
+
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _extStrings();
+    final lyrics = app.desktopLyrics;
+    return ListenableBuilder(
+      listenable: lyrics,
+      builder: (_, _) => ExtSectionCard(
+        title: s.desktopLyricsTitle,
+        trailing: lyrics.supported
+            ? ExtActionChip(
+                label: s.desktopLyricsResetTheme,
+                onTap: () => lyrics.resetThemeOverrides(),
+              )
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (lyrics.supported) ...[
+              ExtSettingRow(
+                label: s.desktopLyricsShow,
+                trailing: _ProSwitch(
+                  value: lyrics.visible,
+                  onChanged: (v) => lyrics.setVisible(v),
+                ),
+              ),
+              const ExtDivider(),
+              ExtSettingRow(
+                label: s.desktopLyricsLock,
+                trailing: _ProSwitch(
+                  value: lyrics.locked,
+                  onChanged: (v) => lyrics.setLocked(v),
+                ),
+              ),
+              const ExtDivider(),
+              ExtSettingRow(
+                label: s.desktopLyricsStyle,
+                trailing: LiquidGlassSiblings(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ExtActionChip(
+                        label: s.desktopLyricsStyleCard,
+                        active:
+                            lyrics.effectiveStyle ==
+                            ThemeDesktopLyricsStyle.card,
+                        onTap: () =>
+                            lyrics.setStyle(ThemeDesktopLyricsStyle.card),
+                      ),
+                      ExtActionChip(
+                        label: s.desktopLyricsStyleClassic,
+                        active:
+                            lyrics.effectiveStyle ==
+                            ThemeDesktopLyricsStyle.classic,
+                        onTap: () =>
+                            lyrics.setStyle(ThemeDesktopLyricsStyle.classic),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (lyrics.effectiveStyle == ThemeDesktopLyricsStyle.classic) ...[
+                const ExtDivider(),
+                ExtSettingRow(
+                  label: s.desktopLyricsTextAlign,
+                  trailing: LiquidGlassSiblings(
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ExtActionChip(
+                          label: s.desktopLyricsAlignLeft,
+                          active: lyrics.textAlign == 'left',
+                          onTap: () => lyrics.setTextAlign('left'),
+                        ),
+                        ExtActionChip(
+                          label: s.desktopLyricsAlignCenter,
+                          active: lyrics.textAlign == 'center',
+                          onTap: () => lyrics.setTextAlign('center'),
+                        ),
+                        ExtActionChip(
+                          label: s.desktopLyricsAlignRight,
+                          active: lyrics.textAlign == 'right',
+                          onTap: () => lyrics.setTextAlign('right'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const ExtDivider(),
+              ExtRangeStepper(
+                label: s.desktopLyricsOpacity,
+                value: lyrics.effectiveOpacity * 100,
+                spec: const RangeSpec(
+                  min: 0,
+                  max: 100,
+                  step: 5,
+                  defaultValue: 88,
+                ),
+                valueText: '${(lyrics.effectiveOpacity * 100).round()}%',
+                onChanged: (v) => lyrics.setOpacity(v / 100.0),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    LiquidGlassSiblings(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final pct in const [0, 35, 70, 90, 100])
+                            ExtActionChip(
+                              label: '$pct%',
+                              active:
+                                  (lyrics.effectiveOpacity * 100).round() ==
+                                  pct,
+                              onTap: () => lyrics.setOpacity(pct / 100.0),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    tx(
+                      s.desktopLyricsTransparentHint,
+                      11,
+                      w: w500,
+                      c: P.faint,
+                      lines: 2,
+                    ),
+                  ],
+                ),
+              ),
+              const ExtDivider(),
+              if (lyrics.supportsResize) ...[
+                ExtRangeStepper(
+                  label: context.l10n.desktopLyricsScale,
+                  value: (lyrics.windowScale * 100).roundToDouble(),
+                  spec: const RangeSpec(
+                    min: 75,
+                    max: 175,
+                    step: 5,
+                    defaultValue: 100,
+                  ),
+                  valueText: '${(lyrics.windowScale * 100).round()}%',
+                  onChanged: (v) => lyrics.setWindowScale(v / 100),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: tx(
+                    context.l10n.desktopLyricsScaleHint,
+                    11,
+                    w: w500,
+                    c: P.faint,
+                    lines: null,
+                  ),
+                ),
+                const ExtDivider(),
+              ],
+              ExtSettingRow(
+                label: s.desktopLyricsWidth,
+                trailing: LiquidGlassSiblings(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ExtActionChip(
+                        label: s.desktopLyricsWidthCompact,
+                        active: lyrics.widthScale < 0.9,
+                        onTap: () => lyrics.setWidthScale(0.85),
+                      ),
+                      ExtActionChip(
+                        label: s.desktopLyricsWidthStandard,
+                        active:
+                            lyrics.widthScale >= 0.9 &&
+                            lyrics.widthScale <= 1.1,
+                        onTap: () => lyrics.setWidthScale(1.0),
+                      ),
+                      ExtActionChip(
+                        label: s.desktopLyricsWidthWide,
+                        active: lyrics.widthScale > 1.1,
+                        onTap: () => lyrics.setWidthScale(1.25),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ] else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: tx(
+                  s.desktopLyricsSupportedPlatforms,
+                  12,
+                  w: w500,
+                  c: P.muted,
+                  lines: 2,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Toggleable card elements for desktop lyrics (cover, progress bar, translation).
+class DesktopLyricsElementsCard extends StatelessWidget {
+  const DesktopLyricsElementsCard({super.key, required this.app});
+
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _extStrings();
+    final lyrics = app.desktopLyrics;
+    return ListenableBuilder(
+      listenable: lyrics,
+      builder: (_, _) => ExtSectionCard(
+        title: s.desktopLyricsElementsSection,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExtSettingRow(
+              label: s.desktopLyricsShowCover,
+              trailing: _ProSwitch(
+                value: lyrics.showCover,
+                onChanged: (v) => lyrics.setShowCover(v),
+              ),
+            ),
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.desktopLyricsShowProgress,
+              trailing: _ProSwitch(
+                value: lyrics.showProgress,
+                onChanged: (v) => lyrics.setShowProgress(v),
+              ),
+            ),
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.desktopLyricsTranslationLabel,
+              trailing: _ProSwitch(
+                value: lyrics.showTranslation,
+                onChanged: (v) => lyrics.setShowTranslation(v),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Font, stroke, glow, and color overrides for desktop lyrics.
+class DesktopLyricsTypographyCard extends StatelessWidget {
+  const DesktopLyricsTypographyCard({super.key, required this.app});
+
+  final AppState app;
+
   static const _activeSwatches = <int>[
     0xFFD6B0FA,
     0xFF4F8CFF,
@@ -471,298 +784,196 @@ class DesktopLyricsSettingsSection extends StatelessWidget {
     final lyrics = app.desktopLyrics;
     return ListenableBuilder(
       listenable: lyrics,
-      builder: (_, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ExtSectionCard(
-            title: s.desktopLyricsTitle,
-            trailing: lyrics.supported
-                ? ExtActionChip(
-                    label: s.desktopLyricsResetTheme,
-                    onTap: () => lyrics.resetThemeOverrides(),
-                  )
-                : null,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (lyrics.supported) ...[
-                  ExtSettingRow(
-                    label: s.desktopLyricsShow,
-                    trailing: _ProSwitch(
-                      value: lyrics.visible,
-                      onChanged: (v) => lyrics.setVisible(v),
-                    ),
-                  ),
-                  const ExtDivider(),
-                  ExtSettingRow(
-                    label: s.desktopLyricsLock,
-                    trailing: _ProSwitch(
-                      value: lyrics.locked,
-                      onChanged: (v) => lyrics.setLocked(v),
-                    ),
-                  ),
-                  const ExtDivider(),
-                  ExtSettingRow(
-                    label: s.desktopLyricsStyle,
-                    trailing: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        ExtActionChip(
-                          label: s.desktopLyricsStyleCard,
-                          active:
-                              lyrics.effectiveStyle ==
-                              ThemeDesktopLyricsStyle.card,
-                          onTap: () =>
-                              lyrics.setStyle(ThemeDesktopLyricsStyle.card),
-                        ),
-                        ExtActionChip(
-                          label: s.desktopLyricsStyleClassic,
-                          active:
-                              lyrics.effectiveStyle ==
-                              ThemeDesktopLyricsStyle.classic,
-                          onTap: () =>
-                              lyrics.setStyle(ThemeDesktopLyricsStyle.classic),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const ExtDivider(),
-                  ExtRangeStepper(
-                    label: s.desktopLyricsOpacity,
-                    value: lyrics.effectiveOpacity * 100,
-                    spec: const RangeSpec(
-                      min: 0,
-                      max: 100,
-                      step: 5,
-                      defaultValue: 88,
-                    ),
-                    valueText: '${(lyrics.effectiveOpacity * 100).round()}%',
-                    onChanged: (v) => lyrics.setOpacity(v / 100.0),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final pct in const [0, 35, 70, 90, 100])
-                              ExtActionChip(
-                                label: '$pct%',
-                                active:
-                                    (lyrics.effectiveOpacity * 100).round() ==
-                                    pct,
-                                onTap: () => lyrics.setOpacity(pct / 100.0),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        tx(
-                          s.desktopLyricsTransparentHint,
-                          11,
-                          w: w500,
-                          c: P.faint,
-                          lines: 2,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const ExtDivider(),
-                  if (lyrics.supportsResize) ...[
-                    ExtRangeStepper(
-                      label: context.l10n.desktopLyricsScale,
-                      value: (lyrics.windowScale * 100).roundToDouble(),
-                      spec: const RangeSpec(
-                        min: 75,
-                        max: 175,
-                        step: 5,
-                        defaultValue: 100,
-                      ),
-                      valueText: '${(lyrics.windowScale * 100).round()}%',
-                      onChanged: (v) => lyrics.setWindowScale(v / 100),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: tx(
-                        context.l10n.desktopLyricsScaleHint,
-                        11,
-                        w: w500,
-                        c: P.faint,
-                        lines: null,
-                      ),
-                    ),
-                    const ExtDivider(),
-                  ],
-                  ExtSettingRow(
-                    label: s.desktopLyricsWidth,
-                    trailing: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        ExtActionChip(
-                          label: s.desktopLyricsWidthCompact,
-                          active: lyrics.widthScale < 0.9,
-                          onTap: () => lyrics.setWidthScale(0.85),
-                        ),
-                        ExtActionChip(
-                          label: s.desktopLyricsWidthStandard,
-                          active:
-                              lyrics.widthScale >= 0.9 &&
-                              lyrics.widthScale <= 1.1,
-                          onTap: () => lyrics.setWidthScale(1.0),
-                        ),
-                        ExtActionChip(
-                          label: s.desktopLyricsWidthWide,
-                          active: lyrics.widthScale > 1.1,
-                          onTap: () => lyrics.setWidthScale(1.25),
-                        ),
-                      ],
-                    ),
-                  ),
-                ] else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: tx(
-                      s.desktopLyricsSupportedPlatforms,
-                      12,
-                      w: w500,
-                      c: P.muted,
-                      lines: 2,
-                    ),
-                  ),
-              ],
+      builder: (_, _) => ExtSectionCard(
+        title: s.desktopLyricsTypographySection,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (lyrics.supportsFontOverride) ...[
+              _OverlayFontRow(app: app),
+              const ExtDivider(),
+            ],
+            ExtRangeStepper(
+              label: s.desktopLyricsFontSizeLabel,
+              value: lyrics.fontSize,
+              spec: const RangeSpec(
+                min: 16,
+                max: 56,
+                step: 2,
+                defaultValue: 28,
+              ),
+              valueText: '${lyrics.fontSize.round()}px',
+              onChanged: (v) => lyrics.setFontSize(v),
             ),
-          ),
-          if (lyrics.supported) ...[
-            const SizedBox(height: 20),
-            ExtSectionCard(
-              title: s.desktopLyricsElementsSection,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ExtSettingRow(
-                    label: s.desktopLyricsShowCover,
-                    trailing: _ProSwitch(
-                      value: lyrics.showCover,
-                      onChanged: (v) => lyrics.setShowCover(v),
-                    ),
-                  ),
-                  const ExtDivider(),
-                  ExtSettingRow(
-                    label: s.desktopLyricsShowProgress,
-                    trailing: _ProSwitch(
-                      value: lyrics.showProgress,
-                      onChanged: (v) => lyrics.setShowProgress(v),
-                    ),
-                  ),
-                  const ExtDivider(),
-                  ExtSettingRow(
-                    label: s.desktopLyricsTranslationLabel,
-                    trailing: _ProSwitch(
-                      value: lyrics.showTranslation,
-                      onChanged: (v) => lyrics.setShowTranslation(v),
-                    ),
-                  ),
-                ],
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.desktopLyricsBoldFont,
+              trailing: _ProSwitch(
+                value: lyrics.boldFont,
+                onChanged: (v) => lyrics.setBoldFont(v),
               ),
             ),
-            const SizedBox(height: 20),
-            ExtSectionCard(
-              title: s.desktopLyricsTypographySection,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (lyrics.supportsFontOverride) ...[
-                    _OverlayFontRow(app: app),
-                    const ExtDivider(),
-                  ],
-                  ExtRangeStepper(
-                    label: s.desktopLyricsFontSizeLabel,
-                    value: lyrics.fontSize,
-                    spec: const RangeSpec(
-                      min: 16,
-                      max: 56,
-                      step: 2,
-                      defaultValue: 28,
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.desktopLyricsTextStroke,
+              trailing: _ProSwitch(
+                value: lyrics.textStroke,
+                onChanged: (v) => lyrics.setTextStroke(v),
+              ),
+            ),
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.desktopLyricsGlow,
+              trailing: _ProSwitch(
+                value: lyrics.effectiveGlow,
+                onChanged: (v) => lyrics.setGlow(v),
+              ),
+            ),
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.desktopLyricsColorMode,
+              trailing: LiquidGlassSiblings(
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ExtActionChip(
+                      label: s.desktopLyricsFollowTheme,
+                      active: !lyrics.customColorsEnabled,
+                      onTap: () => lyrics.setCustomColorsEnabled(false),
                     ),
-                    valueText: '${lyrics.fontSize.round()}px',
-                    onChanged: (v) => lyrics.setFontSize(v),
-                  ),
-                  const ExtDivider(),
-                  ExtSettingRow(
-                    label: s.desktopLyricsBoldFont,
-                    trailing: _ProSwitch(
-                      value: lyrics.boldFont,
-                      onChanged: (v) => lyrics.setBoldFont(v),
-                    ),
-                  ),
-                  const ExtDivider(),
-                  ExtSettingRow(
-                    label: s.desktopLyricsTextStroke,
-                    trailing: _ProSwitch(
-                      value: lyrics.textStroke,
-                      onChanged: (v) => lyrics.setTextStroke(v),
-                    ),
-                  ),
-                  const ExtDivider(),
-                  ExtSettingRow(
-                    label: s.desktopLyricsGlow,
-                    trailing: _ProSwitch(
-                      value: lyrics.effectiveGlow,
-                      onChanged: (v) => lyrics.setGlow(v),
-                    ),
-                  ),
-                  const ExtDivider(),
-                  ExtSettingRow(
-                    label: s.desktopLyricsColorMode,
-                    trailing: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        ExtActionChip(
-                          label: s.desktopLyricsFollowTheme,
-                          active: !lyrics.customColorsEnabled,
-                          onTap: () => lyrics.setCustomColorsEnabled(false),
-                        ),
-                        ExtActionChip(
-                          label: s.desktopLyricsCustomColors,
-                          active: lyrics.customColorsEnabled,
-                          onTap: () => lyrics.setCustomColorsEnabled(true),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (lyrics.customColorsEnabled) ...[
-                    const ExtDivider(),
-                    _ColorSwatchRow(
-                      label: s.desktopLyricsActiveColor,
-                      colors: _activeSwatches,
-                      selected: lyrics.customActiveColor,
-                      onSelect: (c) => lyrics.setCustomActiveColor(c),
-                    ),
-                    const ExtDivider(),
-                    _ColorSwatchRow(
-                      label: s.desktopLyricsInactiveColor,
-                      colors: _inactiveSwatches,
-                      selected: lyrics.customInactiveColor,
-                      onSelect: (c) => lyrics.setCustomInactiveColor(c),
-                    ),
-                    const ExtDivider(),
-                    _ColorSwatchRow(
-                      label: s.desktopLyricsBgColor,
-                      colors: _bgSwatches,
-                      selected: lyrics.customBgColor,
-                      onSelect: (c) => lyrics.setCustomBgColor(c),
+                    ExtActionChip(
+                      label: s.desktopLyricsCustomColors,
+                      active: lyrics.customColorsEnabled,
+                      onTap: () => lyrics.setCustomColorsEnabled(true),
                     ),
                   ],
-                ],
+                ),
+              ),
+            ),
+            if (lyrics.customColorsEnabled) ...[
+              const ExtDivider(),
+              _ColorSwatchRow(
+                label: s.desktopLyricsActiveColor,
+                colors: _activeSwatches,
+                selected: lyrics.customActiveColor,
+                onSelect: (c) => lyrics.setCustomActiveColor(c),
+              ),
+              const ExtDivider(),
+              _ColorSwatchRow(
+                label: s.desktopLyricsInactiveColor,
+                colors: _inactiveSwatches,
+                selected: lyrics.customInactiveColor,
+                onSelect: (c) => lyrics.setCustomInactiveColor(c),
+              ),
+              const ExtDivider(),
+              _ColorSwatchRow(
+                label: s.desktopLyricsBgColor,
+                colors: _bgSwatches,
+                selected: lyrics.customBgColor,
+                onSelect: (c) => lyrics.setCustomBgColor(c),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Forza Horizon radio-style track change banner settings card.
+class TrackBannerSettingsCard extends StatelessWidget {
+  const TrackBannerSettingsCard({super.key, required this.app});
+
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _extStrings();
+    final lyrics = app.desktopLyrics;
+    return ListenableBuilder(
+      listenable: lyrics,
+      builder: (_, _) => ExtSectionCard(
+        title: s.trackBannerSection,
+        trailing: ExtActionChip(
+          label: s.trackBannerPreview,
+          onTap: () => lyrics.previewTrackBanner(),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExtSettingRow(
+              label: s.trackBannerEnable,
+              hint: s.trackBannerHint,
+              trailing: _ProSwitch(
+                value: lyrics.trackBannerEnabled,
+                onChanged: (v) => lyrics.setTrackBannerEnabled(v),
+              ),
+            ),
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.trackBannerAlwaysShow,
+              trailing: _ProSwitch(
+                value: lyrics.trackBannerAlwaysShow,
+                onChanged: (v) => lyrics.setTrackBannerAlwaysShow(v),
+              ),
+            ),
+            if (!lyrics.trackBannerAlwaysShow) ...[
+              const ExtDivider(),
+              ExtRangeStepper(
+                label: s.trackBannerDuration,
+                value: lyrics.trackBannerDurationSec,
+                spec: const RangeSpec(
+                  min: 1.5,
+                  max: 15.0,
+                  step: 0.5,
+                  defaultValue: 4.5,
+                ),
+                valueText:
+                    '${lyrics.trackBannerDurationSec.toStringAsFixed(1)}s',
+                onChanged: (v) => lyrics.setTrackBannerDurationSec(v),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: LiquidGlassSiblings(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final sec in const [3.0, 4.5, 6.0, 10.0])
+                        ExtActionChip(
+                          label: sec == sec.roundToDouble()
+                              ? '${sec.round()}s'
+                              : '${sec.toStringAsFixed(1)}s',
+                          active:
+                              (lyrics.trackBannerDurationSec - sec).abs() <
+                              0.05,
+                          onTap: () => lyrics.setTrackBannerDurationSec(sec),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.trackBannerShowTitle,
+              trailing: _ProSwitch(
+                value: lyrics.trackBannerShowTitle,
+                onChanged: (v) => lyrics.setTrackBannerShowTitle(v),
+              ),
+            ),
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.trackBannerShowArtist,
+              trailing: _ProSwitch(
+                value: lyrics.trackBannerShowArtist,
+                onChanged: (v) => lyrics.setTrackBannerShowArtist(v),
               ),
             ),
           ],
-        ],
+        ),
       ),
     );
   }

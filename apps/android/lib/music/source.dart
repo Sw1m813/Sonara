@@ -173,8 +173,10 @@ abstract class Source {
   Future<ArtistPage> artist(String id) async => _no(Op.artist);
   Future<void> saveAlbum(String id, bool on) async => _no(Op.saveAlbum);
   Future<void> followArtist(String id, bool on) async => _no(Op.followArtist);
-  Future<SearchResult> followedArtists({int offset = 0}) async =>
-      _no(Op.followedArtists);
+  Future<SearchResult> followedArtists({
+    int offset = 0,
+    int limit = 100,
+  }) async => _no(Op.followedArtists);
   Future<List<Album>> savedAlbums({int offset = 0}) async =>
       _no(Op.savedAlbums);
 

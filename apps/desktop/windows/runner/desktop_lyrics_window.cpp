@@ -1,12 +1,17 @@
 #include "desktop_lyrics_window.h"
 
-#include <objidl.h>
+#include <d2d1.h>
+#include <dwrite_3.h>
 #include <gdiplus.h>
+#include <objidl.h>
 #include <windowsx.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cwchar>
+#include <set>
 
 namespace {
 
@@ -69,33 +74,20 @@ RECT ToRectPx(float x, float y, float w, float h) {
               static_cast<LONG>(std::ceil(y + h))};
 }
 
-// Fast 2-pass separable box blur on premultiplied 32-bit ARGB pixels (O(W*H))
+// Fast 2-pass separable box blur on premultiplied 32-bit BGRA pixels (O(W*H))
 // producing a smooth Gaussian-like diffuse glow with zero hard edges.
-void ApplySeparableBoxBlurPARGB(Gdiplus::Bitmap& bmp, int radius,
-                               std::vector<uint32_t>& tmp) {
-  const int w = static_cast<int>(bmp.GetWidth());
-  const int h = static_cast<int>(bmp.GetHeight());
-  if (w <= 1 || h <= 1 || radius <= 0) return;
+void ApplySeparableBoxBlurRaw(uint32_t* pixels_buf, int w, int h, int radius,
+                              std::vector<uint32_t>& tmp) {
+  if (!pixels_buf || w <= 1 || h <= 1 || radius <= 0) return;
   const int r = std::clamp(radius, 1, 28);
   const int win = r * 2 + 1;
-
-  Gdiplus::Rect lock_rect(0, 0, w, h);
-  Gdiplus::BitmapData bd{};
-  if (bmp.LockBits(&lock_rect,
-                   Gdiplus::ImageLockModeRead | Gdiplus::ImageLockModeWrite,
-                   PixelFormat32bppPARGB, &bd) != Gdiplus::Ok) {
-    return;
-  }
-
-  auto* base = static_cast<uint8_t*>(bd.Scan0);
-  const int stride = bd.Stride;
   const size_t pixels = static_cast<size_t>(w) * h;
   if (tmp.size() < pixels) tmp.resize(pixels);
 
   for (int pass = 0; pass < 2; ++pass) {
-    // Horizontal pass: base -> tmp
+    // Horizontal pass: pixels_buf -> tmp
     for (int y = 0; y < h; ++y) {
-      const auto* src = reinterpret_cast<const uint32_t*>(base + y * stride);
+      const uint32_t* src = pixels_buf + static_cast<size_t>(y) * w;
       uint32_t* dst = tmp.data() + static_cast<size_t>(y) * w;
       uint32_t sa = 0, sr = 0, sg = 0, sb = 0;
       for (int k = 0; k <= r; ++k) {
@@ -129,7 +121,7 @@ void ApplySeparableBoxBlurPARGB(Gdiplus::Bitmap& bmp, int radius,
       }
     }
 
-    // Vertical pass: tmp -> base
+    // Vertical pass: tmp -> pixels_buf
     for (int x = 0; x < w; ++x) {
       uint32_t sa = 0, sr = 0, sg = 0, sb = 0;
       for (int k = 0; k <= r; ++k) {
@@ -142,7 +134,7 @@ void ApplySeparableBoxBlurPARGB(Gdiplus::Bitmap& bmp, int radius,
         }
       }
       for (int y = 0; y < h; ++y) {
-        auto* dst = reinterpret_cast<uint32_t*>(base + y * stride);
+        uint32_t* dst = pixels_buf + static_cast<size_t>(y) * w;
         dst[x] = ((sa / win) << 24) | ((sr / win) << 16) | ((sg / win) << 8) |
                  (sb / win);
         const int remove_y = y - r;
@@ -164,8 +156,169 @@ void ApplySeparableBoxBlurPARGB(Gdiplus::Bitmap& bmp, int radius,
       }
     }
   }
+}
 
-  bmp.UnlockBits(&bd);
+// Premultiplied BGRA SrcOver composite of a glow buffer onto the main DIB.
+void BlendPremulOver(uint32_t* dst_buf, int dst_w, int dst_h,
+                     const uint32_t* src_buf, int src_w, int src_h, int ox,
+                     int oy) {
+  if (!dst_buf || !src_buf) return;
+  const int x0 = std::max(0, -ox);
+  const int y0 = std::max(0, -oy);
+  const int x1 = std::min(src_w, dst_w - ox);
+  const int y1 = std::min(src_h, dst_h - oy);
+  for (int sy = y0; sy < y1; ++sy) {
+    uint32_t* drow = dst_buf + static_cast<size_t>(oy + sy) * dst_w + ox;
+    const uint32_t* srow = src_buf + static_cast<size_t>(sy) * src_w;
+    for (int sx = x0; sx < x1; ++sx) {
+      const uint32_t sp = srow[sx];
+      const uint32_t sa = (sp >> 24) & 0xFF;
+      if (sa == 0) continue;
+      if (sa == 255) {
+        drow[sx] = sp;
+        continue;
+      }
+      const uint32_t dp = drow[sx];
+      const uint32_t inv = 255 - sa;
+      const uint32_t oa = std::min<uint32_t>(255, sa + (((dp >> 24) & 0xFF) * inv + 127) / 255);
+      const uint32_t or_ = std::min<uint32_t>(255, ((sp >> 16) & 0xFF) + (((dp >> 16) & 0xFF) * inv + 127) / 255);
+      const uint32_t og = std::min<uint32_t>(255, ((sp >> 8) & 0xFF) + (((dp >> 8) & 0xFF) * inv + 127) / 255);
+      const uint32_t ob = std::min<uint32_t>(255, (sp & 0xFF) + ((dp & 0xFF) * inv + 127) / 255);
+      drow[sx] = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+    }
+  }
+}
+
+D2D1_COLOR_F ToD2DColor(uint32_t argb, float override_alpha = -1.0f) {
+  const float a = override_alpha >= 0.0f
+                      ? std::clamp(override_alpha, 0.0f, 1.0f)
+                      : static_cast<float>((argb >> 24) & 0xFF) / 255.0f;
+  return D2D1::ColorF(static_cast<float>((argb >> 16) & 0xFF) / 255.0f,
+                      static_cast<float>((argb >> 8) & 0xFF) / 255.0f,
+                      static_cast<float>(argb & 0xFF) / 255.0f, a);
+}
+
+DWRITE_TEXT_ALIGNMENT ToDWriteAlignment(DesktopLyricsWindow::TextAlign align) {
+  switch (align) {
+    case DesktopLyricsWindow::TextAlign::kLeft:
+      return DWRITE_TEXT_ALIGNMENT_LEADING;
+    case DesktopLyricsWindow::TextAlign::kRight:
+      return DWRITE_TEXT_ALIGNMENT_TRAILING;
+    case DesktopLyricsWindow::TextAlign::kCenter:
+    default:
+      return DWRITE_TEXT_ALIGNMENT_CENTER;
+  }
+}
+
+std::wstring ReadLocalizedString(IDWriteLocalizedStrings* names,
+                                 const wchar_t* preferred_locale) {
+  if (!names || names->GetCount() == 0) return {};
+  UINT32 index = 0;
+  BOOL exists = FALSE;
+  if (preferred_locale && preferred_locale[0] != L'\0') {
+    if (FAILED(names->FindLocaleName(preferred_locale, &index, &exists)) ||
+        !exists) {
+      index = 0;
+    }
+  }
+  if (!exists) {
+    if (FAILED(names->FindLocaleName(L"en-us", &index, &exists)) || !exists) {
+      index = 0;
+    }
+  }
+  UINT32 len = 0;
+  if (FAILED(names->GetStringLength(index, &len)) || len == 0) return {};
+  std::wstring out(len + 1, L'\0');
+  if (FAILED(names->GetString(index, out.data(), len + 1))) return {};
+  out.resize(len);
+  return out;
+}
+
+bool MatchesFamilyLocalizedName(IDWriteFontFamily* family,
+                                const std::wstring& target) {
+  if (!family || target.empty()) return false;
+  Microsoft::WRL::ComPtr<IDWriteLocalizedStrings> names;
+  if (FAILED(family->GetFamilyNames(&names)) || !names) return false;
+  const UINT32 count = names->GetCount();
+  for (UINT32 i = 0; i < count; ++i) {
+    UINT32 len = 0;
+    if (FAILED(names->GetStringLength(i, &len)) || len == 0) continue;
+    std::wstring buf(len + 1, L'\0');
+    if (SUCCEEDED(names->GetString(i, buf.data(), len + 1))) {
+      buf.resize(len);
+      if (_wcsicmp(buf.c_str(), target.c_str()) == 0) return true;
+    }
+  }
+  return false;
+}
+
+std::wstring ResolveInCollection(IDWriteFontCollection* coll,
+                                 const std::wstring& requested) {
+  if (!coll || requested.empty()) return {};
+  UINT32 idx = 0;
+  BOOL exists = FALSE;
+  if (SUCCEEDED(coll->FindFamilyName(requested.c_str(), &idx, &exists)) &&
+      exists) {
+    Microsoft::WRL::ComPtr<IDWriteFontFamily> fam;
+    if (SUCCEEDED(coll->GetFontFamily(idx, &fam)) && fam) {
+      Microsoft::WRL::ComPtr<IDWriteLocalizedStrings> names;
+      if (SUCCEEDED(fam->GetFamilyNames(&names)) && names) {
+        const std::wstring canonical = ReadLocalizedString(names.Get(), L"en-us");
+        if (!canonical.empty()) return canonical;
+      }
+    }
+    return requested;
+  }
+  const UINT32 count = coll->GetFontFamilyCount();
+  for (UINT32 i = 0; i < count; ++i) {
+    Microsoft::WRL::ComPtr<IDWriteFontFamily> fam;
+    if (FAILED(coll->GetFontFamily(i, &fam)) || !fam) continue;
+    if (MatchesFamilyLocalizedName(fam.Get(), requested)) {
+      Microsoft::WRL::ComPtr<IDWriteLocalizedStrings> names;
+      if (SUCCEEDED(fam->GetFamilyNames(&names)) && names) {
+        const std::wstring canonical = ReadLocalizedString(names.Get(), L"en-us");
+        if (!canonical.empty()) return canonical;
+      }
+    }
+  }
+  return {};
+}
+
+std::wstring ResolveSystemFamily(IDWriteFontCollection* sys_coll,
+                                 const std::wstring& requested) {
+  if (!sys_coll || requested.empty()) return {};
+  if (auto direct = ResolveInCollection(sys_coll, requested); !direct.empty()) {
+    return direct;
+  }
+  // Common CJK cross-platform preset aliases on Windows.
+  static const std::pair<const wchar_t*, std::vector<const wchar_t*>> kAliases[] = {
+      {L"Noto Sans CJK SC",
+       {L"Noto Sans SC", L"Source Han Sans SC", L"Source Han Sans CN"}},
+      {L"Noto Serif CJK SC",
+       {L"Noto Serif SC", L"Source Han Serif SC", L"Source Han Serif CN"}},
+      {L"Microsoft YaHei UI", {L"Microsoft YaHei", L"\u5fae\u8f6f\u96c5\u9ed1"}},
+      {L"Microsoft YaHei", {L"Microsoft YaHei UI", L"\u5fae\u8f6f\u96c5\u9ed1"}},
+      {L"Sarasa UI SC", {L"Sarasa Gothic SC", L"Sarasa Mono SC"}},
+      {L"PingFang SC", {L"\u82f9\u65b9-\u7b80", L"PingFang"}},
+  };
+  for (const auto& entry : kAliases) {
+    if (_wcsicmp(requested.c_str(), entry.first) == 0) {
+      for (const wchar_t* alt : entry.second) {
+        if (auto found = ResolveInCollection(sys_coll, alt); !found.empty()) {
+          return found;
+        }
+      }
+    }
+  }
+  return {};
+}
+
+Microsoft::WRL::ComPtr<IDWriteFactory> CreateSharedDWriteFactory() {
+  Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+  DWriteCreateFactory(
+      DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+      reinterpret_cast<IUnknown**>(factory.GetAddressOf()));
+  return factory;
 }
 
 bool WordSlicesEqual(const std::vector<DesktopLyricsWindow::WordSlice>& a,
@@ -184,6 +337,7 @@ bool WordSlicesEqual(const std::vector<DesktopLyricsWindow::WordSlice>& a,
 bool ConfigEquals(const DesktopLyricsWindow::Config& a,
                   const DesktopLyricsWindow::Config& b) {
   return a.style == b.style &&
+         a.text_align == b.text_align &&
          std::fabs(a.font_size - b.font_size) < 0.05 &&
          a.show_translation == b.show_translation &&
          a.show_cover == b.show_cover &&
@@ -220,98 +374,197 @@ bool ContainsCjk(const std::wstring& text) {
   });
 }
 
-int AvailableStyle(const Gdiplus::FontFamily* family, bool bold) {
-  if (bold && family->IsStyleAvailable(Gdiplus::FontStyleBold)) {
-    return Gdiplus::FontStyleBold;
-  }
-  for (int style : {Gdiplus::FontStyleRegular, Gdiplus::FontStyleBold,
-                    Gdiplus::FontStyleItalic, Gdiplus::FontStyleBoldItalic}) {
-    if (family->IsStyleAvailable(style)) return style;
-  }
-  return Gdiplus::FontStyleRegular;
-}
-
 }  // namespace
 
-// FontLoader aliases are not installed Windows families. Load a managed
-// copy privately and keep the collection alive until the family is released.
-struct DesktopLyricsWindow::FontFace {
-  std::unique_ptr<Gdiplus::PrivateFontCollection> collection;
-  std::unique_ptr<Gdiplus::FontFamily> family;
+struct DesktopLyricsWindow::TextEngine {
+  Microsoft::WRL::ComPtr<ID2D1Factory> d2d_factory;
+  Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> dc_target;
+  Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_factory;
+  Microsoft::WRL::ComPtr<IDWriteFactory5> dwrite_factory5;
 
-  bool Use(std::unique_ptr<Gdiplus::FontFamily> face) {
-    if (!face || !face->IsAvailable()) return false;
-    Gdiplus::Font probe(face.get(), 16.0f, AvailableStyle(face.get(), false),
-                        Gdiplus::UnitPixel);
-    if (!probe.IsAvailable()) return false;
-    family = std::move(face);
-    return true;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> CreateFormat(
+      const std::wstring& family_name, IDWriteFontCollection* collection,
+      float font_px, bool bold, TextAlign align, bool trim_ellipsis) const {
+    if (!dwrite_factory) return nullptr;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt;
+    const DWRITE_FONT_WEIGHT weight =
+        bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_REGULAR;
+    const wchar_t* fam =
+        family_name.empty() ? L"Microsoft YaHei UI" : family_name.c_str();
+    if (FAILED(dwrite_factory->CreateTextFormat(
+            fam, collection, weight, DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL, font_px, L"", &fmt)) ||
+        !fmt) {
+      return nullptr;
+    }
+    fmt->SetTextAlignment(ToDWriteAlignment(align));
+    fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    if (trim_ellipsis) {
+      Microsoft::WRL::ComPtr<IDWriteInlineObject> ellipsis;
+      if (SUCCEEDED(
+              dwrite_factory->CreateEllipsisTrimmingSign(fmt.Get(), &ellipsis)) &&
+          ellipsis) {
+        DWRITE_TRIMMING trimming{};
+        trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+        fmt->SetTrimming(&trimming, ellipsis.Get());
+      }
+    }
+    return fmt;
   }
+};
 
-  FontFace(const std::wstring& name, const std::wstring& path) {
-    if (!path.empty()) {
-      collection = std::make_unique<Gdiplus::PrivateFontCollection>();
-      if (collection->AddFontFile(path.c_str()) == Gdiplus::Ok) {
-        const int count = collection->GetFamilyCount();
-        // A TTC can expose several families. Prefer the requested face when
-        // named, otherwise a Flutter-only alias uses the first usable family.
-        if (count > 1 && !name.empty() &&
-            Use(std::make_unique<Gdiplus::FontFamily>(name.c_str(),
-                                                      collection.get()))) {
-          return;
-        }
-        if (count > 0) {
-          auto faces = std::make_unique<Gdiplus::FontFamily[]>(count);
-          int found = 0;
-          if (collection->GetFamilies(count, faces.get(), &found) == Gdiplus::Ok) {
-            for (int i = 0; i < found; ++i) {
-              if (faces[i].IsAvailable() &&
-                  Use(std::unique_ptr<Gdiplus::FontFamily>(faces[i].Clone()))) {
-                return;
+// Resolves custom .ttf/.otf/.ttc files via DirectWrite private font sets
+// (supporting CFF OpenType .otf and variable fonts that GDI+ rejects) as well
+// as installed system and per-user Windows fonts.
+struct DesktopLyricsWindow::FontFace {
+  Microsoft::WRL::ComPtr<IDWriteFontCollection> collection;
+  std::wstring family_name;
+  bool valid = false;
+
+  FontFace(IDWriteFactory* factory, IDWriteFactory5* factory5,
+           const std::wstring& name, const std::wstring& path) {
+    if (!factory) return;
+    if (!path.empty() && factory5) {
+      Microsoft::WRL::ComPtr<IDWriteFontFile> font_file;
+      if (SUCCEEDED(factory5->CreateFontFileReference(path.c_str(), nullptr,
+                                                      &font_file)) &&
+          font_file) {
+        Microsoft::WRL::ComPtr<IDWriteFontSetBuilder1> builder;
+        if (SUCCEEDED(factory5->CreateFontSetBuilder(&builder)) && builder &&
+            SUCCEEDED(builder->AddFontFile(font_file.Get()))) {
+          Microsoft::WRL::ComPtr<IDWriteFontSet> font_set;
+          Microsoft::WRL::ComPtr<IDWriteFontCollection1> custom_coll;
+          if (SUCCEEDED(builder->CreateFontSet(&font_set)) && font_set &&
+              font_set->GetFontCount() > 0 &&
+              SUCCEEDED(factory5->CreateFontCollectionFromFontSet(
+                  font_set.Get(), &custom_coll)) &&
+              custom_coll && custom_coll->GetFontFamilyCount() > 0) {
+            std::wstring resolved;
+            if (custom_coll->GetFontFamilyCount() > 1 && !name.empty()) {
+              resolved = ResolveInCollection(custom_coll.Get(), name);
+            }
+            if (resolved.empty()) {
+              Microsoft::WRL::ComPtr<IDWriteFontFamily> first_fam;
+              if (SUCCEEDED(custom_coll->GetFontFamily(0, &first_fam)) &&
+                  first_fam) {
+                Microsoft::WRL::ComPtr<IDWriteLocalizedStrings> names;
+                if (SUCCEEDED(first_fam->GetFamilyNames(&names)) && names) {
+                  resolved = ReadLocalizedString(names.Get(), L"en-us");
+                }
               }
+            }
+            if (!resolved.empty()) {
+              collection = custom_coll;
+              family_name = std::move(resolved);
+              valid = true;
+              return;
             }
           }
         }
       }
-      collection.reset();
     }
-    // A missing or unsupported managed file may still name an installed face.
     if (!name.empty()) {
-      Use(std::make_unique<Gdiplus::FontFamily>(name.c_str()));
+      Microsoft::WRL::ComPtr<IDWriteFontCollection> sys_coll;
+      if (SUCCEEDED(factory->GetSystemFontCollection(&sys_coll, TRUE)) &&
+          sys_coll) {
+        std::wstring resolved = ResolveSystemFamily(sys_coll.Get(), name);
+        if (!resolved.empty()) {
+          family_name = std::move(resolved);
+          valid = true;
+        }
+      }
     }
   }
 };
 
 bool DesktopLyricsWindow::CanLoadFontFile(const std::wstring& path) {
   if (path.empty() || path.find(L'\0') != std::wstring::npos) return false;
-  Gdiplus::GdiplusStartupInput input;
-  ULONG_PTR token = 0;
-  if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
-    return false;
-  }
-  // No system fallback here. Release the private collection before shutdown.
-  const bool usable = FontFace(L"", path).family != nullptr;
-  Gdiplus::GdiplusShutdown(token);
-  return usable;
+  auto factory = CreateSharedDWriteFactory();
+  if (!factory) return false;
+  Microsoft::WRL::ComPtr<IDWriteFactory5> factory5;
+  factory.As(&factory5);
+  return FontFace(factory.Get(), factory5.Get(), L"", path).valid;
 }
 
 std::vector<std::wstring> DesktopLyricsWindow::AvailableFontFamilies(
     const std::vector<std::wstring>& candidates) {
   std::vector<std::wstring> available;
   if (candidates.empty()) return available;
-  Gdiplus::GdiplusStartupInput input;
-  ULONG_PTR token = 0;
-  if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
+  auto factory = CreateSharedDWriteFactory();
+  if (!factory) return available;
+  Microsoft::WRL::ComPtr<IDWriteFontCollection> sys_coll;
+  if (FAILED(factory->GetSystemFontCollection(&sys_coll, TRUE)) || !sys_coll) {
     return available;
   }
   for (const auto& name : candidates) {
     if (name.empty() || name.find(L'\0') != std::wstring::npos) continue;
-    // Use the renderer's face validation, without its default substitution.
-    FontFace face(name, L"");
-    if (face.family) available.push_back(name);
+    if (!ResolveSystemFamily(sys_coll.Get(), name).empty()) {
+      available.push_back(name);
+    }
   }
-  Gdiplus::GdiplusShutdown(token);
   return available;
+}
+
+std::vector<std::wstring> DesktopLyricsWindow::InstalledFontFamilies() {
+  std::vector<std::wstring> result;
+  auto factory = CreateSharedDWriteFactory();
+  if (!factory) return result;
+  Microsoft::WRL::ComPtr<IDWriteFontCollection> sys_coll;
+  if (FAILED(factory->GetSystemFontCollection(&sys_coll, TRUE)) || !sys_coll) {
+    return result;
+  }
+  wchar_t locale_name[LOCALE_NAME_MAX_LENGTH]{};
+  const wchar_t* pref_locale =
+      GetUserDefaultLocaleName(locale_name, LOCALE_NAME_MAX_LENGTH) > 0
+          ? locale_name
+          : L"en-us";
+  std::set<std::wstring> seen;
+  const UINT32 count = sys_coll->GetFontFamilyCount();
+  for (UINT32 i = 0; i < count; ++i) {
+    Microsoft::WRL::ComPtr<IDWriteFontFamily> fam;
+    if (FAILED(sys_coll->GetFontFamily(i, &fam)) || !fam) continue;
+    Microsoft::WRL::ComPtr<IDWriteLocalizedStrings> names;
+    if (FAILED(fam->GetFamilyNames(&names)) || !names) continue;
+    std::wstring display = ReadLocalizedString(names.Get(), pref_locale);
+    if (!display.empty() && seen.insert(display).second) {
+      result.push_back(std::move(display));
+    }
+  }
+  std::sort(result.begin(), result.end(),
+            [](const std::wstring& a, const std::wstring& b) {
+              return _wcsicmp(a.c_str(), b.c_str()) < 0;
+            });
+  return result;
+}
+
+bool DesktopLyricsWindow::EnsureTextEngine() {
+  if (text_engine_ && text_engine_->dc_target && text_engine_->dwrite_factory) {
+    return true;
+  }
+  auto engine = std::make_unique<TextEngine>();
+  if (FAILED(D2D1CreateFactory(
+          D2D1_FACTORY_TYPE_SINGLE_THREADED,
+          engine->d2d_factory.GetAddressOf())) ||
+      !engine->d2d_factory) {
+    return false;
+  }
+  const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+      D2D1_RENDER_TARGET_TYPE_DEFAULT,
+      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                        D2D1_ALPHA_MODE_PREMULTIPLIED),
+      96.0f, 96.0f, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_FEATURE_LEVEL_DEFAULT);
+  if (FAILED(engine->d2d_factory->CreateDCRenderTarget(
+          &props, engine->dc_target.GetAddressOf())) ||
+      !engine->dc_target) {
+    return false;
+  }
+  engine->dc_target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+  engine->dwrite_factory = CreateSharedDWriteFactory();
+  if (!engine->dwrite_factory) return false;
+  engine->dwrite_factory.As(&engine->dwrite_factory5);
+  text_engine_ = std::move(engine);
+  return true;
 }
 
 void DesktopLyricsWindow::ClearFontCache() {
@@ -322,24 +575,33 @@ void DesktopLyricsWindow::ClearFontCache() {
   last_render_.valid = false;
 }
 
-const Gdiplus::FontFamily* DesktopLyricsWindow::FontFamilyFor(bool cjk) {
+const DesktopLyricsWindow::FontFace* DesktopLyricsWindow::FontFaceFor(
+    bool cjk) {
+  if (!EnsureTextEngine()) return nullptr;
+  auto* dw = text_engine_->dwrite_factory.Get();
+  auto* dw5 = text_engine_->dwrite_factory5.Get();
   // A single explicit override should only load one private collection.
   if (cjk && (!cfg_.cjk_font_family.empty() || !cfg_.cjk_font_path.empty()) &&
       (cfg_.cjk_font_family != cfg_.font_family ||
        cfg_.cjk_font_path != cfg_.font_path)) {
     if (!cjk_font_) {
-      cjk_font_ = std::make_unique<FontFace>(cfg_.cjk_font_family, cfg_.cjk_font_path);
+      cjk_font_ = std::make_unique<FontFace>(dw, dw5, cfg_.cjk_font_family,
+                                             cfg_.cjk_font_path);
     }
-    if (cjk_font_->family) return cjk_font_->family.get();
+    if (cjk_font_->valid) return cjk_font_.get();
   }
   if (!primary_font_) {
-    primary_font_ = std::make_unique<FontFace>(cfg_.font_family, cfg_.font_path);
-    if (!primary_font_->family) {
-      primary_font_ = std::make_unique<FontFace>(L"Microsoft YaHei UI", L"");
+    primary_font_ = std::make_unique<FontFace>(dw, dw5, cfg_.font_family,
+                                               cfg_.font_path);
+    if (!primary_font_->valid) {
+      primary_font_ =
+          std::make_unique<FontFace>(dw, dw5, L"Microsoft YaHei UI", L"");
+    }
+    if (!primary_font_->valid) {
+      primary_font_ = std::make_unique<FontFace>(dw, dw5, L"Segoe UI", L"");
     }
   }
-  return primary_font_->family ? primary_font_->family.get()
-                               : Gdiplus::FontFamily::GenericSansSerif();
+  return primary_font_.get();
 }
 
 DesktopLyricsWindow::DesktopLyricsWindow(StateCallback on_state_changed,
@@ -423,6 +685,7 @@ void DesktopLyricsWindow::Destroy() {
   }
   ClearCoverBitmap();
   ClearFontCache();
+  text_engine_.reset();
   if (class_registered_) {
     UnregisterClassW(kClassName, GetModuleHandleW(nullptr));
     class_registered_ = false;
@@ -688,257 +951,381 @@ void DesktopLyricsWindow::ShowContextMenu(POINT screen_pt) {
   }
 }
 
+void DesktopLyricsWindow::DrawSingleLineText(
+    HDC mem_dc, const std::wstring& text, const FontFace& face, float font_px,
+    bool bold, float left, float top, float width, float height, uint32_t argb,
+    bool drop_shadow, float scale, TextAlign align) {
+  if (text.empty() || !EnsureTextEngine()) return;
+  auto fmt = text_engine_->CreateFormat(face.family_name, face.collection.Get(),
+                                        font_px, bold, align, true);
+  if (!fmt) return;
+  Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+  if (FAILED(text_engine_->dwrite_factory->CreateTextLayout(
+          text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(), width,
+          height, &layout)) ||
+      !layout) {
+    return;
+  }
+  auto* rt = text_engine_->dc_target.Get();
+  const RECT win_rc{0, 0, win_w_, win_h_};
+  if (FAILED(rt->BindDC(mem_dc, &win_rc))) return;
+  rt->BeginDraw();
+  if (drop_shadow) {
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> sb;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(
+            D2D1::ColorF(0.0f, 0.0f, 0.0f, 150.0f / 255.0f), &sb)) &&
+        sb) {
+      rt->DrawTextLayout(D2D1::Point2F(left + 1.0f * scale, top + 1.5f * scale),
+                         layout.Get(), sb.Get(),
+                         D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    }
+  }
+  Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+  if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(argb), &brush)) && brush) {
+    rt->DrawTextLayout(D2D1::Point2F(left, top), layout.Get(), brush.Get(),
+                       D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+  }
+  if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
+    text_engine_.reset();
+  }
+}
+
 void DesktopLyricsWindow::DrawKaraokeText(
-    Gdiplus::Graphics& g, const std::wstring& text, const Gdiplus::Font& font,
-    const Gdiplus::RectF& layout, const Gdiplus::StringFormat& fmt,
-    uint32_t active_argb, uint32_t inactive_argb, double karaoke_progress,
-    bool glow, float scale, bool center_align, float lift_scale) {
+    HDC mem_dc, uint32_t* canvas_bits, const std::wstring& text,
+    const FontFace& face, float font_px, bool bold, float left, float top,
+    float width, float height, uint32_t active_argb, uint32_t inactive_argb,
+    double karaoke_progress, bool glow, float scale, TextAlign align,
+    float lift_scale) {
+  if (text.empty() || !EnsureTextEngine()) return;
   const bool can_glow =
       glow && cfg_.glow_radius > 0.5 && cfg_.glow_intensity > 0.01;
   const int blur_r = std::clamp(
       static_cast<int>(std::lround(cfg_.glow_radius * 0.55 * scale)), 2, 24);
   const int glow_pad = blur_r * 2 + static_cast<int>(std::ceil(10.0f * scale));
-  Gdiplus::RectF rect = layout;
+
+  float rect_x = left;
+  float rect_w = width;
   if (can_glow) {
-    // Leave room for two blur passes at the physical edges of the layered
-    // window. Keep the normal card/cover and classic margins when sufficient.
     const float inset = 2.0f * blur_r + 2.0f * scale;
-    const float right = std::min(layout.GetRight(), win_w_ - inset);
-    rect.X = std::max(layout.X, inset);
-    rect.Width = std::max(1.0f, right - rect.X);
+    const float right = std::min(left + width, win_w_ - inset);
+    rect_x = std::max(left, inset);
+    rect_w = std::max(1.0f, right - rect_x);
   }
 
-  auto draw_stroke_or_shadow = [&](const Gdiplus::Font& face,
-                                   const std::wstring& s,
-                                   const Gdiplus::RectF& r,
-                                   const Gdiplus::StringFormat& sf) {
+  auto* dw = text_engine_->dwrite_factory.Get();
+  auto* rt = text_engine_->dc_target.Get();
+
+  auto draw_stroke_or_shadow = [&](IDWriteTextLayout* layout, float x, float y) {
     if (cfg_.text_stroke) {
-      const BYTE outline_alpha = cfg_.is_dark ? 210 : 185;
-      Gdiplus::SolidBrush outline_brush(
-          cfg_.is_dark ? Gdiplus::Color(outline_alpha, 0, 0, 0)
-                       : Gdiplus::Color(outline_alpha, 255, 255, 255));
-      const float d = std::max(0.85f, 1.05f * scale);
-      const float offsets[4][2] = {{-d, 0.0f}, {d, 0.0f}, {0.0f, -d}, {0.0f, d}};
-      for (const auto& off : offsets) {
-        Gdiplus::RectF orr = r;
-        orr.X += off[0];
-        orr.Y += off[1];
-        g.DrawString(s.c_str(), -1, &face, orr, &sf, &outline_brush);
+      const float a = cfg_.is_dark ? (210.0f / 255.0f) : (185.0f / 255.0f);
+      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> ob;
+      const D2D1_COLOR_F col = cfg_.is_dark ? D2D1::ColorF(0.0f, 0.0f, 0.0f, a)
+                                            : D2D1::ColorF(1.0f, 1.0f, 1.0f, a);
+      if (SUCCEEDED(rt->CreateSolidColorBrush(col, &ob)) && ob) {
+        const float d = std::max(0.85f, 1.05f * scale);
+        const float offsets[4][2] = {{-d, 0.0f}, {d, 0.0f}, {0.0f, -d}, {0.0f, d}};
+        for (const auto& off : offsets) {
+          rt->DrawTextLayout(D2D1::Point2F(x + off[0], y + off[1]), layout,
+                             ob.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        }
       }
     } else if (cfg_.is_dark) {
-      Gdiplus::SolidBrush shadow_brush(Gdiplus::Color(150, 0, 0, 0));
-      Gdiplus::RectF sr = r;
-      sr.X += 1.0f * scale;
-      sr.Y += 1.5f * scale;
-      g.DrawString(s.c_str(), -1, &face, sr, &sf, &shadow_brush);
+      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> sb;
+      if (SUCCEEDED(rt->CreateSolidColorBrush(
+              D2D1::ColorF(0.0f, 0.0f, 0.0f, 150.0f / 255.0f), &sb)) &&
+          sb) {
+        rt->DrawTextLayout(D2D1::Point2F(x + 1.0f * scale, y + 1.5f * scale),
+                           layout, sb.Get(),
+                           D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+      }
     }
   };
 
+  auto render_glow_buffer =
+      [&](int ox, int oy, int bw, int bh,
+          const std::function<void(ID2D1DCRenderTarget*)>& paint_fn) {
+        if (bw <= 2 || bh <= 2 || !canvas_bits) return;
+        HDC gdc = CreateCompatibleDC(mem_dc);
+        if (!gdc) return;
+        BITMAPINFO gbi{};
+        gbi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        gbi.bmiHeader.biWidth = bw;
+        gbi.bmiHeader.biHeight = -bh;
+        gbi.bmiHeader.biPlanes = 1;
+        gbi.bmiHeader.biBitCount = 32;
+        gbi.bmiHeader.biCompression = BI_RGB;
+        void* gbits = nullptr;
+        HBITMAP gdib = CreateDIBSection(gdc, &gbi, DIB_RGB_COLORS, &gbits,
+                                        nullptr, 0);
+        if (gdib && gbits) {
+          std::memset(gbits, 0, static_cast<size_t>(bw) * bh * 4);
+          HGDIOBJ old = SelectObject(gdc, gdib);
+          const RECT grc{0, 0, bw, bh};
+          if (SUCCEEDED(rt->BindDC(gdc, &grc))) {
+            rt->BeginDraw();
+            paint_fn(rt);
+            rt->EndDraw();
+          }
+          ApplySeparableBoxBlurRaw(static_cast<uint32_t*>(gbits), bw, bh,
+                                   blur_r, blur_scratch_);
+          BlendPremulOver(canvas_bits, win_w_, win_h_,
+                          static_cast<const uint32_t*>(gbits), bw, bh, ox, oy);
+          SelectObject(gdc, old);
+        }
+        if (gdib) DeleteObject(gdib);
+        DeleteDC(gdc);
+      };
+
   // Per-word path with true offscreen soft Gaussian-like glow and wave-float.
   if (!words_.empty()) {
-    // On mixed lines use the same face to measure, glow and paint each word.
-    std::unique_ptr<Gdiplus::Font> latin;
-    if ((!cfg_.cjk_font_family.empty() || !cfg_.cjk_font_path.empty()) &&
-        ContainsCjk(primary_) && FontFamilyFor(true) != FontFamilyFor(false) &&
+    const FontFace* cjk_face = FontFaceFor(true);
+    const FontFace* latin_face = FontFaceFor(false);
+    const bool split_latin =
+        (!cfg_.cjk_font_family.empty() || !cfg_.cjk_font_path.empty()) &&
+        cjk_face && latin_face && cjk_face != latin_face &&
+        ContainsCjk(primary_) &&
         std::any_of(words_.begin(), words_.end(), [](const WordSlice& word) {
           return !ContainsCjk(word.text);
-        })) {
-      const auto* family = FontFamilyFor(false);
-      latin = std::make_unique<Gdiplus::Font>(
-          family, font.GetSize(), AvailableStyle(family, cfg_.bold_font),
-          Gdiplus::UnitPixel);
+        });
+    auto main_fmt = text_engine_->CreateFormat(
+        face.family_name, face.collection.Get(), font_px, bold, TextAlign::kLeft,
+        false);
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> latin_fmt;
+    if (split_latin && latin_face) {
+      latin_fmt = text_engine_->CreateFormat(
+          latin_face->family_name, latin_face->collection.Get(), font_px, bold,
+          TextAlign::kLeft, false);
     }
-    auto word_font = [&](const WordSlice& word) -> const Gdiplus::Font* {
-      return latin && !ContainsCjk(word.text) ? latin.get() : &font;
-    };
-    Gdiplus::StringFormat typo(Gdiplus::StringFormat::GenericTypographic());
-    typo.SetFormatFlags(typo.GetFormatFlags() |
-                        Gdiplus::StringFormatFlagsMeasureTrailingSpaces |
-                        Gdiplus::StringFormatFlagsNoClip |
-                        Gdiplus::StringFormatFlagsNoWrap);
-    typo.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-
-    // Only the fill, lift and glow change during a line. Shape the words
-    // once per text, font configuration and monitor scale.
-    if (word_scale_ != scale || word_widths_.size() != words_.size()) {
-      word_scale_ = scale;
-      word_widths_.resize(words_.size());
+    if (main_fmt) {
+      auto word_fmt = [&](const WordSlice& w) -> IDWriteTextFormat* {
+        return (latin_fmt && !ContainsCjk(w.text)) ? latin_fmt.Get()
+                                                   : main_fmt.Get();
+      };
+      std::vector<Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts(
+          words_.size());
+      const bool measure =
+          (word_scale_ != scale || word_widths_.size() != words_.size());
+      if (measure) {
+        word_scale_ = scale;
+        word_widths_.resize(words_.size());
+      }
       for (size_t i = 0; i < words_.size(); ++i) {
-        Gdiplus::RectF box{};
-        g.MeasureString(words_[i].text.c_str(), -1, word_font(words_[i]),
-                        Gdiplus::PointF(0.0f, 0.0f), &typo, &box);
-        word_widths_[i] = std::max(0.0f, box.Width);
+        if (words_[i].text.empty()) {
+          if (measure) word_widths_[i] = 0.0f;
+          continue;
+        }
+        dw->CreateTextLayout(words_[i].text.c_str(),
+                             static_cast<UINT32>(words_[i].text.size()),
+                             word_fmt(words_[i]), 10000.0f, height,
+                             &layouts[i]);
+        if (measure && layouts[i]) {
+          DWRITE_TEXT_METRICS m{};
+          if (SUCCEEDED(layouts[i]->GetMetrics(&m))) {
+            word_widths_[i] = std::max(0.0f, m.widthIncludingTrailingWhitespace);
+          } else {
+            word_widths_[i] = 0.0f;
+          }
+        }
       }
-    }
-    const auto& widths = word_widths_;
-    float total_w = 0.0f;
-    float glow_left = 0.0f, glow_right = 0.0f;
-    for (size_t i = 0; i < words_.size(); ++i) {
-      if (words_[i].glow > 0.015f && !words_[i].text.empty()) {
-        if (glow_right == 0.0f) glow_left = total_w;
-        glow_right = total_w + widths[i];
+      const auto& widths = word_widths_;
+      float total_w = 0.0f;
+      float glow_left = 0.0f, glow_right = 0.0f;
+      for (size_t i = 0; i < words_.size(); ++i) {
+        if (words_[i].glow > 0.015f && !words_[i].text.empty()) {
+          if (glow_right == 0.0f) glow_left = total_w;
+          glow_right = total_w + widths[i];
+        }
+        total_w += widths[i];
       }
-      total_w += widths[i];
-    }
 
-    if (total_w > 1.0f && total_w <= rect.Width + 2.0f) {
-      const float start_x =
-          center_align ? (rect.X + (rect.Width - total_w) * 0.5f) : rect.X;
+      if (total_w > 1.0f && total_w <= rect_w + 2.0f) {
+        float start_x = rect_x;
+        if (align == TextAlign::kCenter) {
+          start_x = rect_x + (rect_w - total_w) * 0.5f;
+        } else if (align == TextAlign::kRight) {
+          start_x = rect_x + (rect_w - total_w);
+        }
 
-      // Blur just the lit span. Keep both blur passes' full kernel even
-      // when the first or last glyph sits near the window edge.
-      if (can_glow && glow_right > glow_left) {
-        const int ox =
-            static_cast<int>(std::floor(start_x + glow_left)) - glow_pad;
-        const int rx =
-            static_cast<int>(std::ceil(start_x + glow_right)) + glow_pad;
-        const int oy =
-            static_cast<int>(std::floor(rect.Y - 8.0f * scale)) - glow_pad;
-        const int ry =
-            static_cast<int>(std::ceil(rect.GetBottom() + 6.0f * scale)) +
-            glow_pad;
-        const int bw = rx - ox;
-        const int bh = ry - oy;
-        if (bw > 2 && bh > 2) {
-          Gdiplus::Bitmap glow_bmp(bw, bh, PixelFormat32bppPARGB);
-          Gdiplus::Graphics gg(&glow_bmp);
-          gg.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
-          gg.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-          gg.Clear(Gdiplus::Color(0, 0, 0, 0));
+        if (can_glow && glow_right > glow_left) {
+          const int ox =
+              static_cast<int>(std::floor(start_x + glow_left)) - glow_pad;
+          const int rx =
+              static_cast<int>(std::ceil(start_x + glow_right)) + glow_pad;
+          const int oy =
+              static_cast<int>(std::floor(top - 8.0f * scale)) - glow_pad;
+          const int ry =
+              static_cast<int>(std::ceil(top + height + 6.0f * scale)) +
+              glow_pad;
+          render_glow_buffer(
+              ox, oy, rx - ox, ry - oy, [&](ID2D1DCRenderTarget* grt) {
+                float cx = start_x;
+                for (size_t i = 0; i < words_.size(); ++i) {
+                  const auto& ws = words_[i];
+                  if (ws.glow > 0.015f && layouts[i]) {
+                    const float lift_px =
+                        cfg_.word_float ? (ws.lift * scale * lift_scale) : 0.0f;
+                    const float a = std::clamp(
+                        static_cast<float>(ws.glow * cfg_.glow_intensity *
+                                           (230.0 / 255.0)),
+                        0.0f, 1.0f);
+                    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> gb;
+                    if (SUCCEEDED(grt->CreateSolidColorBrush(
+                            ToD2DColor(active_argb, a), &gb)) &&
+                        gb) {
+                      grt->DrawTextLayout(
+                          D2D1::Point2F(cx - ox, top + lift_px - oy),
+                          layouts[i].Get(), gb.Get(),
+                          D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                    }
+                  }
+                  cx += widths[i];
+                }
+              });
+        }
 
+        const RECT win_rc{0, 0, win_w_, win_h_};
+        if (SUCCEEDED(rt->BindDC(mem_dc, &win_rc))) {
+          rt->BeginDraw();
+          Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> ib;
+          Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> ab;
+          rt->CreateSolidColorBrush(ToD2DColor(inactive_argb), &ib);
+          rt->CreateSolidColorBrush(ToD2DColor(active_argb), &ab);
           float cx = start_x;
           for (size_t i = 0; i < words_.size(); ++i) {
             const auto& ws = words_[i];
-            if (ws.glow > 0.015f && !ws.text.empty()) {
+            if (layouts[i] && ib && ab) {
               const float lift_px =
                   cfg_.word_float ? (ws.lift * scale * lift_scale) : 0.0f;
-              const BYTE alpha = static_cast<BYTE>(std::clamp(
-                  std::lround(ws.glow * cfg_.glow_intensity * 230.0), 0L,
-                  255L));
-              Gdiplus::SolidBrush gb(ToGdiColor(active_argb, alpha));
-              Gdiplus::RectF gr(cx - ox, rect.Y + lift_px - oy,
-                                widths[i] + 4.0f * scale, rect.Height);
-              gg.DrawString(ws.text.c_str(), -1, word_font(ws), gr, &typo, &gb);
+              const float wy = top + lift_px;
+              draw_stroke_or_shadow(layouts[i].Get(), cx, wy);
+              if (ws.frac <= 0.001f) {
+                rt->DrawTextLayout(D2D1::Point2F(cx, wy), layouts[i].Get(),
+                                   ib.Get(),
+                                   D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+              } else if (ws.frac >= 0.999f) {
+                rt->DrawTextLayout(D2D1::Point2F(cx, wy), layouts[i].Get(),
+                                   ab.Get(),
+                                   D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+              } else {
+                rt->DrawTextLayout(D2D1::Point2F(cx, wy), layouts[i].Get(),
+                                   ib.Get(),
+                                   D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                const float fill_w =
+                    widths[i] * std::clamp(ws.frac, 0.0f, 1.0f);
+                if (fill_w > 0.3f) {
+                  const float overhang = 4.0f * scale;
+                  rt->PushAxisAlignedClip(
+                      D2D1::RectF(cx - overhang, wy - 4.0f * scale,
+                                  cx + fill_w, wy + height + 4.0f * scale),
+                      D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                  rt->DrawTextLayout(D2D1::Point2F(cx, wy), layouts[i].Get(),
+                                     ab.Get(),
+                                     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                  rt->PopAxisAlignedClip();
+                }
+              }
             }
             cx += widths[i];
           }
-          ApplySeparableBoxBlurPARGB(glow_bmp, blur_r, blur_scratch_);
-          g.DrawImage(&glow_bmp, static_cast<float>(ox),
-                      static_cast<float>(oy));
-        }
-      }
-
-      // Draw crisp per-word stroke/shadow, inactive base, and active sweep.
-      float cx = start_x;
-      for (size_t i = 0; i < words_.size(); ++i) {
-        const auto& ws = words_[i];
-        const float lift_px =
-            cfg_.word_float ? (ws.lift * scale * lift_scale) : 0.0f;
-        const Gdiplus::RectF wr(cx, rect.Y + lift_px, widths[i] + 4.0f * scale,
-                                rect.Height);
-        if (!ws.text.empty()) {
-          const auto* face = word_font(ws);
-          draw_stroke_or_shadow(*face, ws.text, wr, typo);
-          if (ws.frac <= 0.001f) {
-            Gdiplus::SolidBrush ib(ToGdiColor(inactive_argb));
-            g.DrawString(ws.text.c_str(), -1, face, wr, &typo, &ib);
-          } else if (ws.frac >= 0.999f) {
-            Gdiplus::SolidBrush ab(ToGdiColor(active_argb));
-            g.DrawString(ws.text.c_str(), -1, face, wr, &typo, &ab);
-          } else {
-            Gdiplus::SolidBrush ib(ToGdiColor(inactive_argb));
-            g.DrawString(ws.text.c_str(), -1, face, wr, &typo, &ib);
-            const float fill_w =
-                widths[i] * std::clamp(ws.frac, 0.0f, 1.0f);
-            if (fill_w > 0.3f) {
-              Gdiplus::GraphicsState saved = g.Save();
-              const float overhang = 4.0f * scale;
-              g.SetClip(Gdiplus::RectF(cx - overhang, wr.Y - 4.0f * scale,
-                                       fill_w + overhang,
-                                       wr.Height + 8.0f * scale),
-                        Gdiplus::CombineModeIntersect);
-              Gdiplus::SolidBrush ab(ToGdiColor(active_argb));
-              g.DrawString(ws.text.c_str(), -1, face, wr, &typo, &ab);
-              g.Restore(saved);
-            }
+          if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
+            text_engine_.reset();
           }
         }
-        cx += widths[i];
+        return;
       }
-      return;
     }
   }
 
   // Fallback / overflow single-line path with true soft offscreen blur glow.
-  if (can_glow && karaoke_progress != 0.0) {
-    Gdiplus::RectF measured{};
-    g.MeasureString(text.c_str(), -1, &font, rect, &fmt, &measured);
-    if (measured.Width <= 1.0f) measured = rect;
-    const int ox =
-        std::max(0, static_cast<int>(std::floor(measured.X)) - glow_pad);
-    const int oy =
-        std::max(0, static_cast<int>(std::floor(measured.Y)) - glow_pad);
-    const int rx = std::min(
-        win_w_,
-        static_cast<int>(std::ceil(measured.X + measured.Width)) + glow_pad);
-    const int ry = std::min(
-        win_h_,
-        static_cast<int>(std::ceil(measured.Y + measured.Height)) + glow_pad);
-    const int bw = rx - ox;
-    const int bh = ry - oy;
-    if (bw > 2 && bh > 2) {
-      Gdiplus::Bitmap glow_bmp(bw, bh, PixelFormat32bppPARGB);
-      Gdiplus::Graphics gg(&glow_bmp);
-      gg.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
-      gg.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-      gg.Clear(Gdiplus::Color(0, 0, 0, 0));
-      const BYTE alpha = static_cast<BYTE>(std::clamp(
-          std::lround(0.72 * cfg_.glow_intensity * 220.0), 0L, 255L));
-      Gdiplus::SolidBrush gb(ToGdiColor(active_argb, alpha));
-      Gdiplus::RectF gr(rect.X - ox, rect.Y - oy, rect.Width, rect.Height);
-      gg.DrawString(text.c_str(), -1, &font, gr, &fmt, &gb);
-      ApplySeparableBoxBlurPARGB(glow_bmp, blur_r, blur_scratch_);
-      g.DrawImage(&glow_bmp, static_cast<float>(ox), static_cast<float>(oy));
-    }
-  }
-
-  draw_stroke_or_shadow(font, text, rect, fmt);
-
-  if (karaoke_progress < 0.0) {
-    Gdiplus::SolidBrush solid(
-        ToGdiColor(playing_ ? active_argb : cfg_.text_argb));
-    g.DrawString(text.c_str(), -1, &font, rect, &fmt, &solid);
+  auto fmt = text_engine_->CreateFormat(face.family_name, face.collection.Get(),
+                                        font_px, bold, align, true);
+  if (!fmt) return;
+  Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+  if (FAILED(dw->CreateTextLayout(text.c_str(),
+                                  static_cast<UINT32>(text.size()), fmt.Get(),
+                                  rect_w, height, &layout)) ||
+      !layout) {
     return;
   }
-
-  Gdiplus::RectF measured{};
-  g.MeasureString(text.c_str(), -1, &font, rect, &fmt, &measured);
-  if (measured.Width <= 1.0f) {
-    measured = rect;
+  DWRITE_TEXT_METRICS metrics{};
+  float meas_x = rect_x;
+  float meas_w = rect_w;
+  if (SUCCEEDED(layout->GetMetrics(&metrics)) && metrics.width > 1.0f) {
+    meas_x = rect_x + metrics.left;
+    meas_w = metrics.width;
   }
 
-  Gdiplus::SolidBrush base_brush(ToGdiColor(inactive_argb));
-  g.DrawString(text.c_str(), -1, &font, rect, &fmt, &base_brush);
+  if (can_glow && karaoke_progress != 0.0) {
+    const int ox = std::max(0, static_cast<int>(std::floor(meas_x)) - glow_pad);
+    const int oy = std::max(0, static_cast<int>(std::floor(top)) - glow_pad);
+    const int rx =
+        std::min(win_w_, static_cast<int>(std::ceil(meas_x + meas_w)) + glow_pad);
+    const int ry =
+        std::min(win_h_, static_cast<int>(std::ceil(top + height)) + glow_pad);
+    render_glow_buffer(ox, oy, rx - ox, ry - oy, [&](ID2D1DCRenderTarget* grt) {
+      const float a = std::clamp(
+          static_cast<float>(0.72 * cfg_.glow_intensity * (220.0 / 255.0)), 0.0f,
+          1.0f);
+      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> gb;
+      if (SUCCEEDED(grt->CreateSolidColorBrush(ToD2DColor(active_argb, a),
+                                               &gb)) &&
+          gb) {
+        grt->DrawTextLayout(D2D1::Point2F(rect_x - ox, top - oy), layout.Get(),
+                            gb.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+      }
+    });
+  }
 
-  const float fill_w =
-      measured.Width * static_cast<float>(std::clamp(karaoke_progress, 0.0, 1.0));
-  if (fill_w > 0.5f) {
-    Gdiplus::GraphicsState saved = g.Save();
-    const float overhang = 4.0f * scale;
-    const float right = karaoke_progress >= 1.0 ? overhang : 0.0f;
-    g.SetClip(Gdiplus::RectF(measured.X - overhang, rect.Y - 4.0f * scale,
-                             fill_w + overhang + right,
-                             rect.Height + 8.0f * scale),
-              Gdiplus::CombineModeIntersect);
-    Gdiplus::SolidBrush active_brush(ToGdiColor(active_argb));
-    g.DrawString(text.c_str(), -1, &font, rect, &fmt, &active_brush);
-    g.Restore(saved);
+  const RECT win_rc{0, 0, win_w_, win_h_};
+  if (FAILED(rt->BindDC(mem_dc, &win_rc))) return;
+  rt->BeginDraw();
+  draw_stroke_or_shadow(layout.Get(), rect_x, top);
+
+  if (karaoke_progress < 0.0) {
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> solid;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(
+            ToD2DColor(playing_ ? active_argb : cfg_.text_argb), &solid)) &&
+        solid) {
+      rt->DrawTextLayout(D2D1::Point2F(rect_x, top), layout.Get(), solid.Get(),
+                         D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    }
+  } else {
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> base_brush;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(inactive_argb),
+                                            &base_brush)) &&
+        base_brush) {
+      rt->DrawTextLayout(D2D1::Point2F(rect_x, top), layout.Get(),
+                         base_brush.Get(),
+                         D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    }
+    const float fill_w =
+        meas_w * static_cast<float>(std::clamp(karaoke_progress, 0.0, 1.0));
+    if (fill_w > 0.5f) {
+      const float overhang = 4.0f * scale;
+      const float right = karaoke_progress >= 1.0 ? overhang : 0.0f;
+      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> active_brush;
+      if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(active_argb),
+                                              &active_brush)) &&
+          active_brush) {
+        rt->PushAxisAlignedClip(
+            D2D1::RectF(meas_x - overhang, top - 4.0f * scale,
+                        meas_x + fill_w + right, top + height + 4.0f * scale),
+            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        rt->DrawTextLayout(D2D1::Point2F(rect_x, top), layout.Get(),
+                           active_brush.Get(),
+                           D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        rt->PopAxisAlignedClip();
+      }
+    }
+  }
+  if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
+    text_engine_.reset();
   }
 }
 
-void DesktopLyricsWindow::RenderClassic(Gdiplus::Graphics& g, float scale) {
+void DesktopLyricsWindow::RenderClassicChrome(Gdiplus::Graphics& g,
+                                              float scale) {
   rc_prev_ = rc_play_ = rc_next_ = rc_style_ = rc_lock_ = rc_progress_ = RECT{};
-  const bool has_trans = cfg_.show_translation && !translation_.empty();
   const BYTE bg_alpha =
       static_cast<BYTE>(std::clamp(cfg_.bg_opacity, 0.0, 1.0) * 255.0);
 
@@ -966,57 +1353,43 @@ void DesktopLyricsWindow::RenderClassic(Gdiplus::Graphics& g, float scale) {
       g.DrawPath(&guide, &bg_path);
     }
   }
+}
 
-  const auto* main_family = FontFamilyFor(ContainsCjk(primary_));
-  const auto* sub_family = FontFamilyFor(ContainsCjk(translation_));
+void DesktopLyricsWindow::RenderClassicText(HDC mem_dc, uint32_t* canvas_bits,
+                                            float scale) {
+  const bool has_trans = cfg_.show_translation && !translation_.empty();
+  const FontFace* main_face = FontFaceFor(ContainsCjk(primary_));
+  const FontFace* sub_face = FontFaceFor(ContainsCjk(translation_));
+  if (!main_face) return;
 
   const float main_px = static_cast<float>(cfg_.font_size) * scale;
   const float sub_px = std::max(12.0f * scale, main_px * 0.56f);
-  Gdiplus::Font main_font(main_family, main_px,
-                          AvailableStyle(main_family, cfg_.bold_font),
-                          Gdiplus::UnitPixel);
-  Gdiplus::Font sub_font(sub_family, sub_px, AvailableStyle(sub_family, false),
-                         Gdiplus::UnitPixel);
-
-  Gdiplus::StringFormat fmt;
-  fmt.SetAlignment(Gdiplus::StringAlignmentCenter);
-  fmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-  fmt.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
-  fmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap |
-                     Gdiplus::StringFormatFlagsNoClip);
-
   const float pad_x = 22.0f * scale;
   const float main_y =
       (has_trans ? 10.0f * scale : 6.0f * scale) +
       (cfg_.word_float ? 2.0f * scale : 0.0f);
   const float main_h = has_trans ? (win_h_ * 0.52f) : (win_h_ - 12.0f * scale);
-  Gdiplus::RectF main_rect(pad_x, main_y, win_w_ - pad_x * 2.0f, main_h);
+  const float line_w = std::max(40.0f * scale, win_w_ - pad_x * 2.0f);
 
   const uint32_t inactive_argb =
       cfg_.inactive_argb != 0
           ? cfg_.inactive_argb
           : ((cfg_.text_argb & 0x00FFFFFF) | (0x90u << 24));
-  DrawKaraokeText(g, primary_, main_font, main_rect, fmt, cfg_.accent_argb,
-                  inactive_argb, karaoke_progress_, cfg_.glow, scale, true,
-                  1.0f);
+  DrawKaraokeText(mem_dc, canvas_bits, primary_, *main_face, main_px,
+                  cfg_.bold_font, pad_x, main_y, line_w, main_h,
+                  cfg_.accent_argb, inactive_argb, karaoke_progress_, cfg_.glow,
+                  scale, cfg_.text_align, 1.0f);
 
-  if (has_trans) {
-    Gdiplus::RectF sub_rect(pad_x, main_y + main_h - 4.0f * scale,
-                            win_w_ - pad_x * 2.0f, win_h_ * 0.36f);
-    if (cfg_.is_dark) {
-      Gdiplus::SolidBrush sb(Gdiplus::Color(150, 0, 0, 0));
-      Gdiplus::RectF sr = sub_rect;
-      sr.X += 1.0f * scale;
-      sr.Y += 1.5f * scale;
-      g.DrawString(translation_.c_str(), -1, &sub_font, sr, &fmt, &sb);
-    }
-    Gdiplus::SolidBrush sub_brush(ToGdiColor(cfg_.secondary_argb, 230));
-    g.DrawString(translation_.c_str(), -1, &sub_font, sub_rect, &fmt,
-                 &sub_brush);
+  if (has_trans && sub_face) {
+    const uint32_t sub_argb =
+        (cfg_.secondary_argb & 0x00FFFFFF) | (230u << 24);
+    DrawSingleLineText(mem_dc, translation_, *sub_face, sub_px, false, pad_x,
+                       main_y + main_h - 4.0f * scale, line_w, win_h_ * 0.36f,
+                       sub_argb, cfg_.is_dark, scale, cfg_.text_align);
   }
 }
 
-void DesktopLyricsWindow::RenderCard(Gdiplus::Graphics& g, float scale) {
+void DesktopLyricsWindow::RenderCardChrome(Gdiplus::Graphics& g, float scale) {
   const float pad = 4.0f * scale;
   const float card_x = pad;
   const float card_y = pad;
@@ -1098,60 +1471,6 @@ void DesktopLyricsWindow::RenderCard(Gdiplus::Graphics& g, float scale) {
     Gdiplus::Pen cov_border(
         Gdiplus::Color(cfg_.is_dark ? 40 : 28, 255, 255, 255), 0.75f * scale);
     g.DrawPath(&cov_border, &cov_path);
-  }
-
-  // Right: primary lyric + secondary translation (or song subtitle).
-  const float text_x =
-      cfg_.show_cover ? (cov_x + cov_size + 14.0f * scale) : (card_x + 16.0f * scale);
-  const float controls_reserve =
-      (!locked_ && hovered_) ? (152.0f * scale) : (16.0f * scale);
-  const float text_w = std::max(80.0f * scale, (card_x + card_w) - text_x - 16.0f * scale);
-  const float top_line_w =
-      (!locked_ && hovered_) ? std::max(80.0f * scale, (card_x + card_w) - text_x - controls_reserve) : text_w;
-
-  const auto& second_line =
-      (cfg_.show_translation && !translation_.empty()) ? translation_ : subtitle_;
-  const auto* main_family = FontFamilyFor(ContainsCjk(primary_));
-  const auto* sub_family = FontFamilyFor(ContainsCjk(second_line));
-
-  const float main_px = std::clamp(static_cast<float>(cfg_.font_size) * 0.68f,
-                                   15.0f, 24.0f) *
-                        scale;
-  const float sub_px = std::max(11.5f * scale, main_px * 0.68f);
-  Gdiplus::Font main_font(main_family, main_px,
-                          AvailableStyle(main_family, cfg_.bold_font),
-                          Gdiplus::UnitPixel);
-  Gdiplus::Font sub_font(sub_family, sub_px, AvailableStyle(sub_family, false),
-                         Gdiplus::UnitPixel);
-
-  Gdiplus::StringFormat lfmt;
-  lfmt.SetAlignment(Gdiplus::StringAlignmentNear);
-  lfmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-  lfmt.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
-  lfmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap |
-                      Gdiplus::StringFormatFlagsNoClip);
-
-  const bool has_second = !second_line.empty();
-  const float main_y =
-      (has_second ? (cov_y + 4.0f * scale) : (cov_y + 12.0f * scale)) +
-      (cfg_.word_float ? 2.5f * scale : 0.0f);
-  const float main_h = 34.0f * scale;
-  const Gdiplus::RectF main_rect(text_x, main_y, top_line_w, main_h);
-
-  const uint32_t inactive_argb =
-      cfg_.inactive_argb != 0
-          ? cfg_.inactive_argb
-          : ((cfg_.text_argb & 0x00FFFFFF) |
-             (cfg_.is_dark ? (0x88u << 24) : (0x66u << 24)));
-  DrawKaraokeText(g, primary_, main_font, main_rect, lfmt, cfg_.accent_argb,
-                  inactive_argb, karaoke_progress_, cfg_.glow, scale, false,
-                  0.78f);
-
-  if (has_second) {
-    Gdiplus::RectF sub_rect(text_x, main_y + main_h - 4.0f * scale, text_w,
-                            24.0f * scale);
-    Gdiplus::SolidBrush sb(ToGdiColor(cfg_.secondary_argb, 225));
-    g.DrawString(second_line.c_str(), -1, &sub_font, sub_rect, &lfmt, &sb);
   }
 
   // Bottom: optional sleek progress bar (clickable to seek when unlocked).
@@ -1239,6 +1558,67 @@ void DesktopLyricsWindow::RenderCard(Gdiplus::Graphics& g, float scale) {
     draw_btn(4, HitZone::kToggleLock, L"\U0001F512", rc_lock_);
   } else {
     rc_prev_ = rc_play_ = rc_next_ = rc_style_ = rc_lock_ = RECT{};
+  }
+}
+
+void DesktopLyricsWindow::RenderCardText(HDC mem_dc, uint32_t* canvas_bits,
+                                         float scale) {
+  const float pad = 4.0f * scale;
+  const float card_x = pad;
+  const float card_y = pad;
+  const float card_w = static_cast<float>(win_w_) - pad * 2.0f;
+  const float card_h = static_cast<float>(win_h_) - pad * 2.0f;
+  const float cov_size = 66.0f * scale;
+  const float cov_x = card_x + 14.0f * scale;
+  const float cov_y = cfg_.show_progress
+                          ? (card_y + 12.0f * scale)
+                          : (card_y + (card_h - cov_size) * 0.5f);
+  const float text_x = cfg_.show_cover ? (cov_x + cov_size + 14.0f * scale)
+                                       : (card_x + 16.0f * scale);
+  const float controls_reserve =
+      (!locked_ && hovered_) ? (152.0f * scale) : (16.0f * scale);
+  const float text_w =
+      std::max(80.0f * scale, (card_x + card_w) - text_x - 16.0f * scale);
+  const float top_line_w =
+      (!locked_ && hovered_)
+          ? std::max(80.0f * scale,
+                     (card_x + card_w) - text_x - controls_reserve)
+          : text_w;
+
+  const auto& second_line =
+      (cfg_.show_translation && !translation_.empty()) ? translation_
+                                                       : subtitle_;
+  const FontFace* main_face = FontFaceFor(ContainsCjk(primary_));
+  const FontFace* sub_face = FontFaceFor(ContainsCjk(second_line));
+  if (!main_face) return;
+
+  const float main_px =
+      std::clamp(static_cast<float>(cfg_.font_size) * 0.68f, 15.0f, 24.0f) *
+      scale;
+  const float sub_px = std::max(11.5f * scale, main_px * 0.68f);
+
+  const bool has_second = !second_line.empty();
+  const float main_y =
+      (has_second ? (cov_y + 4.0f * scale) : (cov_y + 12.0f * scale)) +
+      (cfg_.word_float ? 2.5f * scale : 0.0f);
+  const float main_h = 34.0f * scale;
+
+  const uint32_t inactive_argb =
+      cfg_.inactive_argb != 0
+          ? cfg_.inactive_argb
+          : ((cfg_.text_argb & 0x00FFFFFF) |
+             (cfg_.is_dark ? (0x88u << 24) : (0x66u << 24)));
+  DrawKaraokeText(mem_dc, canvas_bits, primary_, *main_face, main_px,
+                  cfg_.bold_font, text_x, main_y, top_line_w, main_h,
+                  cfg_.accent_argb, inactive_argb, karaoke_progress_, cfg_.glow,
+                  scale, TextAlign::kLeft, 0.78f);
+
+  if (has_second && sub_face) {
+    const uint32_t sub_argb =
+        (cfg_.secondary_argb & 0x00FFFFFF) | (225u << 24);
+    DrawSingleLineText(mem_dc, second_line, *sub_face, sub_px, false, text_x,
+                       main_y + main_h - 4.0f * scale, text_w, 24.0f * scale,
+                       sub_argb, false, scale, TextAlign::kLeft);
   }
 }
 
@@ -1348,6 +1728,7 @@ void DesktopLyricsWindow::Render() {
     ReleaseDC(nullptr, screen_dc);
     return;
   }
+  std::memset(bits, 0, static_cast<size_t>(win_w_) * win_h_ * 4);
   HGDIOBJ old_bmp = SelectObject(mem_dc, dib);
 
   {
@@ -1357,10 +1738,17 @@ void DesktopLyricsWindow::Render() {
     g.Clear(Gdiplus::Color(0, 0, 0, 0));
 
     if (cfg_.style == Style::kCard) {
-      RenderCard(g, scale);
+      RenderCardChrome(g, scale);
     } else {
-      RenderClassic(g, scale);
+      RenderClassicChrome(g, scale);
     }
+  }
+
+  auto* canvas_bits = static_cast<uint32_t*>(bits);
+  if (cfg_.style == Style::kCard) {
+    RenderCardText(mem_dc, canvas_bits, scale);
+  } else {
+    RenderClassicText(mem_dc, canvas_bits, scale);
   }
 
   POINT dst_pos{win_x_, win_y_};

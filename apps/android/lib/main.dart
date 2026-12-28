@@ -159,7 +159,7 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
     final cache = PaintingBinding.instance.imageCache;
     if (effective) {
       cache
-        ..clearLiveImages()
+        ..clear()
         ..maximumSize = _bgImageCacheMaxSize
         ..maximumSizeBytes = _bgImageCacheMaxBytes;
       state.hintPluginsIdleGc();

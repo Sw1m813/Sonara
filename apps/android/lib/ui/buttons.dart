@@ -41,9 +41,11 @@ enum BtnKind { primary, secondary, danger, accent }
     // color, which is white on the saturated light swatches and ink on the pastel dark ones.
     return (
       bg: accent,
-      hover: accent.withValues(alpha: 0.88),
-      press: accent.withValues(alpha: 0.76),
-      fg: P.ground,
+      hover: accent.withValues(alpha: (accent.a * 0.88).clamp(0.0, 1.0)),
+      press: accent.withValues(alpha: (accent.a * 0.76).clamp(0.0, 1.0)),
+      fg: activeTheme.isDefault
+          ? P.ground
+          : (accent.computeLuminance() > 0.45 ? darkInk : white),
     );
   }
   if (kind == BtnKind.danger) {

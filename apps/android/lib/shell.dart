@@ -6,7 +6,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/liquid_glass.dart'
-    show LiquidGlass, LiquidGlassFallback;
+    show LiquidGlass, LiquidGlassFallback, LiquidGlassPage;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'data.dart';
@@ -603,6 +603,7 @@ class PageTransitionSwitcher extends StatefulWidget {
     required this.child,
     required this.back,
     this.duration = const Duration(milliseconds: 320),
+    this.isolatePageGlass = false,
   });
 
   /// The active page. Its key identifies the logical page for interruption reuse.
@@ -613,6 +614,9 @@ class PageTransitionSwitcher extends StatefulWidget {
 
   /// The time a full uninterrupted transition takes.
   final Duration duration;
+
+  /// Isolate sibling page glass while two pages crossfade.
+  final bool isolatePageGlass;
 
   static const _slide = 24.0;
 
@@ -771,13 +775,20 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
   }
 
   Widget _page(_TransitionPage page, double opacity, double x) {
+    final moving = widget.isolatePageGlass && _incoming != null;
+    final content = RepaintBoundary(child: page.child);
     return KeyedSubtree(
       key: ObjectKey(page),
-      child: Opacity(
-        opacity: _unit(opacity),
-        child: Transform.translate(
-          offset: Offset(x, 0),
-          child: RepaintBoundary(child: page.child),
+      child: IgnorePointer(
+        ignoring: !page.isSamePage(widget.child),
+        child: Opacity(
+          opacity: _unit(opacity),
+          child: Transform.translate(
+            offset: Offset(x, 0),
+            child: mobileLayout
+                ? LiquidGlassFallback(enabled: moving, child: content)
+                : LiquidGlassPage(moving: moving, child: content),
+          ),
         ),
       ),
     );
@@ -902,10 +913,15 @@ class PageHost extends StatelessWidget {
       behavior: const NoBars(),
       child: PageTransitionSwitcher(
         back: back,
+        isolatePageGlass:
+            (bySource || path == '/settings') && GlassSurface.enabled(context),
         // Not clipped: pages can show through to the left under the sidebar; Shell's _BleedLeft clips them all
         child: KeyedSubtree(
           key: ValueKey(key),
-          child: _page(context, app, path),
+          child: PageEntrance(
+            grouped: bySource && GlassSurface.enabled(context),
+            child: _page(context, app, path),
+          ),
         ),
       ),
     );
@@ -2631,27 +2647,17 @@ class MobileMiniPlayer extends StatelessWidget {
     ),
   );
 
-  Widget _thinProgress(double progress, {required bool floating}) {
-    Widget segment(Color color, {Widget? child}) {
-      if (!floating) return ColoredBox(color: color, child: child);
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: const BorderRadius.all(Radius.circular(1)),
-        ),
-        child: child,
-      );
-    }
-
-    return segment(
-      P.hover,
+  Widget _progressFill(double progress, {required Color fill}) => IgnorePointer(
+    child: Align(
+      alignment: Alignment.centerLeft,
       child: FractionallySizedBox(
         alignment: Alignment.centerLeft,
         widthFactor: progress.clamp(0.0, 1.0),
-        child: segment(accent),
+        heightFactor: 1.0,
+        child: ColoredBox(color: fill),
       ),
-    );
-  }
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -2679,9 +2685,11 @@ class MobileMiniPlayer extends StatelessWidget {
         final barH = isMiniFloating ? floatingHeight : extent;
         final narrow = MediaQuery.sizeOf(context).width < 360;
         final coverSize = narrow ? 32.0 : (isMiniFloating ? 36.0 : 44.0);
+        // Pass un-resolved base radius; Cover resolves and clamps it once so
+        // the artwork always stays a crisp rounded square, never a circle.
         final coverR = activeTheme.isDefault
-            ? 12.0
-            : resolveRadius(activeTheme.radiusMd * 0.85);
+            ? 8.0
+            : (activeTheme.radiusMd * 0.65).clamp(4.0, 9.0);
         final glass = GlassSurface.enabled(context);
         final bar = GestureDetector(
           behavior: HitTestBehavior.translucent,
@@ -2707,33 +2715,35 @@ class MobileMiniPlayer extends StatelessWidget {
                   ),
             child: Stack(
               children: [
-                Positioned(
-                  left: isMiniFloating ? 30 : 0,
-                  right: isMiniFloating ? 30 : 0,
-                  top: isMiniFloating ? barH - 5 : 0,
+                Positioned.fill(
                   child: RepaintBoundary(
                     key: const ValueKey('mmini-progress'),
-                    child: SizedBox(
-                      height: 2,
-                      child: now.isRemote
-                          ? connectSelection(
-                              c,
-                              select: (peer) => peer.remoteProgress,
-                              builder: (progress) => _thinProgress(
-                                progress,
-                                floating: isMiniFloating,
-                              ),
-                            )
-                          : LayoutBuilder(
-                              builder: (_, box) => PlaybackProgressBuilder(
-                                width: box.maxWidth,
-                                showTime: false,
-                                builder: (_) => _thinProgress(
-                                  app.progress,
-                                  floating: isMiniFloating,
+                    child: Builder(
+                      builder: (_) {
+                        final fill = now.isRemote
+                            ? accent.withValues(alpha: 0.25)
+                            : (P.dark ? wa(0.18) : ba(0.08));
+                        final body = now.isRemote
+                            ? connectSelection(
+                                c,
+                                select: (peer) => peer.remoteProgress,
+                                builder: (progress) =>
+                                    _progressFill(progress, fill: fill),
+                              )
+                            : LayoutBuilder(
+                                builder: (_, box) => PlaybackProgressBuilder(
+                                  width: box.maxWidth,
+                                  showTime: false,
+                                  builder: (_) =>
+                                      _progressFill(app.progress, fill: fill),
                                 ),
-                              ),
-                            ),
+                              );
+                        if (!isMiniFloating) return body;
+                        return ClipRRect(
+                          borderRadius: BorderRadius.circular(barH / 2),
+                          child: body,
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -2741,7 +2751,7 @@ class MobileMiniPlayer extends StatelessWidget {
                   child: Padding(
                     padding: isMiniFloating
                         ? const EdgeInsets.only(left: 13, right: 12)
-                        : const EdgeInsets.only(left: 4, right: 4, top: 2),
+                        : const EdgeInsets.only(left: 4, right: 4),
                     child: Row(
                       children: [
                         Expanded(

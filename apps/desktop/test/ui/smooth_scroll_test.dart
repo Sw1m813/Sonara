@@ -216,4 +216,59 @@ void main() {
       );
     },
   );
+
+  test(
+    'WheelGlide preserves velocity across fast retargets without overshoot',
+    () {
+      final glide = WheelGlide(0, 120, delta: 120);
+      final p1 = glide.x(0.04);
+      final vBefore = glide.dx(0.04);
+      expect(vBefore, greaterThan(0));
+      glide.retarget(p1, p1 + 90, delta: 90);
+      final vAfter = glide.dx(0.04);
+      expect(vAfter, closeTo(vBefore, 1e-3));
+      var prev = p1;
+      for (var ms = 48; ms <= 900; ms += 8) {
+        final pos = glide.x(ms / 1000.0);
+        expect(pos, greaterThanOrEqualTo(prev - 1e-6));
+        expect(pos, lessThanOrEqualTo(p1 + 90 + 1e-6));
+        prev = pos;
+      }
+      expect(prev, closeTo(p1 + 90, 1e-6));
+    },
+  );
+
+  test('WheelGlide scales speed with wheel cadence, caps at maxSpeed, and coasts with damping', () {
+    // Slow wheel cadence: 2 notches 220ms apart
+    final slow = WheelGlide(0, 120, delta: 120);
+    final s1 = slow.x(0.22);
+    slow.retarget(s1, 240, delta: 120);
+    final slowPeak = slow.dx(0.27);
+
+    // Fast wheel burst: 12 notches 16ms apart
+    final fast = WheelGlide(0, 120, delta: 120);
+    var t = 0.0;
+    var fastPeak = 0.0;
+    for (var i = 1; i <= 12; i++) {
+      t += 0.016;
+      final pos = fast.x(t);
+      fast.retarget(pos, (i + 1) * 120.0, delta: 120);
+      fastPeak = fastPeak > fast.dx(t) ? fastPeak : fast.dx(t);
+    }
+    // Sample during cruise & damping coast after the wheel stops.
+    final speedAtStop = fast.dx(t);
+    for (var ms = 1; ms <= 120; ms++) {
+      final sampleT = t + ms * 0.01;
+      final v = fast.dx(sampleT);
+      expect(v, lessThanOrEqualTo(WheelGlide.maxSpeed + 1e-3));
+      if (v > fastPeak) fastPeak = v;
+    }
+    expect(fastPeak, greaterThan(slowPeak * 2.0));
+    expect(fastPeak, lessThanOrEqualTo(WheelGlide.maxSpeed + 1e-3));
+    // Still coasting smoothly 150ms after the wheel stops (damped inertia).
+    expect(fast.dx(t + 0.15), greaterThan(100));
+    expect(fast.dx(t + 0.15), lessThan(speedAtStop * 1.6));
+    expect(fast.isDone(t + 1.5), isTrue);
+    expect(fast.x(t + 1.5), closeTo(13 * 120.0, 1e-6));
+  });
 }

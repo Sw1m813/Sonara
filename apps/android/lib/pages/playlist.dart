@@ -1430,9 +1430,11 @@ class _PlaylistPageState extends State<PlaylistPage> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: squircle(
               21,
-              color: P.dark
-                  ? (_focus.hasFocus ? wa(0.12) : wa(0.08))
-                  : (_focus.hasFocus ? ba(0.10) : ba(0.06)),
+              color: GlassSurface.enabled(context)
+                  ? (P.dark ? const Color(0xff141520) : white)
+                  : (P.dark
+                        ? (_focus.hasFocus ? wa(0.12) : wa(0.08))
+                        : (_focus.hasFocus ? ba(0.10) : ba(0.06))),
             ),
             child: Row(
               children: [
@@ -1470,29 +1472,39 @@ class _PlaylistPageState extends State<PlaylistPage> {
               const SizedBox(width: 20),
               Tap(
                 onTap: _toggleSelectMode,
-                builder: (_, h, _) {
+                builder: (_, h, p) {
                   final es = ExtStrings.of(currentLocale.languageCode);
-                  return Container(
-                    constraints: const BoxConstraints(
-                      minHeight: 36,
-                      minWidth: 44,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: squircle(
-                      16,
-                      color: _selecting
-                          ? accent
-                          : h
-                          ? P.hover
-                          : P.surface,
-                    ),
-                    child: Center(
-                      widthFactor: 1,
-                      child: tx(
-                        _selecting ? es.batchDone : es.batchSelect,
-                        12,
-                        w: w700,
-                        c: _selecting ? white : P.ink,
+                  final useGlass = GlassSurface.enabled(context);
+                  final fg = _selecting
+                      ? (accent.computeLuminance() > 0.45 ? darkInk : white)
+                      : P.ink;
+                  return PressScale(
+                    pressed: p,
+                    down: 0.94,
+                    child: GlassButton(
+                      enabled: useGlass,
+                      dark: _selecting ? fg.computeLuminance() > 0.5 : P.dark,
+                      duration: fast,
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: squircle(
+                        18,
+                        color: _selecting
+                            ? accent.withValues(alpha: useGlass ? 0.86 : 1.0)
+                            : useGlass
+                            ? (P.dark
+                                  ? wa(p ? 0.16 : (h ? 0.14 : 0.08))
+                                  : ba(p ? 0.10 : (h ? 0.10 : 0.05)))
+                            : (h ? P.hover : P.surface),
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        child: tx(
+                          _selecting ? es.batchDone : es.batchSelect,
+                          12,
+                          w: w700,
+                          c: fg,
+                        ),
                       ),
                     ),
                   );
@@ -1538,37 +1550,41 @@ class _PhoneToolsHeader extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
+    final useGlass = GlassSurface.enabled(context);
+    final hasBackdrop = activeTheme.hasBackdrop;
+    final topAlpha = hasBackdrop
+        ? (useGlass ? (overlapsContent ? 0.24 : 0.0) : 0.42)
+        : (overlapsContent ? 0.92 : 0.0);
+    final midAlpha = hasBackdrop
+        ? (useGlass ? (overlapsContent ? 0.14 : 0.0) : 0.28)
+        : (overlapsContent ? 0.80 : 0.0);
     return Stack(
       children: [
-        // Theme-aware backdrop so scrolling rows dissolve cleanly instead of bleeding through
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          bottom: 0,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  P.ground.withValues(
-                    alpha: activeTheme.hasBackdrop ? 0.78 : 0.96,
-                  ),
-                  P.ground.withValues(
-                    alpha: activeTheme.hasBackdrop ? 0.72 : 0.96,
-                  ),
-                  P.ground.withValues(alpha: 0.0),
-                ],
-                stops: [
-                  0.0,
-                  ((tools - _stripFade) / math.max(1.0, tools)).clamp(0.0, 1.0),
-                  1.0,
-                ],
+        // Subtle fade only when rows scroll underneath; avoid an opaque dark slab over wallpaper.
+        if (topAlpha > 0)
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    P.ground.withValues(alpha: topAlpha),
+                    P.ground.withValues(alpha: midAlpha),
+                    P.ground.withValues(alpha: 0.0),
+                  ],
+                  stops: [
+                    0.0,
+                    ((tools - _stripFade) / math.max(1.0, tools)).clamp(
+                      0.0,
+                      1.0,
+                    ),
+                    1.0,
+                  ],
+                ),
               ),
             ),
           ),
-        ),
         Positioned(
           left: 0,
           right: 0,

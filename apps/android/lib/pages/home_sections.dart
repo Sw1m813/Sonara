@@ -123,45 +123,47 @@ class ModesSection extends StatelessWidget {
     final heroes = mobileLayout ? const <m.Mode>[] : modes.take(2).toList();
     final rows = mobileLayout ? modes.toList() : modes.skip(2).toList();
     final perRow = mobileLayout ? 1 : 3;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Phones show only rows, so the hero block would just leave an empty gap at the top
-        if (heroes.isNotEmpty)
-          SizedBox(
-            height: 200,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < heroes.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 24),
-                  Expanded(child: _hero(heroes[i])),
+    return LiquidGlassSiblings(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Phones show only rows, so the hero block would just leave an empty gap at the top
+          if (heroes.isNotEmpty)
+            SizedBox(
+              height: 200,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < heroes.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 24),
+                    Expanded(child: _hero(heroes[i])),
+                  ],
+                  if (heroes.length == 1) const Expanded(child: SizedBox()),
                 ],
-                if (heroes.length == 1) const Expanded(child: SizedBox()),
-              ],
+              ),
             ),
-          ),
-        for (var r = 0; r < rows.length; r += perRow) ...[
-          if (r > 0 || heroes.isNotEmpty)
-            SizedBox(height: mobileLayout ? 12 : 24),
-          SizedBox(
-            height: 80,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = r; i < r + perRow; i++) ...[
-                  if (i > r) const SizedBox(width: 16),
-                  Expanded(
-                    child: i < rows.length
-                        ? _ModeRow(src: src, mode: rows[i])
-                        : const SizedBox(),
-                  ),
+          for (var r = 0; r < rows.length; r += perRow) ...[
+            if (r > 0 || heroes.isNotEmpty)
+              SizedBox(height: mobileLayout ? 12 : 24),
+            SizedBox(
+              height: 80,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = r; i < r + perRow; i++) ...[
+                    if (i > r) const SizedBox(width: 16),
+                    Expanded(
+                      child: i < rows.length
+                          ? _ModeRow(src: src, mode: rows[i])
+                          : const SizedBox(),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -731,6 +733,98 @@ class _ShelfState extends State<Shelf> {
     );
   }
 
+  Widget _mobileHomeShelf(
+    BuildContext context,
+    m.Section s,
+    int count,
+    int n,
+    double w,
+    double maxWidth,
+  ) {
+    final rows = count >= 2 * (n + 1) ? 2 : 1;
+    final cols = (count / rows).ceil();
+    final stride = w + gap;
+    final scrolls = cols * stride - gap > maxWidth;
+    final step = stride * n;
+    final scaler = MediaQuery.textScalerOf(context);
+    final hasSub =
+        s.playlists.any(
+          (p) =>
+              p.subtitle.isNotEmpty || p.owner.isNotEmpty || p.trackCount > 0,
+        ) ||
+        s.albums.any((a) => a.artists.isNotEmpty) ||
+        s.tracks.any((t) => t.artists.isNotEmpty);
+    final titleH = (scaler.scale(ts(15).fontSize!) * 1.38 * 2).ceilToDouble();
+    final subH = hasSub
+        ? 4 + (scaler.scale(ts(13).fontSize!) * 1.38).ceilToDouble()
+        : 0.0;
+    final cardH = w + 12 + titleH + subH + 6;
+    const rowGap = 28.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Head(
+          widget.section.title,
+          sub: widget.section.subtitle,
+          trailing: scrolls
+              ? _pager(
+                  prev: _prev,
+                  next: _next,
+                  onPrev: () => _page(-1, step),
+                  onNext: () => _page(1, step),
+                )
+              : const [],
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: rows * cardH + (rows - 1) * rowGap + 12,
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (_) {
+              _edges();
+              return false;
+            },
+            child: LiquidGlassSiblings(
+              child: ListView.builder(
+                controller: _c,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                scrollCacheExtent: ScrollCacheExtent.pixels(stride),
+                itemCount: cols,
+                itemExtentBuilder: (i, _) => i == cols - 1 ? w : stride,
+                itemBuilder: (context, col) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (
+                      var r = 0;
+                      r < rows && col * rows + r < count;
+                      r++
+                    ) ...[
+                      if (r > 0) const SizedBox(height: rowGap),
+                      SizedBox(
+                        height: cardH,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: _sectionCard(
+                            context,
+                            widget.src,
+                            s,
+                            col * rows + r,
+                            w,
+                            shelf: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, c) {
@@ -749,6 +843,9 @@ class _ShelfState extends State<Shelf> {
           s.artists.length;
       final layout = DiscoverLayout.of(context);
       if (layout != null) return _discoverShelf(layout, count);
+      if (mobileLayout) {
+        return _mobileHomeShelf(context, s, count, n, w, c.maxWidth);
+      }
       // Use two rows only when both fill a screen; otherwise one row, so two half-filled rows don't leave a gap at the end
       final rows = count >= 2 * (n + 1) ? 2 : 1;
       final cards = List.generate(
@@ -1130,7 +1227,9 @@ class _CategoryCardsState extends State<CategoryCards> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Wrap(spacing: g, runSpacing: g, children: _cards()),
+            child: LiquidGlassSiblings(
+              child: Wrap(spacing: g, runSpacing: g, children: _cards()),
+            ),
           ),
           SizedBox(width: g),
           SizedBox(
@@ -1141,35 +1240,44 @@ class _CategoryCardsState extends State<CategoryCards> {
       );
     }
     final fade = mobileLayout ? 16.0 : 48.0;
+    final scroller = SingleChildScrollView(
+      controller: _c,
+      scrollDirection: Axis.horizontal,
+      child: LiquidGlassSiblings(
+        child: Row(
+          children: [
+            for (final (i, c) in _cards().indexed) ...[
+              if (i > 0) SizedBox(width: g),
+              c,
+            ],
+          ],
+        ),
+      ),
+    );
     return SizedBox(
       height: CategoryCards.h,
       child: Row(
         children: [
           Expanded(
-            child: ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (r) => LinearGradient(
-                colors: [
-                  _prev ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
-                  const Color(0xFFFFFFFF),
-                  const Color(0xFFFFFFFF),
-                  _next ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
-                ],
-                stops: [0, fade / r.width, 1 - fade / r.width, 1],
-              ).createShader(r),
-              child: SingleChildScrollView(
-                controller: _c,
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final (i, c) in _cards().indexed) ...[
-                      if (i > 0) SizedBox(width: g),
-                      c,
-                    ],
-                  ],
-                ),
-              ),
-            ),
+            child: _prev || _next
+                ? ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (r) => LinearGradient(
+                      colors: [
+                        _prev
+                            ? const Color(0x00FFFFFF)
+                            : const Color(0xFFFFFFFF),
+                        const Color(0xFFFFFFFF),
+                        const Color(0xFFFFFFFF),
+                        _next
+                            ? const Color(0x00FFFFFF)
+                            : const Color(0xFFFFFFFF),
+                      ],
+                      stops: [0, fade / r.width, 1 - fade / r.width, 1],
+                    ).createShader(r),
+                    child: scroller,
+                  )
+                : scroller,
           ),
           SizedBox(width: g),
           button,

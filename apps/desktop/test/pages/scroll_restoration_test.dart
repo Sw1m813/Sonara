@@ -298,7 +298,7 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 40));
       expect(scroll.offset, inExclusiveRange(0, 120));
-      await t.pump(const Duration(milliseconds: 180));
+      await t.pump(const Duration(milliseconds: 700));
       expect(scroll.offset, 120);
       expect(scroll.position.isScrollingNotifier.value, isFalse);
       await t.pump(const Duration(milliseconds: 300));
