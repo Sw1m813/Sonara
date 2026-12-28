@@ -1,4 +1,4 @@
-name: Sync main to Sonora-MacOS
+name: Sync main to main-macos
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: sync-main-to-sonora-macos
+  group: sync-main-to-main-macos
   cancel-in-progress: false
 
 jobs:
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Merge the current main into Sonora-MacOS
+      - name: Merge the current main into main-macos
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -26,10 +26,10 @@ jobs:
           # Resolve main at execution time so a delayed run cannot replay a stale tip.
           # The merge API leaves the destination unchanged on conflicts.
           if ! gh api --method POST --silent "repos/$GITHUB_REPOSITORY/merges" \
-            -f base=Sonora-MacOS \
+            -f base=main-macos \
             -f head=main \
-            -f 'commit_message=chore(sync): merge main into Sonora-MacOS'; then
-            echo "::error::Sync failed. Check the API error above. For a merge conflict, resolve it on Sonora-MacOS and rerun this workflow from main."
+            -f 'commit_message=chore(sync): merge main into main-macos'; then
+            echo "::error::Sync failed. Check the API error above. For a merge conflict, resolve it on main-macos and rerun this workflow from main."
             exit 1
           fi
-          echo "Sonora-MacOS includes main." >> "$GITHUB_STEP_SUMMARY"
+          echo "main-macos includes main." >> "$GITHUB_STEP_SUMMARY"
