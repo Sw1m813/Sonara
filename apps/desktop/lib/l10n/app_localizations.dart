@@ -92,8 +92,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -101,9 +100,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -3990,6 +3987,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'失败'**
   String get pluginDiagnosticsFailed;
+
+  /// Button to download the verified update package
+  ///
+  /// In zh, this message translates to:
+  /// **'下载更新'**
+  String get updaterDownload;
+
+  /// Button to launch the installer for an already downloaded update package
+  ///
+  /// In zh, this message translates to:
+  /// **'安装更新'**
+  String get updaterInstallNow;
+
+  /// Status message shown once the update package finishes downloading
+  ///
+  /// In zh, this message translates to:
+  /// **'更新已下载，点击安装更新'**
+  String get updaterDownloaded;
+
+  /// Status message shown after starting the installer before exiting the app
+  ///
+  /// In zh, this message translates to:
+  /// **'安装程序已启动，应用将在 {seconds} 秒后退出…'**
+  String updaterExiting(int seconds);
 }
 
 class _AppLocalizationsDelegate

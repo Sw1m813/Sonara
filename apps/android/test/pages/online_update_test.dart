@@ -30,6 +30,8 @@ void main() {
     addTearDown(() {
       session.available = null;
       session.phase = UpdatePhase.idle;
+      session.exiting = false;
+      session.exitSecondsRemaining = 0;
       openSettings(app);
       app.dispose();
     });
@@ -61,7 +63,7 @@ void main() {
     for (var i = 0; i < 8; i++) {
       await t.pump(const Duration(milliseconds: 80));
     }
-    expect(find.text(L.updaterInstall), findsOneWidget);
+    expect(find.text(L.updaterDownload), findsOneWidget);
     expect(find.text(L.updaterNewVersion('v99.0.0')), findsOneWidget);
     expect(find.byKey(const ValueKey('release-badge')), findsOneWidget);
     expect(find.text(L.updaterSkip), findsOneWidget);
@@ -73,10 +75,16 @@ void main() {
     expect(find.text(L.actionCancel), findsOneWidget);
     expect(find.text(L.updaterDownloading('57%')), findsOneWidget);
     expect(find.byKey(const ValueKey('install-release')), findsNothing);
+    session.phase = UpdatePhase.downloaded;
+    session.onChanged();
+    await t.pump();
+    expect(find.text(L.updaterDownloaded), findsOneWidget);
+    expect(find.text(L.updaterInstallNow), findsOneWidget);
     session.phase = UpdatePhase.integrityFailed;
     session.onChanged();
     await t.pump();
     expect(find.text(L.updaterIntegrityFailed), findsOneWidget);
+    expect(find.text(L.updaterDownload), findsOneWidget);
     expect(find.byKey(const ValueKey('install-release')), findsOneWidget);
     session.available = null;
     session.phase = UpdatePhase.current;

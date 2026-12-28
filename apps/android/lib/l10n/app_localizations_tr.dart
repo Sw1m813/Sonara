@@ -2274,4 +2274,18 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get pluginDiagnosticsEmptySub =>
       'Bu oturumdaki konsol çıktıları, yaşam döngüsü olayları ve çağrı sonuçları burada görünür';
+
+  @override
+  String get updaterDownload => 'Güncellemeyi indir';
+
+  @override
+  String get updaterInstallNow => 'Güncellemeyi yükle';
+
+  @override
+  String get updaterDownloaded => 'Güncelleme indirildi. Yüklemeye hazır.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Yükleyici başlatıldı. Uygulama $seconds sn içinde kapanacak…';
+  }
 }

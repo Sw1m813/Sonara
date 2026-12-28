@@ -12,7 +12,6 @@
   "navSearchPage": "検索",
   "navSettings": "設定",
   "navProfile": "プロフィール",
-
   "actionPlay": "再生",
   "actionPause": "一時停止",
   "actionPlayAll": "すべて再生",
@@ -66,7 +65,6 @@
   "actionManagePlugins": "プラグインを管理",
   "actionGoSearch": "検索へ",
   "actionLoadMore": "もっと読み込む",
-
   "stateLoading": "読み込み中…",
   "stateLoadingShort": "読み込み中…",
   "stateLoadFailed": "読み込みに失敗しました",
@@ -80,7 +78,6 @@
   "stateCopied": "コピーしました",
   "stateSaved": "保存しました",
   "stateSaveFailed": "保存に失敗しました：{error}",
-
   "miniShuffleOn": "シャッフル：オン",
   "miniRepeatOn": "リピート再生",
   "miniRepeatOne": "1曲リピート",
@@ -88,7 +85,6 @@
   "miniQueue": "再生キュー",
   "miniOpenNowPlaying": "再生中画面を開く",
   "miniMute": "ミュート",
-
   "npTitle": "再生中",
   "npComments": "コメント",
   "npSimilar": "類似曲",
@@ -99,7 +95,6 @@
   "npFromPrefix": "再生元：",
   "npViewAlbum": "アルバムを見る",
   "npViewArtist": "アーティストを見る",
-
   "menuPlayNext": "次に再生",
   "menuAddedNext": "次に再生に追加しました",
   "menuAddToQueue": "キューに追加",
@@ -113,7 +108,6 @@
   "menuRemoveFromPlaylist": "プレイリストから削除",
   "menuRenamePlaylist": "プレイリスト名を変更",
   "menuDeletePlaylist": "プレイリストを削除",
-
   "shortcutGroupPlayback": "再生",
   "shortcutGroupUi": "インターフェース",
   "shortcutGroupMediaKeys": "メディアキー",
@@ -137,14 +131,12 @@
   "menuBarSettings": "設定…",
   "menuBarView": "表示",
   "menuBarWindow": "ウィンドウ",
-
   "swatchLilac": "ライラック",
   "swatchSky": "スカイ",
   "swatchMint": "ミント",
   "swatchSun": "サン",
   "swatchRose": "ローズ",
   "swatchFlame": "フレイム",
-
   "settingsGeneral": "一般",
   "settingsShortcuts": "ショートカット",
   "settingsPlugins": "プラグイン",
@@ -168,7 +160,6 @@
   "settingsDynamicIsland": "ダイナミックアイランド",
   "settingsDynamicIslandHint": "画面上部のノッチ周りに再生中の曲を表示。マウスを重ねると操作パネルが開きます",
   "settingsDockArt": "再生中は Dock アイコンをアルバムアートにする",
-
   "aboutDownloadVersion": "{version} をダウンロード",
   "aboutChecking": "確認中…",
   "aboutCheckUpdate": "アップデートを確認",
@@ -195,7 +186,6 @@
   "updaterInstallFailed": "インストールに失敗しました。再試行してください。",
   "updaterNotWritable": "書き込み可能なフォルダにアプリを移動して再試行してください。",
   "updaterPermissionRequired": "システム設定で Sonara によるアプリのインストールを許可してください。",
-
   "storageClearTitle": "{size} のキャッシュを消去しますか？",
   "storageClearMessage": "API・音声・画像のキャッシュがすべて消去され、\n必要時に再取得されます。",
   "storageCleared": "{size} のキャッシュを消去しました",
@@ -214,7 +204,6 @@
   "storageCacheFolder": "キャッシュフォルダ",
   "storageChangeFolder": "変更",
   "storageFolderChanged": "キャッシュフォルダを変更しました",
-
   "sourceMusicSource": "音楽ソース",
   "sourceLocal": "ローカル音楽",
   "sourceLocalDesc": "PC 内の音楽ファイルを再生",
@@ -240,7 +229,6 @@
   "sourceFolderUnreadable": "読み取れないためスキップしました",
   "sourceCancelScan": "スキャンをキャンセル",
   "sourceNotFound": "この音楽ソースが見つかりません",
-
   "pluginsLoadedToast": "{count} 個のプラグインを読み込みました",
   "pluginFind": "プラグインを探す",
   "pluginInstallTitle": "プラグインをインストール",
@@ -333,7 +321,6 @@
   "officialListenbrainzDesc": "再生した曲を ListenBrainz やセルフホストに記録",
   "officialDiscordDesc": "聴いている曲を Discord に表示",
   "officialWebdavDesc": "NAS、Nextcloud、OpenList などの WebDAV サーバーの音楽を再生",
-
   "capSuggest": "検索候補",
   "capLyrics": "歌詞",
   "capPlaylist": "プレイリスト",
@@ -348,7 +335,6 @@
   "capPlaybackStatus": "再生状態",
   "capDislike": "興味なし",
   "capTrackMenu": "曲メニュー",
-
   "mcpPortRangeError": "ポート番号は 1024〜65535 の範囲で指定してください",
   "mcpPortUpdated": "ポートを {port} に更新しました",
   "mcpCopiedLabel": "{label} をコピーしました",
@@ -376,7 +362,6 @@
   "mcpCopyStdioConfig": "Stdio ブリッジ設定をコピー",
   "mcpStdioConfigLabel": "Stdio ブリッジ設定",
   "mcpPortStartFailed": "ポート {port} の起動に失敗しました：{error}",
-
   "tabSongs": "曲",
   "tabAlbums": "アルバム",
   "tabPlaylists": "プレイリスト",
@@ -400,7 +385,6 @@
   "libraryEarlier": "それ以前",
   "libraryCreatedByMe": "作成したプレイリスト",
   "libraryCollected": "保存済み",
-
   "countTracks": "{count} 曲",
   "countSongs": "{count} 曲",
   "countAlbums": "{count} アルバム",
@@ -416,7 +400,6 @@
   "albumTracksTitle": "トラック",
   "albumReleasedIn": "{year} 年リリース",
   "albumReleasedOn": "{date} リリース",
-
   "artistFollowed": "{name} をフォローしました",
   "artistUnfollowed": "フォローを解除しました",
   "artistFollowFailed": "フォローできませんでした。後でお試しください",
@@ -426,7 +409,6 @@
   "artistLatestRelease": "最新リリース",
   "artistHotTracks": "人気曲",
   "artistSinglesAndEps": "シングル & EP",
-
   "playlistSearchPlaceholder": "プレイリスト内を検索",
   "playlistDeleteConfirmTitle": "「{name}」を削除しますか？",
   "playlistDeleteConfirmMessage": "このプレイリストは完全に削除されます。",
@@ -436,7 +418,6 @@
   "playlistEmpty": "プレイリストに曲がありません",
   "playlistNoMatch": "「{query}」に一致する曲はありません",
   "playlistTagCount": "「{tag}」には {count} 曲あります",
-
   "searchPlaceholder": "曲、アルバム、アーティスト、プレイリストを検索",
   "searchSuggestions": "検索候補",
   "searchUnsupported": "このプラグインは検索に対応していません。",
@@ -454,7 +435,6 @@
   "searchAllCount": "すべて {count}",
   "searchQueueName": "検索「{query}」",
   "searchMcpQueueName": "検索：{query}",
-
   "commentSortHot": "人気順",
   "commentSortLatest": "新着順",
   "commentWrite": "コメントを書く",
@@ -471,20 +451,17 @@
   "commentPost": "投稿",
   "commentPlaceholder": "コメントを入力…",
   "commentReplyPlaceholder": "{name} に返信…",
-
   "profileLocalUnsupported": "ローカル音楽にはプロフィールページがありません。",
   "profileSourceUnsupported": "「{name}」にはプロフィールページがありません。",
   "profileSignInHint": "「{name}」にログインするとプロフィールを表示できます。",
   "profileTopArtists": "よく聴くアーティスト",
   "profileMostPlayed": "よく聴く曲",
   "profileMyPlaylists": "作成したプレイリスト",
-
   "signOutConfirmTitle": "「{name}」からログアウトしますか？",
   "signOutConfirmMessage": "ログアウトするとこのソースのライブラリやプレイリストが表示されなくなります。\n再度ログインすると元に戻ります。",
   "signInDialogTitle": "{name} にログイン",
   "pluginUiFrom": "「{name}」から",
   "signInQrFailed": "QR コードの生成に失敗しました",
-
   "remoteNeedSignIn": "ログインが必要です",
   "remoteErrorKind": "エラー（{kind}）",
   "remotePluginMissing": "プラグイン {id} が読み込まれていません。設定から再読み込みできます。",
@@ -493,18 +470,15 @@
   "remoteNoHome": "このプラグインにはホームページがありません。検索をお試しください。",
   "remoteNoContent": "ここにはまだコンテンツがありません。",
   "remotePlayAlbumFailed": "このアルバムを再生できませんでした。後でお試しください",
-
   "greetingLateNight": "夜更けですね",
   "greetingMorning": "おはようございます",
   "greetingNoon": "こんにちは",
   "greetingAfternoon": "こんにちは",
   "greetingEvening": "こんばんは",
-
   "localRecentlyAdded": "最近追加した曲",
   "localEmptyHint": "曲がありません。設定から音楽フォルダを追加してください",
   "localArtistNotFound": "アーティストが見つかりません",
   "localFileMovedOrDeleted": "ファイルが移動または削除されました",
-
   "timeJustNow": "たった今",
   "timeMinutesAgo": "{count} 分前",
   "timeHoursAgo": "{count} 時間前",
@@ -517,7 +491,6 @@
   "dateYearMonth": "{year} 年 {month} 月",
   "dateMonthDay": "{month} 月 {day} 日",
   "dateYearMonthDay": "{year} 年 {month} 月 {day} 日",
-
   "toastSignedInAs": "ログインしました：{name}",
   "toastNotSignedIn": "ログインしていません",
   "toastSignOutFailed": "ログアウトに失敗しました",
@@ -554,7 +527,6 @@
   "toastUnsavePlaylistFailed": "保存を解除できませんでした",
   "toastPlaylistSaved": "「{title}」を保存しました",
   "toastPlaylistUnsaved": "保存を解除しました",
-
   "pluginErrIdTaken": "id {id} は既に使用されています",
   "pluginErrMinAppVersion": "Sonara {required} 以降が必要です（現在：{current}）",
   "pluginErrEmptyLink": "リンクを入力してください",
@@ -671,5 +643,9 @@
   "pluginDiagnosticsKindLifecycle": "ライフサイクル",
   "pluginDiagnosticsKindCall": "操作呼び出し",
   "pluginDiagnosticsOk": "成功",
-  "pluginDiagnosticsFailed": "失敗"
+  "pluginDiagnosticsFailed": "失敗",
+  "updaterDownload": "アップデートをダウンロード",
+  "updaterInstallNow": "アップデートをインストール",
+  "updaterDownloaded": "ダウンロードが完了しました。インストールできます。",
+  "updaterExiting": "インストーラーを起動しました。{seconds} 秒後にアプリを終了します…"
 }

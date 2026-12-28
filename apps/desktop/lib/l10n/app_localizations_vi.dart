@@ -2270,4 +2270,18 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsFailed => 'Thất bại';
+
+  @override
+  String get updaterDownload => 'Tải bản cập nhật';
+
+  @override
+  String get updaterInstallNow => 'Cài đặt bản cập nhật';
+
+  @override
+  String get updaterDownloaded => 'Đã tải xong bản cập nhật. Sẵn sàng cài đặt.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Đã mở trình cài đặt. Ứng dụng sẽ đóng sau $seconds giây…';
+  }
 }

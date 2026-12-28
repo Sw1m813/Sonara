@@ -2229,4 +2229,18 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsFailed => '失敗';
+
+  @override
+  String get updaterDownload => 'アップデートをダウンロード';
+
+  @override
+  String get updaterInstallNow => 'アップデートをインストール';
+
+  @override
+  String get updaterDownloaded => 'ダウンロードが完了しました。インストールできます。';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'インストーラーを起動しました。$seconds 秒後にアプリを終了します…';
+  }
 }

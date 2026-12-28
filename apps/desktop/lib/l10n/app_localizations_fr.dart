@@ -2295,4 +2295,19 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsFailed => 'Échec';
+
+  @override
+  String get updaterDownload => 'Télécharger la mise à jour';
+
+  @override
+  String get updaterInstallNow => 'Installer la mise à jour';
+
+  @override
+  String get updaterDownloaded =>
+      'Mise à jour téléchargée. Prête à être installée.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Installateur lancé. Fermeture de l’application dans $seconds s…';
+  }
 }

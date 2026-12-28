@@ -2214,6 +2214,20 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsFailed => '失败';
+
+  @override
+  String get updaterDownload => '下载更新';
+
+  @override
+  String get updaterInstallNow => '安装更新';
+
+  @override
+  String get updaterDownloaded => '更新已下载，点击安装更新';
+
+  @override
+  String updaterExiting(int seconds) {
+    return '安装程序已启动，应用将在 $seconds 秒后退出…';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -4425,4 +4439,18 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get pluginDiagnosticsFailed => '失敗';
+
+  @override
+  String get updaterDownload => '下載更新';
+
+  @override
+  String get updaterInstallNow => '安裝更新';
+
+  @override
+  String get updaterDownloaded => '更新已下載，點擊安裝更新';
+
+  @override
+  String updaterExiting(int seconds) {
+    return '安裝程式已啟動，應用程式將在 $seconds 秒後結束…';
+  }
 }

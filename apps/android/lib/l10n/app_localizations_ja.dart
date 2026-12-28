@@ -2232,4 +2232,18 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get pluginDiagnosticsEmptySub =>
       'このアプリセッションのコンソール出力、ライフサイクルイベント、呼び出し結果がここに表示されます';
+
+  @override
+  String get updaterDownload => 'アップデートをダウンロード';
+
+  @override
+  String get updaterInstallNow => 'アップデートをインストール';
+
+  @override
+  String get updaterDownloaded => 'ダウンロードが完了しました。インストールできます。';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'インストーラーを起動しました。$seconds 秒後にアプリを終了します…';
+  }
 }

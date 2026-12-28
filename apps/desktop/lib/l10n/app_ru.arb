@@ -12,7 +12,6 @@
   "navSearchPage": "Поиск",
   "navSettings": "Настройки",
   "navProfile": "Профиль",
-
   "actionPlay": "Воспроизвести",
   "actionPause": "Пауза",
   "actionPlayAll": "Воспроизвести всё",
@@ -66,7 +65,6 @@
   "actionManagePlugins": "Управление плагинами",
   "actionGoSearch": "Перейти к поиску",
   "actionLoadMore": "Загрузить ещё",
-
   "stateLoading": "Загрузка…",
   "stateLoadingShort": "Загрузка…",
   "stateLoadFailed": "Ошибка загрузки",
@@ -80,7 +78,6 @@
   "stateCopied": "Скопировано",
   "stateSaved": "Сохранено",
   "stateSaveFailed": "Ошибка сохранения: {error}",
-
   "miniShuffleOn": "Перемешивание: вкл.",
   "miniRepeatOn": "Повторять всё",
   "miniRepeatOne": "Повторять трек",
@@ -88,7 +85,6 @@
   "miniQueue": "Очередь",
   "miniOpenNowPlaying": "Открыть текущий трек",
   "miniMute": "Без звука",
-
   "npTitle": "Сейчас играет",
   "npComments": "Комментарии",
   "npSimilar": "Похожие",
@@ -99,7 +95,6 @@
   "npFromPrefix": "Из ",
   "npViewAlbum": "К альбому",
   "npViewArtist": "К исполнителю",
-
   "menuPlayNext": "Воспроизвести следующим",
   "menuAddedNext": "Будет воспроизведён следующим",
   "menuAddToQueue": "Добавить в очередь",
@@ -113,7 +108,6 @@
   "menuRemoveFromPlaylist": "Удалить из плейлиста",
   "menuRenamePlaylist": "Переименовать плейлист",
   "menuDeletePlaylist": "Удалить плейлист",
-
   "shortcutGroupPlayback": "Воспроизведение",
   "shortcutGroupUi": "Интерфейс",
   "shortcutGroupMediaKeys": "Медиаклавиши",
@@ -137,14 +131,12 @@
   "menuBarSettings": "Настройки…",
   "menuBarView": "Вид",
   "menuBarWindow": "Окно",
-
   "swatchLilac": "Сирень",
   "swatchSky": "Небо",
   "swatchMint": "Мята",
   "swatchSun": "Солнце",
   "swatchRose": "Роза",
   "swatchFlame": "Пламя",
-
   "settingsGeneral": "Основные",
   "settingsShortcuts": "Горячие клавиши",
   "settingsPlugins": "Плагины",
@@ -168,7 +160,6 @@
   "settingsDynamicIsland": "Динамический остров",
   "settingsDynamicIslandHint": "Показывать текущий трек у выреза вверху экрана; наведите курсор, чтобы открыть управление",
   "settingsDockArt": "Показывать обложку альбома вместо значка в Dock во время воспроизведения",
-
   "aboutDownloadVersion": "Скачать {version}",
   "aboutChecking": "Проверка…",
   "aboutCheckUpdate": "Проверить обновления",
@@ -195,7 +186,6 @@
   "updaterInstallFailed": "Не удалось установить. Повторите попытку.",
   "updaterNotWritable": "Переместите приложение в папку с правом записи и повторите попытку.",
   "updaterPermissionRequired": "Разрешите Sonara устанавливать приложения в настройках системы.",
-
   "storageClearTitle": "Очистить {size} кэша?",
   "storageClearMessage": "Кэш API, аудио и изображений будет очищен\nи загружен заново при необходимости.",
   "storageCleared": "Очищено {size} кэша",
@@ -214,7 +204,6 @@
   "storageCacheFolder": "Папка кэша",
   "storageChangeFolder": "Изменить",
   "storageFolderChanged": "Папка кэша изменена",
-
   "sourceMusicSource": "Источник музыки",
   "sourceLocal": "Локальная музыка",
   "sourceLocalDesc": "Воспроизведение аудиофайлов с компьютера",
@@ -240,7 +229,6 @@
   "sourceFolderUnreadable": "Не читается, пропущена",
   "sourceCancelScan": "Отменить сканирование",
   "sourceNotFound": "Источник музыки не найден",
-
   "pluginsLoadedToast": "Загружено плагинов: {count}",
   "pluginFind": "Найти плагины",
   "pluginInstallTitle": "Установить плагин",
@@ -333,7 +321,6 @@
   "officialListenbrainzDesc": "Скробблинг в ListenBrainz или на свой сервер",
   "officialDiscordDesc": "Показывает в Discord, что вы слушаете",
   "officialWebdavDesc": "Музыка с WebDAV-серверов: NAS, Nextcloud, OpenList и др.",
-
   "capSuggest": "Подсказки",
   "capLyrics": "Тексты",
   "capPlaylist": "Плейлисты",
@@ -348,7 +335,6 @@
   "capPlaybackStatus": "Состояние воспроизведения",
   "capDislike": "Не интересно",
   "capTrackMenu": "Меню трека",
-
   "mcpPortRangeError": "Порт должен быть от 1024 до 65535",
   "mcpPortUpdated": "Порт обновлён на {port}",
   "mcpCopiedLabel": "Скопировано: {label}",
@@ -376,7 +362,6 @@
   "mcpCopyStdioConfig": "Копировать Stdio-конфиг",
   "mcpStdioConfigLabel": "Конфигурация Stdio-моста",
   "mcpPortStartFailed": "Не удалось запустить на порту {port}: {error}",
-
   "tabSongs": "Треки",
   "tabAlbums": "Альбомы",
   "tabPlaylists": "Плейлисты",
@@ -400,7 +385,6 @@
   "libraryEarlier": "Ранее",
   "libraryCreatedByMe": "Мои",
   "libraryCollected": "Сохранённые",
-
   "countTracks": "{count} треков",
   "countSongs": "{count} треков",
   "countAlbums": "{count} альбомов",
@@ -416,7 +400,6 @@
   "albumTracksTitle": "Треки",
   "albumReleasedIn": "Выпущен в {year}",
   "albumReleasedOn": "Выпущен {date}",
-
   "artistFollowed": "Вы подписались на {name}",
   "artistUnfollowed": "Подписка отменена",
   "artistFollowFailed": "Не удалось подписаться, попробуйте позже",
@@ -426,7 +409,6 @@
   "artistLatestRelease": "Последний релиз",
   "artistHotTracks": "Популярные треки",
   "artistSinglesAndEps": "Синглы и EP",
-
   "playlistSearchPlaceholder": "Поиск в плейлисте",
   "playlistDeleteConfirmTitle": "Удалить «{name}»?",
   "playlistDeleteConfirmMessage": "Этот плейлист будет удалён без возможности восстановления.",
@@ -436,7 +418,6 @@
   "playlistEmpty": "В плейлисте пока нет треков",
   "playlistNoMatch": "Ничего не найдено по запросу «{query}»",
   "playlistTagCount": "«{tag}»: {count} треков",
-
   "searchPlaceholder": "Поиск треков, альбомов, исполнителей и плейлистов",
   "searchSuggestions": "Поисковые подсказки",
   "searchUnsupported": "Этот плагин не поддерживает поиск.",
@@ -454,7 +435,6 @@
   "searchAllCount": "Все ({count})",
   "searchQueueName": "Поиск «{query}»",
   "searchMcpQueueName": "Поиск: {query}",
-
   "commentSortHot": "Популярные",
   "commentSortLatest": "Новые",
   "commentWrite": "Написать комментарий",
@@ -471,20 +451,17 @@
   "commentPost": "Отправить",
   "commentPlaceholder": "Напишите комментарий…",
   "commentReplyPlaceholder": "Ответить {name}…",
-
   "profileLocalUnsupported": "У локальной музыки нет страницы профиля.",
   "profileSourceUnsupported": "У «{name}» нет страницы профиля.",
   "profileSignInHint": "Войдите в «{name}», чтобы открыть профиль.",
   "profileTopArtists": "Любимые исполнители",
   "profileMostPlayed": "Чаще всего слушаете",
   "profileMyPlaylists": "Мои плейлисты",
-
   "signOutConfirmTitle": "Выйти из «{name}»?",
   "signOutConfirmMessage": "Медиатека, плейлисты и рекомендации этого источника будут скрыты\nдо повторного входа.",
   "signInDialogTitle": "Вход в {name}",
   "pluginUiFrom": "От {name}",
   "signInQrFailed": "Не удалось создать QR-код",
-
   "remoteNeedSignIn": "Требуется вход",
   "remoteErrorKind": "Ошибка ({kind})",
   "remotePluginMissing": "Плагин {id} не загружен. Перезагрузите его в настройках.",
@@ -493,18 +470,15 @@
   "remoteNoHome": "У плагина нет главной страницы. Воспользуйтесь поиском.",
   "remoteNoContent": "Здесь пока ничего нет.",
   "remotePlayAlbumFailed": "Не удалось воспроизвести альбом, попробуйте позже",
-
   "greetingLateNight": "Доброй ночи",
   "greetingMorning": "Доброе утро",
   "greetingNoon": "Добрый день",
   "greetingAfternoon": "Добрый день",
   "greetingEvening": "Добрый вечер",
-
   "localRecentlyAdded": "Недавно добавленные",
   "localEmptyHint": "Треков пока нет. Добавьте папку с музыкой в настройках",
   "localArtistNotFound": "Исполнитель не найден",
   "localFileMovedOrDeleted": "Файл перемещён или удалён",
-
   "timeJustNow": "Только что",
   "timeMinutesAgo": "{count} мин. назад",
   "timeHoursAgo": "{count} ч. назад",
@@ -517,7 +491,6 @@
   "dateYearMonth": "{month}.{year}",
   "dateMonthDay": "{day}.{month}",
   "dateYearMonthDay": "{day}.{month}.{year}",
-
   "toastSignedInAs": "Выполнен вход: {name}",
   "toastNotSignedIn": "Вход не выполнен",
   "toastSignOutFailed": "Не удалось выйти",
@@ -554,7 +527,6 @@
   "toastUnsavePlaylistFailed": "Не удалось удалить плейлист",
   "toastPlaylistSaved": "«{title}» сохранён",
   "toastPlaylistUnsaved": "Удалено из медиатеки",
-
   "pluginErrIdTaken": "id {id} уже занят",
   "pluginErrMinAppVersion": "Требуется Sonara {required} или новее (текущая: {current})",
   "pluginErrEmptyLink": "Введите ссылку",
@@ -671,5 +643,9 @@
   "pluginDiagnosticsKindLifecycle": "Жизненный цикл",
   "pluginDiagnosticsKindCall": "Вызов операции",
   "pluginDiagnosticsOk": "Успешно",
-  "pluginDiagnosticsFailed": "Ошибка"
+  "pluginDiagnosticsFailed": "Ошибка",
+  "updaterDownload": "Скачать обновление",
+  "updaterInstallNow": "Установить обновление",
+  "updaterDownloaded": "Обновление скачано. Готово к установке.",
+  "updaterExiting": "Установщик запущен. Приложение закроется через {seconds} с…"
 }

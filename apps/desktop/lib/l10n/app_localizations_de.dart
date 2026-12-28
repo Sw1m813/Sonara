@@ -2296,4 +2296,19 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsFailed => 'Fehlgeschlagen';
+
+  @override
+  String get updaterDownload => 'Update herunterladen';
+
+  @override
+  String get updaterInstallNow => 'Update installieren';
+
+  @override
+  String get updaterDownloaded =>
+      'Update heruntergeladen. Bereit zur Installation.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Installationsprogramm gestartet. App wird in $seconds s geschlossen…';
+  }
 }

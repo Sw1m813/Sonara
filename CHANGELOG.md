@@ -8,6 +8,7 @@
 
 - Apple Watch 可通过局域网直接遥控已配对的 Mac，浏览歌单和专辑。初次同步后，iPhone 锁屏时仍可直连。 / Apple Watch can browse playlists and albums and control a paired Mac over the local network after initial setup, including when iPhone is locked.
 - 手表可用数码表冠浏览专辑，按首字母、年代或添加时间跳转，并缓存各设备的专辑封面。 / Use the Digital Crown to browse cached album covers and jump by initial, decade or date added.
+- 修复自动更新下载完成后按钮仍显示下载并重复下载的问题：下载校验完成后按钮切换为「安装更新」，点击后直接拉起安装程序并倒计时 5 秒自动退出应用。 / Fixed auto-update re-downloading after completion: once verified, the button switches to "Install update", launching the installer directly and closing the desktop app after a 5-second countdown.
 
 ## [v1.7.4] — 2026-12-27
 

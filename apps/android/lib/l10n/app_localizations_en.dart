@@ -2275,4 +2275,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pluginDiagnosticsEmptySub =>
       'Console output, lifecycle events, and call results from this app session will appear here';
+
+  @override
+  String get updaterDownload => 'Download update';
+
+  @override
+  String get updaterInstallNow => 'Install update';
+
+  @override
+  String get updaterDownloaded => 'Update downloaded. Ready to install.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Installer started. Closing app in ${seconds}s…';
+  }
 }

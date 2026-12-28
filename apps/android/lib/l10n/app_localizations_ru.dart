@@ -2282,4 +2282,18 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get pluginDiagnosticsEmptySub =>
       'Вывод консоли, события жизненного цикла и результаты вызовов за этот сеанс приложения появятся здесь';
+
+  @override
+  String get updaterDownload => 'Скачать обновление';
+
+  @override
+  String get updaterInstallNow => 'Установить обновление';
+
+  @override
+  String get updaterDownloaded => 'Обновление скачано. Готово к установке.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Установщик запущен. Приложение закроется через $seconds с…';
+  }
 }

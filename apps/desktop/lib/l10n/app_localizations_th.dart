@@ -2253,4 +2253,18 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsFailed => 'ล้มเหลว';
+
+  @override
+  String get updaterDownload => 'ดาวน์โหลดการอัปเดต';
+
+  @override
+  String get updaterInstallNow => 'ติดตั้งการอัปเดต';
+
+  @override
+  String get updaterDownloaded => 'ดาวน์โหลดการอัปเดตแล้ว พร้อมติดตั้ง';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'เปิดโปรแกรมติดตั้งแล้ว กำลังปิดแอปใน $seconds วินาที…';
+  }
 }
