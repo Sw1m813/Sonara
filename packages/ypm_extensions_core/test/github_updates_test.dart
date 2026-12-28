@@ -245,11 +245,15 @@ void main() {
     late List<String> announcements;
     late InstallResult outcome;
 
-    UpdateSession makeSession() => UpdateSession(
+    UpdateSession makeSession({
+      bool withRestart = true,
+      Duration exitDelay = const Duration(milliseconds: 60),
+    }) => UpdateSession(
       target: updateTarget(Abi.macosArm64),
       client: () => client,
       preferences: File(p.join(dir.path, 'prefs.json')),
       cache: Directory(p.join(dir.path, 'updates')),
+      exitDelay: exitDelay,
       onChanged: () {},
       onError: (_) {},
       onAvailable: announcements.add,
@@ -258,9 +262,11 @@ void main() {
         expect(await file.readAsBytes(), _bytes);
         return outcome;
       },
-      onRestart: () async {
-        restarts++;
-      },
+      onRestart: withRestart
+          ? () async {
+              restarts++;
+            }
+          : null,
     );
 
     setUp(() {
@@ -272,7 +278,22 @@ void main() {
     });
     tearDown(() => session.dispose());
 
-    test('background check only announces once, skip persists and manual retry works', () async {
+    test('defaults to a 5-second exit delay', () {
+      final defaultSession = UpdateSession(
+        target: updateTarget(Abi.windowsX64),
+        client: () => client,
+        preferences: File(p.join(dir.path, 'prefs-default.json')),
+        cache: Directory(p.join(dir.path, 'updates-default')),
+        install: (_, _) async => InstallResult.external,
+        onChanged: () {},
+        onAvailable: (_) {},
+        onError: (_) {},
+      );
+      addTearDown(defaultSession.dispose);
+      expect(defaultSession.exitDelay, const Duration(seconds: 5));
+    });
+
+    test('background check only announces once, skip persists and download then install works', () async {
       await session.check();
       await session.check();
       expect(announcements, ['v1.7.4']);
@@ -289,8 +310,26 @@ void main() {
       expect(client.checks, checks);
       await session.check(manual: true);
       expect(session.available?.tag, 'v1.7.4');
-      await session.downloadAndInstall();
-      expect((installs, restarts), (1, 1));
+
+      // Step 1: download only, no installer or exit yet.
+      await session.download();
+      expect(session.phase, UpdatePhase.downloaded);
+      expect(session.hasDownloaded, isTrue);
+      expect(session.percent, 100);
+      expect((client.downloads, installs, restarts), (1, 0, 0));
+
+      // Calling download again does NOT re-download.
+      await session.download();
+      expect(client.downloads, 1);
+
+      // Step 2: install launches immediately, restart fires after exitDelay.
+      final installing = session.installDownloaded();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect((client.downloads, installs, restarts), (1, 1, 0));
+      expect(session.phase, UpdatePhase.opened);
+      expect(session.exiting, isTrue);
+      await installing;
+      expect((client.downloads, installs, restarts), (1, 1, 1));
       expect(session.cache.listSync(), isEmpty);
     });
 
@@ -299,12 +338,12 @@ void main() {
       () async {
         await session.check();
         client.hold = Completer<void>();
-        final active = session.downloadAndInstall();
+        final active = session.download();
         while (client.downloads == 0) {
           await Future<void>.delayed(const Duration(milliseconds: 1));
         }
         expect(session.percent, 50);
-        await session.downloadAndInstall();
+        await session.download();
         await session.check(manual: true);
         expect((client.downloads, client.checks), (1, 1));
         session.cancel();
@@ -313,18 +352,26 @@ void main() {
         expect(client.cancelled, isTrue);
         expect(session.phase, UpdatePhase.ready);
         client.badHash = true;
-        await session.downloadAndInstall();
+        await session.download();
         expect(session.phase, UpdatePhase.integrityFailed);
         expect((installs, restarts), (0, 0));
         expect(session.cache.listSync(), isEmpty);
       },
     );
 
-    test('external installer retains the package, no premature exit', () async {
+    test('external installer retains the package and exits after delay when configured', () async {
       outcome = InstallResult.external;
       await session.check();
-      await session.downloadAndInstall();
+      await session.download();
+      expect(session.phase, UpdatePhase.downloaded);
+      expect((installs, restarts), (0, 0));
+
+      final run = session.installDownloaded();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
       expect((installs, restarts), (1, 0));
+      expect(session.exiting, isTrue);
+      await run;
+      expect((client.downloads, installs, restarts), (1, 1, 1));
       expect(session.phase, UpdatePhase.opened);
       expect(
         session.cache.listSync(recursive: true).whereType<File>(),
@@ -334,6 +381,82 @@ void main() {
       await session.check(manual: true);
       expect(session.phase, UpdatePhase.noPackage);
       expect(session.available, isNull);
+    });
+
+    test('Android external installer without onRestart retains package and reuses it', () async {
+      session.dispose();
+      session = makeSession(withRestart: false);
+      outcome = InstallResult.external;
+      await session.check();
+      await session.download();
+      await session.installDownloaded();
+      expect((client.downloads, installs, restarts), (1, 1, 0));
+      expect(session.phase, UpdatePhase.opened);
+      expect(session.exiting, isFalse);
+      expect(session.hasDownloaded, isTrue);
+
+      await session.installDownloaded();
+      expect((client.downloads, installs, restarts), (1, 2, 0));
+    });
+
+    test('install failure keeps downloaded package so retry does not re-download', () async {
+      var shouldFail = true;
+      session.dispose();
+      session = UpdateSession(
+        target: updateTarget(Abi.windowsX64),
+        client: () => client,
+        preferences: File(p.join(dir.path, 'prefs-retry.json')),
+        cache: Directory(p.join(dir.path, 'updates')),
+        exitDelay: const Duration(milliseconds: 20),
+        onChanged: () {},
+        onError: (_) {},
+        onAvailable: (_) {},
+        install: (update, file) async {
+          installs++;
+          if (shouldFail) throw const InstallException(UpdatePhase.installFailed);
+          return InstallResult.external;
+        },
+        onRestart: () async => restarts++,
+      );
+      await session.check();
+      await session.download();
+      await session.installDownloaded();
+      expect(session.phase, UpdatePhase.installFailed);
+      expect(session.hasDownloaded, isTrue);
+      expect((client.downloads, installs, restarts), (1, 1, 0));
+
+      shouldFail = false;
+      await session.installDownloaded();
+      expect(session.phase, UpdatePhase.opened);
+      expect((client.downloads, installs, restarts), (1, 2, 1));
+    });
+
+    test('new session detects verified cached download on check', () async {
+      await session.check();
+      await session.download();
+      expect(session.phase, UpdatePhase.downloaded);
+      session.dispose();
+
+      session = makeSession();
+      await session.check();
+      expect(session.phase, UpdatePhase.downloaded);
+      expect(session.hasDownloaded, isTrue);
+      expect(session.percent, 100);
+      expect(client.downloads, 1);
+    });
+
+    test('dispose during exit delay cancels pending restart', () async {
+      session.dispose();
+      session = makeSession(exitDelay: const Duration(milliseconds: 120));
+      await session.check();
+      await session.download();
+      final run = session.installDownloaded();
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+      expect((installs, restarts), (1, 0));
+      session.dispose();
+      await run;
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(restarts, 0);
     });
   });
 }

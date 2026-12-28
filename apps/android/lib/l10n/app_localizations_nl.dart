@@ -2292,4 +2292,18 @@ class AppLocalizationsNl extends AppLocalizations {
   @override
   String get pluginDiagnosticsEmptySub =>
       'Console-uitvoer, levenscyclusgebeurtenissen en aanroepresultaten van deze sessie verschijnen hier';
+
+  @override
+  String get updaterDownload => 'Update downloaden';
+
+  @override
+  String get updaterInstallNow => 'Update installeren';
+
+  @override
+  String get updaterDownloaded => 'Update gedownload. Klaar om te installeren.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Installatieprogramma gestart. App sluit over $seconds s…';
+  }
 }

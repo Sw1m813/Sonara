@@ -73,6 +73,7 @@ class Updater extends ChangeNotifier {
 
   bool get autoCheck => session.autoCheck;
   bool get downloading => session.phase == UpdatePhase.downloading;
+  bool get readyToInstall => session.isDownloaded;
   bool get showReleases => const {
     UpdatePhase.noPackage,
     UpdatePhase.checkFailed,
@@ -95,8 +96,12 @@ class Updater extends ChangeNotifier {
     UpdatePhase.downloading => l.updaterDownloading(
       NumberFormat.percentPattern(l.localeName).format(session.percent / 100),
     ),
+    UpdatePhase.downloaded => l.updaterDownloaded,
     UpdatePhase.installing => l.updaterInstalling,
-    UpdatePhase.opened => l.updaterOpened,
+    UpdatePhase.opened =>
+      session.exiting
+          ? l.updaterExiting(session.exitSecondsRemaining)
+          : l.updaterOpened,
     UpdatePhase.checkFailed => l.updaterCheckFailed,
     UpdatePhase.downloadFailed => l.updaterDownloadFailed,
     UpdatePhase.integrityFailed => l.updaterIntegrityFailed,

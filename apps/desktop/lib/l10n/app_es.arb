@@ -12,7 +12,6 @@
   "navSearchPage": "Búsqueda",
   "navSettings": "Ajustes",
   "navProfile": "Perfil",
-
   "actionPlay": "Reproducir",
   "actionPause": "Pausar",
   "actionPlayAll": "Reproducir todo",
@@ -66,7 +65,6 @@
   "actionManagePlugins": "Gestionar plugins",
   "actionGoSearch": "Ir a buscar",
   "actionLoadMore": "Cargar más",
-
   "stateLoading": "Cargando…",
   "stateLoadingShort": "Cargando…",
   "stateLoadFailed": "Error al cargar",
@@ -80,7 +78,6 @@
   "stateCopied": "Copiado",
   "stateSaved": "Guardado",
   "stateSaveFailed": "Error al guardar: {error}",
-
   "miniShuffleOn": "Aleatorio: activado",
   "miniRepeatOn": "Repetir todo",
   "miniRepeatOne": "Repetir una",
@@ -88,7 +85,6 @@
   "miniQueue": "Cola de reproducción",
   "miniOpenNowPlaying": "Abrir reproducción actual",
   "miniMute": "Silenciar",
-
   "npTitle": "Reproduciendo",
   "npComments": "Comentarios",
   "npSimilar": "Similares",
@@ -99,7 +95,6 @@
   "npFromPrefix": "De ",
   "npViewAlbum": "Ver álbum",
   "npViewArtist": "Ver artista",
-
   "menuPlayNext": "Reproducir a continuación",
   "menuAddedNext": "Se reproducirá a continuación",
   "menuAddToQueue": "Añadir a la cola",
@@ -113,7 +108,6 @@
   "menuRemoveFromPlaylist": "Quitar de la playlist",
   "menuRenamePlaylist": "Renombrar playlist",
   "menuDeletePlaylist": "Eliminar playlist",
-
   "shortcutGroupPlayback": "Reproducción",
   "shortcutGroupUi": "Interfaz",
   "shortcutGroupMediaKeys": "Teclas multimedia",
@@ -137,14 +131,12 @@
   "menuBarSettings": "Ajustes…",
   "menuBarView": "Visualización",
   "menuBarWindow": "Ventana",
-
   "swatchLilac": "Lila",
   "swatchSky": "Cielo",
   "swatchMint": "Menta",
   "swatchSun": "Sol",
   "swatchRose": "Rosa",
   "swatchFlame": "Llama",
-
   "settingsGeneral": "General",
   "settingsShortcuts": "Atajos",
   "settingsPlugins": "Plugins",
@@ -168,7 +160,6 @@
   "settingsDynamicIsland": "Isla dinámica",
   "settingsDynamicIslandHint": "Muestra lo que suena junto al notch en la parte superior de la pantalla; pasa el ratón para ver los controles",
   "settingsDockArt": "Usar la carátula del álbum como icono del Dock durante la reproducción",
-
   "aboutDownloadVersion": "Descargar {version}",
   "aboutChecking": "Comprobando…",
   "aboutCheckUpdate": "Buscar actualizaciones",
@@ -195,7 +186,6 @@
   "updaterInstallFailed": "Error de instalación. Vuelve a intentarlo.",
   "updaterNotWritable": "Mueve la aplicación a una carpeta con permiso de escritura e inténtalo de nuevo.",
   "updaterPermissionRequired": "Permite que Sonara instale aplicaciones en los ajustes del sistema.",
-
   "storageClearTitle": "¿Borrar {size} de caché?",
   "storageClearMessage": "Se borrarán las cachés de API, audio e imágenes\ny se volverán a descargar cuando sea necesario.",
   "storageCleared": "Se borraron {size} de caché",
@@ -214,7 +204,6 @@
   "storageCacheFolder": "Carpeta de caché",
   "storageChangeFolder": "Cambiar",
   "storageFolderChanged": "Carpeta de caché actualizada",
-
   "sourceMusicSource": "Fuente de música",
   "sourceLocal": "Música local",
   "sourceLocalDesc": "Reproduce archivos de audio de tu ordenador",
@@ -240,7 +229,6 @@
   "sourceFolderUnreadable": "No se pudo leer, omitida",
   "sourceCancelScan": "Cancelar escaneo",
   "sourceNotFound": "Fuente de música no encontrada",
-
   "pluginsLoadedToast": "{count} plugins cargados",
   "pluginFind": "Buscar plugins",
   "pluginInstallTitle": "Instalar plugin",
@@ -333,7 +321,6 @@
   "officialListenbrainzDesc": "Registra en ListenBrainz o en un servidor propio",
   "officialDiscordDesc": "Muestra en Discord lo que escuchas",
   "officialWebdavDesc": "Reproduce música de servidores WebDAV como un NAS, Nextcloud u OpenList",
-
   "capSuggest": "Sugerencias",
   "capLyrics": "Letras",
   "capPlaylist": "Playlists",
@@ -348,7 +335,6 @@
   "capPlaybackStatus": "Estado de reproducción",
   "capDislike": "No me interesa",
   "capTrackMenu": "Menú de canción",
-
   "mcpPortRangeError": "El puerto debe estar entre 1024 y 65535",
   "mcpPortUpdated": "Puerto actualizado a {port}",
   "mcpCopiedLabel": "{label} copiado",
@@ -376,7 +362,6 @@
   "mcpCopyStdioConfig": "Copiar config Stdio",
   "mcpStdioConfigLabel": "Configuración puente Stdio",
   "mcpPortStartFailed": "Error al iniciar en el puerto {port}: {error}",
-
   "tabSongs": "Canciones",
   "tabAlbums": "Álbumes",
   "tabPlaylists": "Playlists",
@@ -400,7 +385,6 @@
   "libraryEarlier": "Anteriores",
   "libraryCreatedByMe": "Creadas por mí",
   "libraryCollected": "Guardadas",
-
   "countTracks": "{count} canciones",
   "countSongs": "{count} canciones",
   "countAlbums": "{count} álbumes",
@@ -416,7 +400,6 @@
   "albumTracksTitle": "Canciones",
   "albumReleasedIn": "Publicado en {year}",
   "albumReleasedOn": "Publicado el {date}",
-
   "artistFollowed": "Siguiendo a {name}",
   "artistUnfollowed": "Dejaste de seguir",
   "artistFollowFailed": "No se pudo seguir, inténtalo más tarde",
@@ -426,7 +409,6 @@
   "artistLatestRelease": "Último lanzamiento",
   "artistHotTracks": "Populares",
   "artistSinglesAndEps": "Sencillos y EP",
-
   "playlistSearchPlaceholder": "Buscar en la playlist",
   "playlistDeleteConfirmTitle": "¿Eliminar «{name}»?",
   "playlistDeleteConfirmMessage": "Esta playlist se eliminará permanentemente.",
@@ -436,7 +418,6 @@
   "playlistEmpty": "No hay canciones en esta playlist",
   "playlistNoMatch": "Sin resultados para «{query}»",
   "playlistTagCount": "«{tag}» tiene {count} canciones",
-
   "searchPlaceholder": "Buscar canciones, álbumes, artistas y playlists",
   "searchSuggestions": "Sugerencias de búsqueda",
   "searchUnsupported": "Este plugin no admite búsqueda.",
@@ -454,7 +435,6 @@
   "searchAllCount": "Todo ({count})",
   "searchQueueName": "Buscar «{query}»",
   "searchMcpQueueName": "Buscar: {query}",
-
   "commentSortHot": "Destacados",
   "commentSortLatest": "Recientes",
   "commentWrite": "Escribir comentario",
@@ -471,20 +451,17 @@
   "commentPost": "Publicar",
   "commentPlaceholder": "Escribe un comentario…",
   "commentReplyPlaceholder": "Responder a {name}…",
-
   "profileLocalUnsupported": "La música local no tiene página de perfil.",
   "profileSourceUnsupported": "«{name}» no tiene página de perfil.",
   "profileSignInHint": "Inicia sesión en «{name}» para ver tu perfil.",
   "profileTopArtists": "Artistas más escuchados",
   "profileMostPlayed": "Más escuchadas",
   "profileMyPlaylists": "Mis playlists",
-
   "signOutConfirmTitle": "¿Cerrar sesión en «{name}»?",
   "signOutConfirmMessage": "Tu biblioteca, playlists y recomendaciones de esta fuente se ocultarán\nhasta que vuelvas a iniciar sesión.",
   "signInDialogTitle": "Iniciar sesión en {name}",
   "pluginUiFrom": "De {name}",
   "signInQrFailed": "Error al generar el código QR",
-
   "remoteNeedSignIn": "Inicio de sesión requerido",
   "remoteErrorKind": "Error ({kind})",
   "remotePluginMissing": "El plugin {id} no está cargado. Puedes recargarlo en Ajustes.",
@@ -493,18 +470,15 @@
   "remoteNoHome": "Este plugin no tiene página de inicio. Prueba la búsqueda.",
   "remoteNoContent": "Nada por aquí todavía.",
   "remotePlayAlbumFailed": "No se pudo reproducir este álbum, inténtalo más tarde",
-
   "greetingLateNight": "Buenas noches",
   "greetingMorning": "Buenos días",
   "greetingNoon": "Buenas tardes",
   "greetingAfternoon": "Buenas tardes",
   "greetingEvening": "Buenas noches",
-
   "localRecentlyAdded": "Añadidos recientemente",
   "localEmptyHint": "Aún no hay canciones. Añade una carpeta de música en Ajustes",
   "localArtistNotFound": "Artista no encontrado",
   "localFileMovedOrDeleted": "El archivo se movió o eliminó",
-
   "timeJustNow": "Ahora mismo",
   "timeMinutesAgo": "hace {count} min",
   "timeHoursAgo": "hace {count} h",
@@ -517,7 +491,6 @@
   "dateYearMonth": "{month}/{year}",
   "dateMonthDay": "{day}/{month}",
   "dateYearMonthDay": "{day}/{month}/{year}",
-
   "toastSignedInAs": "Sesión iniciada: {name}",
   "toastNotSignedIn": "Sin iniciar sesión",
   "toastSignOutFailed": "Error al cerrar sesión",
@@ -554,7 +527,6 @@
   "toastUnsavePlaylistFailed": "No se pudo quitar esta playlist",
   "toastPlaylistSaved": "«{title}» guardada",
   "toastPlaylistUnsaved": "Quitada de la biblioteca",
-
   "pluginErrIdTaken": "El id {id} ya está en uso",
   "pluginErrMinAppVersion": "Requiere Sonara {required} o superior (actual: {current})",
   "pluginErrEmptyLink": "Introduce un enlace",
@@ -671,5 +643,9 @@
   "pluginDiagnosticsKindLifecycle": "Ciclo de vida",
   "pluginDiagnosticsKindCall": "Llamada de operación",
   "pluginDiagnosticsOk": "Correcto",
-  "pluginDiagnosticsFailed": "Falló"
+  "pluginDiagnosticsFailed": "Falló",
+  "updaterDownload": "Descargar actualización",
+  "updaterInstallNow": "Instalar actualización",
+  "updaterDownloaded": "Actualización descargada. Lista para instalar.",
+  "updaterExiting": "Instalador iniciado. La aplicación se cerrará en {seconds} s…"
 }

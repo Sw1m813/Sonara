@@ -2273,4 +2273,18 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get pluginDiagnosticsEmptySub =>
       'Output konsol, peristiwa siklus hidup, dan hasil panggilan dari sesi ini akan muncul di sini';
+
+  @override
+  String get updaterDownload => 'Unduh pembaruan';
+
+  @override
+  String get updaterInstallNow => 'Pasang pembaruan';
+
+  @override
+  String get updaterDownloaded => 'Pembaruan telah diunduh. Siap dipasang.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Pemasang dimulai. Menutup aplikasi dalam $seconds dtk…';
+  }
 }

@@ -2217,6 +2217,20 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsEmptySub => '本次应用运行期间的控制台输出、生命周期事件和调用结果会显示在这里';
+
+  @override
+  String get updaterDownload => '下载更新';
+
+  @override
+  String get updaterInstallNow => '安装更新';
+
+  @override
+  String get updaterDownloaded => '更新已下载，点击安装更新';
+
+  @override
+  String updaterExiting(int seconds) {
+    return '安装程序已启动，应用将在 $seconds 秒后退出…';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -4431,4 +4445,18 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get pluginDiagnosticsEmptySub => '本次應用程式執行期間的控制台輸出、生命週期事件和呼叫結果會顯示在這裡';
+
+  @override
+  String get updaterDownload => '下載更新';
+
+  @override
+  String get updaterInstallNow => '安裝更新';
+
+  @override
+  String get updaterDownloaded => '更新已下載，點擊安裝更新';
+
+  @override
+  String updaterExiting(int seconds) {
+    return '安裝程式已啟動，應用程式將在 $seconds 秒後結束…';
+  }
 }

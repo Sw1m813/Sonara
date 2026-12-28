@@ -2229,4 +2229,18 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsFailed => '실패';
+
+  @override
+  String get updaterDownload => '업데이트 다운로드';
+
+  @override
+  String get updaterInstallNow => '업데이트 설치';
+
+  @override
+  String get updaterDownloaded => '업데이트를 다운로드했습니다. 설치할 준비가 되었습니다.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return '설치 프로그램을 시작했습니다. $seconds초 후 앱을 종료합니다…';
+  }
 }

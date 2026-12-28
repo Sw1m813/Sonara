@@ -2271,4 +2271,18 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsFailed => 'Başarısız';
+
+  @override
+  String get updaterDownload => 'Güncellemeyi indir';
+
+  @override
+  String get updaterInstallNow => 'Güncellemeyi yükle';
+
+  @override
+  String get updaterDownloaded => 'Güncelleme indirildi. Yüklemeye hazır.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Yükleyici başlatıldı. Uygulama $seconds sn içinde kapanacak…';
+  }
 }

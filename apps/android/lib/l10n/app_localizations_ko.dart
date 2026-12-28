@@ -2232,4 +2232,18 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get pluginDiagnosticsEmptySub =>
       '이 앱 세션의 콘솔 출력, 수명 주기 이벤트, 호출 결과가 여기에 표시됩니다';
+
+  @override
+  String get updaterDownload => '업데이트 다운로드';
+
+  @override
+  String get updaterInstallNow => '업데이트 설치';
+
+  @override
+  String get updaterDownloaded => '업데이트를 다운로드했습니다. 설치할 준비가 되었습니다.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return '설치 프로그램을 시작했습니다. $seconds초 후 앱을 종료합니다…';
+  }
 }

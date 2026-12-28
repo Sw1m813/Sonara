@@ -2289,4 +2289,19 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get pluginDiagnosticsEmptySub =>
       'La salida de consola, los eventos de ciclo de vida y los resultados de llamadas de esta sesión aparecerán aquí';
+
+  @override
+  String get updaterDownload => 'Descargar actualización';
+
+  @override
+  String get updaterInstallNow => 'Instalar actualización';
+
+  @override
+  String get updaterDownloaded =>
+      'Actualización descargada. Lista para instalar.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Instalador iniciado. La aplicación se cerrará en $seconds s…';
+  }
 }

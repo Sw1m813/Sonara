@@ -2283,4 +2283,18 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get pluginDiagnosticsFailed => 'Falhou';
+
+  @override
+  String get updaterDownload => 'Baixar atualização';
+
+  @override
+  String get updaterInstallNow => 'Instalar atualização';
+
+  @override
+  String get updaterDownloaded => 'Atualização baixada. Pronta para instalar.';
+
+  @override
+  String updaterExiting(int seconds) {
+    return 'Instalador iniciado. Fechando o aplicativo em $seconds s…';
+  }
 }

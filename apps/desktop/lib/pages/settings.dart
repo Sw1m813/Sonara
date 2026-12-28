@@ -1794,10 +1794,12 @@ class _About extends StatelessWidget {
           const SizedBox(height: 12),
           Btn(
             key: const ValueKey('install-release'),
-            label: u.canRestart ? l.updaterRestart : l.updaterInstall,
+            label: u.readyToInstall ? l.updaterInstallNow : l.updaterDownload,
             kind: BtnKind.primary,
             expand: true,
-            onTap: session.downloadAndInstall,
+            onTap: u.readyToInstall
+                ? session.installDownloaded
+                : session.download,
           ),
           const SizedBox(height: 8),
           Btn(label: l.updaterSkip, expand: true, onTap: session.skip),
