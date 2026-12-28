@@ -651,7 +651,12 @@ class _PlaylistPageState extends State<PlaylistPage> {
     );
   }
 
-  Widget _row(List<_PlEntry> rows, int i, {required bool reorderable}) {
+  Widget _row(
+    BuildContext context,
+    List<_PlEntry> rows,
+    int i, {
+    required bool reorderable,
+  }) {
     final row = rows[i];
     final rowView = _PlRowView(
       i: i,
@@ -674,8 +679,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
             )
           : null,
     );
-    final animateEntry =
-        i < 16 && (!_tracksScroll.hasClients || _tracksScroll.offset < 24);
+    // Sorting swaps list views. Both can share the controller for one frame.
+    final animateEntry = i < 16 && Scrollable.of(context).position.pixels < 24;
     return Padding(
       key: ValueKey(row.id),
       padding: const EdgeInsets.only(bottom: 4),
@@ -699,7 +704,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
         scrollCacheExtent: const ScrollCacheExtent.pixels(640),
         itemExtent: extent,
         itemCount: rows.length,
-        itemBuilder: (_, i) => _row(rows, i, reorderable: false),
+        itemBuilder: (context, i) => _row(context, rows, i, reorderable: false),
       );
     }
     return CustomScrollView(
@@ -711,7 +716,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
           sliver: SliverReorderableList(
             itemCount: rows.length,
             itemExtent: extent,
-            itemBuilder: (_, i) => _row(rows, i, reorderable: true),
+            itemBuilder: (context, i) =>
+                _row(context, rows, i, reorderable: true),
             findChildIndexCallback: (key) => _rowIndex(key, rows),
             onReorderItem: _reorder,
             proxyDecorator: _dragProxy,
