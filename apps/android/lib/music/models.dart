@@ -86,6 +86,7 @@ class Album {
     this.kind = '',
     this.trackCount = 0,
     this.copyright = '',
+    this.contentRating = '',
   });
 
   final String id, name, imageUrl;
@@ -108,10 +109,19 @@ class Album {
   /// When it was added to the library, ISO 8601 (2024-03-01 or with a time). Empty if unknown.
   final String added;
 
+  /// Optional plugin API v3.2 rating (`'explicit'`, `'clean'`, or empty).
+  final String contentRating;
+
+  bool get explicit => contentRating.toLowerCase() == 'explicit';
+
   int? get year => int.tryParse(released.split('-').first);
 
   factory Album.fromJson(Json j) {
     final img = parseImage(j);
+    final rawRating = _s(j['contentRating']).trim().toLowerCase();
+    final rating = rawRating.isNotEmpty
+        ? rawRating
+        : (_b(j['explicit']) ? 'explicit' : '');
     return Album(
       id: _s(j['id']),
       name: _s(j['name']),
@@ -124,6 +134,7 @@ class Album {
       kind: _s(j['kind']),
       trackCount: _i(j['trackCount']),
       copyright: _s(j['copyright']),
+      contentRating: rating,
     );
   }
 
@@ -139,6 +150,7 @@ class Album {
     'kind': kind,
     'trackCount': trackCount,
     'copyright': copyright,
+    'contentRating': contentRating,
   });
 }
 

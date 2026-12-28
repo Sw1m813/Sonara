@@ -439,6 +439,7 @@ bool FlutterWindow::OnCreate() {
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "sonara/desktop_lyrics",
           &flutter::StandardMethodCodec::GetInstance());
+  track_banner_ = std::make_unique<TrackBannerWindow>();
   desktop_lyrics_ = std::make_unique<DesktopLyricsWindow>(
       [this](bool visible, bool locked, DesktopLyricsWindow::Style style,
              bool has_saved_style) {
@@ -502,6 +503,15 @@ bool FlutterWindow::OnCreate() {
             available.emplace_back(Utf8FromUtf16(name.c_str()));
           }
           result->Success(flutter::EncodableValue(std::move(available)));
+          return;
+        }
+        if (call.method_name() == "installedFontFamilies") {
+          flutter::EncodableList installed;
+          for (const auto& name :
+               DesktopLyricsWindow::InstalledFontFamilies()) {
+            installed.emplace_back(Utf8FromUtf16(name.c_str()));
+          }
+          result->Success(flutter::EncodableValue(std::move(installed)));
           return;
         }
         if (!desktop_lyrics_) {
@@ -640,6 +650,17 @@ bool FlutterWindow::OnCreate() {
                                 : DesktopLyricsWindow::Style::kCard;
               }
             }
+            if (const auto* al = Lookup(*args, "textAlign")) {
+              if (const auto* s = std::get_if<std::string>(al)) {
+                if (*s == "left") {
+                  cfg.text_align = DesktopLyricsWindow::TextAlign::kLeft;
+                } else if (*s == "right") {
+                  cfg.text_align = DesktopLyricsWindow::TextAlign::kRight;
+                } else {
+                  cfg.text_align = DesktopLyricsWindow::TextAlign::kCenter;
+                }
+              }
+            }
             cfg.font_size = read_double(*args, "fontSize", 28.0);
             if (const auto* tr = Lookup(*args, "showTranslation")) {
               if (const auto* b = std::get_if<bool>(tr)) {
@@ -694,6 +715,88 @@ bool FlutterWindow::OnCreate() {
             }
           }
           desktop_lyrics_->Configure(cfg);
+        } else if (method == "configureBanner") {
+          if (track_banner_) {
+            TrackBannerWindow::Config bcfg;
+            if (const auto* args =
+                    std::get_if<flutter::EncodableMap>(call.arguments())) {
+              if (const auto* v = Lookup(*args, "enabled")) {
+                if (const auto* b = std::get_if<bool>(v)) bcfg.enabled = *b;
+              }
+              if (const auto* v = Lookup(*args, "alwaysShow")) {
+                if (const auto* b = std::get_if<bool>(v)) bcfg.always_show = *b;
+              }
+              if (const auto* v = Lookup(*args, "showTitle")) {
+                if (const auto* b = std::get_if<bool>(v)) bcfg.show_title = *b;
+              }
+              if (const auto* v = Lookup(*args, "showArtist")) {
+                if (const auto* b = std::get_if<bool>(v)) bcfg.show_artist = *b;
+              }
+              if (const auto* v = Lookup(*args, "locked")) {
+                if (const auto* b = std::get_if<bool>(v)) bcfg.locked = *b;
+              }
+              bcfg.duration_sec = read_double(*args, "durationSec", 4.5);
+              bcfg.bg_argb = read_u32(*args, "bgArgb", 0xFF18181B);
+              bcfg.border_argb = read_u32(*args, "borderArgb", 0x2EFFFFFF);
+              bcfg.text_argb = read_u32(*args, "textArgb", 0xFFF7F7F8);
+              bcfg.secondary_argb = read_u32(*args, "secondaryArgb", 0xFFA1A1AA);
+              bcfg.accent_argb = read_u32(*args, "accentArgb", 0xFFD6B0FA);
+              if (const auto* v = Lookup(*args, "isDark")) {
+                if (const auto* b = std::get_if<bool>(v)) bcfg.is_dark = *b;
+              }
+              auto read_font = [&](const char* key) -> std::wstring {
+                if (const auto* v = Lookup(*args, key)) {
+                  if (const auto* s = std::get_if<std::string>(v)) {
+                    return Utf16FromUtf8(*s);
+                  }
+                }
+                return {};
+              };
+              bcfg.font_family = read_font("fontFamily");
+              bcfg.font_path = read_font("fontPath");
+              bcfg.cjk_font_family = read_font("cjkFontFamily");
+              bcfg.cjk_font_path = read_font("cjkFontPath");
+            }
+            track_banner_->Configure(bcfg);
+          }
+        } else if (method == "triggerBanner") {
+          if (track_banner_) {
+            std::wstring title;
+            std::wstring artist;
+            bool preview = false;
+            if (const auto* args =
+                    std::get_if<flutter::EncodableMap>(call.arguments())) {
+              if (const auto* v = Lookup(*args, "title")) {
+                if (const auto* s = std::get_if<std::string>(v)) {
+                  title = Utf16FromUtf8(*s);
+                }
+              }
+              if (const auto* v = Lookup(*args, "artist")) {
+                if (const auto* s = std::get_if<std::string>(v)) {
+                  artist = Utf16FromUtf8(*s);
+                }
+              }
+              if (const auto* v = Lookup(*args, "preview")) {
+                if (const auto* b = std::get_if<bool>(v)) preview = *b;
+              }
+            }
+            track_banner_->Trigger(title, artist, preview);
+          }
+        } else if (method == "setBannerCover") {
+          if (track_banner_) {
+            if (const auto* args =
+                    std::get_if<flutter::EncodableMap>(call.arguments())) {
+              if (const auto* v = Lookup(*args, "bytes")) {
+                if (const auto* bytes =
+                        std::get_if<std::vector<uint8_t>>(v)) {
+                  track_banner_->SetCoverBytes(
+                      bytes->empty() ? nullptr : bytes->data(), bytes->size());
+                }
+              }
+            }
+          }
+        } else if (method == "hideBanner") {
+          if (track_banner_) track_banner_->Hide();
         } else {
           result->NotImplemented();
           return;
@@ -1015,6 +1118,7 @@ void FlutterWindow::OnDestroy() {
     lyrics_channel_->SetMethodCallHandler(nullptr);
     lyrics_channel_ = nullptr;
   }
+  track_banner_.reset();
   desktop_lyrics_.reset();
   taskbar_controls_.reset();
   notifications_.reset();

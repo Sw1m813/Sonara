@@ -624,6 +624,23 @@ class ExtStrings {
   String get desktopLyricsStyle => _t('悬浮样式', 'Overlay Style');
   String get desktopLyricsStyleClassic => _t('经典歌词', 'Classic Lyrics');
   String get desktopLyricsStyleCard => _t('封面卡片', 'Cover Card');
+  String get desktopLyricsTextAlign => _t('文字对齐', 'Text Alignment');
+  String get desktopLyricsAlignLeft => _t('靠左', 'Left');
+  String get desktopLyricsAlignCenter => _t('居中', 'Center');
+  String get desktopLyricsAlignRight => _t('靠右', 'Right');
+  String get desktopLyricsAllSystemFonts => _t('全部系统字体', 'All System Fonts');
+  String get trackBannerSection =>
+      _t('切歌提示（电台风格）', 'Track Change Banner (Radio HUD)');
+  String get trackBannerEnable => _t('启用切歌提示', 'Enable Track Banner');
+  String get trackBannerHint => _t(
+    '切歌时如电台通知般平滑淡入淡出，未锁定时可拖拽调整位置',
+    'Smoothly fades in & out on track change like a radio HUD; drag to move',
+  );
+  String get trackBannerDuration => _t('显示时长', 'Display Duration');
+  String get trackBannerPreview => _t('预览', 'Preview');
+  String get trackBannerAlwaysShow => _t('一直显示', 'Always Show');
+  String get trackBannerShowTitle => _t('显示歌名', 'Show Track Title');
+  String get trackBannerShowArtist => _t('显示歌曲作者', 'Show Artist');
   String get desktopLyricsOpacity => _t('背景透明度', 'Background Opacity');
   String get lyricsSimulateKaraoke => _t('普通歌词平滑扫过', 'Smooth LRC Sweep');
   String get lyricsSimulateKaraokeHint =>
@@ -698,4 +715,42 @@ class ExtStrings {
   String get lyricsKaraokePreviewLabel => _t('实时效果预览', 'Live Preview');
   String get lyricsKaraokePreviewSample =>
       _t('光影随旋律缓缓浮起', 'Soft glow floats with the beat');
+
+  // Android desktop lyrics overlay (per-orientation X/Y/Z + font size)
+  String get desktopLyricsShortTitle => _t('桌面歌词', 'Desktop Lyrics');
+  String get desktopLyricsEmpty => _t('暂无歌词', 'No lyrics');
+  String get desktopLyricsAnimation => _t('切换动画', 'Transition Animation');
+  String get desktopLyricsAnimationHint =>
+      _t('歌词切行时平滑淡入过渡', 'Smooth fade and slide when lyric lines change');
+  String get desktopLyricsFontColor => _t('桌面歌词字体颜色', 'Lyrics Font Color');
+  String get desktopLyricsAlign => _t('歌词对齐方式', 'Lyrics Alignment');
+  String get desktopLyricsLockHint => _t(
+    '锁定后点击穿透到底层应用，解锁后可直接拖动歌词调整位置',
+    'Pass touches through when locked; unlock to drag directly on screen',
+  );
+  String get desktopLyricsPermissionNeeded => _t(
+    '需要悬浮窗权限才能在其他应用上方显示桌面歌词',
+    'Overlay permission is required to show lyrics above other apps',
+  );
+  String get desktopLyricsPermissionGrant =>
+      _t('授权悬浮窗权限', 'Grant Overlay Permission');
+  String get desktopLyricsPermissionGranted =>
+      _t('已获得悬浮窗权限', 'Overlay permission granted');
+  String get desktopLyricsPermissionDeniedToast =>
+      _t('未获得悬浮窗权限，无法开启桌面歌词', 'Overlay permission was not granted');
+  String get desktopLyricsLayoutTitle =>
+      _t('大小与位置（横竖屏独立）', 'Size & Position (Per Orientation)');
+  String get desktopLyricsLayoutHint => _t(
+    '横屏与竖屏分别保存 X / Y / Z 轴，横屏默认水平居中',
+    'Portrait and landscape store X / Y / Z independently; landscape centers horizontally by default',
+  );
+  String get desktopLyricsPortrait => _t('竖屏', 'Portrait');
+  String get desktopLyricsLandscape => _t('横屏', 'Landscape');
+  String get desktopLyricsAxisX => _t('X 轴（水平位置）', 'X Axis (Horizontal)');
+  String get desktopLyricsAxisY => _t('Y 轴（垂直位置）', 'Y Axis (Vertical)');
+  String get desktopLyricsAxisZ => _t('Z 轴（悬浮窗宽度）', 'Z Axis (Overlay Width)');
+  String get desktopLyricsCentered => _t('居中', 'Center');
+  String get desktopLyricsCenterX => _t('水平居中', 'Center X');
+  String get desktopLyricsResetAxis => _t('恢复默认', 'Reset');
+  String get desktopLyricsPreviewLabel => _t('悬浮歌词预览', 'Overlay Preview');
 }

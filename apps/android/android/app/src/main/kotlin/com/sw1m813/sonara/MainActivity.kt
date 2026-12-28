@@ -31,6 +31,8 @@ class MainActivity : FlutterActivity() {
     private var mediaChannel: MethodChannel? = null
     private var handlingBack = false
     private var pendingAllFiles: MethodChannel.Result? = null
+    private var pendingOverlayPermission: MethodChannel.Result? = null
+    private var desktopLyricsChannel: MethodChannel? = null
     private var multicastLock: WifiManager.MulticastLock? = null
 
     private val audioPermission: String
@@ -255,6 +257,37 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val lyricsOverlay = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "sonara/desktop_lyrics",
+        )
+        desktopLyricsChannel = lyricsOverlay
+        DesktopLyricsOverlay.channel = lyricsOverlay
+        lyricsOverlay.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasPermission" -> result.success(DesktopLyricsOverlay.hasPermission(this))
+                "requestPermission" -> requestOverlayPermission(result)
+                "getOrientation" -> result.success(DesktopLyricsOverlay.isLandscape(this))
+                "setVisible" -> {
+                    val show = (call.arguments as? Map<*, *>)?.get("visible") as? Boolean
+                        ?: (call.arguments as? Boolean)
+                        ?: false
+                    result.success(DesktopLyricsOverlay.setVisible(this, show))
+                }
+                "updateStyle" -> {
+                    val args = call.arguments as? Map<*, *>
+                    if (args != null) DesktopLyricsOverlay.updateStyle(this, args)
+                    result.success(null)
+                }
+                "updateLyric" -> {
+                    val args = call.arguments as? Map<*, *>
+                    if (args != null) DesktopLyricsOverlay.updateLyric(this, args)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     /** The media notification needs its own permission on Android 13+. */
@@ -334,6 +367,30 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun requestOverlayPermission(result: MethodChannel.Result) {
+        if (DesktopLyricsOverlay.hasPermission(this)) {
+            result.success(true)
+            return
+        }
+        pendingOverlayPermission?.success(false)
+        pendingOverlayPermission = result
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName"),
+                )
+            )
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+            } catch (_: Exception) {
+                pendingOverlayPermission = null
+                result.success(false)
+            }
+        }
+    }
+
     private var pendingInstall: Pair<File, MethodChannel.Result>? = null
 
     // Requesting GET_SIGNATURES on newer releases returns the original signer
@@ -401,6 +458,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         pendingInstall?.second?.success("failed")
         pendingInstall = null
+        pendingOverlayPermission?.success(false)
+        pendingOverlayPermission = null
         try {
             if (multicastLock?.isHeld == true) {
                 multicastLock?.release()
@@ -409,6 +468,9 @@ class MainActivity : FlutterActivity() {
         if (PlaybackService.channel === mediaChannel) {
             PlaybackService.channel = null
             PlaybackService.connectChannel = null
+        }
+        if (DesktopLyricsOverlay.channel === desktopLyricsChannel) {
+            DesktopLyricsOverlay.channel = null
         }
         super.onDestroy()
     }
@@ -442,6 +504,10 @@ class MainActivity : FlutterActivity() {
             } else {
                 openInstaller(file, result)
             }
+        }
+        pendingOverlayPermission?.let { overlayResult ->
+            pendingOverlayPermission = null
+            overlayResult.success(DesktopLyricsOverlay.hasPermission(this))
         }
         val pendingResult = pendingAllFiles ?: return
         pendingAllFiles = null

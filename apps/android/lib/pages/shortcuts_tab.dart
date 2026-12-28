@@ -3,6 +3,8 @@ import 'dart:ui' show PathMetric;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart'
+    show LiquidGlassQuality, LiquidGlassScope, LiquidGlassStyle;
 
 import '../l10n/l10n.dart';
 import '../shortcuts.dart';
@@ -154,6 +156,7 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             GlassCard(
               width: double.infinity,
               height: 68,
+              glassButtons: true,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: squircle(24, color: P.surface),
               child: Row(
@@ -178,6 +181,7 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             // Main 3-column shortcut table card
             GlassCard(
               width: double.infinity,
+              glassButtons: true,
               padding: EdgeInsets.fromLTRB(
                 mobileLayout ? 14 : 24,
                 6,
@@ -299,6 +303,7 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             GlassCard(
               width: double.infinity,
               height: 68,
+              glassButtons: true,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: squircle(24, color: P.surface),
               child: Row(
@@ -467,6 +472,36 @@ class _ShortcutSlotState extends State<_ShortcutSlot> {
   }
 }
 
+LiquidGlassStyle _keycapGlassStyle(
+  BuildContext context, {
+  Color? tint,
+  bool hovered = false,
+  bool selected = false,
+}) {
+  final ultra = LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
+  final opacity = activeTheme.isDefault ? 1.0 : activeTheme.glassOpacity;
+  final base = tint ?? (P.dark ? const Color(0xff1b1c28) : white);
+  final alpha = selected
+      ? 0.78
+      : ((P.dark ? (hovered ? 0.42 : 0.32) : (hovered ? 0.56 : 0.46)) * opacity)
+            .clamp(0.20, 0.62);
+  return LiquidGlassStyle(
+    tint: base.withValues(alpha: alpha),
+    contrast: (P.dark ? -1 : 1) * 0.32,
+    blur: ultra ? 1.5 : 3.0,
+    haze: 0,
+    refraction: 46,
+    bevel: 10,
+    saturation: 1.5,
+    rim: P.dark ? 0.40 : 0.48,
+    rimWidth: 1.15,
+    rimTail: 0.17,
+    rimAdded: 0.34,
+    hairlineSide: 0.55,
+    dispersion: 1.3,
+  );
+}
+
 /// Small keycaps used in table rows.
 class _KeycapRow extends StatelessWidget {
   const _KeycapRow(this.labels);
@@ -474,14 +509,16 @@ class _KeycapRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final (i, k) in labels.indexed) ...[
-          if (i > 0) const SizedBox(width: 5),
-          _Keycap(k),
+    return LiquidGlassSiblings(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, k) in labels.indexed) ...[
+            if (i > 0) const SizedBox(width: 5),
+            _Keycap(k),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -493,19 +530,31 @@ class _Keycap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final single = label.characters.length == 1;
-    return Container(
+    final useGlass = GlassSurface.enabled(context);
+    final child = Container(
       height: 26,
       width: single ? 26 : null,
       padding: single
           ? EdgeInsets.zero
           : const EdgeInsets.symmetric(horizontal: 8),
       alignment: Alignment.center,
-      decoration: squircle(
-        7,
-        color: P.dark ? const Color(0xFF232328) : P.raised,
-        side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
-      ),
+      decoration: useGlass
+          ? null
+          : squircle(
+              7,
+              color: P.dark ? const Color(0xFF232328) : P.raised,
+              side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
+            ),
       child: tx(label, single ? 13 : 12, w: w600, c: P.ink),
+    );
+    if (!useGlass) return child;
+    return GlassSurface(
+      tint: P.dark ? const Color(0xff1b1c28) : white,
+      dark: P.dark,
+      cornerRadius: 7,
+      interactive: false,
+      style: _keycapGlassStyle(context),
+      child: child,
     );
   }
 }
@@ -516,24 +565,41 @@ class _IconKeycapRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final (i, icon) in icons.indexed) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Container(
-            width: 26,
-            height: 26,
-            alignment: Alignment.center,
-            decoration: squircle(
-              7,
-              color: P.dark ? const Color(0xFF232328) : P.raised,
-              side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
-            ),
-            child: Ico(icon, size: 15, color: P.ink),
-          ),
+    final useGlass = GlassSurface.enabled(context);
+    return LiquidGlassSiblings(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, icon) in icons.indexed) ...[
+            if (i > 0) const SizedBox(width: 6),
+            if (useGlass)
+              GlassSurface(
+                tint: P.dark ? const Color(0xff1b1c28) : white,
+                dark: P.dark,
+                cornerRadius: 13,
+                interactive: false,
+                style: _keycapGlassStyle(context),
+                child: SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: Center(child: Ico(icon, size: 15, color: P.ink)),
+                ),
+              )
+            else
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: squircle(
+                  7,
+                  color: P.dark ? const Color(0xFF232328) : P.raised,
+                  side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
+                ),
+                child: Ico(icon, size: 15, color: P.ink),
+              ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }

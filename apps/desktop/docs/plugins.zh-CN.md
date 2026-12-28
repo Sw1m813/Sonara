@@ -2,13 +2,13 @@
 
 [English](plugins.md) | 简体中文
 
-YesPlayMusic 本身不带任何在线音乐服务。除了本地音乐，所有音乐源都由插件提供：一个插件就是一个文件夹，里面有一份 `plugin.json` 和一个 JavaScript 模块。应用在内置的 QuickJS 引擎里运行插件，插件导出哪些函数，应用就显示哪些功能。
+Sonara 本身不带任何内置在线音乐服务。除了本地音乐，所有音乐源都由插件提供：一个插件就是一个文件夹，里面有一份 `plugin.json` 和一个 JavaScript 模块。应用在内置的 QuickJS 引擎里运行插件，插件导出哪些函数，应用就显示哪些功能。
 
-插件协议沿用 MyGo Music 的字段名，已有的 MyGo 插件改动很少就能移植。
+插件协议完整保留上游 YesPlayMusic / MyGo Music 的字段名与契约，已有插件几乎无需修改即可运行。
 
 > 安全提示：插件可以访问它声明的网站和本机应用通道、读写自己的数据目录，经用户允许后还能启动本机程序。只安装你信任的插件。详见 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md)。
 
-这份指南跟随 `main` 分支，涵盖 3.1.0 中的接口，包括 `host.pid`、`host.ipc`、`host.files`、`host.cache.invalidate`、`testConnection`、听歌上报和播放状态回调、`host.player`、`host.ui`、`lyricsChanged`，以及 `AudioStream` 的 ReplayGain 字段。为 3.0.0 开发时，请参照 [3.0.0 的插件指南](https://github.com/qier222/YesPlayMusic/blob/v3.0.0/docs/plugins.md)。
+这份指南对应 **Sonara `v1.7.5`**（`pluginApiVersion = '3.2.0'`，与应用版本号解耦），涵盖 **Plugin API `3.2.0`**（`host.player.play()` / `pause()`、`followedArtists`、`playEnded`、独立歌词源 `lookupLyrics` 与 `text`/`lrc`/`elrc`/`ttml`/`yrc`/`qrc` 六种格式、`AudioStream.expiresAt`、`Track` / `Album` 的 `contentRating`，以及无时间轴歌词快照 `untimed: true`）与 **Sonara 扩展能力**（`permissions.player: ["queue"]`、`permissions.ui`、`permissions.theme`）。`.ypmtheme` Schema v3 主题开发请参阅 [skills/sonara-theme-and-plugin/sonara_dev_guide.md](../../../skills/sonara-theme-and-plugin/sonara_dev_guide.md)。
 
 ## 目录
 
@@ -162,7 +162,9 @@ export async function stream({ id }) {
 | `permissions.network` | | `fetch` 能访问的主机，见下表。不写就不能联网。 |
 | `permissions.process` | | `host.spawn` 能启动的程序，见 [host.spawn](#hostspawncommand-args)。`true` 等于 `["*"]`。 |
 | `permissions.ipc` | | `host.ipc` 能连的本机通道名字，见 [host.ipc](#hostipcconnectname)。 |
-| `permissions.player` | | 只读播放器权限。只支持 `"state"`（当前歌曲、播放/暂停和进度）和 `"lyrics"`（当前歌词及 `lyricsChanged` 事件）。写了不认识的值会让清单校验失败。 |
+| `permissions.player` | | 独立的播放器权限范围：`"state"`（`host.player.current()`）、`"lyrics"`（`host.player.lyrics()` 与 `lyricsChanged`）、`"control"`（`host.player.play()` / `pause()` / `control()`，默认关闭，须由用户在插件设置中单独授权）以及 Sonara 扩展 `"queue"`（`host.player.queue()`）。写了不认识的值会让清单校验失败。 |
+| `permissions.ui` | | *(Sonara 扩展)* 声明式 UI 槽位权限：`"homeWidget"`、`"contextMenu"`、`"nowPlayingBanner"`。 |
+| `permissions.theme` | | *(Sonara 扩展)* 主题桥接权限：`"read"`（`host.theme.getTokens()`）与 `"override"`（`host.theme.setOverrides()`）。 |
 | `settings` | | 插件卡片上点「设置」打开的弹窗里显示的设置项。值始终是字符串（`boolean` 是 `"true"` / `""`）。`type` 可以是 `text`（默认）、`password`、`boolean`、`select`。`help` 是说明，`link` 是一个「去获取」链接。 |
 | `navigation` | | 侧边栏条目：`{ "builtin": "home" \| "liked" \| "savedAlbums" \| "stations" \| "shows" }`，或 `{ "title", "page", "icon" }` 打开插件的 `browse(page)`。 |
 | `searchKinds` | | 搜索支持的分类列表，可选值 `tracks`、`albums`、`artists`、`playlists`。不写时按插件导出的函数推断（始终包含 `tracks`，导出 `album` / `artist` / `playlist` 则包含对应分类）；不支持的分类在搜索页会直接隐藏对应标签页。 |
@@ -224,8 +226,16 @@ export async function stream({ id }) {
 | `host.ipc.connect(name)` | 见下文。 |
 | `host.player.current()` | 只读的当前播放状态快照，见下文。需要 `permissions.player` 包含 `"state"`。 |
 | `host.player.lyrics()` | 只读的当前歌词快照，见下文。需要 `permissions.player` 包含 `"lyrics"`。 |
+| `host.player.play()` / `host.player.pause()` | 恢复 / 暂停当前歌曲（幂等操作，无曲目或已处于目标状态时静默忽略）。需要 `permissions.player` 包含 `"control"` 且经用户单独授权。 |
+| `host.player.control(action, arg?)` | *(Sonara 扩展)* 扩展播放控制（`"play"`、`"pause"`、`"toggle"`、`"next"`、`"prev"`、`"seek"`、`"volume"`）。需要 `"control"` 权限及用户授权。 |
+| `host.player.queue()` | *(Sonara 扩展)* 读取当前播放队列 `{ index, items }`（最多 100 条）。需要 `permissions.player` 包含 `"queue"`。 |
 | `host.ui.toast(text)` | 显示一条带插件名字的短提示。即发即忘，不需要权限。 |
 | `host.ui.dialog(options)` | 显示带插件名字的确认弹窗，返回 `Promise<boolean>`。不需要权限。 |
+| `host.ui.registerHomeCards(cards)` | *(Sonara 扩展)* 在首页注册最多 4 张声明式卡片（`{ id, title, subtitle?, badge?, actionId? }`）。需要 `permissions.ui: ["homeWidget"]`。 |
+| `host.ui.registerMenuActions(actions)` | *(Sonara 扩展)* 在歌曲右键菜单注册最多 6 个自定义条目（`{ id, label, icon?, actionId }`）。需要 `permissions.ui: ["contextMenu"]`。 |
+| `host.ui.setNowPlayingBanner(banner)` | *(Sonara 扩展)* 在正在播放页展示状态条（`{ text, badge?, actionId? }`）。需要 `permissions.ui: ["nowPlayingBanner"]`。 |
+| `host.theme.getTokens()` | *(Sonara 扩展)* 读取当前主题令牌 `{ isDark, accentArgb, lyricsFontSize, radiusMd, glassBlur, glassOpacity }`。需要 `permissions.theme: ["read"]`。 |
+| `host.theme.setOverrides(tokens)` | *(Sonara 扩展)* 提交受钳位的主题覆盖项（`accentArgb`、`radiusMd`、`glassBlur`、`glassOpacity`）。需要 `permissions.theme: ["override"]`。 |
 
 ### host.ui.toast(text) 和 host.ui.dialog(options)
 
@@ -301,9 +311,15 @@ if (ok) {
 读写按调用顺序一个个完成（Windows 的管道上，读着的时候写不进去），所以请在需要回复时才 `read()`。每个插件同时最多 4 个连接，插件停止时会一起关闭。
 
 
+### host.player.play() 和 host.player.pause()
+
+需要声明 `"permissions": {"player": ["control"]}` 并将 `"minAppVersion"` 设为 `"3.2.0"`。用户还必须在「设置 → 插件 → 该插件设置」中开启**允许播放与暂停控制**（默认关闭，与只读 `"state"` / `"lyrics"` 权限相互独立）。
+
+`await host.player.play()` 恢复当前歌曲，`await host.player.pause()` 暂停当前歌曲。两者均为幂等指令而非切换开关：无当前队列或已处于目标状态时不会执行任何动作。未获授权或授权被撤销时 Promise 会拒绝，请做好异常捕获。
+
 ### host.player.current() 和 host.player.lyrics()
 
-这两个只读快照 API 从 3.1.0 起可用。它们面向桥接型插件：插件把状态转发给本机的另一个歌词应用。API **不**提供桌面窗口、悬浮层 UI、任意插件 UI，也不提供播放控制（没有 `playPause`、`next`、`seek` 这类 host API）。
+这两个只读快照 API 从 3.1.0 起可用，读取快照既不需要也不会授予播放控制权。当歌词为纯文本无时间轴（如 `lookupLyrics` 返回 `format: "text"`）时，快照中的 `lyrics` 对象会附带 `untimed: true`，并将各行 `start` 规范为 `0`。
 
 `host.player.current()` 需要 `permissions.player` 包含 `"state"`，返回 Promise，值形如：
 
@@ -424,13 +440,14 @@ export async function playback() {
 
 | 函数 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
-| `library` | `{ kind, offset }` | `SearchResult` | 整个曲库（自建服务器这类「曲库就是用户的」源）。`kind` 是 `tracks`、`albums`、`artists`、`playlists`，分页同 `search`。有它时音乐库页用它，否则用 `liked`、`savedAlbums`、`playlists`。 |
+| `library` | `{ kind, offset }` | `SearchResult` | 整个曲库（自建服务器这类「曲库就是用户的」源）。`kind` 是 `tracks`、`albums`、`playlists`，分页同 `search`。歌手标签页推荐改用 3.2.0 的 `followedArtists`。 |
 | `liked` | `{ offset }` | `TrackPage` | 喜欢的歌。 |
 | `isLiked` | `{ ids }` | `{ [id]: boolean }` 或与 `ids` 一一对应的 `boolean[]` | |
 | `like` | `{ id, on }` | | 喜欢 / 取消喜欢。 |
 | `savedAlbums` | `{ offset }` | `Album[]` 或 `{ albums, more }` | 收藏的专辑。 |
 | `saveAlbum` | `{ id, on }` | | |
-| `followArtist` | `{ id, on }` | | |
+| `followedArtists` | `{ offset, limit }` | `Artist[]` 或 `{ artists, more }` | 音乐库「歌手」页使用的关注歌手列表（默认 `limit: 100`）。无关注歌手时返回空数组。返回数组时以空页结束分页；返回对象时请显式设置 `more`。从 3.2.0 起可用。 |
+| `followArtist` | `{ id, on }` | | 关注 / 取消关注歌手。 |
 | `recent` | | `Track[]` | 最近播放。 |
 | `played` | `{ id }` | | 自己的一首歌听够了（规则同 [听歌上报](#听歌上报)），可以用来记服务自己的播放记录。只有歌曲所属的源会收到。出错会被忽略。 |
 
@@ -483,12 +500,15 @@ export async function playback() {
 | --- | --- | --- | --- |
 | `nowPlaying` | `{ track }` | | 一首歌开始播放。 |
 | `scrobble` | `{ track, startedAt, played }` | | 一首歌听够了，应该记进听歌记录。`startedAt` 是开始播放的时刻（UTC 的 ISO 8601），`played` 是实际听了多久（毫秒）。 |
+| `playEnded` | `{ track, startedAt, played }` | | 本次播放结束、被切歌、重播或停止。`startedAt` 与毫秒单位同 `scrobble`，`played` 为最终实际聆听时长。从 3.2.0 起可用。 |
 | `playback` | `{ track, playing, position }` | | 播放状态变了：换歌、播放 / 暂停、拖进度、停止。`track` 为 `null` 表示什么都没在放，`position` 是此刻的进度（毫秒）。连续的变化只发最后一次。适合用来显示 Discord 这类「正在听」状态。这个已有事件不需要播放器权限。 |
 | `lyricsChanged` | `{ track, loading, lyrics }` | | 当前歌曲的歌词加载结束（成功、为空或失败），或已加载的歌词因换歌 / 换源而变化。参数形状和 `host.player.lyrics()` 相同。每次歌词加载 / 变化最多发一次，不会按播放帧或逐行高亮发送。需要插件导出它，并且 `permissions.player` 包含 `"lyrics"`。从 3.1.0 起可用。 |
 
-和其他函数不同，这些事件**不管歌来自哪个源都会调用**：本地音乐、其他插件的歌都算，只要插件启用着、导出了 `nowPlaying`、`scrobble` 或 `playback` 就会收到；`lyricsChanged` 还需要 `"lyrics"` 播放器权限。所以只做听歌上报、不提供任何音乐的插件也可以，它不会出现在「音乐来源」里。`track.source` 是歌曲所属的源（`local` 是本地音乐）。
+和其他函数不同，这些事件**不管歌来自哪个源都会调用**：本地音乐、其他插件的歌都算，只要插件启用着、导出了 `nowPlaying`、`scrobble`、`playEnded` 或 `playback` 就会收到；`lyricsChanged` 还需要 `"lyrics"` 播放器权限。所以只做听歌上报、不提供任何音乐的插件也可以，它不会出现在「音乐来源」里。`track.source` 是歌曲所属的源（`local` 是本地音乐）。
 
 什么时候算「听够了」沿用 Last.fm 的规则：短于 30 秒的歌不上报；实际听了一半或 4 分钟（先到哪个算哪个）就上报，拖进度条跳过的部分不算。一首歌每放一遍最多上报一次。
+
+如果你的服务需要记录精确播放时长，请使用可选的 `playEnded`：每次开始播放后无论是否达到 scrobble 门槛都会在结束时触发一次（暂停与拖动进度不结束本次播放，单曲重播会开启新的一次）。不要把 `scrobble` 与 `playEnded` 重复记成两次听歌记录。
 
 调用失败会被忽略，用户看不到。网络不好时要不要缓存起来稍后补报，由插件自己用 `host.storage` 实现。
 
@@ -555,12 +575,14 @@ type Album = {
   released?: string;          // "2024-03-01" 或 "2024"
   kind?: "album" | "single" | "ep" | "compilation";
   trackCount?: number; saved?: boolean;
+  contentRating?: "clean" | "explicit"; // 可选，仅 "explicit" 显示 E 标记；专辑与单曲分别评级
   added?: string;             // 加进音乐库的时间
   copyright?: string;         // 版权行，原样显示在专辑页底部，例如 "℗ 2024 XX Records"
 };
 
 type Track = {
   id: string; name: string; artists?: Artist[]; album?: Album;
+  contentRating?: "clean" | "explicit"; // 可选，仅 "explicit" 显示 E 标记
   duration?: number;          // 毫秒
   url?: string;               // 歌曲在服务上的网页，用于分享
   unavailable?: boolean;      // 放不了（版权、VIP…）：显示成灰色、不能双击播放
@@ -589,6 +611,9 @@ type AudioStream = {
   url: string;                // http(s)://，或插件目录 / 数据目录里的 file://
   type?: string;              // mp3、flac、m4a…
   quality?: string; bitRate?: number; size?: number;
+  // 可选的 HTTP(S) 链接过期时间戳（Unix 毫秒，如 Date.now() + lifetimeMs；亦兼容秒或相对秒 expiresIn）。
+  // 链接在打开或拖动进度前若已到期，应用会重新调用 stream() 续签地址和请求头。
+  expiresAt?: number;
   headers?: Record<string, string>;  // 播放器请求音频时带的请求头
   // ReplayGain，给「音量均衡」用。增益是 dB，峰值是线性值（1 = 0 dBFS）。
   // 文件自己带 ReplayGain 标签时以标签为准；服务器转码会丢标签，这时用这几个。
@@ -711,7 +736,7 @@ host.cache.invalidate(["home", "browse"]); // 一次失效多条路径
 | `browse`、`browse/<page>` | 浏览页 |
 | `profile` | 插件自己的个人主页（没有子路径） |
 | `hotSearches` | 热搜（没有子路径） |
-| `library`、`library/tracks`、`library/albums`、`library/artists`、`library/playlists` | 音乐库；同时丢弃内存里的音乐库快照，下次打开会重新加载 |
+| `library`、`library/tracks`、`library/albums`、`library/artists`、`library/playlists` | 音乐库（`library/artists` 对应 `followedArtists`）；同时丢弃内存里的音乐库快照，下次打开会重新加载 |
 | `album/<id>`、`artist/<id>`、`playlist/<id>` | 详情页；裸根可以当前缀用（`artist` 覆盖所有歌手） |
 | `lyrics/<id>`、`similar/<id>` | 歌词和相似歌曲；裸根可以当前缀用 |
 | `stream`、`stream/<trackId>` | 缓存的音频文件：`stream/<trackId>` 针对一首歌，`stream` 覆盖插件的所有音频缓存。同时丢弃匹配的预加载流并取消进行中的匹配下载 |
@@ -745,3 +770,23 @@ host.cache.invalidate(["home", "browse"]); // 一次失效多条路径
 - 诊断日志有上限（每个插件最多 300 条或 256 KiB，连续重复会合并计数），只保存在内存里，应用退出后清空，也不会发送到统计。调用追踪永远不会记录参数和返回值，所以登录数据、Cookie、令牌、歌曲数据和评论内容不会出现在里面。不过 `console.*` 的内容由插件自己控制，仍然可能包含敏感信息，请不要把它们写进日志。
 - 改了插件代码后，在 设置 → 插件 里点「重新加载」。
 - 插件加载失败（`plugin.json` 写错、入口模块语法错误、`minAppVersion` 不满足等）的原因会显示在设置页的插件卡片和「诊断日志」里。
+
+### 独立歌词提供源（`lookupLyrics`）
+
+插件可以仅导出 `lookupLyrics` 作为独立歌词源，无需实现音乐源接口。**设置 → 歌词与悬浮窗**默认使用原音源歌词，选择运行中的歌词插件后对当前及后续曲目生效。从 3.2.0 起可用。
+
+```js
+// 独立歌词插件 index.js 示例；匹配不明确时应返回 null
+export async function lookupLyrics({ title, artists, album, duration }) {
+  if (title !== "Example" || !artists.includes("Sample artist")) return null;
+  return { format: "lrc", text: "[00:01.00]<00:01.00>One <00:01.50>two" };
+}
+```
+
+`title` 与 `album` 为字符串（未知为空字符串），`artists` 为字符串数组，`duration` 为**毫秒**（未知为 `0`），不暴露任何 track/source/account ID、本地路径或凭据。
+
+- **本地歌曲**：优先读取内嵌或同名 `.lrc` 歌词，缺失时才调用所选独立歌词插件。
+- **在线歌曲**：优先请求所选独立歌词插件，未命中、超时、报错或返回格式异常时自动回退到歌曲原音源。
+- **返回值**：无匹配返回 `null`；或返回 `{ format, text, translation? }`；亦兼容 `{ lrc, translation? }` / `{ lines: [{ start, end?, text?, translation?, words?: [{ start, end?, text }] }] }`（时间均为绝对毫秒）。
+- **支持格式**：`text`（无时间轴，不可点击跳转，在 `host.player.lyrics()` / `lyricsChanged` 中附带 `untimed: true`）、`lrc` / `elrc`（含行内逐字时间戳）、`ttml`、`yrc`（字时间戳在前）、`qrc`（字时间戳在后）。
+- **安全上限**：序列化体积 `<= 256 KiB`、`<= 2,048` 行、单行 `<= 1,024` 词；TTML 拒绝 `<!DOCTYPE` 与 `<!ENTITY` 声明。

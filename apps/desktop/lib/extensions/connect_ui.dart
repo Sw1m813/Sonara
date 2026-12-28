@@ -3,10 +3,10 @@
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
-import '../data.dart';
 import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
@@ -271,6 +271,7 @@ class ConnectPinPromptOverlay extends StatelessWidget {
             child: Center(
               child: GlassCard(
                 popup: true,
+                glassButtons: true,
                 width: 340,
                 padding: const EdgeInsets.all(24),
                 decoration: squircle(
@@ -300,34 +301,38 @@ class ConnectPinPromptOverlay extends StatelessWidget {
                       align: TextAlign.center,
                     ),
                     const SizedBox(height: 18),
-                    Container(
+                    ExtGlassPanel(
+                      radius: 14,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 22,
                         vertical: 12,
                       ),
-                      decoration: squircle(
-                        14,
-                        color: P.ground,
-                        side: BorderSide(color: accent.withValues(alpha: 0.45)),
+                      fallbackColor: P.ground,
+                      fallbackSide: BorderSide(
+                        color: accent.withValues(alpha: 0.45),
                       ),
+                      glassBorderColor: accent.withValues(alpha: 0.45),
                       child: tx(formatted, 34, w: w700, c: accent, tnum: true),
                     ),
                     const SizedBox(height: 18),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _SmallBtn(
-                          label: ExtStrings.of(context.l10n.localeName)
-                              .connectPinRefresh,
-                          onTap: connect.rotatePairingCode,
-                        ),
-                        const SizedBox(width: 10),
-                        _SmallBtn(
-                          label: ExtStrings.of(context.l10n.localeName)
-                              .connectPinReject,
-                          onTap: () => connect.dismissPairPrompt(reject: true),
-                        ),
-                      ],
+                    LiquidGlassSiblings(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _SmallBtn(
+                            label: ExtStrings.of(context.l10n.localeName)
+                                .connectPinRefresh,
+                            onTap: connect.rotatePairingCode,
+                          ),
+                          const SizedBox(width: 10),
+                          _SmallBtn(
+                            label: ExtStrings.of(context.l10n.localeName)
+                                .connectPinReject,
+                            onTap: () =>
+                                connect.dismissPairPrompt(reject: true),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -369,7 +374,6 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
   @override
   void initState() {
     super.initState();
-    widget.connect.attachProgressUi();
     widget.connect.triggerDiscoveryScan();
     _pinCtrl.addListener(_onPinChanged);
   }
@@ -423,7 +427,6 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
 
   @override
   void dispose() {
-    widget.connect.detachProgressUi();
     _pinCtrl.removeListener(_onPinChanged);
     _pinCtrl.dispose();
     super.dispose();
@@ -500,9 +503,6 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
         final controllingRemote = c.isControllingRemote;
         final remotePlaying =
             c.isAnyPeerConnected && remote?.currentTrack != null;
-        final posSec = c.interpolatedRemotePositionMs / 1000.0;
-        final durSec = (remote?.durationMs ?? 0) / 1000.0;
-        final frac = durSec > 0 ? (posSec / durSec).clamp(0.0, 1.0) : 0.0;
         final onlineIds = c.onlineDeviceIds;
         final paired = c.sortedPairedDevices;
         final nearby = c.unpairedDiscoveredPeers;
@@ -545,124 +545,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                   child: tx(s.connectL3Notice, 12, w: w500, c: P.ink, lines: 2),
                 ),
               ],
-              // 2. Remote playback control card when connected peer has a track.
-              if (remotePlaying) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: squircle(
-                    14,
-                    color: P.surface,
-                    side: BorderSide(color: accent.withValues(alpha: 0.35)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      tx(
-                        s.connectActiveOn(
-                          c.connectedPeerName ?? s.connectRemoteFallback,
-                        ),
-                        11,
-                        w: w600,
-                        c: accent,
-                      ),
-                      const SizedBox(height: 6),
-                      tx(remote!.currentTrack!.title, 15, w: w700, c: P.ink),
-                      const SizedBox(height: 2),
-                      tx(remote.currentTrack!.artist, 12, w: w500, c: P.muted),
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: Container(
-                          height: 4,
-                          color: P.raised,
-                          alignment: Alignment.centerLeft,
-                          child: FractionallySizedBox(
-                            widthFactor: frac,
-                            child: ColoredBox(
-                              color: accent,
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          tx(
-                            fmtTime(posSec),
-                            11,
-                            w: w500,
-                            c: P.faint,
-                            tnum: true,
-                          ),
-                          tx(
-                            fmtTime(durSec),
-                            11,
-                            w: w500,
-                            c: P.faint,
-                            tnum: true,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          tx(s.connectVolumeLabel, 11, w: w600, c: P.muted),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: ConnectVolumeSlider(
-                              value: c.remoteEffectiveVolume,
-                              onChanged: c.remoteSetVolume,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 34,
-                            child: tx(
-                              '${(c.remoteEffectiveVolume * 100).round()}%',
-                              11,
-                              w: w600,
-                              c: P.faint,
-                              tnum: true,
-                              align: TextAlign.right,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          _SmallBtn(
-                            label: s.connectPrevLabel,
-                            onTap: c.remotePrev,
-                          ),
-                          const SizedBox(width: 8),
-                          _SmallBtn(
-                            label: remote.playing
-                                ? s.connectPauseLabel
-                                : s.connectPlayLabel,
-                            accented: true,
-                            onTap: c.remoteTogglePlay,
-                          ),
-                          const SizedBox(width: 8),
-                          _SmallBtn(
-                            label: s.connectNextLabel,
-                            onTap: c.remoteNext,
-                          ),
-                          const Spacer(),
-                          _SmallBtn(
-                            label: s.connectSwitchBackShort,
-                            onTap: () => c.switchOutputToThisDevice(),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              // 3. Remembered paired devices.
+              // 2. Remembered paired devices.
               if (paired.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 tx(s.connectPairedCardTitle, 12, w: w600, c: P.muted),
@@ -915,17 +798,26 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    _SmallBtn(
-                      label: s.actionSave,
-                      onTap: () {
-                        final p = int.tryParse(_listenPortCtrl.text.trim());
-                        if (p != null) c.setPort(p);
-                      },
-                    ),
-                    const SizedBox(width: 6),
-                    _SmallBtn(
-                      label: s.actionRefresh,
-                      onTap: () => c.refreshAddresses(),
+                    LiquidGlassSiblings(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _SmallBtn(
+                            label: s.actionSave,
+                            onTap: () {
+                              final p = int.tryParse(
+                                _listenPortCtrl.text.trim(),
+                              );
+                              if (p != null) c.setPort(p);
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          _SmallBtn(
+                            label: s.actionRefresh,
+                            onTap: () => c.refreshAddresses(),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -959,27 +851,29 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                               tnum: true,
                             ),
                             const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                _SmallBtn(
-                                  label: s.actionCopy,
-                                  accented: true,
-                                  onTap: () {
-                                    Clipboard.setData(
-                                      ClipboardData(text: pairUri),
-                                    );
-                                    setState(
-                                      () => _feedback = s.connectCopiedToast,
-                                    );
-                                  },
-                                ),
-                                _SmallBtn(
-                                  label: s.actionRefresh,
-                                  onTap: c.rotatePairingCode,
-                                ),
-                              ],
+                            LiquidGlassSiblings(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  _SmallBtn(
+                                    label: s.actionCopy,
+                                    accented: true,
+                                    onTap: () {
+                                      Clipboard.setData(
+                                        ClipboardData(text: pairUri),
+                                      );
+                                      setState(
+                                        () => _feedback = s.connectCopiedToast,
+                                      );
+                                    },
+                                  ),
+                                  _SmallBtn(
+                                    label: s.actionRefresh,
+                                    onTap: c.rotatePairingCode,
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -1072,27 +966,29 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
 
         final logsCard = ExtSectionCard(
           title: s.connectLogsCardTitle,
-          trailing: Wrap(
-            spacing: 8,
-            children: [
-              _SmallBtn(
-                label: s.connectSelfLoopbackBtn,
-                onTap: () async {
-                  final ok = await c.runLoopbackHealthCheck();
-                  if (!mounted) return;
-                  setState(() => _feedback = ok ? 'OK' : 'FAILED');
-                },
-              ),
-              _SmallBtn(
-                label: s.connectCopyLogs,
-                onTap: () {
-                  Clipboard.setData(
-                    ClipboardData(text: c.diagnostics.asText()),
-                  );
-                  setState(() => _feedback = s.connectCopiedToast);
-                },
-              ),
-            ],
+          trailing: LiquidGlassSiblings(
+            child: Wrap(
+              spacing: 8,
+              children: [
+                _SmallBtn(
+                  label: s.connectSelfLoopbackBtn,
+                  onTap: () async {
+                    final ok = await c.runLoopbackHealthCheck();
+                    if (!mounted) return;
+                    setState(() => _feedback = ok ? 'OK' : 'FAILED');
+                  },
+                ),
+                _SmallBtn(
+                  label: s.connectCopyLogs,
+                  onTap: () {
+                    Clipboard.setData(
+                      ClipboardData(text: c.diagnostics.asText()),
+                    );
+                    setState(() => _feedback = s.connectCopiedToast);
+                  },
+                ),
+              ],
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1117,18 +1013,16 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                 tx(_feedback, 12, w: w600, c: accent),
               ],
               const SizedBox(height: 10),
-              Container(
+              ExtGlassPanel(
                 width: double.infinity,
+                radius: 10,
                 constraints: const BoxConstraints(
                   minHeight: 80,
                   maxHeight: 160,
                 ),
                 padding: const EdgeInsets.all(10),
-                decoration: squircle(
-                  10,
-                  color: P.ground,
-                  side: BorderSide(color: P.line),
-                ),
+                fallbackColor: P.ground,
+                fallbackSide: BorderSide(color: P.line),
                 child: SingleChildScrollView(
                   child: tx(
                     c.diagnostics.entries.isEmpty
@@ -1177,25 +1071,7 @@ class _SmallBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tap(
-      onTap: onTap,
-      builder: (_, h, p) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: squircle(
-          10,
-          color: accented
-              ? accent.withValues(alpha: p ? 0.78 : (h ? 0.9 : 1.0))
-              : (p ? P.hover : P.raised),
-        ),
-        child: tx(
-          label,
-          12,
-          w: w600,
-          c: accented ? (P.dark ? darkInk : white) : P.ink,
-          align: TextAlign.center,
-        ),
-      ),
-    );
+    return ExtActionChip(label: label, active: accented, onTap: onTap);
   }
 }
 
@@ -1234,14 +1110,12 @@ class _TextInputFieldState extends State<_TextInputField> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return ExtGlassPanel(
       height: 36,
+      radius: 10,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: squircle(
-        10,
-        color: P.ground,
-        side: BorderSide(color: P.dark ? wa(0.14) : ba(0.14)),
-      ),
+      fallbackColor: P.ground,
+      fallbackSide: BorderSide(color: P.dark ? wa(0.14) : ba(0.14)),
       alignment: Alignment.centerLeft,
       child: Stack(
         alignment: Alignment.centerLeft,

@@ -1899,6 +1899,7 @@ class _SongsBodyState extends State<_SongsBody> {
                   ScrollEdgeFade(
                     child: ListView.builder(
                       controller: _scroll,
+                      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
                       padding: const EdgeInsets.fromLTRB(
                         32,
                         _songsTopPad,
@@ -1930,18 +1931,21 @@ class _SongsBodyState extends State<_SongsBody> {
                             ),
                           );
                         }
-                        return FadeIn(
-                          delay: math.min(i, 12) * 25,
-                          child: _SongRowView(
-                            row: r,
-                            track: tracks[r.n - 1],
-                            onPlay: () => app.playList(
-                              tracks,
-                              start: r.n - 1,
-                              from: 'library',
-                            ),
+                        final rowView = _SongRowView(
+                          row: r,
+                          track: tracks[r.n - 1],
+                          onPlay: () => app.playList(
+                            tracks,
+                            start: r.n - 1,
+                            from: 'library',
                           ),
                         );
+                        final animateEntry =
+                            i < 12 &&
+                            (!_scroll.hasClients || _scroll.offset < 24);
+                        return animateEntry
+                            ? FadeIn(delay: i * 25, child: rowView)
+                            : rowView;
                       },
                     ),
                   ),

@@ -183,6 +183,36 @@ void main() {
       },
     );
 
+    test(
+      'preload with mixed async and synchronous cache hits does not throw',
+      () async {
+        CoverColors.instance.debugPut('cached-a', palette);
+        CoverColors.instance.debugPut('cached-b', palette);
+        final pending = Completer<CoverPalette?>();
+        final started = <String>[];
+        CoverColors.instance.debugExtractor = (id) {
+          started.add(id);
+          return pending.future;
+        };
+
+        // Regression: Future.wait crashed at dart:async/future.dart:589
+        // (error!/stackTrace! on null) when a SynchronousFuture was registered
+        // after an async Future.
+        final done = CoverColors.instance.preload([
+          'cached-a',
+          'new',
+          'cached-b',
+          '',
+        ]);
+        expect(started, ['new']);
+        pending.complete(palette);
+        await done;
+        expect(CoverColors.instance.peek('cached-a'), palette);
+        expect(CoverColors.instance.peek('cached-b'), palette);
+        expect(CoverColors.instance.peek('new'), palette);
+      },
+    );
+
     test('preload uses memory cache without extracting again', () async {
       CoverColors.instance.debugPut('cached', palette);
       final completer = Completer<CoverPalette?>();

@@ -26,9 +26,11 @@ class StringFormat;
 class DesktopLyricsWindow {
  public:
   enum class Style { kClassic = 0, kCard = 1 };
+  enum class TextAlign { kLeft = 0, kCenter = 1, kRight = 2 };
 
   struct Config {
     Style style = Style::kCard;
+    TextAlign text_align = TextAlign::kCenter;
     double font_size = 28.0;
     bool show_translation = true;
     bool show_cover = true;
@@ -102,6 +104,7 @@ class DesktopLyricsWindow {
   static bool CanLoadFontFile(const std::wstring& path);
   static std::vector<std::wstring> AvailableFontFamilies(
       const std::vector<std::wstring>& candidates);
+  static std::vector<std::wstring> InstalledFontFamilies();
 
  private:
   friend struct DesktopLyricsWindowTest;
@@ -122,16 +125,27 @@ class DesktopLyricsWindow {
 
   HitZone HitTestControls(int cx, int cy, double* out_seek_frac) const;
   void Render();
-  void RenderClassic(Gdiplus::Graphics& g, float scale);
-  void RenderCard(Gdiplus::Graphics& g, float scale);
+  void RenderClassicChrome(Gdiplus::Graphics& g, float scale);
+  void RenderClassicText(HDC mem_dc, uint32_t* canvas_bits, float scale);
+  void RenderCardChrome(Gdiplus::Graphics& g, float scale);
+  void RenderCardText(HDC mem_dc, uint32_t* canvas_bits, float scale);
+  bool EnsureTextEngine();
   void ClearFontCache();
-  const Gdiplus::FontFamily* FontFamilyFor(bool cjk);
-  void DrawKaraokeText(Gdiplus::Graphics& g, const std::wstring& text,
-                       const Gdiplus::Font& font, const Gdiplus::RectF& rect,
-                       const Gdiplus::StringFormat& fmt, uint32_t active_argb,
+  struct FontFace;
+  struct TextEngine;
+  const FontFace* FontFaceFor(bool cjk);
+  void DrawKaraokeText(HDC mem_dc, uint32_t* canvas_bits,
+                       const std::wstring& text, const FontFace& face,
+                       float font_px, bool bold, float left, float top,
+                       float width, float height, uint32_t active_argb,
                        uint32_t inactive_argb, double karaoke_progress,
-                       bool glow, float scale, bool center_align,
+                       bool glow, float scale, TextAlign align,
                        float lift_scale);
+  void DrawSingleLineText(HDC mem_dc, const std::wstring& text,
+                          const FontFace& face, float font_px, bool bold,
+                          float left, float top, float width, float height,
+                          uint32_t argb, bool drop_shadow, float scale,
+                          TextAlign align);
   void LoadPosition();
   void SavePosition();
   void ShowContextMenu(POINT screen_pt);
@@ -170,7 +184,7 @@ class DesktopLyricsWindow {
   float word_scale_ = 0;
   std::vector<uint32_t> blur_scratch_;
 
-  struct FontFace;
+  std::unique_ptr<TextEngine> text_engine_;
   std::unique_ptr<FontFace> primary_font_;
   std::unique_ptr<FontFace> cjk_font_;
   Config cfg_;

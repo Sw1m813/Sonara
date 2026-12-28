@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 part 'liquid_glass_capture.dart';
@@ -1328,7 +1329,7 @@ class _LiquidGlassLayer extends Layer {
         if (!preblurred) ...[contrastUv?.dx ?? 0, contrastUv?.dy ?? 0],
         fade,
       ];
-      final shader = _captureShader ??= program.fragmentShader();
+      final shader = program.fragmentShader();
       shader.setImageSampler(0, atlas, filterQuality: FilterQuality.low);
       if (!preblurred) {
         shader.setImageSampler(
@@ -1344,6 +1345,9 @@ class _LiquidGlassLayer extends Layer {
         ..shader = shader
         ..blendMode = blend;
       shape.draw(canvas, paint);
+      final oldShader = _captureShader;
+      _captureShader = shader;
+      oldShader?.dispose();
     }
     _hold(recorder.endRecording());
     _captureInputKey = inputKey;

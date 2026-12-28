@@ -21,6 +21,7 @@ import 'cover_color.dart';
 import 'data.dart';
 import 'extensions/audio_pro_controller.dart';
 import 'extensions/connect_controller.dart';
+import 'extensions/desktop_lyrics_controller.dart';
 import 'extensions/theme_controller.dart';
 import 'l10n/l10n.dart';
 import 'library_pagination.dart';
@@ -1160,9 +1161,9 @@ class AppState extends ChangeNotifier {
     final arg = args['arg'];
     switch (action) {
       case 'play':
-        play();
+        if (hasQueue && !playing) play();
       case 'pause':
-        pause();
+        if (hasQueue && playing) pause();
       case 'toggle':
         togglePlay();
       case 'next':
@@ -2274,7 +2275,10 @@ class AppState extends ChangeNotifier {
   }
 
   /// The window came to the front.
-  void onAppResume() => _refreshLibraryIfShown();
+  void onAppResume() {
+    _refreshLibraryIfShown();
+    unawaited(desktopLyrics.refreshPermission());
+  }
 
   /// Reloads the current source's library.
   void reloadLibrary() {
@@ -2538,6 +2542,7 @@ class AppState extends ChangeNotifier {
         snap(
           'artists',
           Op.followedArtists,
+          params: const {'limit': 100},
           field: 'artists',
           parse: m.Artist.fromJson,
           show: (items) => artists = items,
@@ -3269,21 +3274,29 @@ class AppState extends ChangeNotifier {
 
   static Map<String, Object?>? _lyricsSnapshot(m.Lyrics lyrics) {
     final lines = lrc.lyricLines(lyrics);
+    final untimed =
+        lines.isNotEmpty && lines.every((l) => l.start >= untimedLyricStart);
     final out = <String, Object?>{
       if (lyrics.lrc.isNotEmpty) 'lrc': lyrics.lrc,
       if (lyrics.translation.isNotEmpty) 'translation': lyrics.translation,
+      if (untimed) 'untimed': true,
       if (lines.isNotEmpty)
-        'lines': [for (final line in lines) _lyricLineSnapshot(line)],
+        'lines': [
+          for (final line in lines) _lyricLineSnapshot(line, untimed: untimed),
+        ],
     };
     return out.isEmpty ? null : out;
   }
 
-  static Map<String, Object?> _lyricLineSnapshot(m.LyricLine line) => {
-    'start': line.start,
-    if (line.end > 0) 'end': line.end,
+  static Map<String, Object?> _lyricLineSnapshot(
+    m.LyricLine line, {
+    bool untimed = false,
+  }) => {
+    'start': untimed || line.start >= untimedLyricStart ? 0 : line.start,
+    if (!untimed && line.end > 0) 'end': line.end,
     if (line.text.isNotEmpty) 'text': line.text,
     if (line.translation.isNotEmpty) 'translation': line.translation,
-    if (line.words.isNotEmpty)
+    if (!untimed && line.words.isNotEmpty)
       'words': [
         for (final word in line.words)
           {
@@ -6456,12 +6469,17 @@ class AppState extends ChangeNotifier {
   /// Pro Audio controller (PEQ, volume ceiling, Signal Path).
   late final AudioProController audioPro = AudioProController(this);
 
+  /// Android floating Desktop Lyrics overlay controller.
+  late final AndroidDesktopLyricsController desktopLyrics =
+      AndroidDesktopLyricsController(this);
+
   int get themeRevision => themeEngine.revision;
 
   void initExtensions() {
     connect.init();
     themeEngine.init();
     unawaited(audioPro.init());
+    unawaited(desktopLyrics.init());
   }
 
   /// Session-only scroll positions and small page selections needed to restore them.
@@ -6621,6 +6639,7 @@ class AppState extends ChangeNotifier {
     connect.dispose();
     themeEngine.dispose();
     audioPro.dispose();
+    desktopLyrics.dispose();
     _trimTimer?.cancel();
     _refreshTimer?.cancel();
     _pluginUpdateTimer?.cancel();

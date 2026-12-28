@@ -297,10 +297,15 @@ class CoverColors extends ChangeNotifier {
     final futures = <Future<CoverPalette>>[];
     for (final coverId in coverIds) {
       if (seen.add(coverId)) {
-        futures.add(_load(coverId, foreground: false));
+        final future = _load(coverId, foreground: false);
+        // _load may return a SynchronousFuture (empty id or cache hit), which
+        // triggers a crash in Dart's Future.wait when registered after an async
+        // future (future.dart:589 error!/stackTrace! on null). Already-resolved
+        // entries need no wait.
+        if (future is! SynchronousFuture<CoverPalette>) futures.add(future);
       }
     }
-    return Future.wait(futures);
+    return futures.isEmpty ? Future.value() : Future.wait(futures);
   }
 
   /// Flushes any debounced disk write and waits for in-flight writes to finish.

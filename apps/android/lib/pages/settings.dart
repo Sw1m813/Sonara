@@ -20,6 +20,7 @@ import '../plugin/plugin_source.dart';
 import '../storage_permission.dart';
 import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
+import '../extensions/desktop_lyrics_ui.dart';
 import '../extensions/ext_settings_widgets.dart';
 import '../extensions/theme_ui.dart';
 import 'shortcuts_tab.dart';
@@ -206,49 +207,61 @@ class _SettingsPageState extends State<SettingsPage> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: Row(
-              children: [
-                for (final (tab, icon, label) in nav)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Tap(
-                      onTap: () => _selectNav(tab),
-                      builder: (_, h, _) {
-                        final sel = currentNav == tab;
-                        final fg = sel || h ? P.ink : P.muted;
-                        return AnimatedContainer(
-                          duration: fast,
-                          height: 36,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: squircle(
-                            18,
-                            color: sel ? P.raised : P.surface,
-                          ),
-                          child: Row(
-                            children: [
-                              switch (tab) {
-                                SettingsTab.connect => ConnectGlyph(
-                                  size: 16,
-                                  color: fg,
-                                ),
-                                SettingsTab.appearance => ThemeGlyph(
-                                  size: 16,
-                                  color: fg,
-                                ),
-                                SettingsTab.about => withUpdateBadge(
-                                  Ico(icon, size: 16, color: fg),
-                                ),
-                                _ => Ico(icon, size: 16, color: fg),
-                              },
-                              const SizedBox(width: 8),
-                              tx(label, 14, w: w600, f: F.semi, c: fg),
-                            ],
-                          ),
-                        );
-                      },
+            child: LiquidGlassSiblings(
+              child: Row(
+                children: [
+                  for (final (tab, icon, label) in nav)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Tap(
+                        onTap: () => _selectNav(tab),
+                        builder: (_, h, p) {
+                          final sel = currentNav == tab;
+                          final glass = GlassSurface.enabled(context);
+                          final fg = sel || h ? P.ink : P.muted;
+                          return PressScale(
+                            pressed: p,
+                            down: 0.95,
+                            child: GlassButton(
+                              dark: P.dark,
+                              duration: fast,
+                              height: 36,
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              decoration: squircle(
+                                18,
+                                color: glass
+                                    ? (sel
+                                          ? (P.dark ? wa(0.18) : ba(0.12))
+                                          : (P.dark ? wa(0.04) : ba(0.03)))
+                                    : (sel ? P.raised : P.surface),
+                              ),
+                              child: Row(
+                                children: [
+                                  switch (tab) {
+                                    SettingsTab.connect => ConnectGlyph(
+                                      size: 16,
+                                      color: fg,
+                                    ),
+                                    SettingsTab.appearance => ThemeGlyph(
+                                      size: 16,
+                                      color: fg,
+                                    ),
+                                    SettingsTab.about => withUpdateBadge(
+                                      Ico(icon, size: 16, color: fg),
+                                    ),
+                                    _ => Ico(icon, size: 16, color: fg),
+                                  },
+                                  const SizedBox(width: 8),
+                                  tx(label, 14, w: w600, f: F.semi, c: fg),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           Expanded(
@@ -297,7 +310,13 @@ class _SettingsPageState extends State<SettingsPage> {
                     builder: (_, h, _) {
                       final sel = currentNav == tab;
                       final fg = sel || h ? P.ink : P.muted;
-                      return AnimatedContainer(
+                      final glass = GlassSurface.enabled(context);
+                      final hover = glass
+                          ? P.ink.withValues(alpha: .09)
+                          : P.surface;
+                      return GlassButton(
+                        enabled: glass && sel,
+                        dark: P.dark,
                         duration: fast,
                         height: 40,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -305,9 +324,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           20,
                           color: sel
                               ? P.raised
-                              : (h
-                                    ? P.surface
-                                    : P.surface.withValues(alpha: 0)),
+                              : (h ? hover : hover.withValues(alpha: 0)),
                         ),
                         child: Row(
                           children: [
@@ -566,66 +583,74 @@ class _LyricsTab extends StatelessWidget {
     final es = ExtStrings.of(context.l10n.localeName);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1048),
-      child: _Section(
-        title: es.settingsInAppLyrics,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: _row(
-                68,
-                es.lyricsSimulateKaraoke,
-                Toggle(
-                  value: app.simulateKaraokeLrc,
-                  onChanged: (v) => app.setSimulateKaraokeLrc(v),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AndroidDesktopLyricsSettingsSection(app: app),
+          const SizedBox(height: 24),
+          _Section(
+            title: es.settingsInAppLyrics,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: _row(
+                    68,
+                    es.lyricsSimulateKaraoke,
+                    Toggle(
+                      value: app.simulateKaraokeLrc,
+                      onChanged: (v) => app.setSimulateKaraokeLrc(v),
+                    ),
+                    hint: es.lyricsKaraokeAutoHint,
+                  ),
                 ),
-                hint: es.lyricsKaraokeAutoHint,
-              ),
+                _rule(),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  child: KaraokeEffectPreview(),
+                ),
+                _row(
+                  68,
+                  es.lyricsKaraokeGlow,
+                  Toggle(
+                    value: app.karaokeGlowEnabled,
+                    onChanged: app.setKaraokeGlowEnabled,
+                  ),
+                  hint: es.lyricsKaraokeGlowHint,
+                ),
+                if (app.karaokeGlowEnabled) ...[
+                  ExtSliderRow(
+                    label: es.lyricsKaraokeGlowRadius,
+                    value: app.karaokeGlowRadius,
+                    min: 4.0,
+                    max: 36.0,
+                    valueText: '${app.karaokeGlowRadius.round()} px',
+                    onChanged: app.setKaraokeGlowRadius,
+                  ),
+                  ExtSliderRow(
+                    label: es.lyricsKaraokeGlowIntensity,
+                    value: app.karaokeGlowIntensity,
+                    min: 0.1,
+                    max: 1.0,
+                    valueText: '${(app.karaokeGlowIntensity * 100).round()}%',
+                    onChanged: app.setKaraokeGlowIntensity,
+                  ),
+                ],
+                _row(
+                  68,
+                  es.lyricsKaraokeFloat,
+                  Toggle(
+                    value: app.karaokeWordFloat,
+                    onChanged: app.setKaraokeWordFloat,
+                  ),
+                  hint: es.lyricsKaraokeFloatHint,
+                ),
+              ],
             ),
-            _rule(),
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 14),
-              child: KaraokeEffectPreview(),
-            ),
-            _row(
-              68,
-              es.lyricsKaraokeGlow,
-              Toggle(
-                value: app.karaokeGlowEnabled,
-                onChanged: app.setKaraokeGlowEnabled,
-              ),
-              hint: es.lyricsKaraokeGlowHint,
-            ),
-            if (app.karaokeGlowEnabled) ...[
-              ExtSliderRow(
-                label: es.lyricsKaraokeGlowRadius,
-                value: app.karaokeGlowRadius,
-                min: 4.0,
-                max: 36.0,
-                valueText: '${app.karaokeGlowRadius.round()} px',
-                onChanged: app.setKaraokeGlowRadius,
-              ),
-              ExtSliderRow(
-                label: es.lyricsKaraokeGlowIntensity,
-                value: app.karaokeGlowIntensity,
-                min: 0.1,
-                max: 1.0,
-                valueText: '${(app.karaokeGlowIntensity * 100).round()}%',
-                onChanged: app.setKaraokeGlowIntensity,
-              ),
-            ],
-            _row(
-              68,
-              es.lyricsKaraokeFloat,
-              Toggle(
-                value: app.karaokeWordFloat,
-                onChanged: app.setKaraokeWordFloat,
-              ),
-              hint: es.lyricsKaraokeFloatHint,
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -646,6 +671,7 @@ class _Section extends StatelessWidget {
           const SizedBox(height: 10),
           GlassCard(
             width: double.infinity,
+            glassButtons: true,
             padding: const EdgeInsets.symmetric(horizontal: 24),
             decoration: squircle(24, color: P.surface),
             child: child,
@@ -1247,13 +1273,19 @@ class _Equalizer extends StatelessWidget {
                   );
                   showToast(es.eqPresetSaved(clean));
                 },
-                builder: (_, h, _) => Container(
-                  constraints: const BoxConstraints(minHeight: 34),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: squircle(15, color: h ? P.hover : P.raised),
-                  child: Center(
-                    widthFactor: 1,
-                    child: tx(es.eqSavePreset, 12, w: w700, c: P.ink),
+                builder: (_, h, p) => PressScale(
+                  pressed: p,
+                  down: 0.95,
+                  child: GlassButton(
+                    dark: P.dark,
+                    duration: fast,
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: squircle(17, color: h ? P.hover : P.raised),
+                    child: Center(
+                      widthFactor: 1,
+                      child: tx(es.eqSavePreset, 12, w: w700, c: P.ink),
+                    ),
                   ),
                 ),
               ),
@@ -1273,16 +1305,19 @@ class _Equalizer extends StatelessWidget {
                     );
                     showToast(es.eqPresetDeleted(activeSaved.name));
                   },
-                  builder: (_, h, _) => Container(
-                    constraints: const BoxConstraints(
-                      minHeight: 34,
-                      minWidth: 34,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 9),
-                    decoration: squircle(15, color: h ? P.hover : P.raised),
-                    child: Center(
-                      widthFactor: 1,
-                      child: tx('×', 14, w: w700, c: const Color(0xFFFF453A)),
+                  builder: (_, h, p) => PressScale(
+                    pressed: p,
+                    down: 0.95,
+                    child: GlassButton(
+                      dark: P.dark,
+                      duration: fast,
+                      width: 34,
+                      height: 34,
+                      decoration: squircle(17, color: h ? P.hover : P.raised),
+                      child: Center(
+                        widthFactor: 1,
+                        child: tx('×', 14, w: w700, c: const Color(0xFFFF453A)),
+                      ),
                     ),
                   ),
                 ),
@@ -1396,62 +1431,82 @@ class _Equalizer extends StatelessWidget {
                 c: autoDb < 0 ? accent : P.muted,
                 tnum: true,
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  tx(es.eqPreampManual, 12, w: w600, c: P.muted),
-                  const SizedBox(width: 8),
-                  Tap(
-                    onTap: eq.enabled
-                        ? () => app.setEq(
-                            eq.copyWith(
-                              manualPreampDb: eq.manualPreampDb - 0.5,
-                            ),
-                          )
-                        : null,
-                    builder: (_, h, _) => Container(
-                      width: 34,
-                      height: 34,
-                      decoration: squircle(10, color: h ? P.hover : P.raised),
-                      child: Center(
-                        child: tx('−', 13, w: w700, c: P.ink),
+              LiquidGlassSiblings(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    tx(es.eqPreampManual, 12, w: w600, c: P.muted),
+                    const SizedBox(width: 8),
+                    Tap(
+                      onTap: eq.enabled
+                          ? () => app.setEq(
+                              eq.copyWith(
+                                manualPreampDb: eq.manualPreampDb - 0.5,
+                              ),
+                            )
+                          : null,
+                      builder: (_, h, p) => PressScale(
+                        pressed: p,
+                        down: 0.94,
+                        child: GlassButton(
+                          dark: P.dark,
+                          duration: fast,
+                          width: 34,
+                          height: 34,
+                          decoration: squircle(
+                            17,
+                            color: h ? P.hover : P.raised,
+                          ),
+                          child: Center(
+                            child: tx('−', 13, w: w700, c: P.ink),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  Tap(
-                    onTap: eq.enabled
-                        ? () => app.setEq(eq.copyWith(manualPreampDb: 0))
-                        : null,
-                    builder: (_, _, _) => SizedBox(
-                      width: 58,
-                      child: tx(
-                        '${eq.manualPreampDb.toStringAsFixed(1)} dB',
-                        12,
-                        w: w700,
-                        c: eq.manualPreampDb < 0 ? P.ink : P.muted,
-                        tnum: true,
-                        align: TextAlign.center,
+                    Tap(
+                      onTap: eq.enabled
+                          ? () => app.setEq(eq.copyWith(manualPreampDb: 0))
+                          : null,
+                      builder: (_, _, _) => SizedBox(
+                        width: 58,
+                        child: tx(
+                          '${eq.manualPreampDb.toStringAsFixed(1)} dB',
+                          12,
+                          w: w700,
+                          c: eq.manualPreampDb < 0 ? P.ink : P.muted,
+                          tnum: true,
+                          align: TextAlign.center,
+                        ),
                       ),
                     ),
-                  ),
-                  Tap(
-                    onTap: eq.enabled
-                        ? () => app.setEq(
-                            eq.copyWith(
-                              manualPreampDb: eq.manualPreampDb + 0.5,
-                            ),
-                          )
-                        : null,
-                    builder: (_, h, _) => Container(
-                      width: 34,
-                      height: 34,
-                      decoration: squircle(10, color: h ? P.hover : P.raised),
-                      child: Center(
-                        child: tx('+', 13, w: w700, c: P.ink),
+                    Tap(
+                      onTap: eq.enabled
+                          ? () => app.setEq(
+                              eq.copyWith(
+                                manualPreampDb: eq.manualPreampDb + 0.5,
+                              ),
+                            )
+                          : null,
+                      builder: (_, h, p) => PressScale(
+                        pressed: p,
+                        down: 0.94,
+                        child: GlassButton(
+                          dark: P.dark,
+                          duration: fast,
+                          width: 34,
+                          height: 34,
+                          decoration: squircle(
+                            17,
+                            color: h ? P.hover : P.raised,
+                          ),
+                          child: Center(
+                            child: tx('+', 13, w: w700, c: P.ink),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),

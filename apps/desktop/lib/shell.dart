@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/liquid_glass.dart'
@@ -240,8 +241,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 
   late final AnimationController _npController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 420),
-    reverseDuration: const Duration(milliseconds: 310),
+    duration: const Duration(milliseconds: 380),
+    reverseDuration: const Duration(milliseconds: 290),
   );
 
   @override
@@ -506,15 +507,18 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                 left: full ? 0 : contentLeft,
                 right: 0,
                 bottom: 0,
-                child: full
-                    ? const TipScope(
-                        child: RepaintBoundary(
-                          child: MiniPlayer(onDark: true, collapse: true),
+                child: _MiniPlayerSinkTransition(
+                  animation: _npController,
+                  child: full
+                      ? const TipScope(
+                          child: RepaintBoundary(
+                            child: MiniPlayer(onDark: true, collapse: true),
+                          ),
+                        )
+                      : const TipScope(
+                          child: RepaintBoundary(child: MiniPlayer()),
                         ),
-                      )
-                    : const TipScope(
-                        child: RepaintBoundary(child: MiniPlayer()),
-                      ),
+                ),
               ),
               child: RepaintBoundary(
                 child: Stack(
@@ -889,8 +893,8 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
           opacity: _unit(opacity),
           child: Transform.translate(
             offset: Offset(x, 0),
-            child: LiquidGlassPage(
-              moving: widget.isolatePageGlass && _incoming != null,
+            child: _ScrollAwareGlassPage(
+              transitionMoving: widget.isolatePageGlass && _incoming != null,
               child: RepaintBoundary(child: page.child),
             ),
           ),
@@ -940,6 +944,72 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+}
+
+/// Activates [LiquidGlassPage.moving] while any vertical scroll view inside
+/// the page is actively gliding, so sibling glass chips/keycaps coalesce into
+/// shared backdrop captures during scroll and return to exact per-pane slots
+/// the moment motion settles.
+class _ScrollAwareGlassPage extends StatefulWidget {
+  const _ScrollAwareGlassPage({
+    required this.transitionMoving,
+    required this.child,
+  });
+
+  final bool transitionMoving;
+  final Widget child;
+
+  @override
+  State<_ScrollAwareGlassPage> createState() => _ScrollAwareGlassPageState();
+}
+
+class _ScrollAwareGlassPageState extends State<_ScrollAwareGlassPage> {
+  int _activeScrolls = 0;
+  bool _scrolling = false;
+  bool _syncScheduled = false;
+
+  void _syncScrollingState() {
+    final next = _activeScrolls > 0;
+    if (next == _scrolling) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_syncScheduled) return;
+      _syncScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _syncScheduled = false;
+        if (!mounted) return;
+        final desired = _activeScrolls > 0;
+        if (desired != _scrolling) {
+          setState(() => _scrolling = desired);
+        }
+      });
+    } else if (mounted) {
+      setState(() => _scrolling = next);
+    }
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollStartNotification) {
+      _activeScrolls++;
+      _syncScrollingState();
+    } else if (notification is ScrollEndNotification) {
+      if (_activeScrolls > 0) _activeScrolls--;
+      _syncScrollingState();
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: LiquidGlassPage(
+        moving: widget.transitionMoving || _scrolling,
+        child: widget.child,
+      ),
+    );
   }
 }
 
@@ -2524,7 +2594,7 @@ class _ExposedPageClip extends CustomClipper<Rect> {
     0,
     size.width,
     // Leave a small overlap at the fractional edge.
-    size.height * (1 - animation.value) + 1,
+    size.height * (1 - NowPlayingHost.pageSlide(animation.value)) + 1,
   );
 
   @override
@@ -2620,9 +2690,57 @@ class _UnderlaySnapshotState extends State<_UnderlaySnapshot>
   }
 }
 
+/// Converges the bottom mini player inward toward the center and sinks it down
+/// as Now Playing opens, and reverses smoothly on close.
+class _MiniPlayerSinkTransition extends StatelessWidget {
+  const _MiniPlayerSinkTransition({
+    required this.animation,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, inner) {
+        final t = animation.value;
+        final disabled = MediaQuery.disableAnimationsOf(context);
+        final active = !disabled && t > 0.001;
+        final p = active ? (t / 0.34).clamp(0.0, 1.0) : 0.0;
+        final ease = active ? Curves.easeInCubic.transform(p) : 0.0;
+        final dy = active ? 52.0 * ease : 0.0;
+        final sx = active ? 1.0 - 0.16 * ease : 1.0;
+        final sy = active ? 1.0 - 0.06 * ease : 1.0;
+        final opacity = active ? (1.0 - ease).clamp(0.0, 1.0) : 1.0;
+        // Keep the wrapper tree shape constant so MiniPlayer state never remounts.
+        return IgnorePointer(
+          ignoring: active && t > 0.02,
+          child: Transform.translate(
+            offset: Offset(0, dy),
+            child: Transform.scale(
+              scaleX: sx,
+              scaleY: sy,
+              alignment: Alignment.bottomCenter,
+              child: Opacity(opacity: opacity, child: inner),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class NowPlayingHost extends StatelessWidget {
   const NowPlayingHost({super.key, required this.controller});
   final AnimationController controller;
+
+  /// Give the mini player a brief lead-in to pull inward and sink before the
+  /// rising Now Playing sheet sweeps across the bottom edge.
+  static double pageSlide(double t) => ((t - 0.12) / 0.88).clamp(0.0, 1.0);
 
   @override
   Widget build(BuildContext context) {
@@ -2630,8 +2748,9 @@ class NowPlayingHost extends StatelessWidget {
       animation: controller,
       builder: (context, child) {
         if (controller.value == 0) return const SizedBox.shrink();
+        final slide = pageSlide(controller.value);
         return FractionalTranslation(
-          translation: Offset(0, 1 - controller.value),
+          translation: Offset(0, 1 - slide),
           child: LiquidGlassFallback(
             enabled: controller.isAnimating && GlassSurface.enabled(context),
             child: child!,
@@ -2649,7 +2768,10 @@ class NowPlayingHost extends StatelessWidget {
             ),
           },
           child: RepaintBoundary(
-            child: Focus(autofocus: true, child: const NowPlayingPage()),
+            child: Focus(
+              autofocus: true,
+              child: NowPlayingPage(transition: controller),
+            ),
           ),
         ),
       ),

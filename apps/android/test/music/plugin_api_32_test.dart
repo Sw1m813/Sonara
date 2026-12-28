@@ -12,7 +12,10 @@ void main() {
 
   group('plugin API 3.2 level', () {
     test('plugins that require 3.2.0 are accepted, newer ones are not', () {
-      expect(compareVersions(pluginApiVersion, '3.2.0'), greaterThanOrEqualTo(0));
+      expect(
+        compareVersions(pluginApiVersion, '3.2.0'),
+        greaterThanOrEqualTo(0),
+      );
       expect(compareVersions(pluginApiVersion, '3.1.0'), greaterThan(0));
       expect(compareVersions(pluginApiVersion, '3.2.1'), lessThan(0));
     });
@@ -32,17 +35,19 @@ void main() {
       );
     });
 
-    test('is sent once per started play with the final time, even if short',
-        () {
-      final a = song('a', 100);
-      for (var v = 0.0; v <= 10; v += 0.5) {
-        s.position(a, v, playing: true);
-      }
-      expect(ended, isEmpty);
-      s.reset();
-      s.reset();
-      expect(ended, ['a 0 10000']);
-    });
+    test(
+      'is sent once per started play with the final time, even if short',
+      () {
+        final a = song('a', 100);
+        for (var v = 0.0; v <= 10; v += 0.5) {
+          s.position(a, v, playing: true);
+        }
+        expect(ended, isEmpty);
+        s.reset();
+        s.reset();
+        expect(ended, ['a 0 10000']);
+      },
+    );
 
     test('a track change ends the previous play', () {
       final a = song('a', 100), b = song('b', 100);
@@ -78,7 +83,10 @@ void main() {
       })!;
       expect(l.lrc, contains('One'));
       expect(l.translation, contains('一二'));
-      expect(lyricsFromLookup({'format': 'ELRC', 'text': '[00:01.00]a'}), isNotNull);
+      expect(
+        lyricsFromLookup({'format': 'ELRC', 'text': '[00:01.00]a'}),
+        isNotNull,
+      );
     });
 
     test('existing {lrc} and {lines} shapes still work', () {
@@ -128,7 +136,8 @@ void main() {
     test('ttml: clock times, translation and spacing between words', () {
       final l = lyricsFromLookup({
         'format': 'ttml',
-        'text': '<?xml version="1.0"?>'
+        'text':
+            '<?xml version="1.0"?>'
             '<tt xmlns="http://www.w3.org/ns/ttml" '
             'xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>'
             '<p begin="00:01.000" end="00:03.000">'
@@ -149,7 +158,8 @@ void main() {
     test('ttml: offset times are relative to the parent', () {
       final a = lyricsFromLookup({
         'format': 'ttml',
-        'text': '<tt><body><div><p begin="10s" end="12s">'
+        'text':
+            '<tt><body><div><p begin="10s" end="12s">'
             '<span begin="500ms" end="1s">A</span></p></div></body></tt>',
       })!.lines.single;
       expect((a.start, a.end), (10000, 12000));
@@ -173,6 +183,24 @@ void main() {
         lyricsFromLookup({'format': 'text', 'text': 'a' * (256 * 1024 + 1)}),
         isNull,
       );
+    });
+
+    test('Album parses contentRating and propagates explicit flag', () {
+      final a = Album.fromJson({
+        'id': 'al1',
+        'name': 'Explicit Album',
+        'contentRating': 'explicit',
+      });
+      expect(a.contentRating, 'explicit');
+      expect(a.explicit, isTrue);
+      expect(a.toJson()['contentRating'], 'explicit');
+
+      final b = Album.fromJson({
+        'id': 'al2',
+        'name': 'Clean',
+        'explicit': true,
+      });
+      expect(b.explicit, isTrue);
     });
   });
 }

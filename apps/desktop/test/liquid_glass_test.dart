@@ -16,7 +16,9 @@ import 'package:sonara/pages/common.dart' show RoundBtn;
 import 'package:sonara/pages/home_sections.dart';
 import 'package:sonara/ui/buttons.dart';
 import 'package:sonara/extensions/ext_settings_widgets.dart';
+import 'package:sonara/extensions/theme_ui.dart';
 import 'package:sonara/pages/settings.dart';
+import 'package:sonara/pages/shortcuts_tab.dart';
 import 'package:sonara/pages/source_switcher.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
@@ -717,6 +719,30 @@ void main() {
     }
     expect(find.byType(GlassCard), findsWidgets);
     expect(find.byType(GlassSurface), findsWidgets);
+    // Selected left settings nav pill uses Liquid Glass on non-macOS too.
+    final appearanceTab = find.byType(ThemeGlyph).first;
+    expect(
+      find.ancestor(of: appearanceTab, matching: find.byType(GlassSurface)),
+      findsNothing,
+    );
+    await tester.tap(appearanceTab);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(
+      find.ancestor(of: appearanceTab, matching: find.byType(GlassSurface)),
+      findsOneWidget,
+    );
+    // Chips and steppers inside Settings cards also use Liquid Glass.
+    openSettings(app, SettingsTab.lyrics);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    final chip = find.byType(ExtActionChip).first;
+    expect(
+      find.descendant(of: chip, matching: find.byType(GlassSurface)),
+      findsOneWidget,
+    );
     expect(LiquidGlassDebug.lastCapture!.panes, isNotEmpty);
     await tester.pumpWidget(const SizedBox());
     expect(LiquidGlassDebug.heldCaptures, 0);
@@ -1272,4 +1298,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(LiquidGlassDebug.heldCaptures, 0);
   });
+
+  testWidgets(
+    'ExtGlassPanel and ShortcutsTab keycaps use Liquid Glass when enabled',
+    (tester) async {
+      setTestViewport(tester, 1280, 900);
+      final app = createTestApp();
+      final mode = ValueNotifier<GlassMode>(GlassMode.ultra);
+      addTearDown(mode.dispose);
+      await tester.pumpWidget(
+        appFor(
+          app,
+          child: ValueListenableBuilder<GlassMode>(
+            valueListenable: mode,
+            builder: (_, currentMode, child) =>
+                GlassHost(mode: currentMode, child: child!),
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  ExtSectionCard(
+                    title: 'Signal',
+                    child: ExtGlassPanel(
+                      fallbackColor: P.raised,
+                      child: ExtActionChip(label: 'Refresh', onTap: () {}),
+                    ),
+                  ),
+                  const ShortcutsTab(supportsMediaKeys: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // ExtGlassPanel, ExtActionChip, and ShortcutsTab keycaps/media keys
+      // should all render through LiquidGlass when enabled.
+      expect(find.byType(LiquidGlass).evaluate().length, greaterThan(15));
+      expect(find.byType(LiquidGlassSiblings), findsWidgets);
+
+      mode.value = GlassMode.off;
+      await tester.pumpAndSettle();
+      expect(find.byType(LiquidGlass), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      expect(LiquidGlassDebug.heldCaptures, 0);
+    },
+  );
 }

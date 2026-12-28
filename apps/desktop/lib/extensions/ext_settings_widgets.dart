@@ -16,6 +16,14 @@ import '../theme.dart';
 import '../ui/liquid_glass.dart';
 import '../ui/scrubber.dart';
 import '../ui/tap.dart';
+
+import 'package:prism_ui/liquid_glass.dart'
+    show
+        LiquidGlassQuality,
+        LiquidGlassScope,
+        LiquidGlassSiblings,
+        LiquidGlassStyle;
+
 import 'karaoke_lyric_text.dart';
 
 /// Shared responsive two-column container matching upstream `_GeneralTab` rhythm.
@@ -94,18 +102,21 @@ class ExtSectionCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        GlassCard(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          decoration: squircle(
-            24,
-            color: P.surface.withValues(
-              alpha: activeTheme.hasBackgroundImage
-                  ? (activeTheme.glassOpacity * 0.92).clamp(0.55, 0.96)
-                  : 1.0,
+        RepaintBoundary(
+          child: GlassCard(
+            width: double.infinity,
+            glassButtons: true,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            decoration: squircle(
+              24,
+              color: P.surface.withValues(
+                alpha: activeTheme.hasBackgroundImage
+                    ? (activeTheme.glassOpacity * 0.92).clamp(0.55, 0.96)
+                    : 1.0,
+              ),
             ),
+            child: child,
           ),
-          child: child,
         ),
       ],
     );
@@ -118,6 +129,91 @@ class ExtDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(height: 1, color: P.line);
+}
+
+/// Translucent Liquid Glass sub-panel for nested cards, inputs, and log boxes
+/// inside an [ExtSectionCard] or [GlassCard], falling back to a flat squircle
+/// container when Liquid Glass is disabled.
+class ExtGlassPanel extends StatelessWidget {
+  const ExtGlassPanel({
+    super.key,
+    required this.child,
+    required this.fallbackColor,
+    this.radius = 12,
+    this.fallbackSide = BorderSide.none,
+    this.glassBorderColor,
+    this.width,
+    this.height,
+    this.constraints,
+    this.padding,
+    this.alignment,
+  });
+
+  final Widget child;
+  final Color fallbackColor;
+  final double radius;
+  final BorderSide fallbackSide;
+  final Color? glassBorderColor;
+  final double? width;
+  final double? height;
+  final BoxConstraints? constraints;
+  final EdgeInsetsGeometry? padding;
+  final AlignmentGeometry? alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final useGlass = GlassSurface.enabled(context);
+    if (!useGlass) {
+      return Container(
+        width: width,
+        height: height,
+        constraints: constraints,
+        padding: padding,
+        alignment: alignment,
+        decoration: squircle(radius, color: fallbackColor, side: fallbackSide),
+        child: child,
+      );
+    }
+    final ultra =
+        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
+    final opacity = activeTheme.isDefault ? 1.0 : activeTheme.glassOpacity;
+    final base = P.dark ? const Color(0xff141520) : white;
+    final body = Container(
+      width: width,
+      height: height,
+      constraints: constraints,
+      padding: padding,
+      alignment: alignment,
+      decoration: glassBorderColor != null
+          ? squircle(radius, side: BorderSide(color: glassBorderColor!))
+          : null,
+      child: child,
+    );
+    return GlassSurface(
+      tint: base,
+      dark: P.dark,
+      cornerRadius: radius,
+      interactive: false,
+      style: LiquidGlassStyle(
+        tint: base.withValues(
+          alpha: ((P.dark ? 0.34 : 0.44) * opacity).clamp(0.18, 0.52),
+        ),
+        contrast: (P.dark ? -1 : 1) * 0.28,
+        blur: ultra ? 2.0 : 3.5,
+        haze: 0,
+        refraction: 34,
+        bevel: 12,
+        saturation: 1.38,
+        rim: P.dark ? 0.34 : 0.44,
+        rimWidth: 1.15,
+        rimTail: 0.16,
+        rimAdded: 0.26,
+        hairlineSide: 0.48,
+        dispersion: 1.2,
+      ),
+      child: body,
+    );
+  }
 }
 
 /// Clean settings row matching upstream `_row()` proportions.
@@ -163,10 +259,20 @@ class ExtSettingRow extends StatelessWidget {
               );
             }
             return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(child: labelBlock),
-                const SizedBox(width: 14),
-                Flexible(fit: FlexFit.loose, child: trailing),
+                const SizedBox(width: 16),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: math.max(120.0, constraints.maxWidth * 0.62),
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    widthFactor: 1,
+                    child: trailing,
+                  ),
+                ),
               ],
             );
           },
@@ -184,42 +290,70 @@ class ExtActionChip extends StatelessWidget {
     required this.onTap,
     this.active = false,
     this.danger = false,
+    this.width,
   });
 
   final String label;
   final VoidCallback onTap;
   final bool active;
   final bool danger;
+  final double? width;
 
   @override
   Widget build(BuildContext context) {
     // Keep destructive actions legible even over bright glass backdrops.
     final destructive = danger && !active;
+    final useGlass = !destructive && GlassSurface.enabled(context);
     final bg = active ? accent : P.raised;
     final fg = active
         ? (accent.computeLuminance() > 0.45 ? darkInk : white)
         : (destructive ? white : P.ink);
+    final radius = useGlass ? 15.0 : 10.0;
     return Tap(
       onTap: onTap,
-      builder: (_, h, p) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: squircle(
-          10,
-          color: destructive
-              ? (p
-                    ? const Color(0xFF862338)
-                    : h
-                    ? const Color(0xFFBF354F)
-                    : const Color(0xFFA82D46))
-              : bg.withValues(alpha: p ? 0.78 : (h ? 0.92 : 1.0)),
-          side: BorderSide(
-            color: active
-                ? const Color(0x00000000)
-                : (danger ? const Color(0x55FF5C7A) : P.line),
+      builder: (_, h, p) {
+        final color = destructive
+            ? (p
+                  ? const Color(0xFF862338)
+                  : h
+                  ? const Color(0xFFBF354F)
+                  : const Color(0xFFA82D46))
+            : useGlass
+            ? (active
+                  ? accent.withValues(alpha: p ? 0.72 : (h ? 0.90 : 0.84))
+                  : (P.dark
+                        ? wa(p ? 0.14 : (h ? 0.16 : 0.10))
+                        : ba(p ? 0.10 : (h ? 0.12 : 0.06))))
+            : bg.withValues(alpha: p ? 0.78 : (h ? 0.92 : 1.0));
+        final content = Center(
+          widthFactor: width == null ? 1 : null,
+          child: tx(label, 12, w: w600, c: fg),
+        );
+        return PressScale(
+          pressed: p,
+          down: 0.95,
+          child: GlassButton(
+            enabled: useGlass,
+            dark: active ? fg.computeLuminance() > 0.5 : P.dark,
+            duration: fast,
+            height: 30,
+            width: width,
+            padding: width == null
+                ? const EdgeInsets.symmetric(horizontal: 12)
+                : EdgeInsets.zero,
+            decoration: squircle(
+              radius,
+              color: color,
+              side: active || useGlass
+                  ? BorderSide.none
+                  : BorderSide(
+                      color: danger ? const Color(0x55FF5C7A) : P.line,
+                    ),
+            ),
+            child: content,
           ),
-        ),
-        child: tx(label, 12, w: w600, c: fg),
-      ),
+        );
+      },
     );
   }
 }
@@ -247,31 +381,35 @@ class ExtRangeStepper extends StatelessWidget {
     return ExtSettingRow(
       label: label,
       minHeight: 54,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ExtActionChip(
-            label: '−',
-            onTap: () => onChanged(spec.clamp(clamped - spec.step)),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 56,
-            child: tx(
-              valueText,
-              13,
-              w: w700,
-              c: P.ink,
-              align: TextAlign.center,
-              tnum: true,
+      trailing: LiquidGlassSiblings(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExtActionChip(
+              label: '−',
+              width: 32,
+              onTap: () => onChanged(spec.clamp(clamped - spec.step)),
             ),
-          ),
-          const SizedBox(width: 8),
-          ExtActionChip(
-            label: '+',
-            onTap: () => onChanged(spec.clamp(clamped + spec.step)),
-          ),
-        ],
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 56,
+              child: tx(
+                valueText,
+                13,
+                w: w700,
+                c: P.ink,
+                align: TextAlign.center,
+                tnum: true,
+              ),
+            ),
+            const SizedBox(width: 8),
+            ExtActionChip(
+              label: '+',
+              width: 32,
+              onTap: () => onChanged(spec.clamp(clamped + spec.step)),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -2,13 +2,13 @@
 
 English | [简体中文](plugins.zh-CN.md)
 
-YesPlayMusic ships with no online music service. Apart from local music, all music sources come from plugins. A plugin is a folder with a `plugin.json` manifest and a JavaScript module. The app runs plugins in its built-in QuickJS engine and shows the features provided by their exported functions.
+Sonara ships with no built-in online music service. Apart from local music, all music sources come from plugins. A plugin is a folder with a `plugin.json` manifest and a JavaScript module. The app runs plugins in its built-in QuickJS engine and shows the features provided by their exported functions.
 
-The plugin protocol uses MyGo Music's field names, so existing MyGo plugins need few changes to port.
+The plugin protocol preserves upstream YesPlayMusic / MyGo Music field names and contracts, so existing plugins work with minimal or no changes.
 
 > Security: plugins can access declared websites and local app channels, read and write their own data directory, and start local programs if the user allows it. Only install plugins you trust. See [SECURITY.md](../SECURITY.md).
 
-This guide follows `main` and covers the interfaces in 3.1.0, including `host.pid`, `host.ipc`, `host.files`, `host.cache.invalidate`, `testConnection`, scrobbling and playback-state callbacks, `host.player`, `host.ui`, `lyricsChanged`, and the ReplayGain fields on `AudioStream`. When targeting 3.0.0, see the [3.0.0 plugin guide](https://github.com/qier222/YesPlayMusic/blob/v3.0.0/docs/plugins.md) (in Chinese).
+This guide targets **Sonara `v1.7.5`** (`pluginApiVersion = '3.2.0'`, decoupled from `appVersion`) and covers **Plugin API 3.2.0** (`host.player.play()` / `pause()`, `followedArtists`, `playEnded`, `lookupLyrics` with `text`/`lrc`/`elrc`/`ttml`/`yrc`/`qrc`, `AudioStream.expiresAt`, `Track` & `Album` `contentRating`, and `untimed: true` lyric snapshots) together with **Sonara's declarative extensions** (`permissions.player: ["queue"]`, `permissions.ui`, and `permissions.theme`). For `.ypmtheme` Schema v3 theming, see [skills/sonara-theme-and-plugin/sonara_dev_guide.md](../../../skills/sonara-theme-and-plugin/sonara_dev_guide.md).
 
 ## Contents
 
@@ -162,7 +162,9 @@ The plugin data directory contains:
 | `permissions.network` | | Hosts `fetch` can access; see below. Without it, no network access is allowed. |
 | `permissions.process` | | Programs `host.spawn` can start; see [host.spawn](#hostspawncommand-args). `true` is equivalent to `["*"]`. |
 | `permissions.ipc` | | Local channels `host.ipc` can connect to; see [host.ipc](#hostipcconnectname). |
-| `permissions.player` | | Read-only player access. Supported values are `"state"` (current track, play/pause and position) and `"lyrics"` (current lyrics and the `lyricsChanged` event). Unknown values make the manifest invalid. |
+| `permissions.player` | | Independent scopes: `"state"` (`host.player.current()`), `"lyrics"` (`host.player.lyrics()` and `lyricsChanged`), `"control"` (`host.player.play()` / `pause()` / `control()`; requires a separate per-plugin user grant and is off by default), and Sonara extension `"queue"` (`host.player.queue()`). Unknown values make the manifest invalid. |
+| `permissions.ui` | | *(Sonara extension)* Declarative UI slots: `"homeWidget"`, `"contextMenu"`, `"nowPlayingBanner"`. |
+| `permissions.theme` | | *(Sonara extension)* Theme bridge: `"read"` (`host.theme.getTokens()`) and `"override"` (`host.theme.setOverrides()`). |
 | `settings` | | Fields shown when Settings is opened from the plugin card. Values are always strings (`"true"` / `""` for `boolean`). Types are `text` (default), `password`, `boolean`, and `select`. `help` is explanatory text and `link` is a link for getting the value. |
 | `searchKinds` | | Supported search categories: `tracks`, `albums`, `artists`, `playlists`. When omitted, inferred from exported functions (always includes `tracks`, plus `album` / `artist` / `playlist` if exported); unsupported categories are hidden on the search page. |
 
@@ -223,8 +225,16 @@ Available globals:
 | `host.ipc.connect(name)` | See below. |
 | `host.player.current()` | Read-only current playback snapshot; see below. Requires `permissions.player` to contain `"state"`. |
 | `host.player.lyrics()` | Read-only current lyrics snapshot; see below. Requires `permissions.player` to contain `"lyrics"`. |
+| `host.player.play()` / `host.player.pause()` | Resume / pause the active track (idempotent; no-op when empty or already in state). Requires `"control"` in `permissions.player` plus user grant. |
+| `host.player.control(action, arg?)` | *(Sonara extension)* Extended playback control (`"play"`, `"pause"`, `"toggle"`, `"next"`, `"prev"`, `"seek"`, `"volume"`). Requires `"control"` plus user grant. |
+| `host.player.queue()` | *(Sonara extension)* Read-only playback queue snapshot `{ index, items }` (up to 100 items). Requires `"queue"` in `permissions.player`. |
 | `host.ui.toast(text)` | Shows a short toast attributed to the plugin. Fire-and-forget; no permission required. |
 | `host.ui.dialog(options)` | Shows a confirmation dialog attributed to the plugin and returns `Promise<boolean>`. No permission required. |
+| `host.ui.registerHomeCards(cards)` | *(Sonara extension)* Registers up to 4 declarative cards on Home (`{ id, title, subtitle?, badge?, actionId? }`). Requires `permissions.ui: ["homeWidget"]`. |
+| `host.ui.registerMenuActions(actions)` | *(Sonara extension)* Registers up to 6 track context menu actions (`{ id, label, icon?, actionId }`). Requires `permissions.ui: ["contextMenu"]`. |
+| `host.ui.setNowPlayingBanner(banner)` | *(Sonara extension)* Displays a status strip on Now Playing (`{ text, badge?, actionId? }`). Requires `permissions.ui: ["nowPlayingBanner"]`. |
+| `host.theme.getTokens()` | *(Sonara extension)* Returns `{ isDark, accentArgb, lyricsFontSize, radiusMd, glassBlur, glassOpacity }`. Requires `permissions.theme: ["read"]`. |
+| `host.theme.setOverrides(tokens)` | *(Sonara extension)* Applies clamped overrides (`accentArgb`, `radiusMd`, `glassBlur`, `glassOpacity`). Requires `permissions.theme: ["override"]`. |
 
 ### host.ui.toast(text) and host.ui.dialog(options)
 
@@ -300,9 +310,15 @@ Returns a Promise for a connection:
 Reads and writes complete in order, one at a time. Windows pipes can't write during a pending read, so only `read()` when you expect a reply. Each plugin can have at most four open connections; they all close when it stops.
 
 
+### host.player.play() and host.player.pause()
+
+Declare `"permissions": {"player": ["control"]}` and set `"minAppVersion": "3.2.0"`. The user must also enable **Allow play and pause** in Settings → Plugins → this plugin's settings (off by default, independent of read access to `"state"` or `"lyrics"`).
+
+`await host.player.play()` resumes the active track; `await host.player.pause()` pauses it. Both are idempotent (not toggles) and do nothing if there is no active queue or the player is already in the requested state. Handle Promise rejection when permission is unavailable or revoked.
+
 ### host.player.current() and host.player.lyrics()
 
-These two read-only snapshot APIs are available since 3.1.0. They are for bridge-style plugins that forward state to another local app; they do **not** provide desktop windows, overlay UI, arbitrary plugin UI, or playback control (there is no `playPause`, `next` or `seek` host API).
+These two read-only snapshot APIs are available since 3.1.0. Reading snapshots neither requires nor grants playback control. For untimed lyrics (e.g. `lookupLyrics` with `format: "text"`), the `lyrics` object includes `untimed: true` and normalizes line `start` values to `0`.
 
 `host.player.current()` requires `"state"` in `permissions.player` and returns a Promise like:
 
@@ -423,13 +439,14 @@ Use ES module `export` to expose functions by operation name. The app only calls
 
 | Function | Parameters | Returns | Description |
 | --- | --- | --- | --- |
-| `library` | `{ kind, offset }` | `SearchResult` | Full library for sources where the catalog is the user's library, such as a self-hosted server. `kind`: `tracks`, `albums`, `artists` or `playlists`; pagination matches `search`. The Library page uses this if provided; otherwise it uses `liked`, `savedAlbums` and `playlists`. |
+| `library` | `{ kind, offset }` | `SearchResult` | Full library for sources where the catalog is the user's library, such as a self-hosted server. `kind`: `tracks`, `albums` or `playlists`; pagination matches `search`. For the Artists tab, prefer `followedArtists` (3.2.0). |
 | `liked` | `{ offset }` | `TrackPage` | Liked songs. |
 | `isLiked` | `{ ids }` | `{ [id]: boolean }` or a `boolean[]` in the same order as `ids` | |
 | `like` | `{ id, on }` | | Like or unlike a track. |
 | `savedAlbums` | `{ offset }` | `Album[]` or `{ albums, more }` | Saved albums. |
 | `saveAlbum` | `{ id, on }` | | |
-| `followArtist` | `{ id, on }` | | |
+| `followedArtists` | `{ offset, limit }` | `Artist[]` or `{ artists, more }` | Followed artists for the Library Artists tab (default `limit: 100`). Return an empty list when none are followed. Array responses end on an empty page; for objects, set `more` explicitly. Available since 3.2.0. |
+| `followArtist` | `{ id, on }` | | Follow or unfollow an artist. |
 | `recent` | | `Track[]` | Recently played tracks. |
 | `played` | `{ id }` | | A track from this source has been listened to long enough (see [Scrobbling](#scrobbling)). Use it to record plays on the source's service. Only the source that owns the track receives it. Errors are ignored. |
 
@@ -484,12 +501,15 @@ For `movePlaylistTrack`, `to` is the final zero-based position of the moved item
 | --- | --- | --- | --- |
 | `nowPlaying` | `{ track }` | | A track started playing. |
 | `scrobble` | `{ track, startedAt, played }` | | A track has been heard long enough to record a listen. `startedAt` is the playback start time (ISO 8601 in UTC); `played` is the actual listening time in milliseconds. |
+| `playEnded` | `{ track, startedAt, played }` | | This play finished, was skipped, repeated or stopped. Same `startedAt` and millisecond units as `scrobble`, with final listening time. Available since 3.2.0. |
 | `playback` | `{ track, playing, position }` | | Playback state changed: new track, play/pause, seek or stop. `track` is `null` if nothing is playing, and `position` is the current position in milliseconds. Only the last of a burst of changes is sent. Useful for displaying what is playing in an app like Discord. This existing event does not require a player permission. |
 | `lyricsChanged` | `{ track, loading, lyrics }` | | The current track's lyrics load settled (success, empty result or failure), or already loaded lyrics changed after a track/source change. The payload has the same shape as `host.player.lyrics()`. Sent at most once per lyrics load/change, never per playback frame or lyric line. Requires the plugin to export it and `permissions.player` to contain `"lyrics"`. Available since 3.1.0. |
 
-Unlike other functions, these events are called **regardless of the track's source**, including local tracks and tracks from other plugins. Any enabled plugin that exports `nowPlaying`, `scrobble` or `playback` receives it; `lyricsChanged` additionally requires the `"lyrics"` player permission. Scrobbling-only plugins don't need to provide music and won't appear in Music Source. `track.source` is the source that owns the track (`local` for local music).
+Unlike other functions, these events are called **regardless of the track's source**, including local tracks and tracks from other plugins. Any enabled plugin that exports `nowPlaying`, `scrobble`, `playEnded` or `playback` receives it; `lyricsChanged` additionally requires the `"lyrics"` player permission. Scrobbling-only plugins don't need to provide music and won't appear in Music Source. `track.source` is the source that owns the track (`local` for local music).
 
 The app follows Last.fm's listening rules: tracks under 30 seconds don't count. A listen is recorded once half the track or four minutes have actually played, whichever comes first. Time skipped by seeking doesn't count. At most one scrobble is made per play.
+
+Use the optional `playEnded` instead if your service records exact listening duration. It fires once per started play even below the scrobble threshold. Pausing and seeking do not end a play; repeating a track starts a new one. Do not record both `scrobble` and `playEnded` as two separate listens.
 
 Errors are ignored and aren't shown to the user. If you want to queue listens during network failures and retry later, use `host.storage`.
 
@@ -558,12 +578,14 @@ type Album = {
   released?: string;          // "2024-03-01" or "2024"
   kind?: "album" | "single" | "ep" | "compilation";
   trackCount?: number; saved?: boolean;
+  contentRating?: "clean" | "explicit"; // Optional; only "explicit" displays an E badge. Rate tracks and albums independently.
   added?: string;             // When added to the library
   copyright?: string;         // Copyright line, shown as-is at the bottom of the album page, e.g. "℗ 2024 XX Records"
 };
 
 type Track = {
   id: string; name: string; artists?: Artist[]; album?: Album;
+  contentRating?: "clean" | "explicit"; // Optional; only "explicit" displays an E badge.
   duration?: number;          // Milliseconds
   url?: string;               // Track URL on the service, for sharing
   unavailable?: boolean;      // Unavailable (rights, subscription, etc.): grayed out and cannot be double-clicked to play
@@ -592,6 +614,10 @@ type AudioStream = {
   url: string;                // http(s)://, or a file:// in the plugin directory or its data directory
   type?: string;              // mp3, flac, m4a, etc.
   quality?: string; bitRate?: number; size?: number;
+  // Optional HTTP(S) link deadline: Unix timestamp in milliseconds (e.g. Date.now() + lifetimeMs).
+  // Unix seconds and relative `expiresIn` seconds are also accepted. If expired before opening
+  // or seeking, the app calls `stream` again to renew the URL and headers.
+  expiresAt?: number;
   headers?: Record<string, string>;  // Headers the player sends when requesting audio
   // ReplayGain fields for Volume Normalization. Gain is in dB; peak is linear (1 = 0 dBFS).
   // File tags take priority; these fields are useful when server transcoding strips tags.
@@ -738,7 +764,7 @@ host.cache.invalidate(["home", "browse"]); // several paths at once
 | `browse`, `browse/<page>` | Browse pages |
 | `profile` | The plugin's own profile (no subpaths) |
 | `hotSearches` | Hot searches (no subpaths) |
-| `library`, `library/tracks`, `library/albums`, `library/artists`, `library/playlists` | The user's library; also drops the in-memory library snapshot so it is reloaded |
+| `library`, `library/tracks`, `library/albums`, `library/artists`, `library/playlists` | The user's library (`library/artists` is the `followedArtists` list); also drops the in-memory library snapshot so it is reloaded |
 | `album/<id>`, `artist/<id>`, `playlist/<id>` | Detail pages; the bare roots work as prefixes (`artist` covers every artist) |
 | `lyrics/<id>`, `similar/<id>` | Lyrics and similar tracks; the bare roots work as prefixes |
 | `stream`, `stream/<trackId>` | Cached audio files: `stream/<trackId>` covers one track, `stream` all cached audio of the plugin. Also drops a matching preloaded stream and cancels matching downloads in progress |
@@ -772,3 +798,23 @@ Plugins stuck in an infinite loop are stopped. The reason is shown in Settings.
 - Diagnostics are bounded (at most 300 entries or 256 KiB per plugin, with consecutive duplicates collapsed), kept only in memory, cleared when the app exits, and never sent to analytics. Operation arguments and return values are never recorded, so sign-in data, cookies, tokens, track payloads and comments do not appear in call traces. Console output is plugin-controlled and may still contain sensitive values; keep them out of plugin logs.
 - After changing plugin code, click Reload in Settings → Plugins.
 - Load failures (invalid `plugin.json`, syntax errors in the entry module, an unmet `minAppVersion`, etc.) are shown on the plugin card in Settings and in Diagnostics.
+
+### Independent lyrics providers (`lookupLyrics`)
+
+A plugin may export `lookupLyrics` without being a music source. **Settings → Lyrics** defaults to **Original lyrics**; selecting a running provider applies to the current track and future playback. Available since 3.2.0.
+
+```js
+// index.js of a lyrics-only plugin. Return null when the match is ambiguous.
+export async function lookupLyrics({ title, artists, album, duration }) {
+  if (title !== "Example" || !artists.includes("Sample artist")) return null;
+  return { format: "lrc", text: "[00:01.00]<00:01.00>One <00:01.50>two" };
+}
+```
+
+`title` and `album` are strings (empty if unknown); `artists` is a string array; `duration` is in milliseconds (`0` if unknown). No track/source/account ID, file path, URL, cover or credentials are included.
+
+- **Local songs**: use existing sidecar or embedded lyrics first; ask the selected provider only when lyrics are missing.
+- **Other songs**: try the selected provider, then fall back to the song's own source on misses, errors, timeouts or malformed payloads.
+- **Return**: `null` for no match; `{ format, text, translation? }`; or `{ lrc, translation? }` / `{ lines: [{ start, end?, text?, translation?, words?: [{ start, end?, text }] }] }` (times in absolute milliseconds).
+- **Formats**: `text` (untimed, non-seekable; emits `untimed: true` in `host.player.lyrics()` / `lyricsChanged`), `lrc` / `elrc` (including inline word stamps), `ttml`, `yrc` (word timings before text), and `qrc` (plain text with word timings after text).
+- **Limits**: serialized payload `<= 256 KiB`, `<= 2,048` lines, `<= 1,024` words per line; TTML `<!DOCTYPE` / `<!ENTITY` declarations are rejected.

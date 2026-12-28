@@ -525,6 +525,27 @@ class _LiquidGlassHostLayer extends ContainerLayer {
 
   final _atlases = <({ui.Image image, List<_Band> bands})>[];
   final _contrasts = <({ui.Image image, List<Object?> key})?>[];
+  final _retiringImages = <ui.Image>[];
+  bool _retireScheduled = false;
+
+  void _retireImage(ui.Image? image) {
+    if (image == null) return;
+    _retiringImages.add(image);
+    if (_retireScheduled) return;
+    _retireScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _retireScheduled = false;
+      _flushRetiringImages();
+    });
+  }
+
+  void _flushRetiringImages() {
+    if (_retiringImages.isEmpty) return;
+    for (final image in _retiringImages) {
+      image.dispose();
+    }
+    _retiringImages.clear();
+  }
 
   // A pane that leaves the tree but lives on, as under a route that covers it,
   // would hold the atlas it last drew from until it painted again.
@@ -560,6 +581,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       contrast?.image.dispose();
     }
     _contrasts.clear();
+    _flushRetiringImages();
   }
 
   @override
@@ -652,10 +674,10 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       }
     }
     while (_atlases.length > levels) {
-      _atlases.removeLast().image.dispose();
+      _retireImage(_atlases.removeLast().image);
     }
     while (_contrasts.length > levels) {
-      _contrasts.removeLast()?.image.dispose();
+      _retireImage(_contrasts.removeLast()?.image);
     }
     assert(() {
       LiquidGlassDebug.captures++;
@@ -1076,12 +1098,14 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       }
     }
     final picture = recorder.endRecording();
-    final image = picture.toImageSync(size.width.toInt(), size.height.toInt());
+    final w = math.max(1, size.width.toInt());
+    final h = math.max(1, size.height.toInt());
+    final image = picture.toImageSync(w, h);
     picture.dispose();
     if (previous == null) {
       _atlases.add((image: image, bands: bands));
     } else {
-      previous.image.dispose();
+      _retireImage(previous.image);
       _atlases[level] = (image: image, bands: bands);
     }
     return (atlas: image, taken: true, kept: kept);
@@ -1100,7 +1124,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     ];
     final existing = _contrasts[level];
     if (targets.isEmpty) {
-      existing?.image.dispose();
+      _retireImage(existing?.image);
       _contrasts[level] = null;
       return null;
     }
@@ -1146,10 +1170,10 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       );
     }
     final picture = recorder.endRecording();
-    shader.dispose();
     final image = picture.toImageSync(targets.length, 1);
     picture.dispose();
-    existing?.image.dispose();
+    shader.dispose();
+    _retireImage(existing?.image);
     _contrasts[level] = (image: image, key: key);
     return image;
   }

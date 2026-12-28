@@ -7,6 +7,12 @@ import 'dart:ui';
 
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart'
+    show
+        LiquidGlassQuality,
+        LiquidGlassScope,
+        LiquidGlassSiblings,
+        LiquidGlassStyle;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../data.dart';
@@ -94,20 +100,24 @@ class ExtSectionCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        GlassCard(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          decoration: squircle(
-            24,
-            color: activeTheme.hasBackdrop
-                ? P.surface.withValues(
-                    alpha:
-                        (activeTheme.glassOpacity * activeTheme.surfaceOpacity)
-                            .clamp(0.2, 1.0),
-                  )
-                : P.surface,
+        RepaintBoundary(
+          child: GlassCard(
+            width: double.infinity,
+            glassButtons: true,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            decoration: squircle(
+              24,
+              color: activeTheme.hasBackdrop
+                  ? P.surface.withValues(
+                      alpha:
+                          (activeTheme.glassOpacity *
+                                  activeTheme.surfaceOpacity)
+                              .clamp(0.2, 1.0),
+                    )
+                  : P.surface,
+            ),
+            child: child,
           ),
-          child: child,
         ),
       ],
     );
@@ -120,6 +130,91 @@ class ExtDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(height: 1, color: P.line);
+}
+
+/// Translucent Liquid Glass sub-panel for nested cards, inputs, and log boxes
+/// inside an [ExtSectionCard] or [GlassCard], falling back to a flat squircle
+/// container when Liquid Glass is disabled.
+class ExtGlassPanel extends StatelessWidget {
+  const ExtGlassPanel({
+    super.key,
+    required this.child,
+    required this.fallbackColor,
+    this.radius = 12,
+    this.fallbackSide = BorderSide.none,
+    this.glassBorderColor,
+    this.width,
+    this.height,
+    this.constraints,
+    this.padding,
+    this.alignment,
+  });
+
+  final Widget child;
+  final Color fallbackColor;
+  final double radius;
+  final BorderSide fallbackSide;
+  final Color? glassBorderColor;
+  final double? width;
+  final double? height;
+  final BoxConstraints? constraints;
+  final EdgeInsetsGeometry? padding;
+  final AlignmentGeometry? alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final useGlass = GlassSurface.enabled(context);
+    if (!useGlass) {
+      return Container(
+        width: width,
+        height: height,
+        constraints: constraints,
+        padding: padding,
+        alignment: alignment,
+        decoration: squircle(radius, color: fallbackColor, side: fallbackSide),
+        child: child,
+      );
+    }
+    final ultra =
+        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
+    final opacity = activeTheme.isDefault ? 1.0 : activeTheme.glassOpacity;
+    final base = P.dark ? const Color(0xff141520) : white;
+    final body = Container(
+      width: width,
+      height: height,
+      constraints: constraints,
+      padding: padding,
+      alignment: alignment,
+      decoration: glassBorderColor != null
+          ? squircle(radius, side: BorderSide(color: glassBorderColor!))
+          : null,
+      child: child,
+    );
+    return GlassSurface(
+      tint: base,
+      dark: P.dark,
+      cornerRadius: radius,
+      interactive: false,
+      style: LiquidGlassStyle(
+        tint: base.withValues(
+          alpha: ((P.dark ? 0.34 : 0.44) * opacity).clamp(0.18, 0.52),
+        ),
+        contrast: (P.dark ? -1 : 1) * 0.28,
+        blur: ultra ? 2.0 : 3.5,
+        haze: 0,
+        refraction: 34,
+        bevel: 12,
+        saturation: 1.38,
+        rim: P.dark ? 0.34 : 0.44,
+        rimWidth: 1.15,
+        rimTail: 0.16,
+        rimAdded: 0.26,
+        hairlineSide: 0.48,
+        dispersion: 1.2,
+      ),
+      child: body,
+    );
+  }
 }
 
 /// Clean settings row matching upstream `_row()` proportions.
@@ -186,34 +281,76 @@ class ExtActionChip extends StatelessWidget {
     required this.onTap,
     this.active = false,
     this.danger = false,
+    this.width,
   });
 
   final String label;
   final VoidCallback onTap;
   final bool active;
   final bool danger;
+  final double? width;
 
   @override
   Widget build(BuildContext context) {
-    final bg = active ? accent : (danger ? const Color(0x28FF5C7A) : P.raised);
+    final destructive = danger && !active;
+    final useGlass = !destructive && GlassSurface.enabled(context);
+    final dangerColor = P.dark ? const Color(0xFFFF5C7A) : P.danger;
+    final bg = active ? accent : P.raised;
     final fg = active
         ? (accent.computeLuminance() > 0.45 ? darkInk : white)
-        : (danger ? const Color(0xFFFF5C7A) : P.ink);
+        : (destructive ? (P.dark ? white : dangerColor) : P.ink);
+    final radius = useGlass ? 15.0 : 10.0;
     return Tap(
       onTap: onTap,
-      builder: (_, h, p) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: squircle(
-          10,
-          color: bg.withValues(alpha: p ? 0.78 : (h ? 0.92 : 1.0)),
-          side: BorderSide(
-            color: active
-                ? const Color(0x00000000)
-                : (danger ? const Color(0x55FF5C7A) : P.line),
+      builder: (_, h, p) {
+        final color = destructive
+            ? (P.dark
+                  ? (p
+                        ? const Color(0xFF862338)
+                        : h
+                        ? const Color(0xFFBF354F)
+                        : const Color(0xFFA82D46))
+                  : dangerColor.withValues(alpha: p ? 0.28 : (h ? 0.22 : 0.16)))
+            : useGlass
+            ? (active
+                  ? accent.withValues(alpha: p ? 0.72 : (h ? 0.90 : 0.84))
+                  : (P.dark
+                        ? wa(p ? 0.14 : (h ? 0.16 : 0.10))
+                        : ba(p ? 0.10 : (h ? 0.12 : 0.06))))
+            : bg.withValues(
+                alpha: (bg.a * (p ? 0.78 : (h ? 0.92 : 1.0))).clamp(0.0, 1.0),
+              );
+        final content = Center(
+          widthFactor: width == null ? 1 : null,
+          child: tx(label, 12, w: w600, c: fg),
+        );
+        return PressScale(
+          pressed: p,
+          down: 0.95,
+          child: GlassButton(
+            enabled: useGlass,
+            dark: active ? fg.computeLuminance() > 0.5 : P.dark,
+            duration: fast,
+            height: 30,
+            width: width,
+            padding: width == null
+                ? const EdgeInsets.symmetric(horizontal: 12)
+                : EdgeInsets.zero,
+            decoration: squircle(
+              radius,
+              color: color,
+              side: useGlass || active
+                  ? BorderSide.none
+                  : BorderSide(
+                      color: destructive
+                          ? dangerColor.withValues(alpha: 0.35)
+                          : P.line,
+                    ),
+            ),
+            child: content,
           ),
-        ),
-        child: tx(label, 12, w: w600, c: fg),
-      ),
+        );
+      },
     );
   }
 }
@@ -241,31 +378,35 @@ class ExtRangeStepper extends StatelessWidget {
     return ExtSettingRow(
       label: label,
       minHeight: 54,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ExtActionChip(
-            label: '−',
-            onTap: () => onChanged(spec.clamp(clamped - spec.step)),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 56,
-            child: tx(
-              valueText,
-              13,
-              w: w700,
-              c: P.ink,
-              align: TextAlign.center,
-              tnum: true,
+      trailing: LiquidGlassSiblings(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExtActionChip(
+              label: '−',
+              width: 32,
+              onTap: () => onChanged(spec.clamp(clamped - spec.step)),
             ),
-          ),
-          const SizedBox(width: 8),
-          ExtActionChip(
-            label: '+',
-            onTap: () => onChanged(spec.clamp(clamped + spec.step)),
-          ),
-        ],
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 56,
+              child: tx(
+                valueText,
+                13,
+                w: w700,
+                c: P.ink,
+                align: TextAlign.center,
+                tnum: true,
+              ),
+            ),
+            const SizedBox(width: 8),
+            ExtActionChip(
+              label: '+',
+              width: 32,
+              onTap: () => onChanged(spec.clamp(clamped + spec.step)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -280,24 +421,38 @@ class ThemeBackdropLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: context.appRead.themeEngine,
-    builder: (context, _) => _backdrop(),
+    builder: (context, _) => _backdrop(context),
   );
 
-  Widget _backdrop() {
+  int _targetDecodeWidth(BuildContext context, double blur) {
+    final mq = MediaQuery.maybeOf(context);
+    final width = mq == null ? 1080.0 : mq.size.width * mq.devicePixelRatio;
+    final cap = blur > 4.0 ? 960 : 1440;
+    return width.round().clamp(480, cap);
+  }
+
+  Widget _backdrop(BuildContext context) {
     final isDark = P.dark;
     final gradColors = isDark
         ? activeTheme.backgroundGradient
         : (activeTheme.lightBackgroundGradient ??
               activeTheme.backgroundGradient);
     final hasGradient = gradColors != null && gradColors.length >= 2;
+    final blur =
+        !activeTheme.reducedBlurMode &&
+            !appRenderPaused &&
+            activeTheme.backgroundBlur > 0.1
+        ? ExtConfig.backgroundBlur.clamp(activeTheme.backgroundBlur)
+        : 0.0;
+    final decodeW = _targetDecodeWidth(context, blur);
 
     Widget? imageWidget;
     final path = activeTheme.backgroundImagePath;
     if (path != null && path.isNotEmpty) {
       final file = File(path);
       if (file.existsSync()) {
-        imageWidget = Image.file(
-          file,
+        imageWidget = Image(
+          image: ResizeImage.resizeIfNeeded(decodeW, null, FileImage(file)),
           fit: BoxFit.cover,
           filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
@@ -311,8 +466,8 @@ class ThemeBackdropLayer extends StatelessWidget {
           : (activeTheme.lightBackgroundImageBytes ??
                 activeTheme.darkBackgroundImageBytes);
       if (mem != null && mem.isNotEmpty) {
-        imageWidget = Image.memory(
-          mem,
+        imageWidget = Image(
+          image: ResizeImage.resizeIfNeeded(decodeW, null, MemoryImage(mem)),
           fit: BoxFit.cover,
           filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
@@ -326,19 +481,17 @@ class ThemeBackdropLayer extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    if (imageWidget != null) {
-      final blur =
-          !activeTheme.reducedBlurMode &&
-              !appRenderPaused &&
-              activeTheme.backgroundBlur > 0.1
-          ? ExtConfig.backgroundBlur.clamp(activeTheme.backgroundBlur)
-          : 0.0;
-      if (blur > 0.1) {
-        imageWidget = ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+    if (imageWidget != null && blur > 0.1) {
+      imageWidget = ClipRect(
+        child: ImageFiltered(
+          imageFilter: ImageFilter.blur(
+            sigmaX: blur,
+            sigmaY: blur,
+            tileMode: TileMode.clamp,
+          ),
           child: imageWidget,
-        );
-      }
+        ),
+      );
     }
 
     Alignment angleAlign(double deg) {
@@ -391,20 +544,34 @@ class LyricsThemeBackdropLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: context.appRead.themeEngine,
-    builder: (context, _) => _backdrop(),
+    builder: (context, _) => _backdrop(context),
   );
 
-  Widget _backdrop() {
+  int _targetDecodeWidth(BuildContext context, double blur) {
+    final mq = MediaQuery.maybeOf(context);
+    final width = mq == null ? 1080.0 : mq.size.width * mq.devicePixelRatio;
+    final cap = blur > 4.0 ? 960 : 1440;
+    return width.round().clamp(480, cap);
+  }
+
+  Widget _backdrop(BuildContext context) {
     final gradColors = activeTheme.lyricsBackgroundGradient;
     final hasGradient = gradColors != null && gradColors.length >= 2;
+    final blur =
+        !activeTheme.reducedBlurMode &&
+            !appRenderPaused &&
+            activeTheme.lyricsBackgroundBlur > 0.1
+        ? ExtConfig.backgroundBlur.clamp(activeTheme.lyricsBackgroundBlur)
+        : 0.0;
+    final decodeW = _targetDecodeWidth(context, blur);
 
     Widget? imageWidget;
     final path = activeTheme.lyricsBackgroundImagePath;
     if (path != null && path.isNotEmpty) {
       final file = File(path);
       if (file.existsSync()) {
-        imageWidget = Image.file(
-          file,
+        imageWidget = Image(
+          image: ResizeImage.resizeIfNeeded(decodeW, null, FileImage(file)),
           fit: BoxFit.cover,
           filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
@@ -415,8 +582,8 @@ class LyricsThemeBackdropLayer extends StatelessWidget {
     if (imageWidget == null) {
       final mem = activeTheme.lyricsBackgroundImageBytes;
       if (mem != null && mem.isNotEmpty) {
-        imageWidget = Image.memory(
-          mem,
+        imageWidget = Image(
+          image: ResizeImage.resizeIfNeeded(decodeW, null, MemoryImage(mem)),
           fit: BoxFit.cover,
           filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
@@ -430,19 +597,17 @@ class LyricsThemeBackdropLayer extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    if (imageWidget != null) {
-      final blur =
-          !activeTheme.reducedBlurMode &&
-              !appRenderPaused &&
-              activeTheme.lyricsBackgroundBlur > 0.1
-          ? ExtConfig.backgroundBlur.clamp(activeTheme.lyricsBackgroundBlur)
-          : 0.0;
-      if (blur > 0.1) {
-        imageWidget = ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+    if (imageWidget != null && blur > 0.1) {
+      imageWidget = ClipRect(
+        child: ImageFiltered(
+          imageFilter: ImageFilter.blur(
+            sigmaX: blur,
+            sigmaY: blur,
+            tileMode: TileMode.clamp,
+          ),
           child: imageWidget,
-        );
-      }
+        ),
+      );
     }
 
     Alignment angleAlign(double deg) {

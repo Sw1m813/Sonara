@@ -652,33 +652,33 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
   Widget _row(List<_PlEntry> rows, int i, {required bool reorderable}) {
     final row = rows[i];
+    final rowView = _PlRowView(
+      i: i,
+      track: row.track,
+      added: row.added,
+      onPlay: () => _play(rows, entry: row),
+      playlist: _data.editable,
+      selecting: _selecting,
+      selected: _selectedIds.contains(row.id),
+      onToggleSelect: () => _toggleSelected(row.id),
+      onRemoved: () => setState(() {
+        _removedIds.add(row.id);
+        _entriesRevision++;
+      }),
+      reorderHandle: reorderable
+          ? ReorderableDragStartListener(
+              index: i,
+              enabled: !_moving,
+              child: const _DragGrip(),
+            )
+          : null,
+    );
+    final animateEntry =
+        i < 16 && (!_tracksScroll.hasClients || _tracksScroll.offset < 24);
     return Padding(
       key: ValueKey(row.id),
       padding: const EdgeInsets.only(bottom: 4),
-      child: FadeIn(
-        delay: math.min(i, 20) * 20,
-        child: _PlRowView(
-          i: i,
-          track: row.track,
-          added: row.added,
-          onPlay: () => _play(rows, entry: row),
-          playlist: _data.editable,
-          selecting: _selecting,
-          selected: _selectedIds.contains(row.id),
-          onToggleSelect: () => _toggleSelected(row.id),
-          onRemoved: () => setState(() {
-            _removedIds.add(row.id);
-            _entriesRevision++;
-          }),
-          reorderHandle: reorderable
-              ? ReorderableDragStartListener(
-                  index: i,
-                  enabled: !_moving,
-                  child: const _DragGrip(),
-                )
-              : null,
-        ),
-      ),
+      child: animateEntry ? FadeIn(delay: i * 20, child: rowView) : rowView,
     );
   }
 
@@ -690,22 +690,26 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
   Widget _trackList(List<_PlEntry> rows) {
     const padding = EdgeInsets.only(top: 11, bottom: 200);
+    final extent = activeTheme.compactTrackList ? 46.0 : 56.0;
     if (!_canReorder) {
       return ListView.builder(
         controller: _tracksScroll,
         padding: padding,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+        itemExtent: extent,
         itemCount: rows.length,
         itemBuilder: (_, i) => _row(rows, i, reorderable: false),
       );
     }
     return CustomScrollView(
       controller: _tracksScroll,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       slivers: [
         SliverPadding(
           padding: padding,
           sliver: SliverReorderableList(
             itemCount: rows.length,
-            itemExtent: activeTheme.compactTrackList ? 46 : 56,
+            itemExtent: extent,
             itemBuilder: (_, i) => _row(rows, i, reorderable: true),
             findChildIndexCallback: (key) => _rowIndex(key, rows),
             onReorderItem: _reorder,

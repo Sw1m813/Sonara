@@ -33,7 +33,10 @@ import 'lyrics_geometry.dart';
 const _npListInset = 10.0;
 
 class NowPlayingPage extends StatelessWidget {
-  const NowPlayingPage({super.key});
+  const NowPlayingPage({super.key, this.transition});
+
+  /// Shell overlay open/close animation driving the bottom bar pop-up transition.
+  final Animation<double>? transition;
 
   @override
   Widget build(BuildContext context) {
@@ -212,9 +215,12 @@ class NowPlayingPage extends StatelessWidget {
                     right: _BottomBar.inset(box.maxWidth),
                     bottom: 28,
                     height: 240,
-                    child: TipScope(
-                      child: LiquidGlassSiblings(
-                        child: _BottomBar(remoteTrack: isRemote ? rt : null),
+                    child: _TransportPopTransition(
+                      animation: transition,
+                      child: TipScope(
+                        child: LiquidGlassSiblings(
+                          child: _BottomBar(remoteTrack: isRemote ? rt : null),
+                        ),
                       ),
                     ),
                   ),
@@ -1635,7 +1641,7 @@ class _BottomBar extends StatelessWidget {
               ),
             ),
             gap,
-            _TransportControls(slot: slot),
+            _TransportControls(slot: slot, spacing: spacing),
             gap,
             circle(
               'heart',
@@ -1748,7 +1754,6 @@ class _BarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = TransportBackdrop.iconColor(context);
-    final glass = NowPlayingGlass.enabled(context);
     Widget glyph = icon == 'connect'
         ? ConnectGlyph(size: size, color: color)
         : Ico(icon, key: ValueKey(icon), size: size, color: color);
@@ -1771,7 +1776,7 @@ class _BarButton extends StatelessWidget {
         child: glyph,
       );
     }
-    final diameter = primary ? 42.0 : math.min(width - 4, 40.0);
+    final diameter = math.min(width - 4, 40.0);
     final name = switch (icon) {
       'pause' => 'play',
       'heart-filled' => 'heart',
@@ -1784,7 +1789,7 @@ class _BarButton extends StatelessWidget {
       tipOnCover: true,
       onTap: onTap,
       builder: (_, hover, pressed) {
-        Widget button = AnimatedContainer(
+        final button = AnimatedContainer(
           duration: fast,
           width: diameter,
           height: diameter,
@@ -1796,19 +1801,11 @@ class _BarButton extends StatelessWidget {
                   ? .18
                   : hover
                   ? .105
-                  : primary && !glass
-                  ? .08
                   : 0,
             ),
           ),
           child: PressScale(pressed: pressed, down: .86, child: glyph),
         );
-        if (primary && glass) {
-          button = SizedBox.square(
-            dimension: diameter,
-            child: NowPlayingGlass(radius: diameter / 2, child: button),
-          );
-        }
         return SizedBox(
           width: width,
           height: _BottomBar.height,
@@ -1840,9 +1837,53 @@ class _BarButton extends StatelessWidget {
   }
 }
 
+class _TransportPopTransition extends StatelessWidget {
+  const _TransportPopTransition({required this.animation, required this.child});
+
+  final Animation<double>? animation;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final anim = animation;
+    if (anim == null) return child;
+    return AnimatedBuilder(
+      animation: anim,
+      child: RepaintBoundary(child: child),
+      builder: (context, inner) {
+        final t = anim.value;
+        final disabled = MediaQuery.disableAnimationsOf(context);
+        final settled = disabled || t >= 0.999;
+        // Emerge cleanly from center-bottom with a brisk spring pop-up after
+        // the mini player has converged inward and sunk away.
+        final q = settled ? 1.0 : ((t - 0.36) / 0.64).clamp(0.0, 1.0);
+        final rise = settled ? 1.0 : Curves.easeOutBack.transform(q);
+        final expand = settled ? 1.0 : Curves.easeOutCubic.transform(q);
+        final opacity = settled
+            ? 1.0
+            : Curves.easeOut.transform((q * 1.75).clamp(0.0, 1.0));
+        // Keep the wrapper tree shape constant so bar state never remounts.
+        return IgnorePointer(
+          ignoring: !settled && q <= 0.05,
+          child: Transform.translate(
+            offset: Offset(0, (1.0 - rise) * 44.0),
+            child: Transform.scale(
+              scaleX: 0.86 + 0.14 * expand,
+              scaleY: 0.92 + 0.08 * expand,
+              alignment: Alignment.bottomCenter,
+              child: Opacity(opacity: opacity, child: inner),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _TransportControls extends StatelessWidget {
-  const _TransportControls({required this.slot});
+  const _TransportControls({required this.slot, required this.spacing});
   final double slot;
+  final double spacing;
   static const _playWidth = 50.0;
   static const _padding = 6.0;
 
@@ -1855,68 +1896,87 @@ class _TransportControls extends StatelessWidget {
     final repeat = remote ? c.remoteRepeatMode : app.repeatMode;
     final playing = remote ? c.remotePlaying : app.playing;
     final ink = TransportBackdrop.iconColor(context);
+    final muted = ink.withValues(alpha: .65);
     final l = context.l10n;
-    return SizedBox(
-      height: _BottomBar.height,
-      width: slot * 4 + _playWidth + _padding * 2,
-      child: _BarPanel(
-        key: const ValueKey('np-control-panel'),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: _padding),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _BarButton(
-                icon: 'shuffle',
-                width: slot,
-                tip: l.actionShuffle,
-                color: shuffle ? accent : ink,
-                dot: shuffle,
-                onTap: remote ? c.remoteToggleShuffle : app.toggleShuffle,
-              ),
-              _BarButton(
-                icon: 'previous',
-                width: slot,
-                tip: l.actionPrev,
-                color: ink,
-                size: 24,
-                onTap: remote ? c.remotePrev : app.prev,
-              ),
-              _BarButton(
-                icon: playing ? 'pause' : 'play',
-                width: _playWidth,
-                tip: playing ? l.actionPause : l.actionPlay,
-                size: 24,
-                primary: true,
-                color: ink,
-                onTap: remote ? c.remoteTogglePlay : app.togglePlay,
-              ),
-              _BarButton(
-                icon: 'next',
-                width: slot,
-                tip: l.actionNext,
-                color: ink,
-                size: 24,
-                onTap: remote ? c.remoteNext : app.next,
-              ),
-              _BarButton(
-                icon: repeat == LoopMode.one ? 'repeat-one' : 'repeat',
-                width: slot,
-                tip: switch (repeat) {
-                  LoopMode.all => l.miniRepeatOn,
-                  LoopMode.one => l.miniRepeatOne,
-                  LoopMode.off => l.miniRepeatOff,
-                },
-                color: repeat == LoopMode.off
-                    ? ink.withValues(alpha: .65)
-                    : ink,
-                dot: repeat != LoopMode.off,
-                onTap: remote ? c.remoteToggleRepeat : app.toggleRepeat,
-              ),
-            ],
+    const h = _BottomBar.height;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox.square(
+          dimension: h,
+          child: _BarPanel(
+            key: const ValueKey('np-shuffle-panel'),
+            child: _BarButton(
+              icon: 'shuffle',
+              width: h,
+              tip: shuffle ? l.miniShuffleOn : l.actionShuffle,
+              color: shuffle ? accent : muted,
+              dot: shuffle,
+              onTap: remote ? c.remoteToggleShuffle : app.toggleShuffle,
+            ),
           ),
         ),
-      ),
+        SizedBox(width: spacing),
+        SizedBox(
+          height: h,
+          width: slot * 2 + _playWidth + _padding * 2,
+          child: _BarPanel(
+            key: const ValueKey('np-control-panel'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: _padding),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _BarButton(
+                    icon: 'previous',
+                    width: slot,
+                    tip: l.actionPrev,
+                    color: ink,
+                    size: 24,
+                    onTap: remote ? c.remotePrev : app.prev,
+                  ),
+                  _BarButton(
+                    icon: playing ? 'pause' : 'play',
+                    width: _playWidth,
+                    tip: playing ? l.actionPause : l.actionPlay,
+                    size: 28,
+                    primary: true,
+                    color: ink,
+                    onTap: remote ? c.remoteTogglePlay : app.togglePlay,
+                  ),
+                  _BarButton(
+                    icon: 'next',
+                    width: slot,
+                    tip: l.actionNext,
+                    color: ink,
+                    size: 24,
+                    onTap: remote ? c.remoteNext : app.next,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SizedBox(width: spacing),
+        SizedBox.square(
+          dimension: h,
+          child: _BarPanel(
+            key: const ValueKey('np-repeat-panel'),
+            child: _BarButton(
+              icon: repeat == LoopMode.one ? 'repeat-one' : 'repeat',
+              width: h,
+              tip: switch (repeat) {
+                LoopMode.all => l.miniRepeatOn,
+                LoopMode.one => l.miniRepeatOne,
+                LoopMode.off => l.miniRepeatOff,
+              },
+              color: repeat != LoopMode.off ? accent : muted,
+              dot: repeat != LoopMode.off,
+              onTap: remote ? c.remoteToggleRepeat : app.toggleRepeat,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

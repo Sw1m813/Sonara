@@ -3,12 +3,15 @@ import 'dart:ui' show PathMetric;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart'
+    show LiquidGlassQuality, LiquidGlassScope, LiquidGlassStyle;
 
 import '../l10n/l10n.dart';
 import '../shortcuts.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
+import '../ui/liquid_glass.dart' show GlassSurface;
 import '../ui/modal_depth.dart';
 
 /// Settings → Shortcuts tab: global toggle, 3-column customizable shortcut table,
@@ -123,6 +126,7 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             GlassCard(
               width: double.infinity,
               height: 68,
+              glassButtons: true,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: squircle(24, color: P.surface),
               child: Row(
@@ -147,6 +151,7 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             // Main 3-column shortcut table card
             GlassCard(
               width: double.infinity,
+              glassButtons: true,
               padding: const EdgeInsets.fromLTRB(24, 6, 24, 6),
               decoration: squircle(24, color: P.surface),
               child: Column(
@@ -271,6 +276,7 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             GlassCard(
               width: double.infinity,
               height: 68,
+              glassButtons: true,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: squircle(24, color: P.surface),
               child: Row(
@@ -439,6 +445,36 @@ class _ShortcutSlotState extends State<_ShortcutSlot> {
   }
 }
 
+LiquidGlassStyle _keycapGlassStyle(
+  BuildContext context, {
+  Color? tint,
+  bool hovered = false,
+  bool selected = false,
+}) {
+  final ultra = LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
+  final opacity = activeTheme.isDefault ? 1.0 : activeTheme.glassOpacity;
+  final base = tint ?? (P.dark ? const Color(0xff1b1c28) : white);
+  final alpha = selected
+      ? 0.78
+      : ((P.dark ? (hovered ? 0.42 : 0.32) : (hovered ? 0.56 : 0.46)) * opacity)
+            .clamp(0.20, 0.62);
+  return LiquidGlassStyle(
+    tint: base.withValues(alpha: alpha),
+    contrast: (P.dark ? -1 : 1) * 0.32,
+    blur: ultra ? 1.5 : 3.0,
+    haze: 0,
+    refraction: 46,
+    bevel: 10,
+    saturation: 1.5,
+    rim: P.dark ? 0.40 : 0.48,
+    rimWidth: 1.15,
+    rimTail: 0.17,
+    rimAdded: 0.34,
+    hairlineSide: 0.55,
+    dispersion: 1.3,
+  );
+}
+
 /// Small keycaps used in table rows.
 class _KeycapRow extends StatelessWidget {
   const _KeycapRow(this.labels);
@@ -446,14 +482,16 @@ class _KeycapRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final (i, k) in labels.indexed) ...[
-          if (i > 0) const SizedBox(width: 5),
-          _Keycap(k),
+    return LiquidGlassSiblings(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, k) in labels.indexed) ...[
+            if (i > 0) const SizedBox(width: 5),
+            _Keycap(k),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -465,19 +503,31 @@ class _Keycap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final single = label.characters.length == 1;
-    return Container(
+    final useGlass = GlassSurface.enabled(context);
+    final child = Container(
       height: 26,
       width: single ? 26 : null,
       padding: single
           ? EdgeInsets.zero
           : const EdgeInsets.symmetric(horizontal: 8),
       alignment: Alignment.center,
-      decoration: squircle(
-        7,
-        color: P.dark ? const Color(0xFF232328) : P.raised,
-        side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
-      ),
+      decoration: useGlass
+          ? null
+          : squircle(
+              7,
+              color: P.dark ? const Color(0xFF232328) : P.raised,
+              side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
+            ),
       child: tx(label, single ? 13 : 12, w: w600, c: P.ink),
+    );
+    if (!useGlass) return child;
+    return GlassSurface(
+      tint: P.dark ? const Color(0xff1b1c28) : white,
+      dark: P.dark,
+      cornerRadius: 7,
+      interactive: false,
+      style: _keycapGlassStyle(context),
+      child: child,
     );
   }
 }
@@ -488,24 +538,41 @@ class _IconKeycapRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final (i, icon) in icons.indexed) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Container(
-            width: 26,
-            height: 26,
-            alignment: Alignment.center,
-            decoration: squircle(
-              7,
-              color: P.dark ? const Color(0xFF232328) : P.raised,
-              side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
-            ),
-            child: Ico(icon, size: 15, color: P.ink),
-          ),
+    final useGlass = GlassSurface.enabled(context);
+    return LiquidGlassSiblings(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, icon) in icons.indexed) ...[
+            if (i > 0) const SizedBox(width: 6),
+            if (useGlass)
+              GlassSurface(
+                tint: P.dark ? const Color(0xff1b1c28) : white,
+                dark: P.dark,
+                cornerRadius: 13,
+                interactive: false,
+                style: _keycapGlassStyle(context),
+                child: SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: Center(child: Ico(icon, size: 15, color: P.ink)),
+                ),
+              )
+            else
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: squircle(
+                  7,
+                  color: P.dark ? const Color(0xFF232328) : P.raised,
+                  side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
+                ),
+                child: Ico(icon, size: 15, color: P.ink),
+              ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -797,8 +864,11 @@ class _ShortcutEditorPopoverState extends State<_ShortcutEditorPopover> {
     final conflict = _conflict;
     final hasConflict = conflict != null;
 
-    return Container(
+    final useGlass = GlassSurface.enabled(context);
+    return GlassCard(
       key: const ValueKey('shortcut-editor-popover'),
+      popup: true,
+      glassButtons: true,
       width: 348,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
       decoration: squircle(
@@ -842,39 +912,48 @@ class _ShortcutEditorPopoverState extends State<_ShortcutEditorPopover> {
             alignment: Alignment.center,
             decoration: squircle(
               14,
-              color: P.dark ? const Color(0xFF121215) : P.raised,
+              color: useGlass
+                  ? (P.dark ? wa(0.06) : ba(0.04))
+                  : (P.dark ? const Color(0xFF121215) : P.raised),
+              side: useGlass
+                  ? BorderSide(color: P.dark ? wa(0.10) : ba(0.08))
+                  : BorderSide.none,
             ),
             child: preview.isEmpty
                 ? tx(l.shortcutUnset, 13, w: w500, c: P.faint)
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final (i, label) in preview.indexed) ...[
-                        if (i > 0) const SizedBox(width: 8),
-                        _LargePreviewKeycap(label),
+                : LiquidGlassSiblings(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final (i, label) in preview.indexed) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          _LargePreviewKeycap(label),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
           ),
           const SizedBox(height: 16),
           // Modifiers
           tx(l.shortcutModifiers, 12, w: w500, c: P.faint),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final (i, mod) in KeyModifier.values.indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: _ModifierPill(
-                    key: ValueKey('mod-${mod.name}'),
-                    modifier: mod,
-                    isMac: widget.isMac,
-                    selected: _isModifierSelected(mod),
-                    onTap: () => _toggleModifier(mod),
+          LiquidGlassSiblings(
+            child: Row(
+              children: [
+                for (final (i, mod) in KeyModifier.values.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: _ModifierPill(
+                      key: ValueKey('mod-${mod.name}'),
+                      modifier: mod,
+                      isMac: widget.isMac,
+                      selected: _isModifierSelected(mod),
+                      onTap: () => _toggleModifier(mod),
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
           const SizedBox(height: 16),
           // Main key header + More Keys toggle
@@ -972,17 +1051,29 @@ class _LargePreviewKeycap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final single = label.characters.length == 1;
-    return Container(
+    final useGlass = GlassSurface.enabled(context);
+    final child = Container(
       height: 40,
       constraints: const BoxConstraints(minWidth: 40),
       padding: EdgeInsets.symmetric(horizontal: single ? 0 : 12),
       alignment: Alignment.center,
-      decoration: squircle(
-        10,
-        color: P.dark ? const Color(0xFF232328) : P.surface,
-        side: BorderSide(color: P.dark ? wa(0.10) : ba(0.08)),
-      ),
+      decoration: useGlass
+          ? null
+          : squircle(
+              10,
+              color: P.dark ? const Color(0xFF232328) : P.surface,
+              side: BorderSide(color: P.dark ? wa(0.10) : ba(0.08)),
+            ),
       child: tx(label, single ? 17 : 14, w: w600, c: P.ink),
+    );
+    if (!useGlass) return child;
+    return GlassSurface(
+      tint: P.dark ? const Color(0xff1b1c28) : white,
+      dark: P.dark,
+      cornerRadius: 10,
+      interactive: false,
+      style: _keycapGlassStyle(context),
+      child: child,
     );
   }
 }
@@ -1017,10 +1108,11 @@ class _ModifierPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final useGlass = GlassSurface.enabled(context);
     return Tap(
       onTap: onTap,
       selected: selected,
-      builder: (_, h, _) {
+      builder: (_, h, p) {
         final bg = selected
             ? accent.withValues(alpha: 0.14)
             : (h
@@ -1030,28 +1122,49 @@ class _ModifierPill extends StatelessWidget {
             ? BorderSide(color: accent, width: 1.5)
             : BorderSide(color: P.dark ? wa(0.06) : ba(0.06));
         final fg = selected ? accent : (h ? P.ink : P.muted);
-        if (!isMac) {
+        final height = isMac ? 58.0 : 42.0;
+        final inner = isMac
+            ? Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  tx(_macLabels.$1, 16, w: w600, c: fg),
+                  const SizedBox(height: 2),
+                  tx(_macLabels.$2, 11, w: w500, c: fg),
+                ],
+              )
+            : tx(_winLabel, 13, w: w600, c: fg);
+        if (!useGlass) {
           return AnimatedContainer(
             duration: fast,
-            height: 42,
+            height: height,
             alignment: Alignment.center,
             decoration: squircle(12, color: bg, side: side),
-            child: tx(_winLabel, 13, w: w600, c: fg),
+            child: inner,
           );
         }
-        final (sym, name) = _macLabels;
-        return AnimatedContainer(
-          duration: fast,
-          height: 58,
-          alignment: Alignment.center,
-          decoration: squircle(12, color: bg, side: side),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              tx(sym, 16, w: w600, c: fg),
-              const SizedBox(height: 2),
-              tx(name, 11, w: w500, c: fg),
-            ],
+        return PressScale(
+          pressed: p,
+          down: 0.96,
+          child: GlassSurface(
+            tint: selected
+                ? accent
+                : (P.dark ? const Color(0xff1b1c28) : white),
+            dark: P.dark,
+            cornerRadius: 12,
+            interactive: false,
+            style: _keycapGlassStyle(
+              context,
+              tint: selected ? accent : null,
+              hovered: h,
+            ),
+            child: Container(
+              height: height,
+              alignment: Alignment.center,
+              decoration: selected
+                  ? squircle(12, side: BorderSide(color: accent, width: 1.4))
+                  : null,
+              child: inner,
+            ),
           ),
         );
       },
@@ -1255,23 +1368,53 @@ class _MiniKeyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final useGlass = GlassSurface.enabled(context);
     return Tap(
       onTap: onTap,
       selected: selected,
-      builder: (_, h, _) {
+      builder: (_, h, p) {
         final bg = selected
             ? accent
             : (h
                   ? (P.dark ? const Color(0xFF32323A) : P.hover)
                   : (P.dark ? const Color(0xFF232328) : P.raised));
-        final fg = selected ? darkInk : (h ? P.ink : P.muted);
-        return AnimatedContainer(
-          duration: fast,
-          width: width,
-          height: height,
-          alignment: Alignment.center,
-          decoration: squircle(7, color: bg),
-          child: tx(label, 12, w: selected ? w700 : w600, c: fg),
+        final fg = selected
+            ? (accent.computeLuminance() > 0.45 ? darkInk : white)
+            : (h ? P.ink : P.muted);
+        if (!useGlass) {
+          return AnimatedContainer(
+            duration: fast,
+            width: width,
+            height: height,
+            alignment: Alignment.center,
+            decoration: squircle(7, color: bg),
+            child: tx(label, 12, w: selected ? w700 : w600, c: fg),
+          );
+        }
+        return PressScale(
+          pressed: p,
+          down: 0.94,
+          child: GlassSurface(
+            tint: selected
+                ? accent
+                : (P.dark ? const Color(0xff1b1c28) : white),
+            dark: selected ? fg.computeLuminance() > 0.5 : P.dark,
+            cornerRadius: 7,
+            interactive: false,
+            style: _keycapGlassStyle(
+              context,
+              tint: selected ? accent : null,
+              hovered: h,
+              selected: selected,
+            ),
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: Center(
+                child: tx(label, 12, w: selected ? w700 : w600, c: fg),
+              ),
+            ),
+          ),
         );
       },
     );

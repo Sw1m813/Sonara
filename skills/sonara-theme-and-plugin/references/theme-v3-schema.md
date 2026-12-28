@@ -1,6 +1,6 @@
 # Sonara `.ypmtheme` Schema v3 Reference
 
-Complete specification for **Sonara Theme Engine v3** (`schemaVersion: 3`). Backward-compatible with `schemaVersion: 1` and `2`.
+Complete specification for **Sonara Theme Engine v3** (`schemaVersion: 3`, **Sonara `v1.7.5`**). Backward-compatible with `schemaVersion: 1` and `2`.
 
 ---
 
@@ -17,6 +17,7 @@ my-theme.ypmtheme (ZIP)
     ├── bg-light.webp        (optional)
     ├── ui-400.ttf           (optional)
     ├── ui-700.ttf           (optional)
+    ├── ui-cjk.ttc           (optional)
     ├── lyrics-600.ttf       (optional)
     └── icons/
         ├── play.svg         (optional)
@@ -65,11 +66,12 @@ Every `.svg` icon is decoded as strict UTF-8 and rejected if it matches (case-in
 | `typography` | `object` | No | Global font scale, letter spacing & weight offset |
 | `icons` | `object` | No | Icon tint mode, scale & PNG/SVG overrides |
 | `motion` | `object` | No | Animation speed scale & curve |
-| `nowPlaying` | `object` | No | Layout, vinyl/immersive, scrubber, lyric highlight & sizing |
+| `nowPlaying` | `object` | No | Independent Now Playing / Lyrics backdrop, colors, layout, scrubber & sizing |
 | `layout` | `object` | No | Sidebar, mini player, mobile nav & density |
 | `dynamicPalette` | `object` | No | Cover-art dominant color derivation |
+| `desktopLyrics` | `object` | No | Optional Windows / macOS floating desktop lyrics overlay styling |
 
-> **Dual-Mode Support**: Provide **both** `tokens.dark` and `tokens.light` so Sonara switches palettes automatically with the user's Light/Dark/System setting. If only `tokens.light` is provided, the theme prefers light mode.
+> **Dual-Mode Support**: Provide **both** `tokens.dark` and `tokens.light` so Sonara switches palettes automatically with Light / Dark / System mode.
 
 ---
 
@@ -89,37 +91,37 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 - `accent` — primary highlight color
 
 ### Extended Semantic & Surface Tokens (v3)
-| Field | Type | Default / Range | Purpose |
-| :--- | :--- | :--- | :--- |
-| `accentSecondary` | hex | `null` | Secondary accent tone |
-| `floating` | hex | `surface` | Floating bars, dialogs, menus |
-| `thumb` | hex | dark `#F7F7F8` / light `#FFFFFF` | Segmented/switch knob |
-| `tip` | hex | dark `#2E2E33` / light `#1F1B16` | Tooltip pill background |
-| `heart` | hex | `#FF5C7A` | Favorite/like heart color |
-| `danger` | hex | `#E5484D` | Destructive buttons & menu items |
-| `warning` | hex | `#F6C453` | Warning banners |
-| `success` | hex | `#22C55E` | Success indicators |
-| `buttonPrimaryBg` | hex | `null` | Primary button fill override |
-| `buttonPrimaryFg` | hex | `null` | Primary button label override |
-| `borderColor` | hex | `line` | Global border color when `borderWidth > 0` |
-| `shadowColor` | hex | `null` | Shadow tint override |
-| `radiusMd` | `number` | `12.0` (`0.0 – 32.0`) | Base component radius |
-| `glassBlur` | `number` | `16.0` (`0.0 – 24.0`) | Backdrop blur sigma for glass chrome |
-| `glassOpacity` | `number` | `0.72` (`0.15 – 1.0`) | Opacity for frosted chrome surfaces |
-| `surfaceOpacity` | `number` | `1.0` (`0.2 – 1.0`) | Alpha multiplier on `surface`/`raised`/`floating`/`hover` |
-| `borderWidth` | `number` | `0.0` (`0.0 – 3.0`) | Global border stroke width on cards/containers (`radius >= 8`) |
-| `shadowStrength` | `number` | `1.0` (`0.0 – 2.0`) | Global shadow blur & alpha multiplier (`0` = completely flat) |
+| Field | Type | Default / Manifest Range | User Override (`ExtConfig`) | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `accentSecondary` | hex | `null` | — | Secondary accent tone |
+| `floating` | hex | `surface` | — | Floating bars, dialogs, menus |
+| `thumb` | hex | dark `#F7F7F8` / light `#FFFFFF` | — | Segmented/switch knob |
+| `tip` | hex | dark `#2E2E33` / light `#1F1B16` | — | Tooltip pill background |
+| `heart` | hex | `#FF5C7A` | — | Favorite/like heart color |
+| `danger` | hex | `#E5484D` | — | Destructive buttons & menu items |
+| `warning` | hex | `#F6C453` | — | Warning banners |
+| `success` | hex | `#22C55E` | — | Success indicators |
+| `buttonPrimaryBg` | hex | `null` | — | Primary button fill override |
+| `buttonPrimaryFg` | hex | `null` | — | Primary button label override |
+| `borderColor` | hex | `line` | — | Global border color when `borderWidth > 0` |
+| `shadowColor` | hex | `null` | — | Shadow tint override |
+| `radiusMd` | `number` | `12.0` (`0.0 – 32.0`) | `0.0 – 28.0` | Base component radius |
+| `glassBlur` | `number` | `16.0` (`0.0 – 24.0`) | `0.0 – 24.0` | Backdrop blur sigma for glass chrome |
+| `glassOpacity` | `number` | `0.72` (`0.15 – 1.0`) | `0.35 – 1.0` | Opacity for frosted / Liquid Glass surfaces |
+| `surfaceOpacity` | `number` | `1.0` (`0.2 – 1.0`) | `0.2 – 1.0` | Alpha multiplier on `surface`/`raised`/`floating`/`hover` |
+| `borderWidth` | `number` | `0.0` (`0.0 – 3.0`) | `0.0 – 3.0` | Global border stroke width on cards/containers (`radius >= 8`) |
+| `shadowStrength` | `number` | `1.0` (`0.0 – 2.0`) | — | Global shadow blur & alpha multiplier (`0` = flat) |
 
 ---
 
 ## 4. `shape`
 
-| Field | Values / Range | Default |
-| :--- | :--- | :--- |
-| `style` | `"squircle"` \| `"rounded"` \| `"sharp"` \| `"pill"` | `"squircle"` |
-| `radiusScale` | `0.0 – 2.0` | `1.0` |
-| `cardRadius` | `0.0 – 36.0` (optional) | `null` |
-| `buttonRadius` | `0.0 – 32.0` (optional) | `null` |
+| Field | Values / Range | Default | Notes |
+| :--- | :--- | :--- | :--- |
+| `style` | `"squircle"` \| `"rounded"` \| `"pill"` | `"squircle"` | Legacy `"sharp"` is accepted on load and normalized to `"pill"` in current Sonara (`v1.7.5`). |
+| `radiusScale` | `0.0 – 2.0` | `1.0` | Non-avatar square covers on Android are capped at `<= 0.38 × minSide` so they always remain rounded squares. |
+| `cardRadius` | `0.0 – 36.0` (optional) | `null` | Explicit card corner radius |
+| `buttonRadius` | `0.0 – 32.0` (optional) | `null` | Explicit button corner radius |
 
 ---
 
@@ -127,13 +129,13 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 
 | Field | Type / Range | Default | Notes |
 | :--- | :--- | :--- | :--- |
-| `darkImage` | `string` | `null` | Archive-relative wallpaper for dark mode |
+| `darkImage` | `string` | `null` | Archive-relative wallpaper for dark mode (downsampled to screen width on Android) |
 | `lightImage` | `string` | `null` | Archive-relative wallpaper for light mode |
 | `gradientColors` | `hex[]` (`>= 2`) | `null` | Multi-stop linear gradient (dark / default) |
 | `lightGradientColors` | `hex[]` (`>= 2`) | `null` | Optional light-mode linear gradient |
 | `gradientAngleDeg` | `0.0 – 360.0` | `135.0` | Gradient direction angle in degrees |
-| `blur` | `0.0 – 24.0` | `0.0` | Wallpaper blur sigma (auto-disabled in reduced-blur/hidden mode) |
-| `dim` | `0.0 – 0.95` | `0.45` | `background` color scrim opacity over wallpaper |
+| `blur` | `0.0 – 24.0` | `0.0` | Wallpaper blur sigma (`TileMode.clamp`; auto-disabled in reduced-blur/hidden mode) |
+| `dim` | `0.0 – 0.95` | `0.45` | `background` color scrim opacity over wallpaper (`ExtConfig` override `0.0 – 0.90`) |
 | `noiseOpacity` | `0.0 – 0.25` | `0.0` | Subtle deterministic analog film grain overlay |
 
 ---
@@ -164,10 +166,8 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 }
 ```
 - Font files accept `.ttf`, `.otf`, and `.ttc` (TrueType Collections).
-- `cjkFamily` + `cjkWeights` + `fallback` are merged ahead of platform defaults (`resolvedUiFontFallback` / `resolvedLyricsFontFallback`) so both Latin and Chinese/CJK glyphs replace consistently (including lyric translations).
-- `fontScale`: `0.85 – 1.25`
-- `letterSpacingOffset`: `-0.5 – 2.0`
-- `weightOffset`: `-1`, `0`, or `1` (shifts `FontWeight` by one step globally)
+- `cjkFamily` + `cjkWeights` + `fallback` are merged ahead of platform defaults so Latin and CJK glyphs (including lyric translations) stay consistent.
+- `fontScale`: `0.85 – 1.25` · `letterSpacingOffset`: `-0.5 – 2.0` · `weightOffset`: `-1`, `0`, or `1`.
 
 ---
 
@@ -186,10 +186,9 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 }
 ```
 - `tintMode`: `"tint"` (recolor via `srcIn`) | `"original"` (preserve multi-color artwork)
-- `scale`: `0.8 – 1.25`
-- Override key regex: `^[a-zA-Z0-9._-]{1,64}$`
+- `scale`: `0.8 – 1.25` · Override key regex: `^[a-zA-Z0-9._-]{1,64}$`
 
-**Built-in icon names** (all under `assets/icons/`):
+**Built-in icon names**:
 `arrow-left`, `arrow-right`, `broadcast`, `check`, `check-circle`, `chevron-down`, `chevron-left`, `chevron-right`, `chevron-up`, `clock`, `close`, `compass`, `coverflow`, `database`, `download`, `edit`, `eye`, `eye-off`, `folder`, `gear`, `globe`, `grid`, `headphones`, `heart`, `heart-filled`, `home`, `info`, `keyboard`, `library`, `link`, `logo`, `mcp`, `moon`, `more`, `music`, `mute`, `next`, `pause`, `play`, `plugin`, `plus`, `plus-circle`, `previous`, `queue`, `refresh`, `repeat`, `repeat-one`, `search`, `settings`, `shuffle`, `sidebar`, `sign-in`, `terminal`, `thumbs-down`, `thumbs-up`, `trash`, `trending`, `user`, `volume`, `warning`.
 
 ---
@@ -212,26 +211,49 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 | `lyricHighlight` | `"standard"` \| `"glow"` \| `"accent"` | `"standard"` |
 | `spectrumColor` | hex (optional) | `null` |
 | `lyricsAlign` | `"left"` \| `"center"` \| `"right"` | `"left"` |
-| `lyricsFontSize` | `18.0 – 56.0` | `40.0` |
-| `lyricsLineHeight` | `1.1 – 2.4` | `1.28` |
-| `translationScale` | `0.4 – 1.0` | `0.45` |
-| `inactiveLyricsBlur` | `0.0 – 4.0` | `0.0` (mobile default theme uses `3.5`) |
-| `coverRadius` | `0.0 – 48.0` | `24.0` |
+| `lyricsFontSize` | `18.0 – 56.0` (override `22.0 – 60.0`) | `40.0` |
+| `lyricsLineHeight` | `1.1 – 2.4` (override `0.95 – 1.6`) | `1.28` |
+| `translationScale` | `0.4 – 1.0` (override `0.3 – 0.7`) | `0.45` |
+| `inactiveLyricsBlur` | `0.0 – 4.0` (override `0.0 – 10.0`) | `0.0` (Android default uses `3.5`) |
+| `coverRadius` | `0.0 – 48.0` (override `0.0 – 36.0`) | `24.0` |
 | `paletteMixStrength` | `0.0 – 1.0` | `0.55` |
-| `backgroundColor` | hex (optional) | `null` (independent lyrics backdrop base color blended with cover palette) |
-| `backgroundImage` | `string` (optional) | `null` (archive-relative `.png`/`.jpg`/`.jpeg`/`.webp` exclusive to Now Playing / Lyrics) |
-| `backgroundGradient` | `hex[]` (`>= 2`, optional) | `null` (independent multi-stop gradient for Now Playing / Lyrics) |
+| `backgroundColor` | hex (optional) | `null` |
+| `backgroundImage` | `string` (optional) | `null` |
+| `backgroundGradient` | `hex[]` (`>= 2`, optional) | `null` |
 | `backgroundGradientAngleDeg` | `0.0 – 360.0` | `135.0` |
 | `backgroundBlur` | `0.0 – 24.0` | `0.0` |
 | `backgroundDim` | `0.0 – 0.95` | `0.45` |
 | `backgroundNoiseOpacity` | `0.0 – 0.25` | `0.0` |
-| `textColor` | hex (optional) | `null` (primary lyric text color) |
-| `secondaryTextColor` | hex (optional) | `null` (inactive/translation lyric text color) |
-| `accentColor` | hex (optional) | `null` (lyric highlight accent without affecting main UI `accent`) |
+| `textColor` | hex (optional) | `null` |
+| `secondaryTextColor` | hex (optional) | `null` |
+| `accentColor` | hex (optional) | `null` |
 
 ---
 
-## 10. `layout`
+## 10. `desktopLyrics` *(Schema v3)*
+
+Optional theme tokens for the floating desktop lyrics overlay (Windows / macOS). All fields are nullable; omitted values inherit from the active UI / Lyrics theme:
+
+| Field | Values / Range | Default |
+| :--- | :--- | :--- |
+| `style` | `"classic"` \| `"card"` | `"card"` |
+| `backgroundColor` | hex (optional) | `null` |
+| `backgroundOpacity` | `0.0 – 1.0` | `null` |
+| `borderColor` | hex (optional) | `null` |
+| `textColor` | hex (optional) | `null` |
+| `secondaryTextColor` | hex (optional) | `null` |
+| `accentColor` | hex (optional) | `null` |
+| `progressColor` | hex (optional) | `null` |
+| `cornerRadius` | `0.0 – 36.0` | `null` |
+| `coverRadius` | `0.0 – 28.0` | `null` |
+| `fontFamily` | `string` (optional) | `null` |
+| `glow` | `bool` (optional) | `null` |
+
+> **Android Floating Lyrics**: On Android (`v1.7.5+`), desktop lyrics run in a native `SYSTEM_ALERT_WINDOW` overlay managed in **Settings → Lyrics & Overlay** with independent portrait & landscape `(x, y, z)` axes, font size, alignment, color (or follow theme accent), transition animation, and click-through lock.
+
+---
+
+## 11. `layout`
 
 | Field | Values / Range | Default |
 | :--- | :--- | :--- |
@@ -245,7 +267,7 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 
 ---
 
-## 11. `dynamicPalette`
+## 12. `dynamicPalette`
 
 | Field | Type / Range | Default |
 | :--- | :--- | :--- |
@@ -255,14 +277,14 @@ Colors accept `#RRGGBB` or `#AARRGGBB` hex strings.
 
 ---
 
-## 12. Built-in v3 Reference Themes (6 Total)
+## 13. Built-in v3 Reference Themes (6 Total)
 
 ### Full Themes (`scope: "full"`)
 1. **`theme-minimal-glass`** — Dark obsidian glassmorphic, gradient backdrop, `immersive` Now Playing.
 2. **`theme-warm-paper`** — Sunlit paper light theme, `rounded` corners, `centered` Now Playing, `docked` mini player, subtle grain.
 3. **`theme-vinyl-noir`** — Obsidian & warm amber, `pill` contour, `floating` desktop rail & mobile nav, spinning `vinyl` disc, `glow` lyrics, `pill` scrubber.
-4. **`theme-editorial-sharp`** — Dual dark/light Swiss-editorial theme, `sharp` corners, `1 px` hairline borders, zero shadows, `compact` rail, `docked` mini player, `thin` scrubber.
+4. **`theme-editorial-sharp`** — Dual dark/light Swiss-editorial theme, `1 px` hairline borders, zero shadows, `compact` rail, `docked` mini player, `thin` scrubber.
 
 ### Standalone Lyrics Themes (`scope: "lyrics"`)
-5. **`theme-lyrics-vinyl-stage`** (**Vinyl Stage**) — Warm stage spotlight gradient, subtle grain, spinning `vinyl` cover, `glow` amber highlight, `pill` scrubber, leaves main UI untouched.
-6. **`theme-lyrics-neon-immersive`** (**Neon Immersive**) — Deep violet-indigo `immersive` gradient backdrop, cyan/lilac accent lyrics & spectrum, leaves main UI untouched.
+5. **`theme-lyrics-vinyl-stage`** (**Vinyl Stage**) — Warm stage spotlight gradient, subtle grain, spinning `vinyl` cover, `glow` amber highlight, `pill` scrubber; leaves main UI untouched.
+6. **`theme-lyrics-neon-immersive`** (**Neon Immersive**) — Deep violet-indigo `immersive` gradient backdrop, cyan/lilac accent lyrics & spectrum; leaves main UI untouched.

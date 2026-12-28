@@ -5,11 +5,13 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
 import '../theme.dart';
 import '../ui/icons.dart';
+import '../ui/liquid_glass.dart';
 import '../ui/menu.dart';
 import '../ui/tap.dart';
 import '../ui/toggle.dart';
@@ -528,57 +530,77 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                       const SizedBox(height: 14),
                       tx(s.accentCustomLabel, 13, w: w600, c: P.muted),
                       const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final preset in ExtConfig.accentPresets)
-                            Tap(
-                              onTap: () => controller.setCustomAccent(
-                                preset.argbFor(isDark),
-                              ),
-                              builder: (_, h, _) {
-                                final argb = preset.argbFor(isDark);
-                                final selected =
-                                    prefs.userAccentColorValue == argb;
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  decoration: squircle(
-                                    10,
-                                    color: selected
-                                        ? accent.withValues(alpha: 0.22)
-                                        : (h ? P.hover : P.raised),
-                                    side: BorderSide(
-                                      color: selected ? accent : P.line,
+                      LiquidGlassSiblings(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final preset in ExtConfig.accentPresets)
+                              Tap(
+                                onTap: () => controller.setCustomAccent(
+                                  preset.argbFor(isDark),
+                                ),
+                                builder: (_, h, p) {
+                                  final argb = preset.argbFor(isDark);
+                                  final selected =
+                                      prefs.userAccentColorValue == argb;
+                                  final useGlass = GlassSurface.enabled(
+                                    context,
+                                  );
+                                  return PressScale(
+                                    pressed: p,
+                                    down: 0.95,
+                                    child: GlassButton(
+                                      enabled: useGlass,
+                                      dark: P.dark,
+                                      duration: fast,
+                                      height: 30,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      decoration: squircle(
+                                        useGlass ? 15 : 10,
+                                        color: selected
+                                            ? accent.withValues(alpha: 0.28)
+                                            : (useGlass
+                                                  ? (P.dark
+                                                        ? wa(h ? 0.16 : 0.10)
+                                                        : ba(h ? 0.12 : 0.06))
+                                                  : (h ? P.hover : P.raised)),
+                                        side: useGlass
+                                            ? BorderSide.none
+                                            : BorderSide(
+                                                color: selected
+                                                    ? accent
+                                                    : P.line,
+                                              ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 12,
+                                            height: 12,
+                                            decoration: BoxDecoration(
+                                              color: Color(argb),
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          tx(
+                                            preset.label(lang),
+                                            12,
+                                            w: selected ? w700 : w600,
+                                            c: selected ? accent : P.ink,
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: 12,
-                                        height: 12,
-                                        decoration: BoxDecoration(
-                                          color: Color(argb),
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      tx(
-                                        preset.label(lang),
-                                        12,
-                                        w: w600,
-                                        c: P.ink,
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                        ],
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
                       const ExtDivider(),

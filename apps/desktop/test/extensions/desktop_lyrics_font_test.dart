@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sonara/data.dart' show Track;
 import 'package:sonara/extensions/desktop_lyrics_controller.dart';
+import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -16,6 +18,9 @@ class _Overlay extends DesktopLyricsController {
 
   @override
   bool get supportsFontOverride => true;
+
+  @override
+  bool get supportsTrackBanner => true;
 }
 
 void main() {
@@ -436,4 +441,122 @@ void main() {
     engine.prefs = engine.prefs.copyWith(customLyricsFontFamily: 'SimSun');
     expect(engine.desktopLyricsFont(cjk: false).family, 'SimSun');
   });
+
+  test('classic text alignment persists, syncs, and resets cleanly', () async {
+    const channel = MethodChannel('sonara/desktop_lyrics');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final sent = <Map<Object?, Object?>>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'configure') {
+        sent.add(call.arguments as Map<Object?, Object?>);
+      } else if (call.method == 'installedFontFamilies') {
+        return <String>['Microsoft YaHei', 'Noto Sans SC'];
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final saved = AppState.readExtPref('desktopLyrics');
+    AppState.saveExtPref('desktopLyrics', null);
+    addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    final overlay = _Overlay(app)..attach();
+    expect(overlay.textAlign, 'center');
+    expect(await overlay.installedOverlayFonts(), [
+      'Microsoft YaHei',
+      'Noto Sans SC',
+    ]);
+
+    await overlay.setTextAlign('left');
+    expect(overlay.textAlign, 'left');
+    expect(sent.last['textAlign'], 'left');
+
+    await overlay.setTextAlign('right');
+    expect(overlay.textAlign, 'right');
+    expect(sent.last['textAlign'], 'right');
+
+    overlay.dispose();
+    final restored = _Overlay(app)..attach();
+    addTearDown(restored.dispose);
+    expect(restored.textAlign, 'right');
+
+    await restored.resetThemeOverrides();
+    expect(restored.textAlign, 'center');
+    expect(sent.last['textAlign'], 'center');
+  });
+
+  test(
+    'track change banner triggers on track change, previews, and persists',
+    () async {
+      const channel = MethodChannel('sonara/desktop_lyrics');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final bannerConfigs = <Map<Object?, Object?>>[];
+      final triggers = <Map<Object?, Object?>>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'configureBanner') {
+          bannerConfigs.add(call.arguments as Map<Object?, Object?>);
+        } else if (call.method == 'triggerBanner') {
+          triggers.add(call.arguments as Map<Object?, Object?>);
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final saved = AppState.readExtPref('desktopLyrics');
+      AppState.saveExtPref('desktopLyrics', null);
+      addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      final overlay = _Overlay(app)..attach();
+
+      // Preview works even with an empty queue and banner disabled.
+      await overlay.previewTrackBanner();
+      expect(triggers.last['preview'], isTrue);
+      expect(triggers.last['title'], 'Horizon Pulse');
+      expect(triggers.last['artist'], 'Sonara Radio');
+
+      await overlay.setTrackBannerEnabled(true);
+      await overlay.setTrackBannerDurationSec(6.5);
+      await overlay.setTrackBannerAlwaysShow(true);
+      await overlay.setTrackBannerShowTitle(true);
+      await overlay.setTrackBannerShowArtist(false);
+      expect(bannerConfigs.last['enabled'], isTrue);
+      expect(bannerConfigs.last['durationSec'], 6.5);
+      expect(bannerConfigs.last['alwaysShow'], isTrue);
+      expect(bannerConfigs.last['showTitle'], isTrue);
+      expect(bannerConfigs.last['showArtist'], isFalse);
+
+      // Changing track triggers banner even when lyrics overlay is hidden.
+      expect(overlay.visible, isFalse);
+      app.update(() {
+        app.queue = [
+          Track.of(
+            const m.Track(
+              id: 'sunset-1',
+              source: 'local',
+              name: 'Sunset Drive',
+              artists: [m.Artist(id: 'a1', name: 'Horizon FM')],
+              duration: 210000,
+            ),
+          ),
+        ];
+        app.index = 0;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(triggers.last['title'], 'Sunset Drive');
+      expect(triggers.last['artist'], 'Horizon FM');
+      expect(triggers.last['preview'], isFalse);
+
+      overlay.dispose();
+      final restored = _Overlay(app)..attach();
+      addTearDown(restored.dispose);
+      expect(restored.trackBannerEnabled, isTrue);
+      expect(restored.trackBannerDurationSec, 6.5);
+      expect(restored.trackBannerAlwaysShow, isTrue);
+      expect(restored.trackBannerShowArtist, isFalse);
+    },
+  );
 }
