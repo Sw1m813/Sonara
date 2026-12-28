@@ -252,7 +252,11 @@ class InfoChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: 28,
     padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: squircle(14, color: P.dark ? wa(0.08) : ba(0.05)),
+    decoration: buttonDecoration(
+      context,
+      9,
+      color: P.dark ? wa(0.08) : ba(0.05),
+    ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -548,8 +552,9 @@ class DangerTextBtn extends StatelessWidget {
           duration: fast,
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 18),
-          decoration: squircle(
-            24,
+          decoration: buttonDecoration(
+            context,
+            15,
             color: h ? const Color(0x1FE5484D) : const Color(0x00E5484D),
           ),
           child: Row(

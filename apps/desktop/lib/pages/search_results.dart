@@ -908,9 +908,13 @@ class _SongRow extends StatelessWidget {
                             ? context.l10n.actionPause
                             : context.l10n.actionPlay,
                         onTap: play,
-                        builder: (_, _, _) => Container(
+                        builder: (context, _, _) => Container(
                           alignment: Alignment.center,
-                          decoration: squircle(8, color: ba(0.5)),
+                          decoration: buttonDecoration(
+                            context,
+                            8,
+                            color: ba(0.5),
+                          ),
                           child: Ico(
                             current && app.playing ? 'pause' : 'play',
                             size: 16,

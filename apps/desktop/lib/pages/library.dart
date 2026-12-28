@@ -1204,16 +1204,17 @@ class _ShelfItem extends StatelessWidget {
                                     // Play the whole album (plugins fetch the tracks first)
                                     onTap: () =>
                                         context.appRead.playAlbumById(al.id),
-                                    builder: (_, h, p) => PressScale(
+                                    builder: (context, h, p) => PressScale(
                                       pressed: p,
                                       hover: h,
                                       up: 1.06,
                                       child: Container(
                                         width: 56,
                                         height: 56,
-                                        decoration: const BoxDecoration(
+                                        decoration: buttonDecoration(
+                                          context,
+                                          18,
                                           color: white,
-                                          shape: BoxShape.circle,
                                         ),
                                         alignment: Alignment.center,
                                         // The icon's triangle is already placed at its visual center; no extra shift right
@@ -2502,10 +2503,14 @@ class _PlaylistTabs extends StatelessWidget {
                 await app.createEmptyPlaylist(app.sourceId, name);
               }
             },
-            builder: (_, h, _) => Container(
+            builder: (context, h, _) => Container(
               height: 32,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: squircle(16, color: h ? P.hover : P.surface),
+              decoration: buttonDecoration(
+                context,
+                10,
+                color: h ? P.hover : P.surface,
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2738,16 +2743,17 @@ class _PlaylistCardView extends StatelessWidget {
                           Tap(
                             tip: context.l10n.actionPlay,
                             onTap: onPlay,
-                            builder: (_, hh, pp) => PressScale(
+                            builder: (context, hh, pp) => PressScale(
                               pressed: pp,
                               hover: hh,
                               up: 1.1,
                               child: Container(
                                 width: 44,
                                 height: 44,
-                                decoration: BoxDecoration(
+                                decoration: buttonDecoration(
+                                  context,
+                                  14,
                                   color: pal.darkText ? darkInk : white,
-                                  shape: BoxShape.circle,
                                 ),
                                 alignment: Alignment.center,
                                 child: Ico(

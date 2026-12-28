@@ -22,6 +22,19 @@ class AppLocalizationsDe extends AppLocalizations {
   String get liquidGlassUltra => 'Ultra';
 
   @override
+  String get controlShape => 'Form der Tasten';
+
+  @override
+  String get controlShapeHint =>
+      'Für Schaltflächen, Tabs, Wiedergabeleisten und Seitenleiste';
+
+  @override
+  String get controlShapeCapsule => 'Kreise und Kapseln';
+
+  @override
+  String get controlShapeRoundedRectangle => 'Abgerundete Rechtecke';
+
+  @override
   String get appName => 'Sonara';
 
   @override

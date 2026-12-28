@@ -163,7 +163,8 @@ class _SourceRow extends StatelessWidget {
         duration: fast,
         height: 56,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: squircle(
+        decoration: buttonDecoration(
+          context,
           12,
           color: selected || h ? (P.dark ? wa(0.06) : ba(0.05)) : null,
         ),
@@ -211,7 +212,8 @@ class _LinkRow extends StatelessWidget {
       duration: fast,
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: squircle(
+      decoration: buttonDecoration(
+        context,
         10,
         color: h ? (P.dark ? wa(0.06) : ba(0.05)) : null,
       ),

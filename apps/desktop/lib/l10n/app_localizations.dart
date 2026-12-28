@@ -92,7 +92,8 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegates.
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -100,7 +101,9 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        ...GlobalMaterialLocalizations.delegates,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -147,6 +150,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'超高'**
   String get liquidGlassUltra;
+
+  /// Appearance setting for the shape of buttons, navigation tabs, playback bars and the sidebar
+  ///
+  /// In zh, this message translates to:
+  /// **'控件形状'**
+  String get controlShape;
+
+  /// Parts of the interface affected by the control shape setting
+  ///
+  /// In zh, this message translates to:
+  /// **'应用于按钮、标签、播放栏和侧栏'**
+  String get controlShapeHint;
+
+  /// Shape option with round buttons and capsule-shaped groups
+  ///
+  /// In zh, this message translates to:
+  /// **'圆形与胶囊形'**
+  String get controlShapeCapsule;
+
+  /// Shape option with rounded rectangular controls
+  ///
+  /// In zh, this message translates to:
+  /// **'圆角矩形'**
+  String get controlShapeRoundedRectangle;
 
   /// Localized application name used by the window title and system menus
   ///

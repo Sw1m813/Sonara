@@ -11,6 +11,7 @@ import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui/icons.dart';
+import '../ui/liquid_glass.dart' show buttonDecoration;
 import '../ui/tap.dart';
 
 const _winChannel = MethodChannel('yesplaymusic/window');
@@ -185,8 +186,9 @@ class _MiniIconBtn extends StatelessWidget {
         width: filled ? 34 : 28,
         height: filled ? 34 : 28,
         margin: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: squircle(
-          filled ? 17 : 8,
+        decoration: buttonDecoration(
+          context,
+          filled ? 11 : 8,
           color: filled
               ? accent.withValues(alpha: p ? 0.8 : 1.0)
               : (h ? P.hover : const Color(0x00000000)),
@@ -220,7 +222,8 @@ class _MiniTextBtn extends StatelessWidget {
         height: 28,
         padding: const EdgeInsets.symmetric(horizontal: 6),
         margin: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: squircle(
+        decoration: buttonDecoration(
+          context,
           8,
           color: active
               ? accent.withValues(alpha: p ? 0.24 : 0.18)

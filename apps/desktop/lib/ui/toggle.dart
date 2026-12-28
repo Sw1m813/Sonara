@@ -42,7 +42,9 @@ class Toggle extends StatelessWidget {
             final track = Container(
               width: 44,
               height: height,
-              decoration: glass ? null : squircle(height / 2, color: tint),
+              decoration: glass
+                  ? null
+                  : buttonDecoration(context, 8, color: tint),
               child: Stack(
                 children: [
                   Positioned(
@@ -52,8 +54,9 @@ class Toggle extends StatelessWidget {
                       duration: fast,
                       width: w,
                       height: 20,
-                      decoration: squircle(
-                        10,
+                      decoration: buttonDecoration(
+                        context,
+                        6,
                         color: glass
                             ? Color.lerp(
                                 white,
@@ -86,6 +89,7 @@ class Toggle extends StatelessWidget {
             return GlassSwitchTrack(
               tint: tint,
               amount: kc,
+              radius: capsuleControlsOf(context) ? null : 8,
               height: height,
               child: track,
             );
@@ -114,11 +118,14 @@ class Segmented extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cw = (width - 8) / labels.length;
+    final radius = height * .32;
     final glass = GlassSurface.enabled(context);
     final track = Container(
       width: width,
       height: height,
-      decoration: glass ? null : squircle(height / 2, color: P.raised),
+      decoration: glass
+          ? null
+          : buttonDecoration(context, radius, color: P.raised),
       child: Stack(
         children: [
           AnimatedPositioned(
@@ -129,8 +136,9 @@ class Segmented extends StatelessWidget {
             width: cw,
             height: height - 8,
             child: Container(
-              decoration: squircle(
-                (height - 8) / 2,
+              decoration: buttonDecoration(
+                context,
+                (height - 8) * .32,
                 color: glass ? white.withValues(alpha: .78) : P.thumb,
                 shadows: [
                   BoxShadow(
@@ -176,6 +184,7 @@ class Segmented extends StatelessWidget {
     return GlassSwitchTrack(
       tint: P.raised,
       amount: 0,
+      radius: capsuleControlsOf(context) ? null : radius,
       height: height,
       child: track,
     );

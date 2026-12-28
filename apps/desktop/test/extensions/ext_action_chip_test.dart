@@ -36,10 +36,11 @@ void main() {
       addTearDown(mouse.removePointer);
       final center = tester.getCenter(find.byType(ExtActionChip));
       await mouse.moveTo(center);
-      await tester.pump();
+      // Read the painted fill once the button transition has finished.
+      await tester.pumpAndSettle();
       checkContrast();
       await mouse.down(center);
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
       checkContrast();
       await mouse.up();
       expect(backgrounds, hasLength(3));

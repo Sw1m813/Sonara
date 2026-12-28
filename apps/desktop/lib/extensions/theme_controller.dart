@@ -18,6 +18,8 @@ import '../theme.dart';
 
 enum GlassMode { off, standard, ultra }
 
+enum ControlShape { capsule, roundedRectangle }
+
 /// New Mac profiles use the system material; an explicit saved choice wins.
 GlassMode get defaultGlassMode => defaultTargetPlatform == TargetPlatform.macOS
     ? GlassMode.standard
@@ -31,6 +33,7 @@ class ThemeEnginePrefs {
     this.activeLyricsThemeId = '',
     this.reducedBlurMode = false,
     this.glassMode = GlassMode.off,
+    this.controlShape = ControlShape.capsule,
     this.dynamicPaletteOverride,
     this.preferUserSwatch = false,
     this.userAccentColorValue,
@@ -76,6 +79,8 @@ class ThemeEnginePrefs {
   final String activeLyricsThemeId;
   final bool reducedBlurMode;
   final GlassMode glassMode;
+  final ControlShape controlShape;
+  bool get capsuleControls => controlShape == ControlShape.capsule;
   GlassMode get effectiveGlassMode =>
       reducedBlurMode ? GlassMode.off : glassMode;
   final bool? dynamicPaletteOverride;
@@ -178,6 +183,7 @@ class ThemeEnginePrefs {
     String? activeLyricsThemeId,
     bool? reducedBlurMode,
     GlassMode? glassMode,
+    ControlShape? controlShape,
     bool? dynamicPaletteOverride,
     bool clearDynamicPalette = false,
     bool? preferUserSwatch,
@@ -255,6 +261,7 @@ class ThemeEnginePrefs {
     activeLyricsThemeId: activeLyricsThemeId ?? this.activeLyricsThemeId,
     reducedBlurMode: reducedBlurMode ?? this.reducedBlurMode,
     glassMode: glassMode ?? this.glassMode,
+    controlShape: controlShape ?? this.controlShape,
     dynamicPaletteOverride: clearDynamicPalette
         ? null
         : (dynamicPaletteOverride ?? this.dynamicPaletteOverride),
@@ -387,6 +394,7 @@ class ThemeEnginePrefs {
     'activeLyricsThemeId': activeLyricsThemeId,
     'reducedBlurMode': reducedBlurMode,
     'glassMode': glassMode.name,
+    'controlShape': controlShape.name,
     'preferUserSwatch': preferUserSwatch,
     'backgroundBlur': backgroundBlur,
     'backgroundDim': backgroundDim,
@@ -461,6 +469,9 @@ class ThemeEnginePrefs {
       reducedBlurMode: (j['reducedBlurMode'] as bool?) ?? false,
       glassMode:
           GlassMode.values.asNameMap()[j['glassMode']] ?? defaultGlassMode,
+      controlShape:
+          ControlShape.values.asNameMap()[j['controlShape']] ??
+          ControlShape.capsule,
       dynamicPaletteOverride: j['dynamicPaletteOverride'] as bool?,
       preferUserSwatch: (j['preferUserSwatch'] as bool?) ?? false,
       userAccentColorValue: (j['userAccentColorValue'] as num?)?.toInt(),

@@ -652,7 +652,8 @@ class _MenuRow extends StatelessWidget {
         height: 34,
         margin: const EdgeInsets.symmetric(horizontal: 6),
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: squircle(
+        decoration: buttonDecoration(
+          context,
           8,
           color: enabled && (h || subOpen)
               ? (P.dark ? const Color(0xFF232327) : P.surface)

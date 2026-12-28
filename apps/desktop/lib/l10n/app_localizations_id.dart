@@ -22,6 +22,19 @@ class AppLocalizationsId extends AppLocalizations {
   String get liquidGlassUltra => 'Ultra';
 
   @override
+  String get controlShape => 'Bentuk kontrol';
+
+  @override
+  String get controlShapeHint =>
+      'Untuk tombol, tab, bilah pemutar, dan bilah samping';
+
+  @override
+  String get controlShapeCapsule => 'Lingkaran dan kapsul';
+
+  @override
+  String get controlShapeRoundedRectangle => 'Persegi panjang membulat';
+
+  @override
   String get appName => 'Sonara';
 
   @override

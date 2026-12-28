@@ -22,6 +22,18 @@ class AppLocalizationsTh extends AppLocalizations {
   String get liquidGlassUltra => 'สูงสุด';
 
   @override
+  String get controlShape => 'รูปทรงตัวควบคุม';
+
+  @override
+  String get controlShapeHint => 'ใช้กับปุ่ม แท็บ แถบเล่นเพลง และแถบด้านข้าง';
+
+  @override
+  String get controlShapeCapsule => 'วงกลมและแคปซูล';
+
+  @override
+  String get controlShapeRoundedRectangle => 'สี่เหลี่ยมมุมมน';
+
+  @override
   String get appName => 'Sonara';
 
   @override

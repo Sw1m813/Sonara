@@ -22,6 +22,19 @@ class AppLocalizationsVi extends AppLocalizations {
   String get liquidGlassUltra => 'Cực cao';
 
   @override
+  String get controlShape => 'Kiểu nút';
+
+  @override
+  String get controlShapeHint =>
+      'Áp dụng cho nút, thẻ, thanh phát và thanh bên';
+
+  @override
+  String get controlShapeCapsule => 'Tròn và con nhộng';
+
+  @override
+  String get controlShapeRoundedRectangle => 'Chữ nhật bo góc';
+
+  @override
   String get appName => 'Sonara';
 
   @override

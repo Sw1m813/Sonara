@@ -476,13 +476,16 @@ FontWeight _shiftFontWeight(FontWeight w, int offset) {
 /// Continuous-corner (superellipse) or theme-resolved decoration used across the app.
 ShapeDecoration squircle(
   double radius, {
+  bool fixedRadius = false,
   Color? color,
   Gradient? gradient,
   DecorationImage? image,
   BorderSide? side,
   List<BoxShadow>? shadows,
 }) {
-  final effR = resolveRadius(radius, isCard: radius >= 14);
+  final effR = fixedRadius
+      ? radius
+      : resolveRadius(radius, isCard: radius >= 14);
   Color? effColor = color;
   if (!activeTheme.isDefault &&
       effColor != null &&

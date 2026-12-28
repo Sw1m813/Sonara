@@ -451,10 +451,11 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
     Widget btn(String label, VoidCallback? onTap, {bool danger = false}) => Tap(
       onTap: onTap,
-      builder: (_, h, _) => Container(
+      builder: (context, h, _) => Container(
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: squircle(
+        decoration: buttonDecoration(
+          context,
           10,
           color: onTap == null
               ? P.raised.withValues(alpha: 0.45)
@@ -826,13 +827,14 @@ class _PlaylistPageState extends State<PlaylistPage> {
                     const SizedBox(width: 12),
                     Tap(
                       onTap: _toggleSelectMode,
-                      builder: (_, h, _) {
+                      builder: (context, h, _) {
                         final es = ExtStrings.of(currentLocale.languageCode);
                         return Container(
                           height: 32,
                           padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: squircle(
-                            16,
+                          decoration: buttonDecoration(
+                            context,
+                            10,
                             color: _selecting
                                 ? accent
                                 : h
@@ -1029,14 +1031,15 @@ class _Panel extends StatelessWidget {
                             onTap: () => showToast(
                               l.playlistTagCount(t.$1, int.tryParse(t.$2) ?? 0),
                             ),
-                            builder: (_, h, _) => AnimatedContainer(
+                            builder: (context, h, _) => AnimatedContainer(
                               duration: fast,
                               height: 30,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
                               ),
-                              decoration: squircle(
-                                15,
+                              decoration: buttonDecoration(
+                                context,
+                                10,
                                 color: ba(h ? 0.35 : 0.2),
                               ),
                               child: Row(

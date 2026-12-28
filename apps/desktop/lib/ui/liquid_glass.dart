@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/liquid_glass.dart';
 
 import '../extensions/theme_controller.dart' show GlassMode;
+import '../state.dart' show AppScope;
 import '../theme.dart';
 import 'native_glass.dart';
 import 'tap.dart';
@@ -94,13 +97,54 @@ class GlassSwitchTrack extends StatelessWidget {
   );
 }
 
+/// Only invalidate button shapes when the preference changes, independently
+/// of playback and other frequent app state updates.
+class ControlShapeScope extends InheritedWidget {
+  const ControlShapeScope({
+    super.key,
+    required this.capsule,
+    required super.child,
+  });
+
+  final bool capsule;
+
+  @override
+  bool updateShouldNotify(ControlShapeScope oldWidget) =>
+      capsule != oldWidget.capsule;
+}
+
+/// Buttons also appear in isolated previews without an AppScope.
+bool capsuleControlsOf(BuildContext context) {
+  final shape = context.dependOnInheritedWidgetOfExactType<ControlShapeScope>();
+  if (shape != null) return shape.capsule;
+  final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
+  return scope?.notifier?.themeEngine.prefs.capsuleControls ?? true;
+}
+
+/// [radius] describes the rounded rectangle. The capsule uses the shorter side.
+ShapeDecoration buttonDecoration(
+  BuildContext context,
+  double radius, {
+  Color? color,
+  BorderSide? side,
+  List<BoxShadow>? shadows,
+}) => controlDecoration(
+  capsule: capsuleControlsOf(context),
+  radius: radius,
+  color: color,
+  side: side,
+  shadows: shadows,
+);
+
 /// Keep the button's original layout and PressScale. Only replace its fill.
 class GlassButton extends StatelessWidget {
   const GlassButton({
     super.key,
     required this.duration,
     required this.height,
-    required this.decoration,
+    required this.color,
+    this.radius,
+    this.side,
     required this.child,
     required this.dark,
     this.enabled = true,
@@ -111,7 +155,9 @@ class GlassButton extends StatelessWidget {
   final Duration duration;
   final double height;
   final double? width;
-  final Decoration decoration;
+  final Color color;
+  final double? radius;
+  final BorderSide? side;
   final EdgeInsets? padding;
   final Alignment? alignment;
   final Widget child;
@@ -125,6 +171,12 @@ class GlassButton extends StatelessWidget {
         (context.findAncestorWidgetOfExactType<GlassSurface>() == null ||
             context.findAncestorWidgetOfExactType<GlassCard>()?.glassButtons ==
                 true);
+    final decoration = buttonDecoration(
+      context,
+      radius ?? (height * .32).roundToDouble(),
+      color: color,
+      side: side,
+    );
     final body = AnimatedContainer(
       duration: duration,
       width: width,
@@ -135,25 +187,54 @@ class GlassButton extends StatelessWidget {
       child: child,
     );
     if (!glass) return body;
-    final color = switch (decoration) {
-      ShapeDecoration(:final color) || BoxDecoration(:final color) => color,
-      _ => null,
-    };
-    final radius = switch (decoration) {
-      ShapeDecoration(shape: RoundedSuperellipseBorder(:final borderRadius)) ||
-      ShapeDecoration(
-        shape: RoundedRectangleBorder(:final borderRadius),
+    final corner = switch (decoration.shape) {
+      RoundedSuperellipseBorder(:final borderRadius) ||
+      RoundedRectangleBorder(
+        :final borderRadius,
       ) => borderRadius.resolve(Directionality.of(context)).topLeft.x,
       _ => height / 2,
     };
     final base = dark ? const Color(0xff171824) : white;
     return GlassSurface(
-      tint: Color.alphaBlend(color ?? const Color(0x00000000), base),
+      tint: Color.alphaBlend(decoration.color ?? color, base),
       dark: dark,
-      cornerRadius: radius,
+      cornerRadius: corner,
       child: body,
     );
   }
+}
+
+/// The capsule follows the shorter side so the same shape works for buttons,
+/// horizontal tracks and vertically expanded volume controls.
+ShapeDecoration controlDecoration({
+  required bool capsule,
+  required double radius,
+  Color? color,
+  BorderSide? side,
+  List<BoxShadow>? shadows,
+}) => capsule
+    ? ShapeDecoration(
+        shape: StadiumBorder(side: side ?? BorderSide.none),
+        color: color,
+        shadows: shadows,
+      )
+    : squircle(
+        radius,
+        fixedRadius: true,
+        color: color,
+        side: side,
+        shadows: shadows,
+      );
+
+Widget clipControl({
+  required bool capsule,
+  required double radius,
+  required Widget child,
+}) {
+  final corners = BorderRadius.circular(radius);
+  return capsule
+      ? ClipRRect(borderRadius: corners, child: child)
+      : ClipRSuperellipse(borderRadius: corners, child: child);
 }
 
 /// Playback controls sit on cover artwork even in a light app theme.
@@ -169,10 +250,10 @@ class CoverGlass extends StatelessWidget {
     this.height,
     this.padding,
     this.duration,
-    this.clip = false,
+    this.capsule = false,
     this.alignment,
     this.track = false,
-  });
+  }) : assert(!capsule || height != null);
   final Widget child;
   final Color color;
   final double radius;
@@ -180,14 +261,16 @@ class CoverGlass extends StatelessWidget {
   final EdgeInsets? padding;
   final Alignment? alignment;
   final Duration? duration;
-  final bool light, hover, clip, track;
+  final bool light, hover, capsule, track;
 
   @override
   Widget build(BuildContext context) {
-    final glass = GlassSurface.enabled(context);
-    if (track && !glass) return ColoredBox(color: color, child: child);
-    final decoration = squircle(radius, color: color);
-    if (!glass) {
+    if (!GlassSurface.enabled(context)) {
+      final decoration = controlDecoration(
+        capsule: capsule,
+        radius: radius,
+        color: color,
+      );
       if (duration case final time?) {
         return AnimatedContainer(
           duration: time,
@@ -204,21 +287,19 @@ class CoverGlass extends StatelessWidget {
         height: height,
         padding: padding,
         decoration: decoration,
-        clipBehavior: clip ? Clip.antiAlias : Clip.none,
+        clipBehavior: track ? Clip.antiAlias : Clip.none,
         child: child,
       );
     }
-    final r = track ? radius : resolveRadius(radius, isCard: radius >= 14);
+    // Keep glass and edge-to-edge fills aligned, including vertical volume.
+    final r = capsule ? math.min(width ?? height!, height!) / 2 : radius;
     Widget content = Container(
       alignment: alignment,
       padding: padding,
       child: child,
     );
-    if (clip) {
-      content = ClipRSuperellipse(
-        borderRadius: BorderRadius.circular(r),
-        child: content,
-      );
+    if (track) {
+      content = clipControl(capsule: capsule, radius: r, child: content);
     }
     return SizedBox(
       width: width,

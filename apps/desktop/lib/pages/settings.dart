@@ -208,12 +208,9 @@ class _SettingsPageState extends State<SettingsPage> {
                         duration: fast,
                         height: 40,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: squircle(
-                          20,
-                          color: sel
-                              ? P.raised
-                              : (h ? hover : hover.withValues(alpha: 0)),
-                        ),
+                        color: sel
+                            ? P.raised
+                            : (h ? hover : hover.withValues(alpha: 0)),
                         child: Row(
                           children: [
                             SizedBox(
@@ -640,9 +637,10 @@ class _Appearance extends StatelessWidget {
                       width: 32,
                       height: 32,
                       alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
+                      decoration: buttonDecoration(
+                        context,
+                        10,
+                        side: BorderSide(
                           width: 2,
                           color: app.swatch == i
                               ? P.ink
@@ -656,10 +654,7 @@ class _Appearance extends StatelessWidget {
                         child: Container(
                           width: 24,
                           height: 24,
-                          decoration: BoxDecoration(
-                            color: col,
-                            shape: BoxShape.circle,
-                          ),
+                          decoration: buttonDecoration(context, 8, color: col),
                         ),
                       ),
                     ),
@@ -718,8 +713,9 @@ class _GeneralPrefs extends StatelessWidget {
                 width: 172,
                 height: 40,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: squircle(
-                  20,
+                decoration: buttonDecoration(
+                  context,
+                  13,
                   color: P.dark
                       ? (h ? wa(0.12) : wa(0.08))
                       : (h ? ba(0.10) : ba(0.06)),
@@ -958,7 +954,7 @@ String _eqPresetName(AppLocalizations l, EqPreset p) => switch (p) {
   EqPreset.custom => l.eqPresetCustom,
 };
 
-/// Pill dropdown (styled like the language picker) that opens the [items] menu.
+/// Dropdown styled like the language picker that opens the [items] menu.
 /// Long names (German, Russian) are truncated.
 class _Pick extends StatelessWidget {
   const _Pick({required this.label, required this.items});
@@ -975,8 +971,9 @@ class _Pick extends StatelessWidget {
           width: 172,
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: squircle(
-            20,
+          decoration: buttonDecoration(
+            context,
+            13,
             color: P.dark
                 ? (h ? wa(0.12) : wa(0.08))
                 : (h ? ba(0.10) : ba(0.06)),
@@ -1203,10 +1200,7 @@ class _Equalizer extends StatelessWidget {
                           duration: fast,
                           height: 30,
                           padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: squircle(
-                            15,
-                            color: h ? P.hover : P.raised,
-                          ),
+                          color: h ? P.hover : P.raised,
                           child: Center(
                             widthFactor: 1,
                             child: tx(es.eqSavePreset, 11, w: w700, c: P.ink),
@@ -1238,10 +1232,7 @@ class _Equalizer extends StatelessWidget {
                             duration: fast,
                             height: 30,
                             padding: const EdgeInsets.symmetric(horizontal: 9),
-                            decoration: squircle(
-                              15,
-                              color: h ? P.hover : P.raised,
-                            ),
+                            color: h ? P.hover : P.raised,
                             child: Center(
                               widthFactor: 1,
                               child: tx(
@@ -1274,8 +1265,9 @@ class _Equalizer extends StatelessWidget {
                           height: 32,
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           alignment: Alignment.center,
-                          decoration: squircle(
-                            16,
+                          decoration: buttonDecoration(
+                            context,
+                            10,
                             color: h ? P.hover : const Color(0x00000000),
                           ),
                           child: tx(l.actionReset, 13, w: w700, c: P.muted),
@@ -1383,10 +1375,7 @@ class _Equalizer extends StatelessWidget {
                           duration: fast,
                           width: 28,
                           height: 28,
-                          decoration: squircle(
-                            14,
-                            color: h ? P.hover : P.raised,
-                          ),
+                          color: h ? P.hover : P.raised,
                           child: Center(
                             child: tx('−', 12, w: w700, c: P.ink),
                           ),
@@ -1425,10 +1414,7 @@ class _Equalizer extends StatelessWidget {
                           duration: fast,
                           width: 28,
                           height: 28,
-                          decoration: squircle(
-                            14,
-                            color: h ? P.hover : P.raised,
-                          ),
+                          color: h ? P.hover : P.raised,
                           child: Center(
                             child: tx('+', 12, w: w700, c: P.ink),
                           ),
@@ -2718,7 +2704,7 @@ class _LinkInstallCard extends StatelessWidget {
   }
 }
 
-/// Music source: a row of radio pills after "Music source"; the selected one has a white round background with a check.
+/// Music source options with a checkmark on the selected source.
 class _SourcePicker extends StatelessWidget {
   const _SourcePicker();
 
@@ -2778,8 +2764,9 @@ class _SourcePill extends StatelessWidget {
           duration: fast,
           height: 44,
           padding: const EdgeInsets.only(left: 13, right: 18),
-          decoration: squircle(
-            22,
+          decoration: buttonDecoration(
+            context,
+            14,
             color: selected || h
                 ? (P.dark ? wa(0.12) : ba(0.08))
                 : (P.dark ? wa(0.06) : ba(0.04)),
