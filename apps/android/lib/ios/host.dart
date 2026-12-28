@@ -34,6 +34,9 @@ import '../theme.dart' show activeTheme;
 import '../ui/misc.dart' show toast;
 import 'lyric_cues.dart';
 import 'storage.dart';
+import 'watch_endpoints.dart';
+import 'watch_library.dart';
+import 'watch_playback.dart';
 
 part 'catalog.dart';
 part 'extensions.dart';
@@ -80,7 +83,7 @@ Future<void> startIOS() async {
     CoverColors.instance.initDiskCache(
       p.join(AppState.resolvedCacheRoot(), 'cover_colors.json'),
     );
-    AudioEngine.init();
+    AudioEngine.init(silentSimulator: config['silentClock'] == '1');
     final app = AppState();
     app.musicFolders = [docs];
     app.liked.addAll(storage.favorites);
@@ -108,12 +111,40 @@ class _IOSHost {
   Timer? _pending;
   Timer? _seekUpdate;
   String? _lastKey;
+  String? _lastEndpoints;
   bool _background = false;
 
   Future<void> start() async {
+    app.connect.libraryHandler = (request, connected) =>
+        localWatchLibrary(app, request, connected);
     _channel.setMethodCallHandler((call) async {
       final a = (call.arguments as Map? ?? const {}).cast<String, Object?>();
       try {
+        // A watch refresh must not cause another player publication.
+        if (call.method == 'watchEndpoints') {
+          return watchEndpoints(app.connect);
+        }
+        if (call.method == 'watchActive') {
+          if (a case {'value': bool active, 'background': bool background}) {
+            app.connect.setWatchActive(active, background: background);
+          }
+          return null;
+        }
+        if (call.method == 'watchState') {
+          if (a['action'] == 'state') await app.connect.prepareWatchSnapshot();
+          app.connect.ensureInboundSnapshot();
+          return jsonEncode(watchState(app));
+        }
+        if (call.method == 'watchCommand') {
+          final result = watchCommand(app, a);
+          if (a['action'] == 'seek' && !result.containsKey('error')) {
+            sendPosition();
+          }
+          return jsonEncode(result);
+        }
+        if (call.method == 'watchLibrary') {
+          return jsonEncode(await watchLibrary(app, a));
+        }
         if (call.method == 'theme.image') {
           return switch (a['id']) {
             'lyrics' => activeTheme.lyricsBackgroundImageBytes,
@@ -165,6 +196,8 @@ class _IOSHost {
     app.pos.addListener(positionChanged);
     app.onLyricClockReady = positionChanged;
     app.audioPro.addListener(changed);
+    app.connect.onCompanionChanged = () =>
+        _channel.invokeMethod<void>('watchChanged').ignore();
     app.connect.addListener(() {
       // The local slider can disappear before its release gesture arrives.
       if (app.connect.isControllingRemote) app.cancelScrub();
@@ -304,6 +337,13 @@ class _IOSHost {
       'presets': [for (final preset in app.eq.savedPresets) preset.toJson()],
     });
     publishExtensions();
+    // The visible player can stay unchanged when a paired Mac moves to a
+    // different address, rotates credentials, or is removed from the list.
+    final endpoints = watchEndpoints(c);
+    if (endpoints != null && endpoints != _lastEndpoints) {
+      _lastEndpoints = endpoints;
+      _channel.invokeMethod<void>('watchChanged').ignore();
+    }
     sendPosition();
   }
 
@@ -408,6 +448,7 @@ class _IOSHost {
       case 'seek':
         app.seekTo((value as num).toDouble());
         sendPosition();
+        _channel.invokeMethod<void>('watchChanged').ignore();
       case 'volume':
         app.setVolume((value as num).toDouble());
       case 'mute':

@@ -5,6 +5,30 @@ import 'package:test/test.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 void main() {
+  test('playlist messages retain request IDs and paged payloads', () {
+    expect(
+      ConnectCapability.fromWire('playlistLibrary'),
+      ConnectCapability.playlistLibrary,
+    );
+    for (final (type, payload) in [
+      (
+        ConnectMessageType.libraryRequest,
+        {'action': 'playlists', 'offset': 20},
+      ),
+      (ConnectMessageType.libraryResponse, {'items': [], 'more': false}),
+    ]) {
+      final message = ConnectMessage(
+        type: type,
+        id: 'list-2',
+        payload: payload,
+      );
+      final decoded = ConnectMessage.tryDecode(message.encode());
+      expect(decoded?.type, type);
+      expect(decoded?.id, 'list-2');
+      expect(decoded?.payload, payload);
+    }
+  });
+
   test('ConnectMessage encodes and decodes cleanly', () {
     final snap = PlaybackSnapshot(
       originDeviceId: 'dev-a',
@@ -103,6 +127,9 @@ void main() {
       ConnectCommandAction.fromWire(ConnectCommandAction.requestHandoff.name),
       ConnectCommandAction.requestHandoff,
     );
-    expect(ConnectCommandAction.fromWire('requestHandoff'), ConnectCommandAction.requestHandoff);
+    expect(
+      ConnectCommandAction.fromWire('requestHandoff'),
+      ConnectCommandAction.requestHandoff,
+    );
   });
 }

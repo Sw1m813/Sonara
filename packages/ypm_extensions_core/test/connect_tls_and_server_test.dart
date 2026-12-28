@@ -18,6 +18,7 @@ void main() {
   late DiagnosticLog log;
   late ConnectServer server;
   late int port;
+  late List<String> watchActions;
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('ypm_connect_test_');
@@ -31,6 +32,7 @@ void main() {
     pairingManager = PairingManager();
     whitelist = LocalMediaWhitelist();
     log = DiagnosticLog();
+    watchActions = [];
     server = ConnectServer(
       identity: serverIdentity,
       pairingManager: pairingManager,
@@ -39,6 +41,12 @@ void main() {
       deviceName: 'Desktop Test',
       capabilities: ConnectCapability.values.toSet(),
       diagnostics: log,
+      onWatchRequest: (request, connected) async {
+        expect(connected(), isTrue);
+        watchActions.add(request['action'] as String);
+        if (request['action'] == 'revoke') pairingManager.revokeDevice('ios-1');
+        return {'ok': true};
+      },
     );
     port = await server.start(port: 0, bindAddress: InternetAddress.loopbackIPv4);
   });
@@ -48,6 +56,41 @@ void main() {
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
+  });
+
+  test('watch HTTPS access is scoped, bounded and revoked with its pairing', () async {
+    final code = pairingManager.rotateCode();
+    final paired = pairingManager.completePairing(
+      submittedCode: code,
+      peerDeviceId: 'ios-1',
+      peerDeviceName: 'iPhone',
+      peerHosts: const ['127.0.0.1'],
+      peerPort: 37421,
+      peerFingerprintSha256: 'a' * 64,
+    )!;
+    final access = watchAccessToken(paired.token, server.deviceId);
+    final client = createPinnedHttpClient(serverIdentity.fingerprintSha256);
+    addTearDown(() => client.close(force: true));
+    Future<int> post(String token, [String body = '{"action":"state"}']) async {
+      final req = await client.postUrl(Uri.parse('https://127.0.0.1:$port/watch/v1'));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      req.add(utf8.encode(body));
+      final response = await req.close();
+      await response.drain<void>();
+      return response.statusCode;
+    }
+
+    expect(await post(paired.token), 401);
+    expect(await post(watchAccessToken(paired.token, 'other')), 401);
+    expect(pairingManager.verifyBearerHeader('Bearer $access'), isNull);
+    expect(await post(access, 'x' * 4100), 413);
+    expect(await post(access, '[]'), 400);
+    expect(await post(access), 200);
+    expect(server.peers, isEmpty);
+    expect(await post(access, '{"action":"revoke"}'), 401);
+    expect(await post(access), 401);
+    expect(watchActions, ['state', 'revoke']);
+    expect(log.asText(), isNot(contains(access)));
   });
 
   test('PairingManager enforces expiry and rate limit', () {

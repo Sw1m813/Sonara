@@ -571,6 +571,7 @@ class AppState extends ChangeNotifier {
           artistImage: a.artists.firstOrNull?.imageUrl ?? '',
           cover: a.imageUrl,
           year: a.year ?? 0,
+          trackCount: tracks.length,
           added: DateTime.tryParse(a.added)?.toLocal(),
           released: DateTime.tryParse(a.released),
           copyright: a.copyright,
@@ -2123,6 +2124,8 @@ class AppState extends ChangeNotifier {
         artistImage: first?.imageUrl ?? '',
         cover: a.imageUrl,
         year: a.year ?? 0,
+        trackCount: a.trackCount > 0 ? a.trackCount : page.tracks.length,
+        added: _albumAdded(a.added),
         released: DateTime.tryParse(a.released),
         copyright: a.copyright,
         spine: 42,
@@ -2157,7 +2160,7 @@ class AppState extends ChangeNotifier {
     final s = sources[id];
     if (s == null) return null;
     return _libraries.putIfAbsent(id, () {
-      final lib = SourceLibrary();
+      final lib = SourceLibrary(source: s);
       scheduleMicrotask(() => _loadLibrary(s, lib));
       return lib;
     });
@@ -2227,6 +2230,7 @@ class AppState extends ChangeNotifier {
         lib.errors[name] = e;
       } finally {
         lib.loading.remove(name);
+        lib._settlePart(name);
         if (!stale()) notifyListeners();
       }
     }
@@ -2285,6 +2289,8 @@ class AppState extends ChangeNotifier {
           final r = await s.savedAlbums(offset: offset);
           return (r.map((a) => _shelfAlbum(s.id, a)).toList(), r.isNotEmpty);
         }, (v) => lib.albums = v);
+        // Release-date enrichment can make many extra requests.
+        lib._settlePart('albums');
         if (!stale()) await _fillReleased(s, lib, stale);
       }),
       part('playlists', () async {
@@ -2342,11 +2348,17 @@ class AppState extends ChangeNotifier {
     }) async {
       final key = '${cacheSpace(s.id)}/library/$name';
       final had = (await cache.read(key, Policies.mine))?.data;
-      if (stale()) return;
+      if (stale()) {
+        lib._settlePart(name);
+        return;
+      }
       lib.errors.remove(name);
       if (had is List) {
         try {
           show(each(had, parse));
+          // A cached list is a complete snapshot, including an empty one.
+          // Keep the online refresh running independently.
+          lib._settlePart(name);
           artistsChanged();
         } catch (_) {
           // Treat a stored copy in the wrong format as missing
@@ -2398,6 +2410,7 @@ class AppState extends ChangeNotifier {
       } finally {
         publisher.finish(publish: publishAtEnd && !stale());
         lib.loading.remove(name);
+        lib._settlePart(name);
         if (!stale()) notifyListeners();
       }
     }
@@ -2527,6 +2540,19 @@ class AppState extends ChangeNotifier {
     return d == null ? a : a.withReleased(d);
   }
 
+  // Plugins normally return ISO 8601. Some return Unix seconds or milliseconds.
+  static DateTime? _albumAdded(String text) {
+    if (text.length == 10 || text.length == 13) {
+      final n = int.tryParse(text);
+      if (n != null) {
+        return DateTime.fromMillisecondsSinceEpoch(
+          text.length == 10 ? n * 1000 : n,
+        );
+      }
+    }
+    return DateTime.tryParse(text)?.toLocal();
+  }
+
   Album _shelfAlbum(String source, m.Album a) {
     final id = '@$source/${a.id}';
     final first = a.artists.firstOrNull;
@@ -2538,7 +2564,8 @@ class AppState extends ChangeNotifier {
         artistImage: first?.imageUrl ?? '',
         cover: a.imageUrl,
         year: a.year ?? 0,
-        added: DateTime.tryParse(a.added)?.toLocal(),
+        trackCount: a.trackCount,
+        added: _albumAdded(a.added),
         released: DateTime.tryParse(a.released),
         copyright: a.copyright,
         // Track count unknown: spread the spine width by id within the design's 42–64
@@ -5242,6 +5269,8 @@ class AppState extends ChangeNotifier {
           artist: al.artist,
           cover: al.cover,
           year: al.year,
+          trackCount: al.trackCount,
+          released: al.released,
           kind: al.kind,
           artistRoute: al.artistRoute,
           artistImage: al.artistImage,
@@ -6420,6 +6449,37 @@ extension AppX on BuildContext {
 
 /// A source's library, filled in gradually while loading.
 class SourceLibrary {
+  SourceLibrary({Source? source})
+    : _albumsReady =
+          source != null &&
+              (source.can(Op.library) || source.can(Op.savedAlbums))
+          ? Completer<void>()
+          : null,
+      _pendingParts = {
+        if (source != null && (source.can(Op.library) || source.can(Op.liked)))
+          'tracks',
+        if (source?.can(Op.playlists) == true) 'playlists',
+      };
+
+  // Register before the load microtask starts. An empty list or a first
+  // progressive page alone does not mean the source has finished loading.
+  final Set<String> _pendingParts;
+  final _firstSnapshot = Completer<void>();
+  Completer<void>? _albumsReady;
+  Future<void>? get albumsReady => _albumsReady?.future;
+  Future<void>? get tracksAndPlaylistsReady =>
+      _pendingParts.isEmpty ? null : _firstSnapshot.future;
+
+  void _settlePart(String name) {
+    if (name == 'albums') {
+      _albumsReady?.complete();
+      _albumsReady = null;
+    }
+    if (_pendingParts.remove(name) && _pendingParts.isEmpty) {
+      _firstSnapshot.complete();
+    }
+  }
+
   /// When loading from the source last started, used by [AppState.refreshLibrary] to limit frequency.
   DateTime loadedAt = DateTime.now();
   bool refreshing = false;

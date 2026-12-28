@@ -16,6 +16,41 @@ def check(valid, label):
         raise SystemExit(f"Invalid iOS product: {label}")
 
 
+def check_watch(app, parent, simulator):
+    watch = app / "Watch" / "SonaraWatch.app"
+    check(watch.is_dir(), "embedded Apple Watch app")
+    info = plistlib.loads((watch / "Info.plist").read_bytes())
+    for key in ["CFBundleShortVersionString", "CFBundleVersion", "CFBundleDisplayName"]:
+        check(info[key] == parent[key], "watch " + key)
+    check(info["WKCompanionAppBundleIdentifier"] == parent["CFBundleIdentifier"], "watch companion ID")
+    check(info["CFBundleIdentifier"] == parent["CFBundleIdentifier"] + ".watchkitapp", "watch app ID")
+    check(info["WKApplication"] and not info["WKRunsIndependentlyOfCompanionApp"], "paired watch app")
+    check(info["MinimumOSVersion"] == "26.0" and info["UIDeviceFamily"] == [4], "watch target")
+    check(info["CFBundleSupportedPlatforms"] == ["WatchSimulator" if simulator else "WatchOS"], "watch platform")
+    check((watch / "Assets.car").stat().st_size > 0, "watch icon")
+    check(not (watch / "Frameworks" / "Flutter.framework").exists(), "watch should be native")
+    binary = watch / info["CFBundleExecutable"]
+    target = "WATCHOSSIMULATOR" if simulator else "WATCHOS"
+    check(re.search(rf"platform\s+{target}\s", output("xcrun", "vtool", "-show-build", binary)), "watch SDK")
+    archs = set(output("xcrun", "lipo", "-archs", binary).split())
+    check(bool(archs & {"arm64", "x86_64"}) if simulator else {"arm64", "arm64_32"} <= archs, "watch CPU")
+    if not simulator:
+        check(not (watch / "_CodeSignature").exists() and not (watch / "embedded.mobileprovision").exists(),
+              "expected unsigned watch app")
+    baseline = None
+    for language in app.glob("*.lproj"):
+        if not (language / "Localizable.strings").exists():
+            continue
+        path = watch / language.name / "Localizable.strings"
+        table = plistlib.loads(subprocess.check_output(["plutil", "-convert", "xml1", "-o", "-", path]))
+        check({"Devices", "Play", "Pause", "Choose Device", "Playlists", "Songs",
+               "Play All", "Load More", "Playlist Changed"} <= table.keys(), str(path))
+        check(all(value.strip() for value in table.values()), str(path))
+        baseline = baseline or table.keys()
+        check(table.keys() == baseline, str(path) + " watch key set")
+    print("Validated", info["CFBundleIdentifier"], "with", sorted(archs))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
@@ -57,6 +92,7 @@ def main():
             for key, text in strings.items():
                 fmt = r"%(?:lld|d|@)"
                 check(re.findall(fmt, text) == re.findall(fmt, baseline[key]), f"{locale}: {key}")
+    check_watch(app, info, simulator)
     frameworks = app / "Frameworks"
     assets = frameworks / "App.framework/flutter_assets"
     check((assets / "assets/fonts/ArchivoExpanded-900.ttf").is_file(), "fonts")

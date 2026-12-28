@@ -2206,6 +2206,7 @@ class AppState extends ChangeNotifier {
         artistImage: first?.imageUrl ?? '',
         cover: a.imageUrl,
         year: a.year ?? 0,
+        trackCount: a.trackCount > 0 ? a.trackCount : page.tracks.length,
         released: DateTime.tryParse(a.released),
         copyright: a.copyright,
         spine: 42,
@@ -2240,7 +2241,7 @@ class AppState extends ChangeNotifier {
     final s = sources[id];
     if (s == null) return null;
     return _libraries.putIfAbsent(id, () {
-      final lib = SourceLibrary();
+      final lib = SourceLibrary(source: s);
       scheduleMicrotask(() => _loadLibrary(s, lib));
       return lib;
     });
@@ -2310,6 +2311,7 @@ class AppState extends ChangeNotifier {
         lib.errors[name] = e;
       } finally {
         lib.loading.remove(name);
+        lib._settlePart(name);
         if (!stale()) notifyListeners();
       }
     }
@@ -2368,6 +2370,7 @@ class AppState extends ChangeNotifier {
           final r = await s.savedAlbums(offset: offset);
           return (r.map((a) => _shelfAlbum(s.id, a)).toList(), r.isNotEmpty);
         }, (v) => lib.albums = v);
+        lib._settlePart('albums');
         if (!stale()) await _fillReleased(s, lib, stale);
       }),
       part('playlists', () async {
@@ -2425,11 +2428,16 @@ class AppState extends ChangeNotifier {
     }) async {
       final key = '${cacheSpace(s.id)}/library/$name';
       final had = (await cache.read(key, Policies.mine))?.data;
-      if (stale()) return;
+      if (stale()) {
+        lib._settlePart(name);
+        return;
+      }
       lib.errors.remove(name);
       if (had is List) {
         try {
           show(each(had, parse));
+          // A complete cached snapshot can be used during online refresh.
+          lib._settlePart(name);
           artistsChanged();
         } catch (_) {
           // Treat a stored copy in the wrong format as missing
@@ -2481,6 +2489,7 @@ class AppState extends ChangeNotifier {
       } finally {
         publisher.finish(publish: publishAtEnd && !stale());
         lib.loading.remove(name);
+        lib._settlePart(name);
         if (!stale()) notifyListeners();
       }
     }
@@ -2621,6 +2630,7 @@ class AppState extends ChangeNotifier {
         artistImage: first?.imageUrl ?? '',
         cover: a.imageUrl,
         year: a.year ?? 0,
+        trackCount: a.trackCount,
         added: DateTime.tryParse(a.added)?.toLocal(),
         released: DateTime.tryParse(a.released),
         copyright: a.copyright,
@@ -6669,6 +6679,29 @@ extension AppX on BuildContext {
 
 /// A source's library, filled in gradually while loading.
 class SourceLibrary {
+  SourceLibrary({Source? source})
+    : _pendingParts = {
+        if (source != null && (source.can(Op.library) || source.can(Op.liked)))
+          'tracks': Completer<void>(),
+        if (source?.can(Op.playlists) == true) 'playlists': Completer<void>(),
+        if (source != null &&
+            (source.can(Op.library) || source.can(Op.savedAlbums)))
+          'albums': Completer<void>(),
+      };
+
+  // Register before the lazy load starts. Wait only for requested lists,
+  // independently of artist downloads and missing release dates.
+  final Map<String, Completer<void>> _pendingParts;
+  Future<void>? get albumsReady => _pendingParts['albums']?.future;
+  Future<void> get tracksAndPlaylistsReady async {
+    await Future.wait([
+      ?_pendingParts['tracks']?.future,
+      ?_pendingParts['playlists']?.future,
+    ]);
+  }
+
+  void _settlePart(String name) => _pendingParts.remove(name)?.complete();
+
   /// When loading from the source last started, used by [AppState.refreshLibrary] to limit frequency.
   DateTime loadedAt = DateTime.now();
   bool refreshing = false;

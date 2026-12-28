@@ -15,7 +15,8 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show debugPrint, kDebugMode, visibleForTesting;
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
@@ -102,6 +103,12 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
       // Lyrics are loaded by the app; stop mpv auto-loading sidecar .lrc files as subtitles.
       n.setProperty('sub-auto', 'no');
       if (Platform.isIOS) {
+        // The simulator launcher opts into mpv's clocked null output only
+        // when macOS reports no default audio device. Otherwise RemoteIO
+        // can fail continuously and immediately advance to the next track.
+        if (kDebugMode && _silentSimulator) {
+          n.setProperty('options/ao', 'null');
+        }
         // Swift owns AVAudioSession and handles interruptions and route changes.
         // Keep the demuxer in memory. Sonara already manages its own disk cache.
         n.setProperty('audiounit-skip-session-management', 'yes');
@@ -115,8 +122,12 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
   mk.NativePlayer? get _native =>
       _p.platform is mk.NativePlayer ? _p.platform as mk.NativePlayer : null;
 
+  static bool _silentSimulator = false;
+
   /// Called once per process to load libmpv.
-  static void init() {
+  static void init({bool silentSimulator = false}) {
+    _silentSimulator = kDebugMode && Platform.isIOS && silentSimulator;
+    if (_silentSimulator) debugPrint('Sonara Simulator: silent playback clock');
     mk.MediaKit.ensureInitialized();
     if (kDebugMode) _detachStalePlayers();
   }

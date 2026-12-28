@@ -4,6 +4,11 @@
 
 ## [未发布 / Unreleased]
 
+### Sonara 1.7.5 (31) · Sw1m813 & Rhinemor
+
+- Apple Watch 可通过局域网直接遥控已配对的 Mac，浏览歌单和专辑。初次同步后，iPhone 锁屏时仍可直连。 / Apple Watch can browse playlists and albums and control a paired Mac over the local network after initial setup, including when iPhone is locked.
+- 手表可用数码表冠浏览专辑，按首字母、年代或添加时间跳转，并缓存各设备的专辑封面。 / Use the Digital Crown to browse cached album covers and jump by initial, decade or date added.
+
 ## [v1.7.4] — 2026-12-27
 
 ### iPhone 与 iPad 版登场，逐字歌词更流畅

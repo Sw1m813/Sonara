@@ -9,6 +9,13 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:pointycastle/export.dart';
 
+/// Scope watch access to one desktop and the lifetime of a single pairing.
+/// The watch never receives the credential used for full Connect sessions.
+String watchAccessToken(String pairingToken, String desktopId) => Hmac(
+  sha256,
+  utf8.encode(pairingToken),
+).convert(utf8.encode('sonara-watch-v1:$desktopId')).toString();
+
 /// Persisted self-signed TLS identity used for pinned `wss://` / `https://`.
 class SelfSignedTlsIdentity {
   const SelfSignedTlsIdentity({
@@ -77,11 +84,7 @@ class SelfSignedTlsIdentity {
       _derOid([1, 2, 840, 113549, 1, 1, 11]),
       _derNull(),
     ]);
-    final certDer = _derSeq([
-      tbsCert,
-      sha256WithRsaAlgId,
-      _derBitString(sig),
-    ]);
+    final certDer = _derSeq([tbsCert, sha256WithRsaAlgId, _derBitString(sig)]);
 
     final pkcs1PrivDer = _buildPkcs1PrivateKeyDer(priv);
     final certPem = _encodePem('CERTIFICATE', certDer);
@@ -99,7 +102,9 @@ class SelfSignedTlsIdentity {
   /// Loads identity from disk or generates & persists a new one under [dir].
   static Future<SelfSignedTlsIdentity> loadOrCreate(Directory dir) async {
     await dir.create(recursive: true);
-    final certFile = File('${dir.path}${Platform.pathSeparator}connect_cert.pem');
+    final certFile = File(
+      '${dir.path}${Platform.pathSeparator}connect_cert.pem',
+    );
     final keyFile = File('${dir.path}${Platform.pathSeparator}connect_key.pem');
     if (await certFile.exists() && await keyFile.exists()) {
       try {
@@ -180,10 +185,7 @@ class SelfSignedTlsIdentity {
         ]),
       ]),
     ]);
-    final validity = _derSeq([
-      _derUtcTime(notBefore),
-      _derUtcTime(notAfter),
-    ]);
+    final validity = _derSeq([_derUtcTime(notBefore), _derUtcTime(notAfter)]);
     final rsaPubSeq = _derSeq([
       _derBigInt(publicKey.modulus!),
       _derBigInt(publicKey.exponent!),
@@ -410,7 +412,8 @@ class PairingManager {
   int _codeExpiresAtMs = 0;
   int _attemptsUsed = 0;
 
-  List<PairedDeviceRecord> get devices => _devices.values.toList(growable: false);
+  List<PairedDeviceRecord> get devices =>
+      _devices.values.toList(growable: false);
   String get activeCode => _activeCode;
   int get activeCodeExpiresAtMs => _codeExpiresAtMs;
   bool get hasValidCode =>

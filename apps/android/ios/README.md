@@ -1,6 +1,20 @@
 # Sonara for iOS 和 iPadOS
 
-iPhone 和 iPad 使用同一个 `Runner` 目标，最低系统版本为 26.0。界面位于 [Runner/Native](Runner/Native)，使用 SwiftUI、系统导航和 Liquid Glass 控件。[Dart 宿主](../lib/ios) 通过 Flutter 通道连接移动端共享的音乐库、播放状态和插件运行时。版本和构建号取自 [移动端 pubspec.yaml](../pubspec.yaml)，当前为 `1.7.4+20`。
+iPhone 和 iPad 使用同一个 `Runner` 目标，最低系统版本为 26.0。界面位于 [Runner/Native](Runner/Native)，使用 SwiftUI、系统导航和 Liquid Glass 控件。[Dart 宿主](../lib/ios) 通过 Flutter 通道连接移动端共享的音乐库、播放状态和插件运行时。版本和构建号取自 [移动端 pubspec.yaml](../pubspec.yaml)，当前为 `1.7.5+31`。
+
+## 用 Apple Watch 遥控播放
+
+手表端需要 watchOS 26.0 或更高版本，初次安装和同步配对资料时需要配对的 iPhone。手表通过 [Watch Connectivity](https://developer.apple.com/documentation/watchconnectivity/transferring-data-with-watch-connectivity) 遥控 iPhone，通过局域网 HTTPS 优先直连支持该功能的 Mac。音乐在所选设备上播放，手表只下载资料库信息和封面。
+
+1. **安装并连接**　按[签名说明](SIGNING.md)装好 iPhone 版。若手表上还没有 Sonara，在 iPhone 的 Watch App 中找到「我的手表 → App → 可用 App」，轻点 Sonara 旁的「安装」。详见 [Apple 的安装说明](https://support.apple.com/zh-cn/109023)。先在 iPhone 打开 Sonara，再打开手表端。只遥控 iPhone 时无需开启 Connect。
+2. **选择设备**　先在 iPhone 的「设置 → Sonara Connect」与 Mac 配对。Mac 保持唤醒并开启 Connect，手表需能访问同一局域网。轻点手表左上角的设备图标，选择带 Wi-Fi 图标和「直连」的 Mac。切换控制对象不会移交播放队列。已选设备离线时，手表会提示重新选择，避免误控手机。
+3. **从歌单点播**　轻点播放页左下角的音符列表图标。尚未播放时，可直接点「音乐库」。根据所选设备当前音源提供的内容，可以浏览歌曲、收藏、播放队列和已有歌单。每页最多 20 项，点「加载更多」继续。点歌名从该曲开始，点「播放全部」从头开始。点播普通歌单会更新所选设备的播放队列，在播放队列中选曲则保留原队列。
+4. **按专辑选歌**　从「音乐库」进入「专辑」。轻转数码表冠，每格移动一张。快速转动按右上角选定的分组跳转，可选专辑首字母、发行年代或添加年月。中文标题使用拼音首字母，缺少日期时显示「—」。点中间的封面或标题查看曲目，点左右两侧的封面或左右滑动也可以翻阅。
+5. **调整播放**　中间三个按钮控制上一首、播放或暂停、下一首。轻点进度条，再转动数码表冠或前后跳转 15 秒，点「完成」生效。支持音量控制时，在播放页转动表冠可调节 Sonara 播放音量，点扬声器可静音。右下角「更多选项」提供随机、循环和可用的音量按钮。
+
+**直连时可锁屏。** 初次配对后，手机会把局域网地址、证书指纹和手表专用凭据发到手表，凭据保存在本机钥匙串。手表直接向 Mac 请求播放状态、控制播放、浏览歌单和专辑，无需 iPhone 版 Sonara 在后台转发。[watchOS 的网络路径由系统选择](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos)，可能使用附近的 iPhone 提供网络。要撤销权限，可在 Mac 上移除对应的手机配对。
+
+**未出现「直连」时**，若手机仍在线，手表可以继续通过手机遥控 Mac。确认 Mac 运行的是支持直连的配套版，且手表和 Mac 能在局域网内互访。电脑更换地址后，在 iPhone 上重新连接一次，再点手表设备页的「刷新」。收到控制请求后若连接中断，手表不会自动再发一次，避免连跳两首。浏览和点播还取决于目标设备的音源、登录状态和曲目可用性。
 
 ## 从源码构建
 

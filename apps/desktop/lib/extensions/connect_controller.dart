@@ -16,6 +16,7 @@ import '../data.dart';
 import '../music/models.dart' as m;
 import '../music/source.dart';
 import '../state.dart';
+import 'connect_library.dart';
 
 /// Persisted Connect configuration stored under `<supportDir>/connect/config.json`.
 class ConnectConfig {
@@ -280,6 +281,7 @@ class ConnectController extends ChangeNotifier {
     ConnectCapability.artworkProxy,
     ConnectCapability.lyricsProxy,
     ConnectCapability.remoteVolume,
+    ConnectCapability.playlistLibrary,
   };
 
   Directory get _connectDir =>
@@ -356,6 +358,12 @@ class ConnectController extends ChangeNotifier {
         capabilities: _localCapabilities,
         diagnostics: diagnostics,
         onSnapshotRequested: buildLocalSnapshot,
+        onWatchRequest: (request, connected) => handleConnectWatchRequest(
+          app,
+          request,
+          connected: () => !_disposed && config.enabled && connected(),
+          playLocally: _playLocally,
+        ),
         onMessage: _handleServerMessage,
         onPeersChanged: (peers) {
           final previousPeerId = connectedPeerId;
@@ -1720,6 +1728,56 @@ class ConnectController extends ChangeNotifier {
     await _dispatchIncoming(msg, fromPeer: activeRemotePeer);
   }
 
+  Future<void> _handleLibraryRequest(
+    ConnectMessage msg,
+    PairedDeviceRecord peer,
+    ConnectedPeerSession? inbound,
+  ) async {
+    final session = inbound == null ? _client?.negotiated : inbound.negotiated;
+    if (session == null ||
+        session.peerDeviceId != peer.deviceId ||
+        !session.supports(ConnectCapability.playlistLibrary) ||
+        msg.id.isEmpty ||
+        msg.id.length > 128) {
+      return;
+    }
+
+    // Both Connect directions may be active. A reconnect while a plugin
+    // loads must not receive the old response or start playback.
+    bool connected() {
+      if (_disposed || !pairedDevices.any((p) => p.deviceId == peer.deviceId)) {
+        return false;
+      }
+      if (inbound != null) {
+        return inbound.socket.readyState == WebSocket.open &&
+            serverPeers.contains(inbound) &&
+            identical(inbound.negotiated, session);
+      }
+      return clientConnected &&
+          activeRemotePeer?.deviceId == peer.deviceId &&
+          identical(_client?.negotiated, session);
+    }
+
+    if (!connected()) return;
+    final payload = await handleConnectLibraryRequest(
+      app,
+      msg.payload,
+      connected: connected,
+      playLocally: _playLocally,
+    );
+    if (!connected()) return;
+    final reply = ConnectMessage(
+      type: ConnectMessageType.libraryResponse,
+      id: msg.id,
+      payload: payload,
+    );
+    if (inbound != null) {
+      _server?.sendTo(peer.deviceId, reply);
+    } else {
+      _client?.send(reply);
+    }
+  }
+
   Future<void> _dispatchIncoming(
     ConnectMessage msg, {
     PairedDeviceRecord? fromPeer,
@@ -1760,6 +1818,10 @@ class ConnectController extends ChangeNotifier {
           if (decision == ArbitrationDecision.accept) {
             _applyIncomingRemoteSnapshot(snap, fromPeer: fromPeer);
           }
+        }
+      case ConnectMessageType.libraryRequest:
+        if (fromPeer != null) {
+          await _handleLibraryRequest(msg, fromPeer, replyServer);
         }
       case ConnectMessageType.queueRequest:
         final full = buildLocalSnapshot(includeQueue: true);
@@ -1826,6 +1888,16 @@ class ConnectController extends ChangeNotifier {
         }
       default:
         break;
+    }
+  }
+
+  void _playLocally(void Function() play) {
+    final previous = _suppressRemoteIntercept;
+    _suppressRemoteIntercept = true;
+    try {
+      play();
+    } finally {
+      _suppressRemoteIntercept = previous;
     }
   }
 

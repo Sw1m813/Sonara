@@ -391,8 +391,10 @@ extension _Extensions on _IOSHost {
       case 'connect.dismiss':
         c.dismissPairPrompt(reject: value == true);
       case 'connect.scan':
-        await c.refreshAddresses();
         c.triggerDiscoveryScan();
+      case 'connect.reconnect':
+        await c.reconnectToPeer(id);
+        if (c.connectedPeerId != id) throw StateError(c.statusMessage);
       case 'connect.request':
         final res = await c.requestPairWithDiscovered(
           c.unpairedDiscoveredPeers.firstWhere((e) => e.deviceId == id),

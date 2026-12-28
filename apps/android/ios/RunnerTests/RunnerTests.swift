@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SwiftUI
 import UIKit
 import Testing
@@ -300,6 +301,85 @@ struct NativePlaybackTests {
         try await waitFor { !session.player.playing }
     }
 
+    @Test func watchCompanionPlayback() async throws {
+        let session = try await getSession()
+        let songs = session.library.songs.filter { $0.album == "Aurora" }.sorted { $0.title < $1.title }
+        try #require(songs.count == 4)
+        session.play(songs)
+        defer { session.command("pause") }
+        try await waitFor { session.player.track?.id == songs[0].id && session.player.playing }
+        @discardableResult
+        func send(_ request: WatchRequest) async throws -> WatchSnapshot {
+            let bytes = await session.watch.response(to: try JSONEncoder().encode(request))
+            return try JSONDecoder().decode(WatchSnapshot.self, from: bytes)
+        }
+        let state = try await send(WatchRequest(action: .state))
+        let local = try #require(state.players.first)
+        #expect(local.local && local.playing && local.title == songs[0].title)
+        #expect(local.hasArtwork == true && local.cover == nil)
+        let art = await session.watch.response(to: try JSONEncoder().encode(local.request(.artwork)))
+        #expect(UIImage(data: art) != nil && art.count <= 32 * 1024)
+        try await send(local.request(.pause))
+        try await waitFor { !session.player.playing }
+        try await send(local.request(.seek, value: 31))
+        try await waitFor { abs(session.playhead.position - 31) < 0.7 }
+        try await send(local.request(.play))
+        try await waitFor { session.player.playing }
+        try await send(local.request(.next))
+        try await waitFor { session.player.track?.id == songs[1].id }
+        let stale = try await send(local.request(.seek, value: 80))
+        #expect(stale.error == "stale")
+        let current = try #require(stale.players.first)
+        try await send(current.request(.pause))
+        try await waitFor { !session.player.playing }
+        let result = try await send(current.request(.seek, value: 34))
+        #expect(result.error == nil)
+        try await waitFor { abs(session.playhead.position - 34) < 0.7 }
+
+        func browse(_ request: WatchRequest) async throws -> WatchLibraryPage {
+            let bytes = await session.watch.response(to: try JSONEncoder().encode(request))
+            return try JSONDecoder().decode(WatchLibraryPage.self, from: bytes)
+        }
+        let albums = try await browse(.init(action: .albums, target: local.id, offset: 0))
+        #expect(albums.error == nil && albums.thumbnail == nil)
+        let aurora = try #require(albums.items.first { $0.title == "Aurora" })
+        #expect(aurora.subtitle == "Sonara Lab" && aurora.count == 4)
+        let image = try await browse(.init(action: .albumCover, target: local.id, playlistID: aurora.id))
+        let thumbnail = try #require(image.thumbnailData)
+        #expect(UIImage(data: thumbnail) != nil && thumbnail.count <= 30 * 1024)
+        let multi = WatchRequest(action: .albumCover, target: local.id, playlistID: aurora.id,
+                                 neighbors: [String(repeating: "f", count: 64)])
+        let payload = await session.watch.response(to: try JSONEncoder().encode(multi))
+        let batch = try #require(WatchCoverBatch.decode(payload, requested: [aurora.id] + multi.neighbors!))
+        #expect(batch[aurora.id] == thumbnail && batch.count == 1)
+        let tracks = try await browse(.init(action: .albumTracks, target: local.id, playlistID: aurora.id, offset: 0))
+        #expect(tracks.items.count == 4 && !tracks.more)
+        let albumSong = try #require(tracks.items.first { $0.title == songs[3].title })
+        let played = try await browse(.init(action: .playAlbum, target: local.id,
+                                            trackID: albumSong.id, playlistID: aurora.id))
+        #expect(played.error == nil)
+        try await waitFor { session.player.playing && session.player.track?.id == songs[3].id }
+
+        let lists = try await browse(.init(action: .playlists, target: local.id, offset: 0))
+        #expect(lists.error == nil)
+        let library = try #require(lists.items.first { $0.count == 17 })
+        let page = try await browse(.init(action: .tracks, target: local.id, playlistID: library.id, offset: 0))
+        let selected = try #require(page.items.first { $0.title == songs[2].title })
+        let started = try await browse(.init(action: .playPlaylist, target: local.id,
+                                             trackID: selected.id, playlistID: library.id))
+        #expect(started.error == nil)
+        try await waitFor { session.player.playing && session.player.track?.id == songs[2].id }
+        try await waitFor { session.playhead.position >= 2 && session.playhead.position < 10 }
+        let updated = try await send(WatchRequest(action: .state))
+        let playing = try #require(updated.players.first)
+        #expect(playing.title == selected.title)
+        try await send(playing.request(.pause))
+        try await waitFor { !session.player.playing }
+        try await send(playing.request(.seek, value: 34))
+        try await waitFor { abs(session.playhead.position - 34) < 0.7 }
+        _ = try await session.request("lifecycle", ["value": "background"])
+    }
+
     @Test func searchAndBrowse() async throws {
         let session = try await getSession()
         #expect(session.library.songs.count == 17)
@@ -389,10 +469,7 @@ struct NativePlaybackTests {
         }
     }
 
-    @Test(.enabled(if: FileManager.default.fileExists(
-        atPath: URL.documentsDirectory.appending(path: "Sonara QA/MusicKitPlugin.zip").path(percentEncoded: false)
-    ), "Requires the optional MusicKit test package"))
-    func musicKitServiceSetup() async throws {
+    @Test func musicKitServiceSetup() async throws {
         let session = try await getSession()
         let package = URL.documentsDirectory.appending(path: "Sonara QA/MusicKitPlugin.zip")
         let id = AppleMusicLink.portableID
@@ -556,5 +633,723 @@ struct NativePlaybackTests {
         let data = try #require(image.pngData())
         #expect(data.count > 16_384)
         Attachment.record(data, named: name + ".png")
+    }
+}
+
+struct WatchProtocolTests {
+    private let phone = WatchPlayer(id: "local", name: "iPhone", title: "Test", artist: "Artist",
+                                    album: "", trackID: "one", playing: false, position: 11,
+                                    duration: 110, volume: 0.6, volumeCeiling: 0.8, supportsVolume: true,
+                                    muted: false, shuffle: false, loop: "off", cover: "/private/Library/album.jpg")
+    private let peer = WatchPlayer(id: "peer:one", name: "Desktop", title: "Test", artist: "Artist",
+                                   album: "", trackID: "two", playing: true, position: 95,
+                                   duration: 100, volume: 0.5, volumeCeiling: 1, supportsVolume: false,
+                                   muted: false, shuffle: true, loop: "one", cover: "https://example.com/?token=secret")
+
+    @Test func directMacSurvivesPhoneLossAndWinsOverRelay() throws {
+        var routes = WatchRoutes()
+        let now = Date()
+        var relay = peer
+        relay.title = "Old relay"
+        let state = WatchSnapshot(active: phone.id, players: [phone, relay], sampledAt: now)
+        let acceptedPhone = routes.receivePhone(state)
+        #expect(acceptedPhone)
+        let mac = WatchSnapshot(active: peer.id, players: [peer])
+        let mismatched = routes.receiveDesktop(mac, id: "peer:another", at: now)
+        let acceptedMac = routes.receiveDesktop(mac, id: peer.id, at: now)
+        #expect(!mismatched)
+        #expect(acceptedMac)
+        let merged = try #require(routes.merged(at: now.addingTimeInterval(2)))
+        #expect(merged.players.map(\.id) == [phone.id, peer.id])
+        #expect(merged.players.last?.title == peer.title)
+        #expect(merged.players.last?.position == 97)
+        #expect(merged.players.first?.position == phone.position)
+        routes.dropPhone()
+        #expect(routes.merged(at: now)?.players.map(\.id) == [peer.id])
+        let reconnectedPhone = routes.receivePhone(state)
+        #expect(reconnectedPhone)
+        routes.dropDesktop(peer.id)
+        #expect(routes.merged(at: now)?.players.last?.title == relay.title)
+        routes.dropPhone()
+        #expect(routes.merged(at: now) == nil)
+    }
+
+    @Test func wirePayloadHasNoPathsOrURLs() throws {
+        let state = WatchSnapshot(active: phone.id, players: [phone, peer])
+        let data = try state.packet(at: Date(), accent: 0xffd6b0fa)
+        #expect(!String(decoding: data, as: UTF8.self).contains("private"))
+        #expect(!String(decoding: data, as: UTF8.self).contains("secret"))
+        let packet = try JSONDecoder().decode(WatchSnapshot.self, from: data)
+        #expect(packet.players.count == 2)
+        #expect(packet.players.allSatisfy { $0.cover == nil && $0.hasArtwork == true })
+        #expect(packet.accent == 0xffd6b0fa)
+        #expect(state.cover(for: phone.request(.artwork)) == phone.cover)
+        #expect(state.cover(for: WatchRequest(action: .artwork, target: peer.id, trackID: phone.trackID)) == nil)
+    }
+
+    @Test func commandsAreScopedAndBounded() throws {
+        let data = try JSONEncoder().encode(peer.request(.seek, value: 42.5))
+        let seek = try JSONDecoder().decode(WatchRequest.self, from: data)
+        #expect(seek.valid)
+        #expect(seek.arguments["target"] as? String == peer.id)
+        #expect(seek.arguments["trackID"] as? String == peer.trackID)
+        #expect(seek.arguments["value"] as? Double == 42.5)
+        #expect(!WatchRequest(action: .next).valid)
+        #expect(!phone.request(.seek, value: -1).valid)
+        #expect(!phone.request(.volume, value: 1.2).valid)
+        #expect(!phone.request(.volume, value: .nan).valid)
+        #expect(!peer.request(.play, value: 5).valid)
+        #expect((try? JSONDecoder().decode(WatchRequest.self, from:
+            Data(#"{"action":"connect.pull","target":"local","trackID":"one"}"#.utf8))) == nil)
+    }
+
+    @Test func libraryRequestsRequireAnExplicitDestinationAndBoundedPage() throws {
+        #expect(!WatchRequest(action: .playlists).valid)
+        #expect(!WatchRequest(action: .tracks, target: peer.id).valid)
+        #expect(!WatchRequest(action: .tracks, target: peer.id, playlistID: "one", offset: -1).valid)
+        #expect(!WatchRequest(action: .playPlaylist, target: phone.id, playlistID: "one", offset: 1).valid)
+        #expect(WatchRequest(action: .playPlaylist, target: peer.id, playlistID: "one").valid)
+        let song = WatchRequest(action: .playPlaylist, target: peer.id, trackID: "two", playlistID: "one")
+        #expect(song.valid)
+        #expect(song.arguments["playlistID"] as? String == "one")
+        let item = WatchLibraryPage.Item(id: "one", title: "Test", subtitle: "", count: 0)
+        let oversized = WatchLibraryPage(items: Array(repeating: item, count: 21), more: false)
+        let rejected = try JSONDecoder().decode(WatchLibraryPage.self, from: oversized.packet())
+        #expect(rejected.error == "invalid" && rejected.items.isEmpty)
+    }
+
+    @Test func albumRequestsAreScopedToOnePlayerAndAlbum() throws {
+        let token = String(repeating: "a", count: 64)
+        #expect(!WatchRequest(action: .albums).valid)
+        #expect(WatchRequest(action: .albums, target: phone.id, offset: 20).valid)
+        #expect(!WatchRequest(action: .albums, target: phone.id, playlistID: token).valid)
+        #expect(!WatchRequest(action: .albums, target: peer.id, offset: 1_000_001).valid)
+        #expect(!WatchRequest(action: .albumCover, target: peer.id).valid)
+        #expect(!WatchRequest(action: .albumCover, target: peer.id, trackID: "one", playlistID: token).valid)
+        #expect(!WatchRequest(action: .albumCover, target: peer.id, playlistID: token, offset: 0).valid)
+        let cover = WatchRequest(action: .albumCover, target: peer.id, playlistID: token)
+        #expect(cover.valid && cover.action.library)
+        #expect(cover.arguments["trackID"] == nil && cover.arguments["offset"] == nil)
+        #expect(!WatchRequest(action: .albumTracks, target: peer.id, trackID: "one", playlistID: token).valid)
+        #expect(WatchRequest(action: .albumTracks, target: peer.id, playlistID: token, offset: 20).valid)
+        #expect(WatchRequest(action: .playAlbum, target: peer.id, playlistID: token).valid)
+        #expect(!WatchRequest(action: .playAlbum, target: peer.id, playlistID: token, offset: 1).valid)
+        let request = WatchRequest(action: .playAlbum, target: peer.id, trackID: "two", playlistID: token)
+        let song = try JSONDecoder().decode(WatchRequest.self, from: JSONEncoder().encode(request))
+        #expect(song.valid && song.action.startsPlayback)
+        #expect(song.arguments["action"] as? String == "playAlbum")
+        #expect(song.arguments["target"] as? String == peer.id)
+        #expect(song.arguments["playlistID"] as? String == token)
+        #expect(song.arguments["trackID"] as? String == "two")
+    }
+
+    @Test func albumBatchesPreserveOrderAndRespectTheTransferBudget() throws {
+        typealias Page = WatchLibraryPage
+        let items = (0..<200).map { Page.Item(id: String($0), title: "Test", subtitle: "Artist", count: 1) }
+        var page = Page(items: [], more: true)
+        for offset in stride(from: 0, to: items.count, by: 20) {
+            let next = Page(items: Array(items[offset..<(offset + 20)]), more: offset < 180)
+            page = try #require(try page.appendingAlbums(next))
+        }
+        let data = try page.packet(for: .albums)
+        let decoded = try JSONDecoder().decode(Page.self, from: data)
+        #expect(!decoded.more && decoded.items == items)
+        #expect(try page.appendingAlbums(page) == nil)
+        let large = Page.Item(id: "a", title: String(repeating: "山", count: 100), subtitle: "", count: 0)
+        let nearLimit = Page(items: Array(repeating: large, count: 120), more: true)
+        let extra = Page(items: Array(repeating: large, count: 20), more: false)
+        #expect(try nearLimit.appendingAlbums(extra) == nil)
+    }
+
+    @Test func albumPacketsCarryOnlySmallSeparateJPEGsAndOptionalMetadata() throws {
+        let album = WatchLibraryPage.Item(id: "album", title: "Test", subtitle: "Artist", count: 4,
+                                          year: 2026, added: 1_750_000_000_000)
+        let older = WatchLibraryPage.Item(id: "old", title: "Old", subtitle: "", count: 1)
+        let page = WatchLibraryPage(items: [album, older], more: true)
+        let list = try JSONDecoder().decode(WatchLibraryPage.self, from: page.packet(for: .albums))
+        #expect(list.items == [album, older] && list.more && list.thumbnail == nil)
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8))
+            .jpegData(withCompressionQuality: 0.6) { _ in }
+        let cover = WatchLibraryPage(items: [], more: false, thumbnail: jpeg.base64EncodedString())
+        let packet = try cover.packet(for: .albumCover)
+        let decoded = try JSONDecoder().decode(WatchLibraryPage.self, from: packet)
+        #expect(decoded.thumbnailData == jpeg && decoded.items.isEmpty && !decoded.more)
+        let wrongPage = try JSONDecoder().decode(WatchLibraryPage.self, from: cover.packet(for: .albums))
+        #expect(wrongPage.error == "invalid" && wrongPage.thumbnail == nil)
+        let tooLarge = Data(repeating: 0xff, count: 30 * 1024 + 1).base64EncodedString()
+        for value in [tooLarge, "/private/album.jpg", "https://example.com/?token=secret",
+                      Data("not a JPEG".utf8).base64EncodedString()] {
+            let bad = WatchLibraryPage(items: [], more: false, thumbnail: value)
+            let result = try JSONDecoder().decode(WatchLibraryPage.self, from: bad.packet(for: .albumCover))
+            #expect(result.thumbnail == nil && result.error == "invalid")
+        }
+    }
+
+    @MainActor @Test func albumArtworkIsCoalescedBoundedAndIsolatedAcrossDevices() async {
+        let cache = WatchAlbumCovers<Int>()
+        cache.select(phone.id)
+        var calls = [[String]]()
+        let load: WatchAlbumCovers<Int>.Load = { ids in
+            calls.append(ids)
+            return Dictionary(uniqueKeysWithValues: ids.map { ($0, Int($0)!) })
+        }
+        let window = (0..<8).map(String.init)
+        for _ in 0..<5 { cache.request(window, target: phone.id, load: load) }
+        for _ in 0..<100 where cache.cached("7", target: phone.id) == nil { await Task.yield() }
+        #expect(calls == [["0", "1", "2", "3"], ["4", "5", "6", "7"]])
+        cache.request(Array(window.reversed()), target: phone.id, load: load)
+        #expect(cache.cached("3", target: phone.id) == 3 && calls.count == 2)
+        for start in stride(from: 8, to: 56, by: 8) {
+            let ids = (start..<(start + 8)).map(String.init)
+            cache.request(ids, target: phone.id, load: load)
+            for _ in 0..<100 where cache.cached(ids.last!, target: phone.id) == nil { await Task.yield() }
+        }
+        #expect(cache.cached("0", target: phone.id) == nil)
+        #expect(cache.cached("55", target: phone.id) == 55)
+        cache.request(["late"], target: phone.id) { _ in
+            cache.select(self.peer.id)
+            cache.select(self.phone.id)
+            return ["late": 1]
+        }
+        for _ in 0..<100 where cache.cached("55", target: phone.id) != nil { await Task.yield() }
+        #expect(cache.cached("55", target: phone.id) == nil && cache.cached("late", target: phone.id) == nil)
+        cache.select(peer.id)
+        cache.request(["1"], target: phone.id, load: load)
+        cache.request(["1"], target: peer.id, load: load)
+        for _ in 0..<100 where cache.cached("1", target: peer.id) == nil { await Task.yield() }
+        #expect(cache.cached("1", target: phone.id) == nil && cache.cached("1", target: peer.id) == 1)
+    }
+
+    @MainActor @Test func fastTurnsDropQueuedWorkAndRetryOverflowWithoutMixingCovers() async {
+        let cache = WatchAlbumCovers<String>()
+        cache.select(phone.id)
+        var batches = [[String]]()
+        var finish: CheckedContinuation<[String: String], Never>?
+        let load: WatchAlbumCovers<String>.Load = { ids in
+            batches.append(ids)
+            if ids.first == "a" { return await withCheckedContinuation { finish = $0 } }
+            return [ids[0]: ids[0]]
+        }
+        cache.request(["a","b","c","d","e"], target: phone.id, load: load)
+        for _ in 0..<100 where finish == nil { await Task.yield() }
+        cache.request(["x","y"], target: phone.id, load: load)
+        for _ in 0..<100 where cache.cached("x", target: phone.id) == nil { await Task.yield() }
+        #expect(cache.cached("x", target: phone.id) == "x")
+        finish?.resume(returning: ["a":"a", "y":"wrong"])
+        for _ in 0..<100 where cache.cached("y", target: phone.id) == nil { await Task.yield() }
+        #expect(cache.cached("y", target: phone.id) == "y")
+        #expect(batches == [["a","b","c","d"], ["x","y"], ["y"]])
+    }
+
+    @Test func dropDoesNotRedirectActionsOrAcceptLatePackets() {
+        let now = Date()
+        var selection = WatchSelection()
+        let live = WatchSnapshot(active: peer.id, players: [phone, peer], sampledAt: now)
+        let first = selection.update(live)
+        #expect(first)
+        #expect(selection.player?.id == peer.id)
+        let offline = WatchSnapshot(active: phone.id, players: [phone], sampledAt: now.addingTimeInterval(1))
+        let disconnected = selection.update(offline)
+        #expect(disconnected)
+        #expect(selection.player == nil)
+        let late = selection.update(live)
+        #expect(!late)
+        #expect(selection.player == nil)
+        selection.target = phone.id
+        #expect(selection.player?.id == phone.id)
+        #expect(phone.elapsed(since: now, at: now.addingTimeInterval(5)) == 11)
+        #expect(peer.elapsed(since: now, at: now.addingTimeInterval(2)) == 97)
+        #expect(peer.elapsed(since: now, at: now.addingTimeInterval(8)) == 100)
+    }
+}
+
+struct WatchCoverBatchTests {
+    private let ids = ["focus", "next", "previous", "far"]
+
+    // Pad a real JPEG with a comment segment to exercise exact wire limits.
+    private func jpeg(bytes: Int? = nil) -> Data {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
+            .jpegData(withCompressionQuality: 0.6) { _ in }
+        guard let bytes, bytes >= image.count + 4 else { return image }
+        let extra = bytes - image.count
+        let length = extra - 2
+        let header = Data([0xff, 0xfe, UInt8(length >> 8), UInt8(length & 0xff)])
+        return image.prefix(2) + header + Data(repeating: 0x20, count: extra - 4) + image.dropFirst(2)
+    }
+
+    private func binary(_ images: [String: Data]) throws -> Data {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        return try encoder.encode(images)
+    }
+
+    @Test func neighborsStayOnThePhoneAndRequireDistinctBoundedAlbumIDs() throws {
+        let request = WatchRequest(action: .albumCover, target: "peer:one", playlistID: ids[0],
+                                   neighbors: Array(ids.dropFirst()))
+        let wire = try JSONEncoder().encode(request)
+        var decoded = try JSONDecoder().decode(WatchRequest.self, from: wire)
+        #expect(decoded.valid && decoded.neighbors == request.neighbors)
+        #expect(decoded.arguments["playlistID"] as? String == ids[0])
+        #expect(decoded.arguments["neighbors"] == nil)
+        decoded.neighbors = [String(repeating: "é", count: 64)]
+        #expect(decoded.valid)
+        for invalid in [[], [""], [ids[0]], ["a", "a"], ["a", "b", "c", "d"], [String(repeating: "é", count: 65)]] {
+            decoded.neighbors = invalid
+            #expect(!decoded.valid)
+        }
+        #expect(!WatchRequest(action: .state, neighbors: ["x"]).valid)
+        #expect(!WatchRequest(action: .play, target: "local", trackID: "one", neighbors: ["x"]).valid)
+        #expect(!WatchRequest(action: .albumTracks, target: "local", playlistID: "one", neighbors: ["x"]).valid)
+    }
+
+    @Test func legacySingleCoverUsesTheOriginalJSON() throws {
+        let old = Data(#"{"action":"albumCover","target":"local","trackID":"","playlistID":"focus"}"#.utf8)
+        let request = try JSONDecoder().decode(WatchRequest.self, from: old)
+        #expect(request.valid && request.neighbors == nil)
+        let message = try JSONEncoder().encode(request)
+        #expect(!String(decoding: message, as: UTF8.self).contains("neighbors"))
+        let image = jpeg()
+        let page = WatchLibraryPage(items: [], more: false, thumbnail: image.base64EncodedString())
+        let packet = try page.packet(for: .albumCover)
+        #expect(WatchCoverBatch.decode(packet, requested: ids) == nil)
+        let decoded = try JSONDecoder().decode(WatchLibraryPage.self, from: packet)
+        #expect(decoded.thumbnailData == image)
+    }
+
+    @Test func binaryCoversAreAssociatedByIDRegardlessOfOrderOrMissingImages() throws {
+        let first = jpeg()
+        let second = jpeg(bytes: 12 * 1024)
+        let packet = try WatchCoverBatch.encode(ids, images: ["previous": second, "focus": first, "extra": first])
+        #expect(packet.starts(with: "bplist00".utf8))
+        let result = WatchCoverBatch.decode(packet, requested: Array(ids.reversed()))
+        #expect(result == ["focus": first, "previous": second])
+        let empty = try WatchCoverBatch.encode(ids, images: [:])
+        #expect(WatchCoverBatch.decode(empty, requested: ids)?.isEmpty == true)
+    }
+
+    @Test func prioritySkipsOversizeImagesAndNeverReaches48KiB() throws {
+        let limit = 48 * 1024
+        let first = jpeg(bytes: 30 * 1024)
+        let overhead = try binary(["focus": first, "next": jpeg(bytes: 18 * 1024)]).count - limit
+        let second = jpeg(bytes: 18 * 1024 - overhead)
+        let atLimit = try binary(["focus": first, "next": second])
+        #expect(atLimit.count == limit)
+        #expect(WatchCoverBatch.decode(atLimit, requested: ids) == nil)
+        let small = jpeg()
+        let images = ["focus": first, "next": second, "previous": small, "far": jpeg(bytes: 30 * 1024 + 1)]
+        let packet = try WatchCoverBatch.encode(ids, images: images)
+        #expect(packet.count < limit)
+        #expect(WatchCoverBatch.decode(packet, requested: ids) == ["focus": first, "previous": small])
+        let reordered = try WatchCoverBatch.encode(["next", "focus"], images: images)
+        #expect(WatchCoverBatch.decode(reordered, requested: ids) == ["next": second])
+    }
+
+    @Test func invalidMixedOrUnsolicitedBatchesAreRejected() throws {
+        let image = jpeg()
+        let packet = try binary(["focus": image])
+        for bad in [[], ["focus", "focus"], ["focus", ""], ids + ["fifth"], [String(repeating: "x", count: 129)]] {
+            #expect(WatchCoverBatch.decode(packet, requested: bad) == nil)
+            #expect(throws: EncodingError.self) { try WatchCoverBatch.encode(bad, images: [:]) }
+        }
+        for bad in [["focus": image, "unrequested": image],
+                    ["focus": image, "next": jpeg(bytes: 30 * 1024 + 1)],
+                    ["focus": image, "next": Data([0xff, 0xd8, 0xff, 0xd9])],
+                    ["focus": image, "next": Data("file:///private/cover.jpg".utf8)]] {
+            let mixed = try binary(bad)
+            #expect(WatchCoverBatch.decode(mixed, requested: ids) == nil)
+        }
+        let xml = PropertyListEncoder()
+        xml.outputFormat = .xml
+        let wrongFormat = try xml.encode(["focus": image])
+        #expect(WatchCoverBatch.decode(wrongFormat, requested: ids) == nil)
+        #expect(WatchCoverBatch.decode(Data(packet.dropLast()), requested: ids) == nil)
+    }
+}
+
+struct WatchAlbumPacketTests {
+    private typealias Page = WatchLibraryPage
+
+    // Real album IDs are 64 hexadecimal characters. Vary all their digits
+    // so the size test cannot pass just by compressing long runs of zeros.
+    private func identifier(_ index: Int) -> String {
+        var seed = UInt64(index + 1) &* 0x9e3779b97f4a7c15
+        let digits = Array("0123456789abcdef".utf8)
+        return String(decoding: (0..<64).map { _ in
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+            return digits[Int(seed >> 60)]
+        }, as: UTF8.self)
+    }
+
+    private func sample(_ count: Int) -> Page {
+        let titles = ["夏日的夜空", "Paper Satellites", "ガラスの海", "Northern Lights", "吉他与钢琴"]
+        let items = (0..<count).map { i in
+            Page.Item(id: identifier(i), title: titles[i % titles.count] + " \(i)",
+                      subtitle: "Artist \(i % 71)", count: 1 + i % 23, year: 1978 + i % 48,
+                      added: 1_726_000_000_000 + Int64(i) * 51_380_103)
+        }
+        return Page(items: items, more: false)
+    }
+
+    @Test func aWholeShelfFitsAndPreservesOrder() throws {
+        let page = sample(405)
+        let raw = try JSONEncoder().encode(page)
+        let packet = try #require(try WatchAlbumPacket.encode(page))
+        #expect(raw.count > 45 * 1024)
+        #expect(packet.count < 45 * 1024)
+        let decoded = try #require(WatchAlbumPacket.decode(packet))
+        #expect(decoded.items == page.items)
+        #expect(!decoded.more && decoded.thumbnail == nil && decoded.error == nil)
+    }
+
+    @Test func longTitlesAndMoreSurviveCompression() throws {
+        let items = (0..<200).map {
+            Page.Item(id: identifier($0), title: String(repeating: "夜", count: 100), subtitle: "Artist", count: 9)
+        }
+        let page = Page(items: items, more: true)
+        let data = try #require(try WatchAlbumPacket.encode(page))
+        #expect(data.count < 45 * 1024)
+        let result = try #require(WatchAlbumPacket.decode(data))
+        #expect(result.items == items && result.more)
+    }
+
+    @Test func oldPagesAndSmallResponsesUsePlainJSON() throws {
+        let old = Page(items: [.init(id: "old-1", title: "Test", subtitle: "", count: 0)], more: true)
+        let bytes = try old.packet(for: .albums)
+        #expect(WatchAlbumPacket.decode(bytes)?.items == old.items)
+        for page in [old, Page(items: [], more: false), .failure("unavailable")] {
+            let packet = try #require(try WatchAlbumPacket.encode(page))
+            let json = try JSONDecoder().decode(Page.self, from: packet)
+            #expect(json.items == page.items && json.more == page.more && json.error == page.error)
+            #expect(WatchAlbumPacket.decode(packet)?.error == page.error)
+        }
+    }
+
+    @Test func oversizedInputDoesNotSilentlyDropRows() throws {
+        let rows = (0...600).map { Page.Item(id: String($0), title: "A", subtitle: "", count: 0) }
+        #expect(try WatchAlbumPacket.encode(Page(items: Array(rows.prefix(600)), more: true)) != nil)
+        #expect(try WatchAlbumPacket.encode(Page(items: rows, more: false)) == nil)
+        let tooLong = (0..<450).map {
+            Page.Item(id: identifier($0), title: String(repeating: "山", count: 100), subtitle: "", count: 0)
+        }
+        #expect(try WatchAlbumPacket.encode(Page(items: tooLong, more: false)) == nil)
+        let noisy = (0..<430).map { i in
+            Page.Item(id: identifier(i), title: identifier(i + 500) + String(identifier(i + 1000).prefix(36)),
+                      subtitle: identifier(i + 1500) + String(identifier(i + 2000).prefix(36)), count: 1)
+        }
+        let full = Page(items: noisy, more: true)
+        #expect(try JSONEncoder().encode(full).count < 160 * 1024)
+        #expect(try WatchAlbumPacket.encode(full) == nil)
+    }
+
+    @Test func malformedAndNonMetadataPacketsAreRejected() throws {
+        let packet = try #require(try WatchAlbumPacket.encode(sample(405)))
+        #expect(WatchAlbumPacket.decode(Data()) == nil)
+        #expect(WatchAlbumPacket.decode(Data(packet.prefix(4))) == nil)
+        #expect(WatchAlbumPacket.decode(Data(packet.prefix(packet.count / 2))) == nil)
+        #expect(WatchAlbumPacket.decode(Data(repeating: 0xff, count: 48 * 1024)) == nil)
+        let bad = Page.Item(id: "/private/cover.jpg", title: "A", subtitle: "", count: 0)
+        let url = Page.Item(id: "valid", title: "https://example.com/art", subtitle: "", count: 1)
+        let row = Page.Item(id: "same", title: "A", subtitle: "", count: 0)
+        for page in [Page(items: [bad], more: false), Page(items: [url], more: false),
+                     Page(items: [row, row], more: false), Page(items: [], more: false, thumbnail: "abc")] {
+            #expect(try WatchAlbumPacket.encode(page) == nil)
+            #expect(WatchAlbumPacket.decode(try JSONEncoder().encode(page)) == nil)
+        }
+        let extra = Data(#"{"items":[{"id":"one","title":"A","subtitle":"","count":1,"cover":"x"}],"more":false}"#.utf8)
+        #expect(WatchAlbumPacket.decode(extra) == nil)
+    }
+}
+
+struct WatchCoverStoreTests {
+    private let files = FileManager.default
+    private var scratch: URL { files.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
+
+    private func jpeg(width: Int = 8) throws -> Data {
+        let context = try #require(CGContext(data: nil, width: width, height: 8, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try #require(context.makeImage())
+        let buffer = NSMutableData()
+        let sink = try #require(CGImageDestinationCreateWithData(buffer, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(sink, image, nil)
+        try #require(CGImageDestinationFinalize(sink))
+        return buffer as Data
+    }
+
+    private func singleFile(in root: URL) throws -> URL {
+        let list = try #require(files.enumerator(at: root, includingPropertiesForKeys: nil))
+        let images = list.compactMap { $0 as? URL }.filter { $0.pathExtension == "jpg" }
+        try #require(images.count == 1)
+        return try #require(images.first)
+    }
+
+    @Test func persistsAndFillsAnEntireShelfWithoutEvictingAnotherDevice() async throws {
+        let root = scratch
+        defer { try? files.removeItem(at: root) }
+        let store = WatchCoverStore(root: root)
+        let image = try jpeg()
+        let ids = (0..<405).map { "album-\($0)" }
+        let first = Dictionary(uniqueKeysWithValues: ids.prefix(400).map { ($0, image) })
+        try #require(await store.save(target: "peer:one", images: first) == Set(first.keys))
+        let reopened = WatchCoverStore(root: root)
+        let missing = Set(ids).subtracting(await reopened.index(target: "peer:one", ids: ids))
+        try #require(missing == Set(ids.suffix(5)))
+        let fill = Dictionary(uniqueKeysWithValues: missing.map { ($0, image) })
+        try #require(await reopened.save(target: "peer:one", images: fill) == missing)
+        try #require(await reopened.index(target: "peer:one", ids: ids) == Set(ids))
+        try #require(await reopened.read(target: "local", ids: ids).isEmpty)
+        let phone = try jpeg(width: 12)
+        try #require(await reopened.save(target: "local", images: [ids[0]: phone]) == [ids[0]])
+        try #require(await reopened.index(target: "peer:one", ids: [ids[1]]) == [ids[1]])
+        try #require(await reopened.read(target: "peer:one", ids: ids) == [ids[1]: image])
+        try #require(await reopened.read(target: "local", ids: ids) == [ids[0]: phone])
+    }
+
+    @Test func invalidImagesAndStaleRefreshNeverReplaceGoodData() async throws {
+        let root = scratch
+        defer { try? files.removeItem(at: root) }
+        let store = WatchCoverStore(root: root)
+        let image = try jpeg()
+        let bad = ["large": Data(repeating: 0, count: 30 * 1024 + 1), "tall": try jpeg(width: 8192),
+                   "fake": Data([0xff, 0xd8, 0xff, 0xd9]), "": image, String(repeating: "é", count: 65): image]
+        try #require(await store.save(target: "local", images: bad).isEmpty)
+        try #require(await store.save(target: "local", images: ["ok": image]) == ["ok"])
+        let file = try singleFile(in: root)
+        let old = Date().addingTimeInterval(-8 * 86_400)
+        try files.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+        try #require(await store.stale(target: "local", ids: ["ok", "missing"]) == ["ok"])
+        try #require(await store.save(target: "local", images: ["ok": Data()]).isEmpty)
+        try #require(await store.read(target: "local", ids: ["ok"]) == ["ok": image])
+        try #require(await store.save(target: "local", images: ["ok": image]) == ["ok"])
+        try #require(await store.stale(target: "local", ids: ["ok"]).isEmpty)
+        try Data("damaged".utf8).write(to: file)
+        try #require(await store.read(target: "local", ids: ["ok"]).isEmpty)
+        try #require(await store.index(target: "local", ids: ["ok"]).isEmpty)
+        try #require(await store.save(target: "local", images: ["ok": image]) == ["ok"])
+    }
+
+    @Test func opaqueNamesAndPruningStayInsideAnOwnedDirectory() async throws {
+        let root = scratch
+        defer { try? files.removeItem(at: root) }
+        let store = WatchCoverStore(root: root)
+        let image = try jpeg()
+        let target = "../../device-name"
+        let id = "../../album-name.jpg"
+        try #require(await store.save(target: target, images: [id: image]) == [id])
+        let file = try singleFile(in: root)
+        let dir = file.deletingLastPathComponent()
+        try #require(!file.path.contains("album-name") && !file.path.contains("device-name"))
+        try #require(dir.lastPathComponent.count == 64 && file.lastPathComponent.count == 68)
+        let other = dir.appendingPathComponent("unrelated.jpg")
+        try image.write(to: other)
+        try #require(await store.index(target: target, ids: []).isEmpty)
+        try #require(!files.fileExists(atPath: file.path))
+        try #require(files.fileExists(atPath: other.path))
+        try files.createSymbolicLink(at: file, withDestinationURL: other)
+        try #require(await store.read(target: target, ids: [id]).isEmpty)
+        try #require(await store.save(target: target, images: [id: image]).isEmpty)
+        let moved = root.appendingPathComponent("separate")
+        try files.moveItem(at: dir, to: moved)
+        try files.createSymbolicLink(at: dir, withDestinationURL: moved)
+        try #require(await store.save(target: target, images: ["new": image]).isEmpty)
+        try #require(await store.index(target: target, ids: []).isEmpty)
+        try #require(try files.contentsOfDirectory(atPath: moved.path).count == 2)
+    }
+
+    @MainActor private func waitFor(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(condition())
+    }
+
+    @MainActor @Test func missingNeighborsGetTheirTurnAndReopeningUsesOnlyDisk() async throws {
+        let root = scratch
+        defer { try? files.removeItem(at: root) }
+        let image = try jpeg()
+        let ids = ["a", "b", "c", "d", "e", "f", "g"]
+        let library = WatchCoverLibrary(store: WatchCoverStore(root: root))
+        library.select("peer:one")
+        library.setActive(true)
+        var requests: [[String]] = []
+        library.sync(ids, target: "peer:one") { batch in
+            requests.append(batch)
+            guard let first = batch.first else { return [:] }
+            return [first: image] // Simulate a reply that could fit only the primary cover.
+        }
+        try await waitFor { !library.syncing }
+        try #require(requests.first?.count == 4)
+        try #require(requests.compactMap(\.first) == ids)
+        try #require(library.saved == ids.count && library.total == ids.count)
+
+        let reopened = WatchCoverLibrary(store: WatchCoverStore(root: root))
+        reopened.select("peer:one")
+        reopened.setActive(true)
+        var calls = 0
+        reopened.sync(Array(ids.reversed()), target: "peer:one") { _ in calls += 1; return [:] }
+        try await waitFor { !reopened.syncing }
+        let window = await reopened.window(["a", "g"], target: "peer:one") { _ in calls += 1; return [:] }
+        try #require(reopened.saved == ids.count && calls == 0)
+        try #require(window == ["a": image, "g": image])
+    }
+
+    @MainActor @Test func lateReplyAfterDisconnectCannotPopulateAReconnectedDevice() async throws {
+        let root = scratch
+        defer { try? files.removeItem(at: root) }
+        let store = WatchCoverStore(root: root)
+        let library = WatchCoverLibrary(store: store)
+        library.select("peer:one")
+        library.setActive(true)
+        var reply: CheckedContinuation<[String: Data], Never>?
+        defer { reply?.resume(returning: [:]) }
+        let transfer = Task { @MainActor in
+            await library.window(["a"], target: "peer:one") { _ in
+                await withCheckedContinuation { reply = $0 }
+            }
+        }
+        try await waitFor { reply != nil }
+        library.select(nil)
+        library.select("peer:one")
+        reply?.resume(returning: ["a": try jpeg()])
+        reply = nil
+        let result = await transfer.value
+        try #require(result.isEmpty)
+        try #require(library.cached("a", target: "peer:one") == nil)
+        try #require(await store.read(target: "peer:one", ids: ["a"]).isEmpty)
+    }
+
+    @MainActor @Test func reactivationResumesAnInterruptedPassWithoutAnotherScan() async throws {
+        let root = scratch
+        defer { try? files.removeItem(at: root) }
+        let library = WatchCoverLibrary(store: WatchCoverStore(root: root))
+        let image = try jpeg()
+        let ids = ["a", "b", "c", "d", "e"]
+        library.select("local")
+        var requests = 0
+        library.sync(ids, target: "local") { [weak library] batch in
+            requests += 1
+            if requests == 1 {
+                library?.setActive(false)
+                return [:]
+            }
+            return Dictionary(uniqueKeysWithValues: batch.map { ($0, image) })
+        }
+        try #require(!library.syncing && requests == 0)
+        library.setActive(true)
+        try await waitFor { requests == 1 && !library.syncing }
+        let asleep = await library.window(["a"], target: "local") { _ in requests += 1; return [:] }
+        try #require(asleep.isEmpty && requests == 1)
+        library.setActive(true)
+        try await waitFor { !library.syncing }
+        try #require(library.saved == ids.count && requests > 1)
+        try #require(library.cached("e", target: "local") == image)
+    }
+
+    @Test func manifestBoundsEachTargetAlbumAndRevision() throws {
+        let revision = "01ab23cd45ef"
+        let target = "peer:" + String(repeating: "a", count: 251)
+        var entries = Dictionary(uniqueKeysWithValues: (1...199).map { ("album-\($0)", revision) })
+        entries[String(repeating: "z", count: 128)] = ""
+        let packet = try WatchCoverManifest(target: target, entries: entries).encode()
+        try #require(WatchCoverManifest.decode(packet)?.entries == entries)
+        entries["extra"] = revision
+        let invalid = [entries, [:], ["../a": ""], [String(repeating: "x", count: 129): ""],
+                       ["a": "123"], ["a": "ABCDEF123456"], ["a": "zzzzzzzzzzzz"]]
+        for bad in invalid {
+            let request = WatchCoverManifest(target: target, entries: bad)
+            let raw = try PropertyListEncoder().encode(request)
+            #expect(WatchCoverManifest.decode(raw) == nil)
+            #expect(throws: CocoaError.self) { try request.encode() }
+        }
+        #expect(throws: CocoaError.self) { try WatchCoverManifest(target: target + "a", entries: ["a": ""]).encode() }
+    }
+
+    @Test func parcelsRejectMissingExtraAndOversizedImages() throws {
+        let image = try jpeg()
+        let images = Dictionary(uniqueKeysWithValues: (1...32).map { ("a\($0)", image) })
+        let entries = images.mapValues { _ in "" }
+        let valid = try WatchCoverParcel(target: "local", entries: entries, images: images).encode()
+        try #require(WatchCoverParcel.decode(valid)?.images == images)
+        let extra = images.merging(["extra": image]) { old, _ in old }
+        for (fields, payload) in [(entries, extra), (extra.mapValues { _ in "" }, extra),
+                                  (["a": ""], [:]), (["a": "invalid"], ["a": image]),
+                                  (["a": ""], ["a": Data(repeating: 1, count: 30 * 1024 + 1)])] {
+            let parcel = WatchCoverParcel(target: "local", entries: fields, images: payload)
+            let raw = try PropertyListEncoder().encode(parcel)
+            #expect(WatchCoverParcel.decode(raw) == nil)
+            #expect(throws: CocoaError.self) { try parcel.encode() }
+        }
+    }
+
+    @MainActor @Test func backgroundParcelSurvivesAColdStartWithoutFetching() async throws {
+        let root = scratch
+        defer { try? files.removeItem(at: root) }
+        let image = try jpeg()
+        let entries = ["a": "123456abcdef", "b": ""]
+        let packet = try WatchCoverParcel(target: "peer:one", entries: entries, images: ["a": image, "b": image]).encode()
+        let receipt = await WatchCoverStore(root: root).receive(packet)
+        try #require(receipt?.1.count == 2)
+        let library = WatchCoverLibrary(store: WatchCoverStore(root: root))
+        library.select("peer:one")
+        library.setActive(true)
+        var calls = 0
+        library.sync(["a", "b"], target: "peer:one", revisions: entries, enqueue: { _ in
+            calls += 1
+            return false
+        }) { _ in calls += 1; return [:] }
+        try await waitFor { !library.syncing }
+        try #require(library.saved == 2 && calls == 0)
+        try #require(library.cached("a", target: "peer:one") == image)
+        try #require(library.cached("b", target: "peer:one") == image)
+    }
+
+    @MainActor @Test func revisedAlbumIgnoresDelayedBackgroundFile() async throws {
+        let root = scratch
+        defer { try? files.removeItem(at: root) }
+        let store = WatchCoverStore(root: root)
+        let library = WatchCoverLibrary(store: store)
+        let old = ["a": "111111111111"]
+        let next = ["a": "222222222222"]
+        let image = try jpeg()
+        let fresh = try jpeg(width: 19)
+        let packet = try WatchCoverParcel(target: "local", entries: old, images: ["a": image]).encode()
+        library.select("local")
+        library.sync(["a"], target: "local", revisions: old) { _ in [:] }
+        let first = try #require(await store.receive(packet))
+        library.received(first.0, written: first.1)
+        try #require(library.cached("a", target: "local") == image)
+        library.sync(["a"], target: "local", revisions: next) { _ in ["a": fresh] }
+        let delayed = try #require(await store.receive(packet))
+        library.received(delayed.0, written: delayed.1)
+        try #require(library.saved == 0 && library.cached("a", target: "local") == nil)
+        library.setActive(true)
+        try await waitFor { !library.syncing }
+        try #require(library.cached("a", target: "local") == fresh)
+    }
+
+    @MainActor @Test func unselectedDevicesKeepSeparateLocalCoversForTheSameAlbumID() async throws {
+        let root = scratch
+        defer { try? files.removeItem(at: root) }
+        let store = WatchCoverStore(root: root)
+        let library = WatchCoverLibrary(store: store)
+        let entries = ["a": "abc123abc123"]
+        let devices = ["local": try jpeg(), "peer:one": try jpeg(width: 17)]
+        library.select("peer:other")
+        for (device, image) in devices {
+            let packet = try WatchCoverParcel(target: device, entries: entries, images: ["a": image]).encode()
+            let receipt = try #require(await store.receive(packet))
+            library.received(receipt.0, written: receipt.1)
+        }
+        try #require(library.cached("a", target: "peer:other") == nil)
+        library.setActive(true)
+        var calls = 0
+        for device in ["local", "peer:one", "local"] {
+            library.select(device)
+            library.sync(["a"], target: device, revisions: entries) { _ in calls += 1; return [:] }
+            try await waitFor { !library.syncing }
+            try #require(library.cached("a", target: device) == devices[device])
+        }
+        try #require(calls == 0)
     }
 }

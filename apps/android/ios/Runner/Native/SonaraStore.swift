@@ -55,6 +55,7 @@ final class SonaraStore {
     @ObservationIgnored private let engine = FlutterEngine(name: "sonara.audio", project: nil, allowHeadlessExecution: true)
     @ObservationIgnored private var channel: FlutterMethodChannel?
     @ObservationIgnored private var links: FlutterMethodChannel?
+    @ObservationIgnored lazy var watch = WatchBridge(store: self)
     @ObservationIgnored private lazy var media = PlaybackSession(store: self)
     @ObservationIgnored private var deferredFiles: [URL] = []
     @ObservationIgnored private var dialogID: Int?
@@ -134,9 +135,16 @@ final class SonaraStore {
 
     private func handle(_ call: FlutterMethodCall, _ reply: @escaping FlutterResult) {
         if call.method == "configure" {
-            reply(["documents": URL.documentsDirectory.path(percentEncoded: false),
-                   "musicKitService": UserDefaults.standard.string(forKey: "musicKitService") ?? "",
-                   "language": UserDefaults.standard.string(forKey: "language") ?? "system"])
+            var config = ["documents": URL.documentsDirectory.path(percentEncoded: false),
+                          "musicKitService": UserDefaults.standard.string(forKey: "musicKitService") ?? "",
+                          "language": UserDefaults.standard.string(forKey: "language") ?? "system"]
+            #if DEBUG && targetEnvironment(simulator)
+            let process = ProcessInfo.processInfo
+            if process.arguments.contains("--sonara-silent-clock") || process.environment["SONARA_SIMULATOR_SILENT"] == "1" {
+                config["silentClock"] = "1"
+            }
+            #endif
+            reply(config)
             return
         }
         if call.method == "activateAudio" {
@@ -152,6 +160,7 @@ final class SonaraStore {
         }
         defer { reply(nil) }
         switch call.method {
+        case "watchChanged": watch.publish()
         case "failure": failure = call.arguments as? String
         case "notice": if let text = call.arguments as? String { show(text) }
         case "position":
@@ -170,6 +179,7 @@ final class SonaraStore {
                     if player.track?.id != prior.track?.id { playhead.reset() }
                     if player.track == nil { showingPlayer = false }
                     media.update(prior: prior)
+                    watch.publish()
                 case "library":
                     libraryRevision += 1
                     let revision = libraryRevision
@@ -192,8 +202,16 @@ final class SonaraStore {
                 case "plugins":
                     plugins = try decoder.decode(Plugins.self, from: data)
                     presentPluginDialog()
-                case "connect": connect = try decoder.decode(ConnectState.self, from: data)
-                case "appearance": appearance = try decoder.decode(Appearance.self, from: data)
+                case "connect":
+                    let prior = connect
+                    connect = try decoder.decode(ConnectState.self, from: data)
+                    if prior.active != connect.active || prior.device != connect.device ||
+                        prior.controlling != connect.controlling || prior.enabled != connect.enabled {
+                        watch.publish()
+                    }
+                case "appearance":
+                    appearance = try decoder.decode(Appearance.self, from: data)
+                    watch.publish()
                 case "collection":
                     let oldSource = collection.source
                     collection = try decoder.decode(CollectionState.self, from: data)
@@ -204,6 +222,7 @@ final class SonaraStore {
                     if collection.loaded && !ready {
                         failure = nil
                         ready = true
+                        watch.publish()
                         if !deferredFiles.isEmpty {
                             let files = deferredFiles
                             deferredFiles.removeAll()

@@ -72,6 +72,7 @@ class ConnectClient {
   int _reconnectAttempt = 0;
   Timer? _heartbeatTimer;
   Timer? _reconnectTimer;
+  Completer<void>? _resumeProbe;
   int _msgSeq = 0;
 
   NegotiatedSession? negotiated;
@@ -85,6 +86,8 @@ class ConnectClient {
   int get rttMs => lastRttMs;
 
   bool get isConnected => _socket != null;
+  bool get isConnecting =>
+      _target != null && _socket == null && _reconnectTimer?.isActive != true;
   PairedDeviceRecord? get activePeer => _target;
   String get activeHost => _activeHost;
 
@@ -226,7 +229,10 @@ class ConnectClient {
 
   /// Connects to a paired remote peer over pinned `wss://` WebSocket.
   Future<void> connect(PairedDeviceRecord peer) async {
-    await disconnect(suppressCallback: true);
+    final closing = disconnect(suppressCallback: true);
+    final closingGeneration = _connectGen;
+    await closing;
+    if (_connectGen != closingGeneration) return;
     final gen = ++_connectGen;
     _target = peer;
     _manualDisconnect = false;
@@ -281,6 +287,7 @@ class ConnectClient {
           (dynamic raw) async {
             if (!identical(_socket, ws)) return;
             _lastPongAtMs = DateTime.now().millisecondsSinceEpoch;
+            _finishResumeProbe();
             if (raw is! String) return;
             final msg = ConnectMessage.tryDecode(raw);
             if (msg == null) return;
@@ -354,10 +361,48 @@ class ConnectClient {
     _stopHeartbeat();
     clockSync.reset();
     _socket = null;
+    negotiated = null;
+    _activeHost = '';
     onConnectionChanged?.call(false, peer);
     if (!_manualDisconnect) {
       _scheduleReconnect(peer, _connectGen);
     }
+  }
+
+  // After suspension the OS can leave a disconnected socket looking open
+  // until the next heartbeat. Only probe idle connections, without sending
+  // playback commands or disturbing a newer connection.
+  Future<void> checkAfterResume() async {
+    final socket = _socket;
+    final peer = _target;
+    if (socket == null || peer == null) return;
+    if (socket.readyState == WebSocket.open &&
+        DateTime.now().millisecondsSinceEpoch - _lastPongAtMs < 12000) {
+      return;
+    }
+    if (_resumeProbe case final current?) return current.future;
+    final probe = _resumeProbe = Completer<void>();
+    final sent = send(
+      ConnectMessage(
+        type: ConnectMessageType.ping,
+        id: nextId('resume'),
+        payload: {'sentAtMs': DateTime.now().millisecondsSinceEpoch},
+      ),
+    );
+    if (sent) {
+      await probe.future.timeout(
+        const Duration(milliseconds: 1000),
+        onTimeout: () {},
+      );
+    }
+    if (!identical(_socket, socket) || probe.isCompleted) return;
+    _handleDrop(peer, socket);
+    unawaited(socket.close().catchError((_) {}));
+  }
+
+  void _finishResumeProbe() {
+    _resumeProbe?.complete();
+    _resumeProbe = null;
   }
 
   void _scheduleReconnect(PairedDeviceRecord peer, int gen) {
@@ -407,6 +452,7 @@ class ConnectClient {
   }
 
   void _stopHeartbeat() {
+    _finishResumeProbe();
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
   }

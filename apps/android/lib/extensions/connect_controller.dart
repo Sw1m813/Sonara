@@ -17,6 +17,11 @@ import '../music/models.dart' as m;
 import '../music/source.dart';
 import '../state.dart';
 
+typedef PeerLibraryHandler = Future<Map<String, Object?>> Function(
+  Map<String, Object?> request,
+  bool Function() stillConnected,
+);
+
 /// Persisted Connect configuration stored under `<supportDir>/connect/config.json`.
 class ConnectConfig {
   const ConnectConfig({
@@ -149,6 +154,15 @@ class ConnectController extends ChangeNotifier {
   List<DiscoveredPeer> discoveredPeers = const [];
   List<ConnectedPeerSession> serverPeers = const [];
   PlaybackSnapshot? remoteSnapshot;
+  PeerLibraryHandler? libraryHandler;
+  VoidCallback? onCompanionChanged;
+  final _companionStates = Expando<PlaybackSnapshot>();
+  NegotiatedSession? _outboundSession;
+  final _libraryRequests =
+      <
+        String,
+        ({NegotiatedSession session, Completer<Map<String, Object?>> reply})
+      >{};
   bool clientConnected = false;
   PairedDeviceRecord? activeRemotePeer;
   IncomingPairRequest? activePairPrompt;
@@ -157,6 +171,10 @@ class ConnectController extends ChangeNotifier {
   bool _userDisconnected = false;
   bool _autoConnecting = false;
   bool _appInBackground = false;
+  bool _watchActive = false;
+  Future<void>? _restoringPeer;
+  int _restoreGeneration = 0;
+  final _lastRestore = Stopwatch();
   int _progressUiWatchers = 0;
   Timer? _pairPromptTimer;
   Timer? _autoReconnectTimer;
@@ -284,6 +302,7 @@ class ConnectController extends ChangeNotifier {
     ConnectCapability.artworkProxy,
     ConnectCapability.lyricsProxy,
     ConnectCapability.remoteVolume,
+    if (libraryHandler != null) ConnectCapability.playlistLibrary,
   };
 
   Directory get _connectDir =>
@@ -367,6 +386,8 @@ class ConnectController extends ChangeNotifier {
           final previousPeerId = connectedPeerId;
           serverPeers = peers;
           _clearChangedPeer(previousPeerId);
+          _expireLibraryRequests();
+          onCompanionChanged?.call();
           if (peers.isNotEmpty) {
             _ensureTimersRunning();
           } else if (!clientConnected) {
@@ -398,6 +419,7 @@ class ConnectController extends ChangeNotifier {
         localDeviceId: config.deviceId,
         onPeersChanged: _onDiscoveredPeersChanged,
       );
+      _syncPowerProfile();
 
       if (Platform.isAndroid) {
         attachAndroidVolumeChannel(_androidChannel);
@@ -475,6 +497,7 @@ class ConnectController extends ChangeNotifier {
 
   Future<void> setEnabled(bool enabled) async {
     config = config.copyWith(enabled: enabled);
+    _syncPowerProfile();
     await _saveConfig();
     if (_disposed || config.enabled != enabled) return;
     if (enabled) {
@@ -556,6 +579,7 @@ class ConnectController extends ChangeNotifier {
     _pairPromptTimer = null;
     activePairPrompt = null;
     _userDisconnected = false;
+    _syncPowerProfile();
     unawaited(_saveConfig());
     _statusMessage = ExtStrings.of(app.lang)
         .connectRememberedToast(record.deviceName);
@@ -563,8 +587,109 @@ class ConnectController extends ChangeNotifier {
   }
 
   void triggerDiscoveryScan() {
-    unawaited(refreshAddresses());
-    _discovery?.sendProbeNow();
+    unawaited(
+      refreshAddresses().then((_) {
+        if (!_disposed && config.enabled) _discovery?.sendProbeNow();
+      }),
+    );
+    unawaited(_restorePeer());
+  }
+
+  bool get _mayRestore =>
+      _initialized &&
+      !_disposed &&
+      config.enabled &&
+      !_userDisconnected &&
+      (!_appInBackground || _watchActive) &&
+      pairedDevices.isNotEmpty;
+
+  // iOS can resume the watch bridge without delivering a LAN beacon. Verify
+  // the saved address first so an absent computer does not start a permanent
+  // reconnect loop. Connecting here never selects an output or hands off audio.
+  Future<void> _restorePeer() {
+    if (!_mayRestore) return Future.value();
+    return _restoringPeer ??= _resumeConnection(_restoreGeneration)
+        .whenComplete(() => _restoringPeer = null);
+  }
+
+  Future<void> _resumeConnection(int generation) async {
+    final client = _client;
+    if (client == null) return;
+    await client.checkAfterResume();
+    bool canDial() =>
+        generation == _restoreGeneration &&
+        _mayRestore &&
+        !isAnyPeerConnected &&
+        !_autoConnecting &&
+        !client.isConnecting;
+    if (!canDial()) return;
+    final candidates =
+        pairedDevices
+            .where(
+              (p) =>
+                  p.hosts.isNotEmpty &&
+                  p.token.isNotEmpty &&
+                  p.fingerprintSha256.length == 64,
+            )
+            .toList()
+          ..sort((a, b) => b.pairedAtMs.compareTo(a.pairedAtMs));
+    if (candidates.isEmpty) return;
+    _lastRestore
+      ..reset()
+      ..start();
+    final preferred = candidates.firstWhere(
+      (p) => p.deviceId == client.activePeer?.deviceId,
+      orElse: () => candidates.first,
+    );
+    final available = await ConnectClient.checkHealth(
+      host: preferred.hosts.first,
+      port: preferred.port,
+      expectedFingerprintSha256: preferred.fingerprintSha256,
+    );
+    if (!available || !canDial()) return;
+    await _autoConnect(preferred);
+  }
+
+  Future<void> _autoConnect(PairedDeviceRecord peer) async {
+    final current = pairedDevices
+        .where(
+          (p) =>
+              p.deviceId == peer.deviceId &&
+              p.token == peer.token &&
+              p.fingerprintSha256 == peer.fingerprintSha256,
+        )
+        .firstOrNull;
+    if (current == null || _client?.isConnecting == true) return;
+    _autoConnecting = true;
+    try {
+      await connectToPeer(current);
+    } finally {
+      _autoConnecting = false;
+    }
+  }
+
+  // Keep the iOS background request alive through a short reconnect. If the
+  // Mac is away, return the phone promptly. A later helloAck triggers a push.
+  Future<void> prepareWatchSnapshot() async {
+    if (!_watchActive || !_mayRestore) return;
+    if (_restoringPeer == null &&
+        !isAnyPeerConnected &&
+        _lastRestore.isRunning &&
+        _lastRestore.elapsed < const Duration(seconds: 8)) {
+      return;
+    }
+    await _restorePeer()
+        .then((_) async {
+          // The WebSocket upgrade precedes the helloAck carrying the player.
+          for (
+            var i = 0;
+            i < 12 && clientConnected && _outboundSession == null;
+            i++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        })
+        .timeout(const Duration(milliseconds: 1250), onTimeout: () {});
   }
 
   void _onDiscoveredPeersChanged(List<DiscoveredPeer> peers) {
@@ -620,28 +745,25 @@ class ConnectController extends ChangeNotifier {
       unawaited(_saveConfig());
     }
     if (autoReconnectTarget != null &&
+        config.enabled &&
+        _autoReconnectTimer?.isActive != true &&
         !isAnyPeerConnected &&
         !_userDisconnected &&
         !_autoConnecting) {
       final target = autoReconnectTarget;
       final initiateImmediately =
           config.deviceId.compareTo(target.deviceId) < 0;
-      _autoReconnectTimer?.cancel();
       _autoReconnectTimer = Timer(
         Duration(milliseconds: initiateImmediately ? 150 : 2500),
         () {
           if (_disposed ||
+              !config.enabled ||
               isAnyPeerConnected ||
               _userDisconnected ||
               _autoConnecting) {
             return;
           }
-          _autoConnecting = true;
-          unawaited(
-            connectToPeer(target).whenComplete(() {
-              _autoConnecting = false;
-            }),
-          );
+          unawaited(_autoConnect(target));
         },
       );
     }
@@ -805,6 +927,7 @@ class ConnectController extends ChangeNotifier {
       if (channel == null && Platform.isWindows) {
         unawaited(_checkWindowsFirewall());
       }
+      if (Platform.isIOS || _watchActive) unawaited(_restorePeer());
     } catch (e) {
       diagnostics.add('E', 'server', 'Start failed: $e');
       _statusMessage = 'Start failed: $e';
@@ -829,6 +952,7 @@ class ConnectController extends ChangeNotifier {
   }
 
   Future<void> _stopService() async {
+    _restoreGeneration++;
     _stopTimers();
     _pairPromptTimer?.cancel();
     _autoReconnectTimer?.cancel();
@@ -865,12 +989,41 @@ class ConnectController extends ChangeNotifier {
     _syncPowerProfile();
     _syncDriftTimer();
     _syncInterpTimer();
+    if (!backgrounded) unawaited(_restorePeer());
   }
+
+  // A watch request can wake the phone before its first scene lifecycle event.
+  // Only discovery needs to be active. UI timers still follow the phone.
+  void setWatchActive(bool active, {required bool background}) {
+    if (_disposed) return;
+    final waking = active && (!_watchActive || background != _appInBackground);
+    _watchActive = active;
+    if (_appInBackground != background) {
+      setAppBackgrounded(background);
+    } else {
+      _syncPowerProfile();
+    }
+    if (waking) {
+      if (_watchNeedsDiscovery) _discovery?.sendProbeNow();
+      unawaited(_restorePeer());
+    }
+  }
+
+  bool get _watchNeedsDiscovery =>
+      _watchActive &&
+      config.enabled &&
+      !_userDisconnected &&
+      !isAnyPeerConnected &&
+      pairedDevices.isNotEmpty;
 
   void _syncPowerProfile() {
     final connected = isAnyPeerConnected;
-    _discovery?.setLowPowerMode(_appInBackground || connected);
-    _discovery?.setPaused(_appInBackground && !connected);
+    _discovery?.setLowPowerMode(
+      (_appInBackground && !_watchNeedsDiscovery) || connected,
+    );
+    _discovery?.setPaused(
+      (_appInBackground && !_watchNeedsDiscovery) && !connected,
+    );
   }
 
   void _syncInterpTimer() {
@@ -962,6 +1115,7 @@ class ConnectController extends ChangeNotifier {
         localHosts: candidateHosts,
       );
       _pairingManager!.upsertDevice(record);
+      _userDisconnected = false;
       await _saveConfig();
       await connectToPeer(record);
       _statusMessage = 'Paired with ${record.deviceName}';
@@ -976,6 +1130,8 @@ class ConnectController extends ChangeNotifier {
   }
 
   Future<void> connectToPeer(PairedDeviceRecord peer) async {
+    _restoreGeneration++;
+    _autoReconnectTimer?.cancel();
     try {
       // ConnectClient suppresses the old socket's disconnect callback when
       // replacing it. Release its keys even if the next connection fails.
@@ -992,8 +1148,20 @@ class ConnectController extends ChangeNotifier {
     }
   }
 
+  // An explicit reconnect must not perform switchOutputToPeer's handoff.
+  Future<void> reconnectToPeer(String id) async {
+    if (_disposed || !config.enabled || isAnyPeerConnected) return;
+    final saved = pairedDevices.where((p) => p.deviceId == id).firstOrNull;
+    if (saved == null) return;
+    _userDisconnected = false;
+    _syncPowerProfile();
+    await connectToPeer(saved);
+  }
+
   Future<void> disconnectClient() async {
+    _restoreGeneration++;
     _userDisconnected = true;
+    _syncPowerProfile();
     _autoReconnectTimer?.cancel();
     _autoReconnectTimer = null;
     final inboundIds = serverPeers.map((p) => p.record.deviceId).toList();
@@ -1016,13 +1184,16 @@ class ConnectController extends ChangeNotifier {
   }
 
   Future<void> revokeDevice(String deviceId) async {
-    if (activeRemotePeer?.deviceId == deviceId) {
+    _restoreGeneration++;
+    if (activeRemotePeer?.deviceId == deviceId ||
+        _client?.activePeer?.deviceId == deviceId) {
       await disconnectClient();
     }
     await _server?.disconnectPeer(deviceId);
     _lastPeerPlaying.remove(deviceId);
     _lastPeerTrackKey.remove(deviceId);
     _pairingManager?.revokeDevice(deviceId);
+    _syncPowerProfile();
     await _saveConfig();
     _notify();
   }
@@ -1049,12 +1220,161 @@ class ConnectController extends ChangeNotifier {
     ConnectCommandAction action, {
     Map<String, Object?> extra = const {},
   }) {
-    final msg = ConnectMessage(
-      type: ConnectMessageType.command,
-      id: _client?.nextId('cmd') ?? 'cmd',
-      payload: {'action': action.name, ...extra},
+    _sendToActivePeer(_command(action, extra));
+  }
+
+  ConnectMessage _command(
+    ConnectCommandAction action,
+    Map<String, Object?> extra,
+  ) => ConnectMessage(
+    type: ConnectMessageType.command,
+    id: _client?.nextId('cmd') ?? 'cmd',
+    payload: {'action': action.name, ...extra},
+  );
+
+  /// Unlike the main player, a companion can browse every connected peer.
+  /// Prefer one connection per device, and do not treat discovery as a session.
+  Iterable<NegotiatedSession> get companionSessions sync* {
+    final ids = {
+      if (clientConnected && activeRemotePeer != null)
+        activeRemotePeer!.deviceId,
+      for (final peer in serverPeers) peer.record.deviceId,
+    };
+    for (final id in ids) {
+      if (sessionForPeer(id) case final session?) yield session;
+    }
+  }
+
+  String? get companionOutput => _activeOutputPeerId;
+
+  NegotiatedSession? sessionForPeer(String id) {
+    if (clientConnected &&
+        _client?.isConnected == true &&
+        _client?.activePeer?.deviceId == id &&
+        _outboundSession?.peerDeviceId == id &&
+        identical(_outboundSession, _client?.negotiated)) {
+      return _outboundSession;
+    }
+    return serverPeers
+        .where(
+          (p) =>
+              p.record.deviceId == id && p.socket.readyState == WebSocket.open,
+        )
+        .firstOrNull
+        ?.negotiated;
+  }
+
+  PlaybackSnapshot? companionSnapshot(NegotiatedSession session) =>
+      _companionStates[session];
+
+  // Each peer has an independent revision sequence and clock. Capture before
+  // the primary player's cross-device arbitration and omit queue contents.
+  void _rememberCompanionState(
+    PlaybackSnapshot state,
+    ConnectedPeerSession? inbound,
+  ) {
+    if (libraryHandler == null) return;
+    final session = inbound?.negotiated ?? _outboundSession;
+    if (session == null ||
+        state.originDeviceId != session.peerDeviceId ||
+        (inbound != null && !serverPeers.contains(inbound))) {
+      return;
+    }
+    final old = _companionStates[session];
+    if (old != null &&
+        (state.revision < old.revision ||
+            (state.revision == old.revision &&
+                state.timestampMs <= old.timestampMs))) {
+      return;
+    }
+    _companionStates[session] = state.copyWith(
+      positionCapturedAtMs: DateTime.now().millisecondsSinceEpoch,
+      queue: const [],
     );
-    _sendToActivePeer(msg);
+    onCompanionChanged?.call();
+  }
+
+  final _requestedInboundState = Expando<String>();
+
+  /// Only the server sends its snapshot in the Connect handshake. When a
+  /// paused desktop connects to us, request its state once per connection
+  /// using the existing read-only queue request. Never switch outputs.
+  void ensureInboundSnapshot() {
+    for (final peer in serverPeers) {
+      if (_companionStates[peer.negotiated] != null ||
+          _requestedInboundState[peer] != null ||
+          peer.socket.readyState != WebSocket.open) {
+        continue;
+      }
+      final request = _randomId('watch-q');
+      _requestedInboundState[peer] = request;
+      _server?.sendTo(
+        peer.record.deviceId,
+        ConnectMessage(type: ConnectMessageType.queueRequest, id: request),
+      );
+    }
+  }
+
+  /// A companion may be controlling a different player from the phone's
+  /// current output. Never use the active-output fallback for a named target.
+  bool sendCommandToPeer(
+    String id,
+    ConnectCommandAction action,
+    Map<String, Object?> extra,
+  ) => _sendToPeer(id, _command(action, extra));
+
+  bool _sendToPeer(String id, ConnectMessage message) {
+    final session = sessionForPeer(id);
+    if (session == null) return false;
+    if (identical(session, _outboundSession)) {
+      return _client!.send(message);
+    }
+    final server = _server;
+    if (server == null) return false;
+    server.sendTo(id, message);
+    return true;
+  }
+
+  // Match a response to both the request and the live negotiated session.
+  // A reconnect or a different peer must not complete an earlier request.
+  Future<Map<String, Object?>> requestLibrary(
+    NegotiatedSession session,
+    Map<String, Object?> payload,
+  ) async {
+    final id = session.peerDeviceId;
+    if (_disposed || !identical(sessionForPeer(id), session)) {
+      return {'error': 'disconnected'};
+    }
+    if (!session.supports(ConnectCapability.playlistLibrary)) {
+      return {'error': 'unsupported'};
+    }
+    if (_libraryRequests.length >= 8) return {'error': 'unavailable'};
+    final message = ConnectMessage(
+      type: ConnectMessageType.libraryRequest,
+      id: _client?.nextId('library') ?? _randomId('library'),
+      payload: payload,
+    );
+    final reply = Completer<Map<String, Object?>>();
+    _libraryRequests[message.id] = (session: session, reply: reply);
+    try {
+      if (!_sendToPeer(id, message)) return {'error': 'disconnected'};
+      return await reply.future.timeout(
+        const Duration(seconds: 9),
+        onTimeout: () => {'error': 'unavailable'},
+      );
+    } finally {
+      _libraryRequests.remove(message.id);
+    }
+  }
+
+  void _expireLibraryRequests() {
+    for (final entry in _libraryRequests.values) {
+      if (entry.reply.isCompleted) continue;
+      final session = sessionForPeer(entry.session.peerDeviceId);
+      if (_disposed || !identical(entry.session, session)) {
+        entry.reply.complete({'error': 'disconnected'});
+      }
+    }
   }
 
   /// Sends a command to the selected output peer only.
@@ -1641,6 +1961,9 @@ class ConnectController extends ChangeNotifier {
     clientConnected = connected;
     activeRemotePeer = connected ? peer : null;
     _clearChangedPeer(previousPeerId);
+    _outboundSession = null;
+    _expireLibraryRequests();
+    onCompanionChanged?.call();
     if (connected) {
       _ensureTimersRunning();
       _syncPowerProfile();
@@ -1719,6 +2042,10 @@ class ConnectController extends ChangeNotifier {
         if (value is bool) _remoteSetMute(value);
     }
   }
+
+  @visibleForTesting
+  Future<int> debugListenOnLoopback() =>
+      _server!.start(port: 0, bindAddress: InternetAddress.loopbackIPv4);
 
   @visibleForTesting
   void debugSetClientConnection(bool connected, PairedDeviceRecord? peer) {
@@ -1801,19 +2128,84 @@ class ConnectController extends ChangeNotifier {
         msg.type == ConnectMessageType.queueResponse) {
       final peerId = connectedPeerId;
       final raw = msg.payload['snapshot'];
-      if (fromPeer != null && fromPeer.deviceId != peerId) return;
+      if (fromPeer != null && fromPeer.deviceId != peerId) {
+        // Keep secondary watch players separate from the primary output.
+        if (replyServer != null &&
+            raw is Map &&
+            (msg.type == ConnectMessageType.stateUpdate ||
+                (msg.type == ConnectMessageType.queueResponse &&
+                    _requestedInboundState[replyServer] == msg.id))) {
+          _rememberCompanionState(
+            PlaybackSnapshot.fromJson(raw.cast<String, Object?>()),
+            replyServer,
+          );
+        }
+        return;
+      }
       if (peerId != null && raw is Map && raw['originDeviceId'] != peerId) {
         return;
       }
     }
     switch (msg.type) {
+      case ConnectMessageType.libraryResponse:
+        final request = _libraryRequests[msg.id];
+        final session = replyServer?.negotiated ?? _client?.negotiated;
+        if (request != null &&
+            !request.reply.isCompleted &&
+            identical(request.session, session) &&
+            fromPeer?.deviceId == request.session.peerDeviceId) {
+          request.reply.complete(msg.payload);
+        }
+      case ConnectMessageType.libraryRequest:
+        final handler = libraryHandler;
+        final session = replyServer?.negotiated ?? _client?.negotiated;
+        if (handler == null ||
+            fromPeer == null ||
+            session == null ||
+            msg.id.isEmpty ||
+            msg.id.length > 128 ||
+            fromPeer.deviceId != session.peerDeviceId ||
+            !session.supports(ConnectCapability.playlistLibrary)) {
+          return;
+        }
+        bool connected() =>
+            !_disposed &&
+            pairedDevices.any(
+              (device) => device.deviceId == fromPeer.deviceId,
+            ) &&
+            (replyServer == null
+                ? clientConnected &&
+                      activeRemotePeer?.deviceId == fromPeer.deviceId &&
+                      identical(_client?.negotiated, session)
+                : serverPeers.contains(replyServer) &&
+                      identical(replyServer.negotiated, session) &&
+                      replyServer.socket.readyState == WebSocket.open);
+        if (!connected()) return;
+        final payload = await handler(msg.payload, connected);
+        if (!connected()) return;
+        final reply = ConnectMessage(
+          type: ConnectMessageType.libraryResponse,
+          id: msg.id,
+          payload: payload,
+        );
+        if (replyServer != null) {
+          _server?.sendTo(fromPeer.deviceId, reply);
+        } else {
+          _client?.send(reply);
+        }
       case ConnectMessageType.helloAck:
+        if (replyServer == null) {
+          _outboundSession = _client?.negotiated;
+          _expireLibraryRequests();
+          onCompanionChanged?.call();
+        }
         final snapRaw = msg.payload['snapshot'];
         if (snapRaw is Map) {
           final snap = PlaybackSnapshot.fromJson(
             snapRaw.cast<String, Object?>(),
           );
           if (snap.originDeviceId != config.deviceId) {
+            _rememberCompanionState(snap, replyServer);
             _arbiter.acceptAuthoritative(snap);
             _applyIncomingRemoteSnapshot(snap, fromPeer: fromPeer);
           }
@@ -1824,6 +2216,7 @@ class ConnectController extends ChangeNotifier {
           final snap = PlaybackSnapshot.fromJson(
             snapRaw.cast<String, Object?>(),
           );
+          _rememberCompanionState(snap, replyServer);
           final decision = _arbiter.evaluateIncoming(snap);
           if (decision == ArbitrationDecision.accept) {
             _applyIncomingRemoteSnapshot(snap, fromPeer: fromPeer);
@@ -1847,6 +2240,15 @@ class ConnectController extends ChangeNotifier {
           final snap = PlaybackSnapshot.fromJson(
             snapRaw.cast<String, Object?>(),
           );
+          // A watch probe is never allowed to replace the primary queue.
+          if (msg.id.startsWith('watch-q-')) {
+            if (replyServer != null &&
+                _requestedInboundState[replyServer] == msg.id) {
+              _rememberCompanionState(snap, replyServer);
+            }
+            return;
+          }
+          _rememberCompanionState(snap, replyServer);
           final prev = remoteSnapshot;
           if (prev != null && snap.originDeviceId == prev.originDeviceId) {
             remoteSnapshot = prev.copyWith(
@@ -1907,57 +2309,72 @@ class ConnectController extends ChangeNotifier {
       return;
     }
     _suppressLocalEmit = true;
-    _suppressRemoteIntercept = true;
     try {
-      switch (action) {
-        case ConnectCommandAction.play:
-          app.play();
-        case ConnectCommandAction.pause:
-          app.pause();
-        case ConnectCommandAction.toggle:
-          app.togglePlay();
-        case ConnectCommandAction.next:
-          app.next();
-        case ConnectCommandAction.prev:
-          app.prev();
-        case ConnectCommandAction.seek:
-          final v = (msg.payload['value'] as num?)?.toDouble();
-          if (v != null) app.seekTo(v);
-        case ConnectCommandAction.setVolume:
-          final v = msg.payload['value'];
-          if (v is num && v.isFinite) app.setVolume(v.toDouble());
-        case ConnectCommandAction.volumeDelta:
-          final d = msg.payload['value'];
-          if (d is num && d.isFinite && d != 0) app.volumeBy(d.toDouble());
-        case ConnectCommandAction.setMute:
-          final b = msg.payload['value'];
-          if (b == null || (b is bool && b != app.muted)) app.toggleMute();
-        case ConnectCommandAction.setShuffle:
-          final b = msg.payload['value'] as bool?;
-          if (b == null || b != app.shuffle) app.toggleShuffle();
-        case ConnectCommandAction.setRepeat:
-          final mode = ConnectRepeatMode.fromWire(
-            msg.payload['value'] as String?,
-          );
-          app.setLoopMode(switch (mode) {
-            ConnectRepeatMode.all => LoopMode.all,
-            ConnectRepeatMode.one => LoopMode.one,
-            ConnectRepeatMode.off => LoopMode.off,
-          });
-        case ConnectCommandAction.playQueueAt:
-          final i = (msg.payload['index'] as num?)?.toInt();
-          if (i != null) app.playQueueAt(i);
-        case ConnectCommandAction.replaceQueue:
-          break;
-        case ConnectCommandAction.requestHandoff:
-          break;
-      }
+      applyLocalCommand(action, msg.payload);
     } finally {
-      _suppressRemoteIntercept = false;
       _suppressLocalEmit = false;
     }
     emitLocalState(force: true);
   }
+
+  /// Execute synchronously on this player, even while the phone UI is
+  /// controlling another output. The normal playback arbitration still runs.
+  void runOnLocalPlayer(void Function() command) {
+    final previous = _suppressRemoteIntercept;
+    _suppressRemoteIntercept = true;
+    try {
+      command();
+    } finally {
+      _suppressRemoteIntercept = previous;
+    }
+  }
+
+  void applyLocalCommand(
+    ConnectCommandAction action,
+    Map<String, Object?> payload,
+  ) => runOnLocalPlayer(() {
+    switch (action) {
+      case ConnectCommandAction.play:
+        app.play();
+      case ConnectCommandAction.pause:
+        app.pause();
+      case ConnectCommandAction.toggle:
+        app.togglePlay();
+      case ConnectCommandAction.next:
+        app.next();
+      case ConnectCommandAction.prev:
+        app.prev();
+      case ConnectCommandAction.seek:
+        final v = (payload['value'] as num?)?.toDouble();
+        if (v != null) app.seekTo(v);
+      case ConnectCommandAction.setVolume:
+        final v = payload['value'];
+        if (v is num && v.isFinite) app.setVolume(v.toDouble());
+      case ConnectCommandAction.volumeDelta:
+        final d = payload['value'];
+        if (d is num && d.isFinite && d != 0) app.volumeBy(d.toDouble());
+      case ConnectCommandAction.setMute:
+        final b = payload['value'];
+        if (b == null || (b is bool && b != app.muted)) app.toggleMute();
+      case ConnectCommandAction.setShuffle:
+        final b = payload['value'] as bool?;
+        if (b == null || b != app.shuffle) app.toggleShuffle();
+      case ConnectCommandAction.setRepeat:
+        final mode = ConnectRepeatMode.fromWire(payload['value'] as String?);
+        app.setLoopMode(switch (mode) {
+          ConnectRepeatMode.all => LoopMode.all,
+          ConnectRepeatMode.one => LoopMode.one,
+          ConnectRepeatMode.off => LoopMode.off,
+        });
+      case ConnectCommandAction.playQueueAt:
+        final i = (payload['index'] as num?)?.toInt();
+        if (i != null) app.playQueueAt(i);
+      case ConnectCommandAction.replaceQueue:
+        break;
+      case ConnectCommandAction.requestHandoff:
+        break;
+    }
+  });
 
   Future<void> _executeIncomingHandoff(
     HandoffRequestPayload req, {
@@ -2345,6 +2762,7 @@ class ConnectController extends ChangeNotifier {
     _nativeChannel?.setMethodCallHandler(null);
     unawaited(_syncAndroidRemoteVolume());
     _nativeChannel = null;
+    _expireLibraryRequests();
     app.removeListener(_onAppStateChanged);
     _stopTimers();
     _pairPromptTimer?.cancel();

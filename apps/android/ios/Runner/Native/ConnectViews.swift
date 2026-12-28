@@ -124,6 +124,11 @@ struct ConnectView: View {
                     Spacer()
                     if peer.paired {
                         Menu {
+                            if state.active.isEmpty {
+                                Button("Reconnect", systemImage: "link") {
+                                    store.choose("connect.reconnect", peer.id)
+                                }
+                            }
                             Button("Play on This Device", systemImage: "play") { store.choose("connect.switch", peer.id) }
                             if store.hasPlayer && store.player.remote.isEmpty {
                                 Button("Transfer Playback", systemImage: "arrow.right.to.line") {

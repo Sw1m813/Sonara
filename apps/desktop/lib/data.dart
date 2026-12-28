@@ -69,10 +69,10 @@ class Track {
   /// A separate queue entry with the same data. Queue entries are told apart
   /// by identity, so this must never return [this] or a const instance.
   // When adding a field to Track, include it here too.
-  Track copy() => Track(
+  Track copy({String? cover}) => Track(
     title: title,
     artist: artist,
-    cover: cover,
+    cover: cover ?? this.cover,
     seconds: seconds,
     album: album,
     mv: mv,
@@ -179,6 +179,7 @@ class Album {
     required this.cover,
     required this.year,
     required this.spine,
+    this.trackCount = 0,
     this.kind = '',
     this.artistRoute = '',
     this.artistImage = '',
@@ -198,6 +199,7 @@ class Album {
   /// Avatar of the first credited artist, separate from the album artwork.
   final String artistImage;
   final int year;
+  final int trackCount;
   final double spine; // spine width
 
   /// When it was added to the library; null if unknown.
@@ -213,6 +215,7 @@ class Album {
     artist: artist,
     cover: cover,
     year: year > 0 ? year : d.year,
+    trackCount: trackCount,
     spine: spine,
     kind: kind,
     artistRoute: artistRoute,

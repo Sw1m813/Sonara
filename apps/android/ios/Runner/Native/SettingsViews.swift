@@ -413,12 +413,6 @@ private struct IconPreview: View {
     }
 }
 
-private var appVersion: String {
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-    return "\(version) (\(build))"
-}
-
 struct AppIconGrid: View {
     @Environment(SonaraStore.self) private var store
     @State private var current = appIconNumber()
@@ -480,14 +474,18 @@ private struct AboutView: View {
             Text(verbatim: "Sonara").font(.sonara(25, .title, relativeTo: .title1))
         }.frame(maxWidth: .infinity).padding(.bottom, 8)
         SonaraSection {
-            OptionLine(title: "Version") { Text(verbatim: appVersion).font(.sonara(15, .semi)) }
+            OptionLine(title: "Version") {
+                Text(verbatim: "\(SonaraAppInfo.version) (\(SonaraAppInfo.build))").font(.sonara(15, .semi))
+            }
             Divider()
             OptionLine(title: "GitHub") {
                 Button("Original Project") { openURL(URL(string: "https://github.com/Sw1m813/Sonara")!) }
                     .buttonStyle(.glass)
             }
             Divider()
-            OptionLine(title: "Author") { Text(verbatim: "Sw1m813") }
+            OptionLine(title: "Author") {
+                Text(verbatim: SonaraAppInfo.authors).fixedSize(horizontal: false, vertical: true)
+            }
         }
         SonaraSection("Open Source Licenses") {
             license("Notices", "Third-Party Notices")

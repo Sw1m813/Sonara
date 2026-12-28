@@ -180,6 +180,7 @@ class Album {
     required this.cover,
     required this.year,
     required this.spine,
+    this.trackCount = 0,
     this.kind = '',
     this.artistRoute = '',
     this.artistImage = '',
@@ -199,6 +200,7 @@ class Album {
   /// Avatar of the first credited artist, separate from the album artwork.
   final String artistImage;
   final int year;
+  final int trackCount;
   final double spine; // spine width
 
   /// When it was added to the library; null if unknown.
@@ -215,6 +217,7 @@ class Album {
     cover: cover,
     year: year > 0 ? year : d.year,
     spine: spine,
+    trackCount: trackCount,
     kind: kind,
     artistRoute: artistRoute,
     artistImage: artistImage,

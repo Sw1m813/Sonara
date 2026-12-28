@@ -1684,6 +1684,8 @@ class _AboutTab extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             tx(context.l10n.appName, 24, w: w800, f: F.wide),
+            const SizedBox(height: 6),
+            tx(appAuthors, 13, w: w500, c: P.faint),
             const SizedBox(height: 40),
             const SizedBox(width: 512, child: _About()),
           ],

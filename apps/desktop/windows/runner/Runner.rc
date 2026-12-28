@@ -100,7 +100,7 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "Sw1m813" "\0"
+            VALUE "CompanyName", "Sw1m813 & Rhinemor" "\0"
             VALUE "FileDescription", "Sonara" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "Sonara" "\0"

@@ -51,7 +51,10 @@ enum ConnectCapability {
   lyricsProxy,
 
   /// Supports remote volume control events.
-  remoteVolume;
+  remoteVolume,
+
+  /// Allows a paired controller to page through playlists and start a song.
+  playlistLibrary;
 
   static ConnectCapability? fromWire(String raw) {
     for (final c in values) {
@@ -106,6 +109,8 @@ enum ConnectMessageType {
   stateUpdate,
   queueRequest,
   queueResponse,
+  libraryRequest,
+  libraryResponse,
   command,
   handoffRequest,
   handoffAck,

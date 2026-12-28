@@ -257,6 +257,7 @@ class ConnectServer {
     this.onPeersChanged,
     this.onPairRequested,
     this.onDevicePaired,
+    this.onWatchRequest,
   });
 
   final SelfSignedTlsIdentity identity;
@@ -276,6 +277,12 @@ class ConnectServer {
   final void Function(List<ConnectedPeerSession> peers)? onPeersChanged;
   final void Function(IncomingPairRequest request)? onPairRequested;
   final void Function(PairedDeviceRecord record)? onDevicePaired;
+  final Future<Map<String, Object?>> Function(
+    Map<String, Object?> request,
+    bool Function() connected,
+  )?
+  onWatchRequest;
+  DateTime? _lastWatchRequest;
 
   HttpServer? _server;
   final Map<String, ConnectedPeerSession> _peers = {};
@@ -350,13 +357,14 @@ class ConnectServer {
   Future<void> stop() async {
     final s = _server;
     _server = null;
-    for (final peer in _peers.values.toList()) {
+    final closing = _peers.values.toList();
+    _peers.clear();
+    onPeersChanged?.call(const []);
+    for (final peer in closing) {
       try {
         await peer.socket.close();
       } catch (_) {}
     }
-    _peers.clear();
-    onPeersChanged?.call(const []);
     if (s != null) {
       await s.close(force: true);
       diagnostics.add('I', 'server', 'Server stopped');
@@ -407,6 +415,12 @@ class ConnectServer {
   Future<void> _handleRequest(HttpRequest req) async {
     try {
       final path = req.uri.path;
+      if (req.method == 'POST' &&
+          path == '/watch/v1' &&
+          onWatchRequest != null) {
+        await _handleWatch(req);
+        return;
+      }
       if (req.method == 'GET' && path == '/health') {
         await _writeJson(req.response, HttpStatus.ok, {
           'ok': true,
@@ -452,6 +466,81 @@ class ConnectServer {
         });
       } catch (_) {}
     }
+  }
+
+  // watchOS allows URLSession HTTPS for remotes. Keep this transport separate
+  // from WebSocket sessions, queue handoff, streams and peer discovery.
+  Future<void> _handleWatch(HttpRequest req) async {
+    final server = _server;
+    final response = req.response;
+    response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+    final header = req.headers.value(HttpHeaders.authorizationHeader) ?? '';
+    final token = header.startsWith('Bearer ') ? header.substring(7) : '';
+    bool authorized() =>
+        token.length == 64 &&
+        server != null &&
+        identical(server, _server) &&
+        pairingManager.devices.any(
+          (peer) =>
+              peer.token.isNotEmpty &&
+              SelfSignedTlsIdentity.constantTimeEquals(
+                watchAccessToken(peer.token, deviceId),
+                token,
+              ),
+        );
+    if (!authorized()) {
+      await _writeJson(response, HttpStatus.unauthorized, {
+        'error': 'unauthorized',
+      });
+      return;
+    }
+    if (req.contentLength > 4096) {
+      await _writeJson(response, HttpStatus.requestEntityTooLarge, {
+        'error': 'invalid',
+      });
+      return;
+    }
+    final bytes = <int>[];
+    await for (final part in req.timeout(const Duration(seconds: 5))) {
+      if (bytes.length + part.length > 4096) {
+        await _writeJson(response, HttpStatus.requestEntityTooLarge, {
+          'error': 'invalid',
+        });
+        return;
+      }
+      bytes.addAll(part);
+    }
+    final Map<String, Object?> request;
+    try {
+      final json = jsonDecode(utf8.decode(bytes));
+      if (json is! Map<String, Object?> || json['action'] is! String) {
+        throw const FormatException();
+      }
+      request = json;
+    } on FormatException {
+      await _writeJson(response, HttpStatus.badRequest, {'error': 'invalid'});
+      return;
+    }
+    if (!authorized()) {
+      await _writeJson(response, HttpStatus.unauthorized, {
+        'error': 'unauthorized',
+      });
+      return;
+    }
+    final result = await onWatchRequest!(request, authorized);
+    if (!authorized()) {
+      await _writeJson(response, HttpStatus.unauthorized, {
+        'error': 'unauthorized',
+      });
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastWatchRequest == null ||
+        now.difference(_lastWatchRequest!) > const Duration(seconds: 30)) {
+      diagnostics.add('I', 'watch', 'Direct HTTPS request from Apple Watch');
+    }
+    _lastWatchRequest = now;
+    await _writeJson(response, HttpStatus.ok, result);
   }
 
   Future<void> _handlePairRequest(HttpRequest req) async {
@@ -651,7 +740,8 @@ class ConnectServer {
 
     // Send helloAck immediately with current snapshot when available.
     final snap = onSnapshotRequested?.call();
-    ws.add(
+    sendTo(
+      record.deviceId,
       ConnectMessage(
         type: ConnectMessageType.helloAck,
         id: 'server-hello',
@@ -662,12 +752,14 @@ class ConnectServer {
           'deviceName': deviceName,
           if (snap != null) 'snapshot': snap.toJson(),
         },
-      ).encode(),
+      ),
     );
 
     ws.listen(
       (dynamic raw) async {
-        if (raw is! String) return;
+        // A replaced connection can still drain buffered messages while
+        // closing. Never reply on its closed sink or act on its old commands.
+        if (raw is! String || !identical(_peers[record.deviceId], peer)) return;
         final msg = ConnectMessage.tryDecode(raw);
         if (msg == null) return;
         if (msg.type == ConnectMessageType.hello) {
@@ -684,8 +776,8 @@ class ConnectServer {
                 (msg.payload['deviceName'] as String?) ?? record.deviceName,
           );
           peer.negotiated = negotiated;
-          if (ws.readyState != WebSocket.open) return;
-          ws.add(
+          sendTo(
+            record.deviceId,
             ConnectMessage(
               type: ConnectMessageType.helloAck,
               id: msg.id,
@@ -699,13 +791,13 @@ class ConnectServer {
                 if (onSnapshotRequested?.call() case final s?)
                   'snapshot': s.toJson(),
               },
-            ).encode(),
+            ),
           );
           return;
         }
         if (msg.type == ConnectMessageType.ping) {
-          if (ws.readyState != WebSocket.open) return;
-          ws.add(
+          sendTo(
+            record.deviceId,
             ConnectMessage(
               type: ConnectMessageType.pong,
               id: msg.id,
@@ -713,7 +805,7 @@ class ConnectServer {
                 'clientSentAtMs': msg.payload['sentAtMs'] ?? 0,
                 'serverAtMs': DateTime.now().millisecondsSinceEpoch,
               },
-            ).encode(),
+            ),
           );
           return;
         }
