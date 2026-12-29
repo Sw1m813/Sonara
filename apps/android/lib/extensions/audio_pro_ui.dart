@@ -253,7 +253,6 @@ Future<void> showSignalPathDialog(BuildContext context, AppState app) async {
             padding: const EdgeInsets.all(20),
             child: GlassCard(
               popup: true,
-              glassButtons: true,
               padding: const EdgeInsets.all(20),
               decoration: squircle(
                 20,

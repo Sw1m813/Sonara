@@ -1511,7 +1511,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
                 onTap: _toggleSelectMode,
                 builder: (_, h, p) {
                   final es = ExtStrings.of(currentLocale.languageCode);
-                  final useGlass = GlassSurface.enabled(context);
+                  final useGlass = GlassButton.enabledIn(context);
                   final fg = _selecting
                       ? (accent.computeLuminance() > 0.45 ? darkInk : white)
                       : P.ink;
@@ -1594,7 +1594,6 @@ class _Panel extends StatelessWidget {
     // Card height floats slightly with the content: the button is 24 from the bottom, same as from the left
     return GlassCard(
       dark: true,
-      glassButtons: true,
       width: cardW,
       constraints: const BoxConstraints(minHeight: 600),
       padding: const EdgeInsets.all(pad),

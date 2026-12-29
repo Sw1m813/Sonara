@@ -955,7 +955,6 @@ class _Panel extends StatelessWidget {
     // Card height floats slightly with the content: the button is 24 from the bottom, same as from the left
     return GlassCard(
       dark: true,
-      glassButtons: true,
       width: 340,
       constraints: const BoxConstraints(minHeight: 600),
       padding: const EdgeInsets.all(20),

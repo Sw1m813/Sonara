@@ -77,10 +77,17 @@ void main() {
       picture.dispose();
       wallpaper.dispose();
       final bytes = png!.buffer.asUint8List();
+      final tempDir = await t.runAsync(
+        () => Directory.systemTemp.createTemp('sonara_underlay_'),
+      );
+      final wallpaperFile = File('${tempDir!.path}/wallpaper.png');
+      await t.runAsync(() => wallpaperFile.writeAsBytes(bytes));
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
       activeTheme = ActiveThemeStyle(
         isDefault: false,
-        darkBackgroundImageBytes: bytes,
-        lightBackgroundImageBytes: bytes,
+        backgroundImagePath: wallpaperFile.path,
         backgroundDim: 0,
       );
       app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.off);
@@ -92,7 +99,7 @@ void main() {
         ),
       );
       await t.runAsync(
-        () => precacheImage(MemoryImage(bytes), key.currentContext!),
+        () => precacheImage(FileImage(wallpaperFile), key.currentContext!),
       );
       await t.pumpAndSettle();
 

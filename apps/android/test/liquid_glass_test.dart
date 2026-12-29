@@ -861,7 +861,7 @@ void main() {
   }, skip: !mobileLayout);
 
   testWidgets(
-    'ExtGlassPanel, ExtActionChip, and ShortcutsTab keycaps use Liquid Glass when enabled',
+    'ExtGlassPanel keeps Liquid Glass while buttons and keycaps inside cards do not',
     (tester) async {
       setTestViewport(tester, mobileLayout ? 390 : 1280, 900);
       final app = createTestApp();
@@ -892,7 +892,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(LiquidGlass).evaluate().length, greaterThan(15));
+      expect(find.byType(LiquidGlass), findsWidgets);
+      expect(
+        find.descendant(
+          of: find.byType(ExtActionChip),
+          matching: find.byType(LiquidGlass),
+        ),
+        findsNothing,
+      );
       expect(find.byType(LiquidGlassSiblings), findsWidgets);
 
       mode.value = GlassMode.off;

@@ -76,7 +76,7 @@ class GlassSwitchTrack extends StatelessWidget {
   Widget build(BuildContext context) => GlassSurface(
     tint: tint,
     dark: P.dark,
-    cornerRadius: radius ?? height / 2,
+    cornerRadius: resolveRadius(radius ?? height / 2).clamp(0.0, height / 2),
     interactive: false,
     style: LiquidGlassStyle(
       tint: tint.withValues(alpha: .38 + .38 * amount),
@@ -117,14 +117,13 @@ class GlassButton extends StatelessWidget {
   final Widget child;
   final bool dark, enabled;
 
+  static bool enabledIn(BuildContext context) =>
+      GlassSurface.enabled(context) &&
+      context.findAncestorWidgetOfExactType<GlassSurface>() == null;
+
   @override
   Widget build(BuildContext context) {
-    final glass =
-        enabled &&
-        GlassSurface.enabled(context) &&
-        (context.findAncestorWidgetOfExactType<GlassSurface>() == null ||
-            context.findAncestorWidgetOfExactType<GlassCard>()?.glassButtons ==
-                true);
+    final glass = enabled && enabledIn(context);
     final body = AnimatedContainer(
       duration: duration,
       width: width,
@@ -252,7 +251,8 @@ class GlassCard extends StatelessWidget {
     this.clipBehavior = Clip.none,
     this.enabled = true,
     this.popup = false,
-    this.glassButtons = false,
+    this.coverTint = false,
+    this.minTintAlpha,
     this.interactive = false,
     this.dark,
   });
@@ -264,7 +264,8 @@ class GlassCard extends StatelessWidget {
   final EdgeInsetsGeometry? margin, padding;
   final Duration? duration;
   final Clip clipBehavior;
-  final bool enabled, interactive, popup, glassButtons;
+  final bool enabled, interactive, popup, coverTint;
+  final double? minTintAlpha;
   final bool? dark;
 
   @override
@@ -314,9 +315,15 @@ class GlassCard extends StatelessWidget {
     final opacity = activeTheme.isDefault
         ? 1.0
         : activeTheme.glassOpacity * activeTheme.surfaceOpacity;
-    final tintAlpha = popup
+    final baseTintAlpha = popup
         ? (shade ? .46 : .58)
+        : coverTint
+        ? ((shade ? .54 : .62) * opacity).clamp(shade ? .36 : .46, .72)
         : ((shade ? .38 : .46) * opacity).clamp(.1, .55);
+    final floor = minTintAlpha?.clamp(0.0, 1.0);
+    final tintAlpha = floor != null && floor > baseTintAlpha
+        ? floor
+        : baseTintAlpha;
     final inset = decoration.padding.add(padding ?? EdgeInsets.zero);
     // Keep a card's artwork and labels in a bounded picture. Otherwise the
     // following panes replay a page-sized picture for each preceding card.

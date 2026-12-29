@@ -38,4 +38,62 @@ void main() {
     const noPeak = AudioStream(url: 'x', type: 'mp3', gain: 6);
     expect(streamGainDb(noPeak, 'track'), 6);
   });
+
+  test('过滤 NaN、Infinity 并限制极端增益值', () {
+    expect(
+      streamGainDb(
+        const AudioStream(url: 'x', type: 'mp3', gain: double.nan, peak: 0.8),
+        'track',
+      ),
+      0,
+    );
+    expect(
+      streamGainDb(
+        const AudioStream(url: 'x', type: 'mp3', gain: double.infinity),
+        'track',
+      ),
+      0,
+    );
+    expect(
+      streamGainDb(
+        const AudioStream(
+          url: 'x',
+          type: 'mp3',
+          gain: double.negativeInfinity,
+        ),
+        'track',
+      ),
+      0,
+    );
+    expect(
+      streamGainDb(const AudioStream(url: 'x', type: 'mp3', gain: 999), 'track'),
+      maxReplayGainDb,
+    );
+    expect(
+      streamGainDb(
+        const AudioStream(url: 'x', type: 'mp3', gain: -999),
+        'track',
+      ),
+      -maxReplayGainDb,
+    );
+    expect(
+      streamGainDb(
+        const AudioStream(url: 'x', type: 'mp3', gain: 3, peak: double.nan),
+        'track',
+      ),
+      3,
+    );
+    expect(
+      streamGainDb(
+        const AudioStream(
+          url: 'x',
+          type: 'mp3',
+          gain: 3,
+          peak: double.infinity,
+        ),
+        'track',
+      ),
+      3,
+    );
+  });
 }

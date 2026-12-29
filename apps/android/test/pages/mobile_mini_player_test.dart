@@ -66,10 +66,7 @@ class _Player extends AppState {
 final _frame = find.byKey(const ValueKey('mini-preview'));
 Finder _control(String key) => find.byKey(ValueKey('mmini-$key'));
 
-Future<_Player> _mount(
-  WidgetTester t, {
-  ThemeMiniPlayerStyle style = ThemeMiniPlayerStyle.floating,
-}) async {
+Future<_Player> _mount(WidgetTester t) async {
   setTestViewport(t, 360, 800);
   t.view.devicePixelRatio = 3;
   t.view.physicalSize = const Size(1080, 2400);
@@ -100,7 +97,6 @@ Future<_Player> _mount(
   addTearDown(() => activeTheme = oldTheme);
   activeTheme = ActiveThemeStyle(
     isDefault: false,
-    miniPlayerStyle: style,
     glassBlur: 12,
     glassOpacity: .38,
   );
@@ -312,26 +308,5 @@ void main() {
       ]);
       expect(app.actions, isEmpty);
     });
-
-    for (final style in [
-      ThemeMiniPlayerStyle.docked,
-      ThemeMiniPlayerStyle.compact,
-    ]) {
-      testWidgets('$style retains its original controls', (t) async {
-        final app = await _mount(t, style: style);
-        expect(_control('swipe'), findsNothing);
-        expect(t.getRect(find.byType(Cover)).left - t.getRect(_frame).left, 8);
-        expect(
-          find.descendant(
-            of: _control('progress'),
-            matching: find.byType(ClipRRect),
-          ),
-          findsNothing,
-        );
-        await t.tap(_control('next'));
-        await t.tap(_control('previous'));
-        expect(app.actions, ['next', 'previous']);
-      });
-    }
   }, skip: !mobileLayout);
 }

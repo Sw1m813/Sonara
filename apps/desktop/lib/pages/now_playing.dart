@@ -313,8 +313,7 @@ class _Art extends StatelessWidget {
       right = -(artW * bleedRatio);
     }
     final top = centerY - artH / 2;
-    final radius =
-        activeTheme.hasLyricsPackage || activeTheme.hasCoverRadiusOverride
+    final radius = activeTheme.hasCoverRadiusOverride
         ? activeTheme.coverRadius.clamp(0.0, 48.0)
         : (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
 
@@ -948,12 +947,8 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
     return LayoutBuilder(
       builder: (context, box) {
         final maxW = math.min(760.0, box.maxWidth);
-        final useCustomFontSize =
-            activeTheme.hasLyricsPackage ||
-            activeTheme.hasLyricsFontSizeOverride;
-        final useCustomLineHeight =
-            activeTheme.hasLyricsPackage ||
-            activeTheme.hasLyricsLineHeightOverride;
+        final useCustomFontSize = activeTheme.hasLyricsFontSizeOverride;
+        final useCustomLineHeight = activeTheme.hasLyricsLineHeightOverride;
         final effBig = useCustomFontSize
             ? activeTheme.lyricsFontSize.clamp(18.0, 56.0)
             : _big;
@@ -1236,13 +1231,8 @@ class _LyricMask extends StatelessWidget {
   );
 }
 
-TextAlign? get _lyricAlignment {
-  if (activeTheme.hasLyricsAlignOverride) return activeTheme.lyricsAlign;
-  if (!activeTheme.hasLyricsPackage) return null;
-  return activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
-      ? TextAlign.center
-      : activeTheme.lyricsAlign;
-}
+TextAlign? get _lyricAlignment =>
+    activeTheme.hasLyricsAlignOverride ? activeTheme.lyricsAlign : null;
 
 class _LyricRow extends StatelessWidget {
   const _LyricRow({
@@ -1286,8 +1276,7 @@ class _LyricRow extends StatelessWidget {
             _ => 0.18,
           };
     final align = _lyricAlignment;
-    final lineHeight =
-        activeTheme.hasLyricsPackage || activeTheme.hasLyricsLineHeightOverride
+    final lineHeight = activeTheme.hasLyricsLineHeightOverride
         ? activeTheme.lyricsLineHeight
         : 1.1;
     final scaleOrigin = switch (align) {
@@ -1295,8 +1284,8 @@ class _LyricRow extends StatelessWidget {
       TextAlign.right => Alignment.topRight,
       _ => Alignment.topLeft,
     };
-    final effLyricsAccent = activeTheme.lyricsAccentColor ?? accent;
-    final baseLyricText = activeTheme.lyricsTextColor ?? white;
+    final effLyricsAccent = accent;
+    const baseLyricText = white;
     final hl = activeTheme.lyricHighlightStyle;
     final lyricColor = (current && hl == ThemeLyricHighlight.accent)
         ? effLyricsAccent
@@ -1333,16 +1322,9 @@ class _LyricRow extends StatelessWidget {
         : CjkText(
             s,
             textAlign: align,
-            style: tsLyrics(
-              subSize,
-              w: w700,
-              c: activeTheme.lyricsSecondaryTextColor ?? wa(0.85),
-              h: 1.3,
-            ),
+            style: tsLyrics(subSize, w: w700, c: wa(0.85), h: 1.3),
           );
-    final maxBlur =
-        activeTheme.hasLyricsPackage ||
-            activeTheme.hasInactiveLyricsBlurOverride
+    final maxBlur = activeTheme.hasInactiveLyricsBlurOverride
         ? activeTheme.inactiveLyricsBlur
         : 0.0;
     final rawBlurSigma =
@@ -1616,6 +1598,8 @@ class _BottomBar extends StatelessWidget {
 
   static const height = 50.0;
   static const radius = height / 2;
+  static double effectiveRadius() =>
+      resolveRadius(radius, isCard: true).clamp(0.0, radius);
 
   // Match the player stage, including when the desktop window is resized.
   // Preserve room for the time labels at narrow widths and cap the reach
@@ -1702,7 +1686,7 @@ class _BottomBar extends StatelessWidget {
             VolumeSeg(
               width: height,
               base: height,
-              radius: radius,
+              radius: _BottomBar.effectiveRadius(),
               bg: ba(.64),
               fill: wa(.16),
               onCover: true,
@@ -1755,7 +1739,7 @@ class _BarPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const radius = _BottomBar.radius;
+    final radius = _BottomBar.effectiveRadius();
     if (NowPlayingGlass.enabled(context)) {
       return NowPlayingGlass(radius: radius, isPanel: true, child: child);
     }
@@ -1769,10 +1753,12 @@ class _BarPanel extends StatelessWidget {
       );
     }
     return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
+      decoration: ShapeDecoration(
         color: ba(.64),
-        border: Border.all(color: wa(.12)),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: BorderSide(color: wa(.12)),
+        ),
       ),
       child: child,
     );
@@ -1836,19 +1822,25 @@ class _BarButton extends StatelessWidget {
       tipOnCover: true,
       onTap: onTap,
       builder: (_, hover, pressed) {
+        final fillColor = ink.withValues(
+          alpha: pressed
+              ? .18
+              : hover
+              ? .105
+              : 0,
+        );
+        final btnR =
+            (_BottomBar.effectiveRadius() - (_BottomBar.height - diameter) / 2)
+                .clamp(0.0, diameter / 2);
         final button = AnimatedContainer(
           duration: fast,
           width: diameter,
           height: diameter,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: ink.withValues(
-              alpha: pressed
-                  ? .18
-                  : hover
-                  ? .105
-                  : 0,
+          decoration: ShapeDecoration(
+            color: fillColor,
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(btnR),
             ),
           ),
           child: PressScale(pressed: pressed, down: .86, child: glyph),
@@ -2064,6 +2056,7 @@ class _GlassSeekTarget extends StatelessWidget {
             style: remote ? ThemeScrubberStyle.bar : activeTheme.scrubberStyle,
             hover: dragging ? null : at,
             dragging: dragging,
+            radius: _BottomBar.effectiveRadius(),
           ),
         );
       },
@@ -2099,9 +2092,11 @@ class _ProgressState extends State<_Progress> {
     super.dispose();
   }
 
-  static const _clockShade = BoxDecoration(
-    borderRadius: BorderRadius.all(Radius.circular(_BottomBar.radius)),
-    gradient: LinearGradient(
+  BoxDecoration get _clockShade => BoxDecoration(
+    borderRadius: BorderRadius.all(
+      Radius.circular(_BottomBar.effectiveRadius()),
+    ),
+    gradient: const LinearGradient(
       colors: [
         Color(0x1e060811),
         Color(0x00060811),
@@ -2200,13 +2195,7 @@ class _NpBackdrop extends StatelessWidget {
     duration: const Duration(milliseconds: 1200),
     curve: Curves.easeInOut,
     builder: (context, pal) {
-      final baseBg =
-          activeTheme.lyricsBackgroundColor ??
-          (activeTheme.hasUiPackage ? P.ground : null);
-      final bg = baseBg == null
-          ? pal.deep
-          : (Color.lerp(baseBg, pal.deep, activeTheme.paletteMixStrength) ??
-                pal.deep);
+      final bg = pal.deep;
       final layers = <Widget>[
         if (activeTheme.hasLyricsBackdrop)
           const Positioned.fill(child: LyricsThemeBackdropLayer()),

@@ -114,7 +114,8 @@ class AudioDiskCache {
         return null;
       }
       final len = await audioFile.length();
-      if (len <= 0) {
+      final expectedSize = (j['size'] as num?)?.toInt() ?? 0;
+      if (len <= 0 || (expectedSize > 0 && len < expectedSize)) {
         await _deleteEntry(metaFile, audioFile);
         return null;
       }
@@ -134,6 +135,25 @@ class AudioDiskCache {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Cancels any active download for [key] and removes its cached meta and audio files.
+  Future<void> remove(String key) async {
+    cancel(key);
+    final metaFile = File('${_stemPath(key)}.json');
+    if (!await metaFile.exists()) return;
+    File? audioFile;
+    try {
+      final j = jsonDecode(await metaFile.readAsString());
+      if (j is Map) {
+        final name = j['file'];
+        if (name is String && name.isNotEmpty && p.basename(name) == name) {
+          audioFile = File(p.join(metaFile.parent.path, name));
+        }
+      }
+    } catch (_) {}
+    await _deleteEntry(metaFile, audioFile);
+    _bytes = null;
   }
 
   // ── Write (background download cache) ──
@@ -567,7 +587,9 @@ class AudioDiskCache {
             continue;
           }
           final audioStat = await audio.stat();
-          if (audioStat.size <= 0) {
+          final expectedSize = (j['size'] as num?)?.toInt() ?? 0;
+          if (audioStat.size <= 0 ||
+              (expectedSize > 0 && audioStat.size < expectedSize)) {
             await _deleteEntry(entity, audio);
             continue;
           }

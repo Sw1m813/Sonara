@@ -181,12 +181,14 @@ class GlassSeekFill extends StatelessWidget {
     required this.dragging,
     this.hover,
     this.style = ThemeScrubberStyle.bar,
+    this.radius,
   });
 
   final double fraction;
   final bool dragging;
   final double? hover;
   final ThemeScrubberStyle style;
+  final double? radius;
 
   @override
   Widget build(BuildContext context) {
@@ -210,6 +212,8 @@ class GlassSeekFill extends StatelessWidget {
         style == ThemeScrubberStyle.thin,
         ink,
         fill,
+        radius,
+        activeTheme.radiusScale,
       ),
     );
   }
@@ -224,12 +228,16 @@ class _SeekFillPainter extends CustomPainter {
     this.thin,
     this.ink,
     this.fill,
+    this.radius,
+    this.radiusScale,
   );
 
   final double fraction;
   final double? hover;
   final bool dragging, thin;
   final Color ink, fill;
+  final double? radius;
+  final double radiusScale;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -245,11 +253,10 @@ class _SeekFillPainter extends CustomPainter {
     }
 
     canvas.save();
+    final r = (radius ?? resolveRadius(size.height / 2, isCard: true))
+        .clamp(0.0, size.height / 2);
     canvas.clipRRect(
-      RRect.fromRectAndRadius(
-        Offset.zero & size,
-        Radius.circular(size.height / 2),
-      ),
+      RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(r)),
     );
     if (played > 0) band(0, played, fill);
     if (marker > played) {
@@ -270,7 +277,9 @@ class _SeekFillPainter extends CustomPainter {
       old.dragging != dragging ||
       old.thin != thin ||
       old.ink != ink ||
-      old.fill != fill;
+      old.fill != fill ||
+      old.radius != radius ||
+      old.radiusScale != radiusScale;
 }
 
 /// A translucent level and fine meniscus keep the white readout legible.

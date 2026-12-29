@@ -27,8 +27,6 @@ import 'package:sonara/ui/liquid_glass.dart';
 import 'package:sonara/ui/dialog.dart';
 import 'package:sonara/ui/menu.dart';
 import 'package:sonara/ui/toggle.dart';
-import 'package:ypm_extensions_core/ypm_extensions_core.dart'
-    show ThemeSidebarStyle;
 
 import 'helpers/fakes.dart' show createTestApp, setTestViewport;
 import 'pages/pages_smoke_test.dart' show appFor, prepareEnv;
@@ -395,12 +393,12 @@ void main() {
     for (final ms in [40, 120, 240]) {
       await tester.pump(Duration(milliseconds: ms));
       final panel = find.byWidgetPredicate(
-        (w) => w is GlassCard && w.glassButtons,
+        (w) => w is GlassCard && w.width == 340,
       );
       expect(panel, findsOneWidget);
       expect(
         find.descendant(of: panel, matching: find.byType(GlassSurface)),
-        findsAtLeastNWidgets(4),
+        findsOneWidget,
       );
       final slot = LiquidGlassDebug.lastCapture!.panes.singleWhere(
         (p) => p.pane.width == 340 && p.pane.height >= 600,
@@ -843,15 +841,21 @@ void main() {
       find.ancestor(of: appearanceTab, matching: find.byType(GlassSurface)),
       findsOneWidget,
     );
-    // Chips and steppers inside Settings cards also use Liquid Glass.
+    // Chips and steppers inside Settings cards do not use Liquid Glass, while
+    // section header actions outside the card keep it.
     openSettings(app, SettingsTab.lyrics);
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 60));
     }
-    final chip = find.byType(ExtActionChip).first;
+    final cardChip = find
+        .descendant(
+          of: find.byType(GlassCard),
+          matching: find.byType(ExtActionChip),
+        )
+        .first;
     expect(
-      find.descendant(of: chip, matching: find.byType(GlassSurface)),
-      findsOneWidget,
+      find.descendant(of: cardChip, matching: find.byType(GlassSurface)),
+      findsNothing,
     );
     expect(LiquidGlassDebug.lastCapture!.panes, isNotEmpty);
     await tester.pumpWidget(const SizedBox());
@@ -870,15 +874,7 @@ void main() {
       activeTheme = previous;
       app.applyTheme();
     });
-    activeTheme = const ActiveThemeStyle(
-      isDefault: false,
-      sidebarStyle: ThemeSidebarStyle.floating,
-      backgroundGradient: [
-        Color(0xff132433),
-        Color(0xff85416c),
-        Color(0xff215268),
-      ],
-    );
+    activeTheme = const ActiveThemeStyle(isDefault: false);
     app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.ultra);
     app.queue = [
       Track.of(const m.Track(id: 'fixture', source: 'local', name: 'Sonara')),
@@ -895,20 +891,23 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(
-      find.descendant(
-        of: find.byType(Rail),
-        matching: find.byType(GlassSurface),
-      ),
-      findsOneWidget,
+    final railGlass = find.descendant(
+      of: find.byType(Rail),
+      matching: find.byType(GlassSurface),
     );
+    expect(railGlass, findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byType(MiniPlayer),
-        matching: find.byType(GlassSurface),
-      ),
-      findsAtLeastNWidgets(6),
+      tester.widget<GlassSurface>(railGlass).cornerRadius,
+      resolveRadius(24, isCard: true),
     );
+    final miniGlass = find.descendant(
+      of: find.byType(MiniPlayer),
+      matching: find.byType(GlassSurface),
+    );
+    expect(miniGlass, findsAtLeastNWidgets(6));
+    for (final s in tester.widgetList<GlassSurface>(miniGlass)) {
+      expect(s.cornerRadius, resolveRadius(24, isCard: true).clamp(0.0, 26.0));
+    }
     expect(LiquidGlassDebug.lastCapture!.panes.map((p) => p.level).toSet(), {
       0,
     });
@@ -1422,7 +1421,7 @@ void main() {
   });
 
   testWidgets(
-    'ExtGlassPanel and ShortcutsTab keycaps use Liquid Glass when enabled',
+    'ExtGlassPanel keeps Liquid Glass while buttons and keycaps inside cards do not',
     (tester) async {
       setTestViewport(tester, 1280, 900);
       final app = createTestApp();
@@ -1453,9 +1452,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      // ExtGlassPanel, ExtActionChip, and ShortcutsTab keycaps/media keys
-      // should all render through LiquidGlass when enabled.
-      expect(find.byType(LiquidGlass).evaluate().length, greaterThan(15));
+      // ExtGlassPanel and cards keep LiquidGlass; buttons and keycaps inside
+      // cards stay flat.
+      expect(find.byType(LiquidGlass), findsWidgets);
+      expect(
+        find.descendant(
+          of: find.byType(ExtActionChip),
+          matching: find.byType(LiquidGlass),
+        ),
+        findsNothing,
+      );
       expect(find.byType(LiquidGlassSiblings), findsWidgets);
 
       mode.value = GlassMode.off;
@@ -1465,4 +1471,116 @@ void main() {
       expect(LiquidGlassDebug.heldCaptures, 0);
     },
   );
+
+  testWidgets('GlassSwitchTrack follows radiusScale=0 on Toggle', (
+    tester,
+  ) async {
+    setTestViewport(tester, 400, 200);
+    final app = createTestApp();
+    final previous = activeTheme;
+    addTearDown(() => activeTheme = previous);
+    activeTheme = const ActiveThemeStyle(isDefault: false, radiusScale: 0);
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: GlassHost(
+          mode: GlassMode.ultra,
+          child: Center(child: Toggle(value: true, onChanged: (_) {})),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final surface = tester.widget<GlassSurface>(
+      find.descendant(
+        of: find.byType(GlassSwitchTrack),
+        matching: find.byType(GlassSurface),
+      ),
+    );
+    expect(surface.cornerRadius, 0.0);
+    await tester.pumpWidget(const SizedBox());
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  });
+
+  testWidgets(
+    'IconBtn, RoundBtn, and CategoryCards follow radiusScale=0',
+    (tester) async {
+      setTestViewport(tester, 800, 300);
+      final app = createTestApp();
+      final previous = activeTheme;
+      addTearDown(() => activeTheme = previous);
+      activeTheme = const ActiveThemeStyle(isDefault: false, radiusScale: 0);
+      await tester.pumpWidget(
+        appFor(
+          app,
+          child: GlassHost(
+            mode: GlassMode.ultra,
+            child: Column(
+              children: [
+                IconBtn('chevron-left', onTap: () {}),
+                RoundBtn(icon: 'more', tip: 'More', onTap: (_) {}),
+                CategoryCards(
+                  items: const [
+                    m.Choice(title: 'All'),
+                    m.Choice(title: 'Pop'),
+                  ],
+                  selected: 0,
+                  onTap: (_) {},
+                  expanded: false,
+                  onExpand: (_) {},
+                ),
+                ExtGlassPanel(
+                  radius: 10,
+                  fallbackColor: P.ground,
+                  child: const SizedBox(width: 80, height: 36),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final surfaces = tester.widgetList<GlassSurface>(
+        find.byType(GlassSurface),
+      );
+      expect(surfaces, isNotEmpty);
+      for (final s in surfaces) {
+        expect(s.cornerRadius, 0.0);
+      }
+      await tester.pumpWidget(const SizedBox());
+      expect(LiquidGlassDebug.heldCaptures, 0);
+    },
+  );
+
+  testWidgets('GlassCard coverTint keeps rich alpha when opacity is lowered', (
+    tester,
+  ) async {
+    final saved = activeTheme;
+    addTearDown(() => activeTheme = saved);
+    activeTheme = const ActiveThemeStyle(
+      isDefault: false,
+      glassOpacity: 0.35,
+      surfaceOpacity: 0.2,
+    );
+    await tester.pumpWidget(
+      appFor(
+        createTestApp(),
+        child: GlassHost(
+          mode: GlassMode.ultra,
+          child: Center(
+            child: GlassCard(
+              coverTint: true,
+              dark: false,
+              decoration: squircle(18, color: const Color(0xFFE6C896)),
+              child: const SizedBox(width: 120, height: 120),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final surface = tester.widget<GlassSurface>(find.byType(GlassSurface));
+    expect(surface.style!.tint.a, greaterThanOrEqualTo(0.45));
+    await tester.pumpWidget(const SizedBox());
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  });
 }

@@ -295,4 +295,88 @@ void main() {
     rt.language = 'ja';
     expect(await rt.call('lang'), ['ja', '你好']);
   });
+
+  test('fetch follows POST 302 (as GET without body headers) and POST 307 (preserving method and body)', () async {
+    final redirectServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => redirectServer.close(force: true));
+    final seen = <Map<String, Object?>>[];
+    redirectServer.listen((req) async {
+      final rawBody = await req.fold<List<int>>([], (a, b) => a..addAll(b));
+      final body = String.fromCharCodes(rawBody);
+      if (req.uri.path == '/r302') {
+        req.response.statusCode = HttpStatus.found;
+        req.response.headers.set(HttpHeaders.locationHeader, '/final302');
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path == '/r307') {
+        req.response.statusCode = HttpStatus.temporaryRedirect;
+        req.response.headers.set(HttpHeaders.locationHeader, '/final307');
+        await req.response.close();
+        return;
+      }
+      seen.add({
+        'path': req.uri.path,
+        'method': req.method,
+        'body': body,
+        'contentType': req.headers.value(HttpHeaders.contentTypeHeader),
+        'contentLength': req.headers.value(HttpHeaders.contentLengthHeader),
+      });
+      req.response.headers.contentType = ContentType.json;
+      req.response.write('{"ok":true}');
+      await req.response.close();
+    });
+
+    final pDir = Directory(p.join(tmp.path, 'redir_plugin'))..createSync();
+    File(p.join(pDir.path, 'plugin.json')).writeAsStringSync('''
+{
+  "id": "redir.test",
+  "name": "Redir Test",
+  "version": "1.0.0",
+  "api": "3.2.0",
+  "main": "index.js",
+  "permissions": { "network": ["127.0.0.1"] }
+}
+''');
+    File(p.join(pDir.path, 'index.js')).writeAsStringSync('''
+export async function postTo({ url, body }) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+  });
+  return { status: res.status, json: await res.json() };
+}
+''');
+
+    final redirRt = PluginRuntime(
+      manifest: PluginManifest.parse(
+        File(p.join(pDir.path, 'plugin.json')).readAsStringSync(),
+      ),
+      dir: pDir.path,
+      dataDir: p.join(tmp.path, 'redir_data'),
+    );
+    addTearDown(redirRt.dispose);
+    await redirRt.load();
+
+    final base = 'http://127.0.0.1:${redirectServer.port}';
+    final res302 = await redirRt.call('postTo', {
+      'url': '$base/r302',
+      'body': '{"hello":"302"}',
+    }) as Map;
+    expect(res302['status'], 200);
+    expect(seen.last['path'], '/final302');
+    expect(seen.last['method'], 'GET');
+    expect(seen.last['body'], '');
+    expect(seen.last['contentType'], isNull);
+
+    final res307 = await redirRt.call('postTo', {
+      'url': '$base/r307',
+      'body': '{"hello":"307"}',
+    }) as Map;
+    expect(res307['status'], 200);
+    expect(seen.last['path'], '/final307');
+    expect(seen.last['method'], 'POST');
+    expect(seen.last['body'], '{"hello":"307"}');
+  });
 }

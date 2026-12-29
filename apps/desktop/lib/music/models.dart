@@ -4,6 +4,8 @@
 // so objects returned by plugins can go straight into fromJson and existing mygo plugins are easier to port.
 // All times are in milliseconds. IDs are only meaningful within their own source.
 
+import 'dart:convert';
+
 import 'images.dart';
 import 'lyric_formats.dart';
 
@@ -826,6 +828,10 @@ class Lyrics {
 
   factory Lyrics.fromJson(Json j) {
     var lines = _list(j['lines'], LyricLine.fromJson);
+    if (lines.length > maxLyricLines ||
+        lines.any((l) => l.words.length > maxLyricWords)) {
+      lines = const [];
+    }
     if (lines.isEmpty) {
       final yrc = _s(j['yrc']);
       final qrc = _s(j['qrc']);
@@ -838,9 +844,13 @@ class Lyrics {
         lines = parseTtml(ttml);
       }
     }
+    final rawLrc = _s(j['lrc']);
+    final rawTranslation = _s(j['translation']);
     return Lyrics(
-      lrc: _s(j['lrc']),
-      translation: _s(j['translation']),
+      lrc: utf8.encode(rawLrc).length <= maxLyricBytes ? rawLrc : '',
+      translation: utf8.encode(rawTranslation).length <= maxLyricBytes
+          ? rawTranslation
+          : '',
       lines: lines,
     );
   }

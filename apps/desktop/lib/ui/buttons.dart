@@ -224,9 +224,9 @@ class IconBtn extends StatelessWidget {
           width: size.height,
           height: size.height,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
+          decoration: squircle(
+            size.height / 2,
             color: active ? (p ? c.press : (h ? c.hover : c.bg)) : c.bg,
-            shape: BoxShape.circle,
           ),
           child: ico,
         ),

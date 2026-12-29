@@ -408,9 +408,8 @@ void main() {
       );
       final previous = activeTheme;
       addTearDown(() => activeTheme = previous);
-      activeTheme = ActiveThemeStyle(
+      activeTheme = const ActiveThemeStyle(
         isDefault: false,
-        lyricsBackgroundColor: light ? white : const Color(0xff20171b),
         paletteMixStrength: 0,
       );
       await t.pumpWidget(

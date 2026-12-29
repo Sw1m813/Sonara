@@ -447,7 +447,7 @@ class AppState extends ChangeNotifier {
   /// Folders to scan for local music, stored in prefs; [defaultMusicFolders] when never set.
   late List<String> musicFolders = [
     for (final x
-        in (_prefs()['musicFolders'] as List?) ?? defaultMusicFolders())
+        in _asList(_prefs()['musicFolders']) ?? defaultMusicFolders())
       '$x',
   ];
 
@@ -737,8 +737,9 @@ class AppState extends ChangeNotifier {
 
   // Sections ("style:count") each source's home had last time; the skeleton is drawn from them while loading so the layout doesn't jump when content arrives.
   final Map<String, List<String>> _homeLayouts = {
-    for (final e in ((_prefs()['homeLayout'] as Map?) ?? const {}).entries)
-      '${e.key}': [for (final x in e.value as List) '$x'],
+    for (final e in (_asMap(_prefs()['homeLayout']) ?? const {}).entries)
+      if (_asList(e.value) case final list?)
+        '${e.key}': [for (final x in list) '$x'],
   };
 
   List<String> homeLayout(String key) =>
@@ -1023,10 +1024,11 @@ class AppState extends ChangeNotifier {
     PluginPermissionPolicy policy,
   ) async {
     final prev = policyForPlugin(id);
-    final all = Map<String, Object?>.from(
-      (_prefs()['pluginPermissionPolicies'] as Map?)?.cast<String, Object?>() ??
-          const {},
-    );
+    final all = <String, Object?>{
+      for (final e
+          in (_asMap(_prefs()['pluginPermissionPolicies']) ?? const {}).entries)
+        if (e.key is String) e.key as String: e.value,
+    };
     all[id] = policy.toJson();
     final procs = allowPrograms;
     final procChanged = policy.allowProcess != procs.contains(id);
@@ -1241,7 +1243,7 @@ class AppState extends ChangeNotifier {
 
   /// Plugins the user allowed to run local programs (host.spawn). Changes take effect after reloading plugins.
   Set<String> get allowPrograms => {
-    for (final x in _prefs()['allowPrograms'] as List? ?? const []) '$x',
+    for (final x in _asList(_prefs()['allowPrograms']) ?? const []) '$x',
   };
 
   Future<void> setAllowPrograms(String id, bool on) async {
@@ -1255,7 +1257,7 @@ class AppState extends ChangeNotifier {
   Map<String, PluginManifest> disabledPlugins = const {};
 
   Set<String> get _disabledIds => {
-    for (final x in _prefs()['disabledPlugins'] as List? ?? const []) '$x',
+    for (final x in _asList(_prefs()['disabledPlugins']) ?? const []) '$x',
   };
 
   /// Enables or disables a plugin. Disabling the current music source switches back to local music.
@@ -1275,14 +1277,14 @@ class AppState extends ChangeNotifier {
 
   /// The link each plugin was installed from (for update checks): id → link. Absent for ones placed in the directory manually.
   Map<String, String> get pluginOrigins => {
-    for (final e in ((_prefs()['pluginOrigins'] as Map?) ?? const {}).entries)
+    for (final e in (_asMap(_prefs()['pluginOrigins']) ?? const {}).entries)
       '${e.key}': '${e.value}',
   };
 
   /// The local source folder each locally-installed plugin was copied from: id → normalized path.
   Map<String, String> get pluginLocalSources => {
     for (final e
-        in ((_prefs()['pluginLocalSources'] as Map?) ?? const {}).entries)
+        in (_asMap(_prefs()['pluginLocalSources']) ?? const {}).entries)
       if ('${e.value}'.isNotEmpty) '${e.key}': p.normalize('${e.value}'),
   };
 
@@ -1298,7 +1300,7 @@ class AppState extends ChangeNotifier {
 
   /// Plugins that install new versions in the background, stored in prefs.
   Set<String> get autoUpdatePlugins => {
-    for (final x in _prefs()['autoUpdatePlugins'] as List? ?? const []) '$x',
+    for (final x in _asList(_prefs()['autoUpdatePlugins']) ?? const []) '$x',
   };
 
   void setAutoUpdatePlugin(String id, bool on) {
@@ -1723,6 +1725,9 @@ class AppState extends ChangeNotifier {
       return;
     }
     accounts.remove(s.id);
+    // Clear account-scoped ephemeral caches even if _accountIds[s.id] was already empty
+    _preloadedStreams.removeWhere((_, entry) => entry.source == s.id);
+    _clearEditable(s.id);
     // Go back to the signed-out cache; this account's cache stays and is usable right away on the next sign-in
     _rememberAccount(s.id, null);
     _scheduleRefresh(Duration.zero);
@@ -1733,7 +1738,7 @@ class AppState extends ChangeNotifier {
   // Chosen in Settings: local music or a plugin. With a plugin chosen, the library, search, album, artist
   // and playlist pages show that plugin's content. Switching sources clears the queue and closes Now Playing.
 
-  String _sourceId = _prefs()['source'] as String? ?? 'local';
+  String _sourceId = _asString(_prefs()['source']) ?? 'local';
 
   /// The current source's id. Falls back to local when the chosen plugin isn't loaded.
   String get sourceId => sources[_sourceId] != null ? _sourceId : 'local';
@@ -1766,6 +1771,13 @@ class AppState extends ChangeNotifier {
 
   static String _prefsPath() => p.join(supportDir(), 'prefs.json');
 
+  static String? _asString(Object? v) => v is String ? v : null;
+  static bool? _asBool(Object? v) => v is bool ? v : null;
+  static double? _asDouble(Object? v) =>
+      v is num && v.isFinite ? v.toDouble() : null;
+  static List<Object?>? _asList(Object? v) => v is List ? v : null;
+  static Map<Object?, Object?>? _asMap(Object? v) => v is Map ? v : null;
+
   static Map<String, Object?> _prefs() {
     try {
       final v = jsonDecode(File(_prefsPath()).readAsStringSync());
@@ -1776,11 +1788,19 @@ class AppState extends ChangeNotifier {
   }
 
   static void _savePrefs(Map<String, Object?> change) {
+    final f = File(_prefsPath());
+    final tmp = File('${f.path}.tmp');
     try {
-      final f = File(_prefsPath());
       f.parent.createSync(recursive: true);
-      f.writeAsStringSync(jsonEncode({..._prefs(), ...change}));
+      tmp.writeAsStringSync(
+        jsonEncode({..._prefs(), ...change}),
+        flush: true,
+      );
+      tmp.renameSync(f.path);
     } on FileSystemException catch (e) {
+      try {
+        if (tmp.existsSync()) tmp.deleteSync();
+      } catch (_) {}
       debugPrint('prefs: $e');
     }
   }
@@ -1806,6 +1826,12 @@ class AppState extends ChangeNotifier {
     20 << 30,
     0,
   ];
+
+  /// Marker file written into custom cache roots so Sonara never deletes unrelated user folders.
+  static const String cacheMarkerFileName = '.sonara_cache_marker';
+
+  /// Dedicated subdirectory created inside a user-picked folder for custom caches.
+  static const String customCacheFolderName = 'SonaraCache';
 
   /// Default root directory for managed caches (`api`, `images`, `audio`, `cover_colors.json`).
   static String defaultCacheRoot() => p.join(supportDir(), 'cache');
@@ -1834,9 +1860,51 @@ class AppState extends ChangeNotifier {
     return norm(a) == norm(b);
   }
 
+  /// Returns whether [root] is Sonara's default cache root or carries a valid ownership marker.
+  static bool isManagedCacheRoot(String root, {bool? caseInsensitive}) {
+    if (sameCacheDirPath(
+      root,
+      defaultCacheRoot(),
+      caseInsensitive: caseInsensitive,
+    )) {
+      return true;
+    }
+    return File(p.join(root, cacheMarkerFileName)).existsSync();
+  }
+
+  static Future<void> _writeCacheMarker(String root) async {
+    await Directory(root).create(recursive: true);
+    await File(p.join(root, cacheMarkerFileName)).writeAsString(
+      jsonEncode({'app': 'sonara', 'version': 1}),
+      flush: true,
+    );
+  }
+
+  /// Maps a user-selected directory to an isolated Sonara-managed cache directory.
+  static String resolveManagedCustomCacheDir(
+    String raw, {
+    bool? caseInsensitive,
+  }) {
+    final normalized = _normalizeCachePath(raw);
+    if (normalized.isEmpty) return '';
+    if (sameCacheDirPath(
+      normalized,
+      defaultCacheRoot(),
+      caseInsensitive: caseInsensitive,
+    )) {
+      return defaultCacheRoot();
+    }
+    if (p.basename(normalized).toLowerCase() ==
+            customCacheFolderName.toLowerCase() ||
+        File(p.join(normalized, cacheMarkerFileName)).existsSync()) {
+      return normalized;
+    }
+    return p.join(normalized, customCacheFolderName);
+  }
+
   /// Active cache root directory (reads persisted custom path if configured).
   static String resolvedCacheRoot() {
-    final raw = (_prefs()['cacheDir'] as String?)?.trim() ?? '';
+    final raw = _asString(_prefs()['cacheDir'])?.trim() ?? '';
     return raw.isEmpty ? defaultCacheRoot() : _normalizeCachePath(raw);
   }
 
@@ -1876,7 +1944,7 @@ class AppState extends ChangeNotifier {
 
   /// The account id last confirmed for each source (stored in prefs): at launch the account isn't fetched yet, so caches are found by it first.
   final Map<String, String> _accountIds = {
-    for (final e in ((_prefs()['accountIds'] as Map?) ?? const {}).entries)
+    for (final e in (_asMap(_prefs()['accountIds']) ?? const {}).entries)
       '${e.key}': '${e.value}',
   };
 
@@ -1884,6 +1952,8 @@ class AppState extends ChangeNotifier {
     final id = a?.id ?? '';
     if ((_accountIds[source] ?? '') == id) return;
     id.isEmpty ? _accountIds.remove(source) : _accountIds[source] = id;
+    _preloadedStreams.removeWhere((_, entry) => entry.source == source);
+    _clearEditable(source);
     _savePrefs({'accountIds': _accountIds});
   }
 
@@ -2053,7 +2123,7 @@ class AppState extends ChangeNotifier {
         all ||
         apiPaths.any((x) => x == 'playlist' || x.startsWith('playlist/'));
     if (playlist) {
-      _editable.remove(source);
+      _clearEditable(source);
       if (!library) _refreshLibraryPlaylists(source).ignore();
     }
   }
@@ -3050,10 +3120,7 @@ class AppState extends ChangeNotifier {
   /// Slider position; actual loudness is converted with AudioEngine.mpvVolume's exponential curve.
   /// 0.72 is about −11 dB, as loud as the default 0.65 before the curve changed.
   // Volume and mute are stored in prefs, so they survive restarts
-  double volume = ((_prefs()['volume'] as num?) ?? 0.72).toDouble().clamp(
-    0.0,
-    1.0,
-  );
+  double volume = (_asDouble(_prefs()['volume']) ?? 0.72).clamp(0.0, 1.0);
   bool muted = _prefs()['muted'] == true;
   Timer? _volumeSave;
 
@@ -3293,6 +3360,7 @@ class AppState extends ChangeNotifier {
   }
 
   String? _cachingAudioKey;
+  String? _evictAudioCacheKey;
 
   // ───── Prefetch lookahead ─────
   // Once playback settles, warm the upcoming queue entries in the background:
@@ -3325,7 +3393,7 @@ class AppState extends ChangeNotifier {
   /// (HLS/DASH) only ever exist here; cacheable ones matter until their disk
   /// download completes.
   final _preloadedStreams =
-      <String, ({String source, m.AudioStream stream, DateTime at})>{};
+      <String, ({String source, String space, m.AudioStream stream, DateTime at})>{};
   static const _preloadStreamTtl = Duration(minutes: 10);
 
   /// Queue entries after the current one in play order; wraps with repeat-all,
@@ -3443,9 +3511,10 @@ class AppState extends ChangeNotifier {
     _preloadingAudioKey = null;
   }
 
-  m.AudioStream? _takePreloadedStream(String key) {
+  m.AudioStream? _takePreloadedStream(String key, String expectedSpace) {
     final p = _preloadedStreams.remove(key);
     if (p == null) return null;
+    if (p.space != expectedSpace) return null;
     if (DateTime.now().difference(p.at) >= _preloadStreamTtl) return null;
     return p.stream;
   }
@@ -3505,9 +3574,11 @@ class AppState extends ChangeNotifier {
         final t = next.$1;
         final key = next.$2;
         final ref = t.ref!;
+        final space = cacheSpace(ref.source);
         final preloaded = _preloadedStreams[t.key];
         m.AudioStream? s;
         if (preloaded != null &&
+            preloaded.space == space &&
             DateTime.now().difference(preloaded.at) < _preloadStreamTtl) {
           s = preloaded.stream;
         } else {
@@ -3522,8 +3593,10 @@ class AppState extends ChangeNotifier {
           }
           if (!wanted(key) || !playing) continue;
           if (streamGen != _streamGen(ref.source)) continue;
+          if (space != cacheSpace(ref.source)) continue;
           _preloadedStreams[t.key] = (
             source: ref.source,
+            space: space,
             stream: s,
             at: DateTime.now(),
           );
@@ -3624,6 +3697,8 @@ class AppState extends ChangeNotifier {
     debugPrint(
       'stream-recovery: retrying ${t.title} at ${position.toStringAsFixed(1)}s ($reason)',
     );
+    _evictAudioCacheKey = '${cacheSpace(ref.source)}/${ref.id}';
+    _preloadedStreams.remove(t.key);
     _loadedKey = null;
     _engineKey = null;
     _engineStream = null;
@@ -3926,18 +4001,29 @@ class AppState extends ChangeNotifier {
 
   /// Brings the engine in line with the current state: reopens on song change, otherwise just toggles play/pause.
   Future<void> _sync() async {
-    final generation = ++_syncGeneration;
-    _playbackSoon();
-    _topUpStation();
     final t = track;
     final ref = t.ref;
     if (ref == null) {
+      ++_syncGeneration;
+      _playbackSoon();
+      _topUpStation();
       _stopEngine();
       return;
     }
-    if (_loadedKey == t.key) {
+    if (_loadedKey == t.key && _engineKey != t.key && playing) {
+      _playbackSoon();
+      return;
+    }
+    final generation = ++_syncGeneration;
+    _playbackSoon();
+    _topUpStation();
+    if (_loadedKey == t.key && _engineKey == t.key) {
       playing ? await _eng.play() : await _eng.pause();
       if (generation == _syncGeneration && playing) _schedulePrefetch();
+      return;
+    }
+    if (_loadedKey == t.key && _engineKey != t.key && !playing) {
+      _loadedKey = null;
       return;
     }
     _loadedKey = t.key;
@@ -3968,11 +4054,18 @@ class AppState extends ChangeNotifier {
     _reconcilePrefetch();
     // Disk audio cache hit (valid for a month): play the local file directly, no network and no SWR
     m.AudioStream? cached;
+    if (audioKey != null && _evictAudioCacheKey == audioKey) {
+      _evictAudioCacheKey = null;
+      await audioCache.remove(audioKey);
+      if (generation != _syncGeneration || _loadedKey != t.key) return;
+    }
     if (audioKey != null) {
       cached = await audioCache.get(audioKey);
       if (generation != _syncGeneration || _loadedKey != t.key) return;
     }
-    final rawPreloaded = cached == null ? _takePreloadedStream(t.key) : null;
+    final rawPreloaded = cached == null
+        ? _takePreloadedStream(t.key, cacheSpace(ref.source))
+        : null;
     final preloaded =
         rawPreloaded != null &&
             !rawPreloaded.isExpiredAt(DateTime.now().millisecondsSinceEpoch)
@@ -4555,15 +4648,20 @@ class AppState extends ChangeNotifier {
 
   final Map<String, Future<List<m.Playlist>>> _editable = {};
 
+  void _clearEditable(String source) {
+    _editable.removeWhere((k, _) => k == source || k.startsWith('$source@'));
+  }
+
   /// Playlists the user created in this source that songs can be added to (excluding fixed playlists like "Liked Songs").
   Future<List<m.Playlist>> editablePlaylists(String source) {
     final s = sources[source];
     if (s == null || !s.can(Op.playlists)) return Future.value(const []);
-    return _editable[source] ??= s
+    final key = cacheSpace(source);
+    return _editable[key] ??= s
         .playlists()
         .then((ps) => ps.where((p) => p.mine && !p.fixed).toList())
         .catchError((Object e) {
-          _editable.remove(source);
+          _editable.remove(key);
           throw e;
         });
   }
@@ -4572,7 +4670,7 @@ class AppState extends ChangeNotifier {
   /// the loaded library so the cards show the new track count and cover. Tracks, albums and artists stay cached.
   void _playlistChanged(String source, String id) {
     dropData(DataReq.playlist(source, id));
-    _editable.remove(source);
+    _clearEditable(source);
     _refreshLibraryPlaylists(source);
   }
 
@@ -4632,7 +4730,7 @@ class AppState extends ChangeNotifier {
     if (r == null || s == null) return;
     try {
       final p = await s.createPlaylist(name);
-      _editable.remove(r.source);
+      _clearEditable(r.source);
       _libraries.remove(r.source);
       if (s.can(Op.addToPlaylist)) await s.addToPlaylist(p.id, [r.id]);
       showToast(L.toastPlaylistCreated(name));
@@ -4649,7 +4747,7 @@ class AppState extends ChangeNotifier {
     if (s == null || !s.can(Op.createPlaylist) || clean.isEmpty) return null;
     try {
       final pl = await s.createPlaylist(clean);
-      _editable.remove(source);
+      _clearEditable(source);
       if (_libraries[source] != null) {
         await _refreshLibraryPlaylists(source);
       }
@@ -4751,7 +4849,7 @@ class AppState extends ChangeNotifier {
       if (ids.isNotEmpty) {
         await s.addToPlaylist(pl.id, ids);
       }
-      _editable.remove(targetSource);
+      _clearEditable(targetSource);
       _playlistChanged(targetSource, pl.id);
       showToast(es.queueSavedAsPlaylist(clean));
       notifyListeners();
@@ -4798,7 +4896,7 @@ class AppState extends ChangeNotifier {
             p.id == id ? p.copyWith(name: clean) : p,
         ]);
       }
-      _editable.remove(source);
+      _clearEditable(source);
       showToast(L.toastPlaylistRenamed(clean));
       notifyListeners();
       return true;
@@ -4831,7 +4929,7 @@ class AppState extends ChangeNotifier {
             if (p.id != id) p,
         ]);
       }
-      _editable.remove(source);
+      _clearEditable(source);
       showToast(L.toastPlaylistDeleted(name));
       notifyListeners();
       final route = remoteRoute('playlist', source, id);
@@ -5434,15 +5532,9 @@ class AppState extends ChangeNotifier {
   /// Soft diffuse glow halo on active karaoke words (shared with desktop overlay).
   bool karaokeGlowEnabled = _prefs()['karaokeGlowEnabled'] != false;
   double karaokeGlowRadius =
-      ((_prefs()['karaokeGlowRadius'] as num?)?.toDouble() ?? 16.0).clamp(
-        4.0,
-        36.0,
-      );
+      (_asDouble(_prefs()['karaokeGlowRadius']) ?? 16.0).clamp(4.0, 36.0);
   double karaokeGlowIntensity =
-      ((_prefs()['karaokeGlowIntensity'] as num?)?.toDouble() ?? 0.70).clamp(
-        0.1,
-        1.0,
-      );
+      (_asDouble(_prefs()['karaokeGlowIntensity']) ?? 0.70).clamp(0.1, 1.0);
   bool karaokeWordFloat = _prefs()['karaokeWordFloat'] != false;
 
   void setKaraokeGlowEnabled(bool on) {
@@ -5726,7 +5818,7 @@ class AppState extends ChangeNotifier {
   double get effectiveVolume => muted ? 0 : volume;
 
   /// Optional standalone lyrics plugin ID (empty = use current track's source).
-  String lyricsSourceId = (_prefs()['lyricsSourceId'] as String?) ?? '';
+  String lyricsSourceId = _asString(_prefs()['lyricsSourceId']) ?? '';
 
   List<Source> get lyricsCapablePlugins => sources.all
       .where(
@@ -5805,7 +5897,7 @@ class AppState extends ChangeNotifier {
 
   // ───── Settings ─────
   int _swatch = _swatchIndexOf(_prefs()['swatch']);
-  String lang = _prefs()['lang'] as String? ?? 'system';
+  String lang = _asString(_prefs()['lang']) ?? 'system';
   LibraryDefaultTab _libraryDefaultTab = _libraryDefaultTabOf(
     _prefs()['libraryDefaultTab'],
   );
@@ -5819,7 +5911,7 @@ class AppState extends ChangeNotifier {
 
   static String _initialStartPath() {
     final prefs = _prefs();
-    final saved = prefs['start'] as String?;
+    final saved = _asString(prefs['start']);
     if (saved == null || saved.startsWith('/library')) {
       return '/library/${_libraryDefaultTabOf(prefs['libraryDefaultTab']).name}';
     }
@@ -5829,7 +5921,7 @@ class AppState extends ChangeNotifier {
   void setLibraryDefaultTab(LibraryDefaultTab tab) {
     if (_libraryDefaultTab == tab) return;
     _libraryDefaultTab = tab;
-    final savedStart = _prefs()['start'] as String?;
+    final savedStart = _asString(_prefs()['start']);
     _savePrefs({
       'libraryDefaultTab': tab.name,
       if (savedStart != null && savedStart.startsWith('/library'))
@@ -5858,7 +5950,7 @@ class AppState extends ChangeNotifier {
 
   /// Show a system notification when playback switches to another track.
   bool _trackChangeNotification =
-      _prefs()['trackChangeNotification'] as bool? ?? true;
+      _asBool(_prefs()['trackChangeNotification']) ?? true;
   bool get trackChangeNotification => _trackChangeNotification;
 
   void setTrackChangeNotification(bool v) {
@@ -5869,7 +5961,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// 灵动岛（只有 macOS）：屏幕顶部刘海处的迷你播放器，默认开。
-  bool island = _prefs()['dynamicIsland'] as bool? ?? true;
+  bool island = _asBool(_prefs()['dynamicIsland']) ?? true;
 
   void setIsland(bool v) {
     if (island == v) return;
@@ -5882,7 +5974,7 @@ class AppState extends ChangeNotifier {
   /// art; anything else (paused, no art, off) restores the app icon. Default
   /// on; an explicit choice of either value is kept in prefs. The native side
   /// learns about it through MediaSession's update payload.
-  bool dockArt = _prefs()['dockArt'] as bool? ?? true;
+  bool dockArt = _asBool(_prefs()['dockArt']) ?? true;
 
   void setDockArt(bool v) {
     if (dockArt == v) return;
@@ -6051,8 +6143,12 @@ class AppState extends ChangeNotifier {
   }
 
   /// Deletes only Sonara-managed cache subdirectories/files inside [root],
-  /// never touching unrelated user files.
-  static Future<void> clearManagedCacheDir(String root) async {
+  /// never touching unrelated user files or unmarked directories.
+  static Future<void> clearManagedCacheDir(
+    String root, {
+    bool? caseInsensitive,
+  }) async {
+    if (!isManagedCacheRoot(root, caseInsensitive: caseInsensitive)) return;
     for (final sub in const ['api', 'images', 'audio']) {
       try {
         final d = Directory(p.join(root, sub));
@@ -6069,35 +6165,69 @@ class AppState extends ChangeNotifier {
         debugPrint('cache dir clear ($name): $e');
       }
     }
-  }
-
-  /// Switches the cache root directory, clearing only managed cache contents in the previous
-  /// directory. Returns `false` if [newDir] is empty or resolves to the same path.
-  Future<bool> setCacheDir(String newDir, {bool? caseInsensitive}) async {
-    final normalized = _normalizeCachePath(newDir);
-    if (normalized.isEmpty) return false;
-    final oldRoot = _cacheRoot;
-    if (sameCacheDirPath(
-      oldRoot,
-      normalized,
+    if (!sameCacheDirPath(
+      root,
+      defaultCacheRoot(),
       caseInsensitive: caseInsensitive,
     )) {
+      try {
+        final marker = File(p.join(root, cacheMarkerFileName));
+        if (await marker.exists()) await marker.delete();
+      } on FileSystemException catch (e) {
+        debugPrint('cache dir clear ($cacheMarkerFileName): $e');
+      }
+    }
+  }
+
+  /// Switches the cache root directory into an isolated managed folder and clears only
+  /// verified managed cache contents in the previous directory. Returns `false` if [newDir]
+  /// is empty, resolves to the same path, or points to an unmarked non-empty folder.
+  Future<bool> setCacheDir(String newDir, {bool? caseInsensitive}) async {
+    final target = resolveManagedCustomCacheDir(
+      newDir,
+      caseInsensitive: caseInsensitive,
+    );
+    if (target.isEmpty) return false;
+    final oldRoot = _cacheRoot;
+    if (sameCacheDirPath(oldRoot, target, caseInsensitive: caseInsensitive)) {
       return false;
     }
 
-    await Directory(normalized).create(recursive: true);
+    final isTargetDefault = sameCacheDirPath(
+      target,
+      defaultCacheRoot(),
+      caseInsensitive: caseInsensitive,
+    );
+    if (!isTargetDefault &&
+        !isManagedCacheRoot(target, caseInsensitive: caseInsensitive)) {
+      final targetDir = Directory(target);
+      if (await targetDir.exists() &&
+          !await targetDir.list(followLinks: false).isEmpty) {
+        debugPrint(
+          'cache dir: refusing to adopt unmarked non-empty directory $target',
+        );
+        return false;
+      }
+    }
+
+    await Directory(target).create(recursive: true);
+    if (!isTargetDefault) {
+      await _writeCacheMarker(target);
+    }
 
     _cancelPrefetch();
     _preloadedStreams.clear();
-    await cache.clear();
-    await ImageDiskCache.instance.clear();
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
-    await audioCache.clear();
-    await CoverColors.instance.clear();
-    await clearManagedCacheDir(oldRoot);
+    if (isManagedCacheRoot(oldRoot, caseInsensitive: caseInsensitive)) {
+      await cache.clear();
+      await ImageDiskCache.instance.clear();
+      await audioCache.clear();
+      await CoverColors.instance.clear();
+      await clearManagedCacheDir(oldRoot, caseInsensitive: caseInsensitive);
+    }
 
-    _cacheRoot = normalized;
+    _cacheRoot = target;
     cache.setDir(p.join(_cacheRoot, 'api'));
     ImageDiskCache.instance.setDir(p.join(_cacheRoot, 'images'));
     audioCache.setDir(p.join(_cacheRoot, 'audio'));
@@ -6114,16 +6244,11 @@ class AppState extends ChangeNotifier {
   Future<bool> resetCacheDir({bool? caseInsensitive}) =>
       setCacheDir(defaultCacheRoot(), caseInsensitive: caseInsensitive);
 
-  /// Reflects active `.ypmtheme` brightness (defaults to dark when unset).
-  bool get isDark => activeTheme.isDefault ? true : !activeTheme.isLight;
+  /// Desktop currently uses the dark palette.
+  bool get isDark => true;
 
   void applyTheme() {
-    final pkgPalette = isDark
-        ? (activeTheme.customDarkPalette ?? activeTheme.customPalette)
-        : (activeTheme.customLightPalette ?? activeTheme.customPalette);
-    final basePalette =
-        pkgPalette ?? (isDark ? Palette.darkPalette : Palette.lightPalette);
-    P = basePalette;
+    P = Palette.darkPalette;
     final coverSeed =
         activeTheme.dynamicPaletteEnabled && track.cover.isNotEmpty
         ? CoverColors.instance.peek(track.cover)?.dominant
@@ -6133,16 +6258,8 @@ class AppState extends ChangeNotifier {
       dark: P.dark,
       bg: P.ground,
     );
-    final pkgAccent = isDark
-        ? (activeTheme.customDarkAccent ?? activeTheme.customAccent)
-        : (activeTheme.customLightAccent ?? activeTheme.customAccent);
-    final swatchColor = (isDark ? swatchesDark : swatchesLight)[swatch];
     accent =
-        dynamicAcc ??
-        activeTheme.userAccentColor ??
-        (activeTheme.preferUserSwatch
-            ? swatchColor
-            : (pkgAccent ?? swatchColor));
+        dynamicAcc ?? activeTheme.userAccentColor ?? swatchesDark[swatch];
   }
 
   void update(void Function() f) {
@@ -6154,7 +6271,7 @@ class AppState extends ChangeNotifier {
   /// Cross-device Connect controller (Phase 1-3).
   late final ConnectController connect = ConnectController(this);
 
-  /// Declarative `.ypmtheme` Theme Engine runtime (Phase 4).
+  /// Quick Appearance runtime (fonts, wallpapers, glass, shape, accent).
   late final ThemeController themeEngine = ThemeController(this);
 
   /// Pro Audio controller (output device, exclusive, Bit-Perfect, PEQ, Signal Path).

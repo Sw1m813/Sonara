@@ -2620,14 +2620,9 @@ class _MiniTrackSwipeState extends State<_MiniTrackSwipe> {
 
 class MobileMiniPlayer extends StatelessWidget {
   const MobileMiniPlayer({super.key});
-  static const height = 64.0;
   static const floatingHeight = 58.0;
   static const gap = 8.0;
-  static double get extent => switch (activeTheme.miniPlayerStyle) {
-    ThemeMiniPlayerStyle.floating => floatingHeight + gap,
-    ThemeMiniPlayerStyle.compact => 52.0,
-    ThemeMiniPlayerStyle.docked => height,
-  };
+  static double get extent => floatingHeight + gap;
 
   Widget _ctl(String keyId, String tip, Widget icon, VoidCallback onTap) => Tap(
     key: ValueKey(keyId),
@@ -2669,22 +2664,14 @@ class MobileMiniPlayer extends StatelessWidget {
         final (now, target, connectColor) = selection;
         final VoidCallback previous = now.isRemote ? c.remotePrev : app.prev;
         final VoidCallback next = now.isRemote ? c.remoteNext : app.next;
-        final useBlur =
-            !activeTheme.isDefault &&
-            !activeTheme.reducedBlurMode &&
-            !appRenderPaused &&
-            activeTheme.glassBlur > .1;
-        final isMiniFloating =
-            activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.floating;
-        final barH = isMiniFloating ? floatingHeight : extent;
+        const barH = floatingHeight;
         final narrow = MediaQuery.sizeOf(context).width < 360;
-        final coverSize = narrow ? 32.0 : (isMiniFloating ? 36.0 : 44.0);
+        final coverSize = narrow ? 32.0 : 36.0;
         // Pass un-resolved base radius; Cover resolves and clamps it once so
         // the artwork always stays a crisp rounded square, never a circle.
         final coverR = activeTheme.isDefault
             ? 8.0
             : (activeTheme.radiusMd * 0.65).clamp(4.0, 9.0);
-        final glass = GlassSurface.enabled(context);
         final bar = GestureDetector(
           behavior: HitTestBehavior.translucent,
           onVerticalDragStart: (_) {},
@@ -2692,21 +2679,8 @@ class MobileMiniPlayer extends StatelessWidget {
           onVerticalDragEnd: (d) {
             if ((d.primaryVelocity ?? 0) < -280) app.openNowPlaying();
           },
-          child: Container(
+          child: SizedBox(
             height: barH,
-            decoration: glass || isMiniFloating
-                ? null
-                : BoxDecoration(
-                    color:
-                        useBlur ||
-                            (!activeTheme.isDefault &&
-                                activeTheme.glassOpacity < .999)
-                        ? P.floating.withValues(
-                            alpha: activeTheme.glassOpacity.clamp(.35, 1.0),
-                          )
-                        : P.floating,
-                    border: Border(top: BorderSide(color: P.border ?? P.line)),
-                  ),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -2732,7 +2706,6 @@ class MobileMiniPlayer extends StatelessWidget {
                                       _progressFill(app.progress, fill: fill),
                                 ),
                               );
-                        if (!isMiniFloating) return body;
                         return ClipRRect(
                           borderRadius: BorderRadius.circular(barH / 2),
                           child: body,
@@ -2743,9 +2716,7 @@ class MobileMiniPlayer extends StatelessWidget {
                 ),
                 Positioned.fill(
                   child: Padding(
-                    padding: isMiniFloating
-                        ? const EdgeInsets.only(left: 13, right: 12)
-                        : const EdgeInsets.only(left: 4, right: 4),
+                    padding: const EdgeInsets.only(left: 13, right: 12),
                     child: Row(
                       children: [
                         Expanded(
@@ -2765,19 +2736,14 @@ class MobileMiniPlayer extends StatelessWidget {
                               child: Row(
                                 children: [
                                   if (!narrow || now.coverId.isNotEmpty) ...[
-                                    if (isMiniFloating)
-                                      const SizedBox(width: 6),
+                                    const SizedBox(width: 6),
                                     Cover(
                                       now.coverId,
                                       w: coverSize,
                                       h: coverSize,
                                       r: coverR,
                                     ),
-                                    SizedBox(
-                                      width: narrow
-                                          ? 6
-                                          : (isMiniFloating ? 12 : 10),
-                                    ),
+                                    SizedBox(width: narrow ? 6 : 12),
                                   ],
                                   Expanded(
                                     child: Column(
@@ -2802,13 +2768,6 @@ class MobileMiniPlayer extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (!isMiniFloating)
-                          _ctl(
-                            'mmini-previous',
-                            l.actionPrev,
-                            Ico('previous', size: 22, color: P.ink),
-                            previous,
-                          ),
                         _ctl(
                           'mmini-${now.isPlaying ? 'pause' : 'play'}',
                           now.isPlaying ? l.actionPause : l.actionPlay,
@@ -2819,13 +2778,6 @@ class MobileMiniPlayer extends StatelessWidget {
                           ),
                           now.isRemote ? c.remoteTogglePlay : app.togglePlay,
                         ),
-                        if (!isMiniFloating)
-                          _ctl(
-                            'mmini-next',
-                            l.actionNext,
-                            Ico('next', size: 22, color: P.ink),
-                            next,
-                          ),
                         _ctl(
                           'mmini-connect',
                           ExtStrings.of(l.localeName).connectButtonTooltip,
@@ -2840,37 +2792,16 @@ class MobileMiniPlayer extends StatelessWidget {
             ),
           ),
         );
-        if (isMiniFloating) {
-          return _PhoneBarFrame(
-            bottom: gap,
-            child: _PhoneCapsule(
-              height: barH,
-              child: _MiniTrackSwipe(
-                target: target,
-                previous: previous,
-                next: next,
-                child: bar,
-              ),
+        return _PhoneBarFrame(
+          bottom: gap,
+          child: _PhoneCapsule(
+            height: barH,
+            child: _MiniTrackSwipe(
+              target: target,
+              previous: previous,
+              next: next,
+              child: bar,
             ),
-          );
-        }
-        if (glass) {
-          return GlassSurface(
-            tint: P.floating,
-            dark: P.dark,
-            cornerRadius: 0,
-            interactive: false,
-            child: bar,
-          );
-        }
-        if (!useBlur) return bar;
-        return ClipRect(
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(
-              sigmaX: activeTheme.glassBlur,
-              sigmaY: activeTheme.glassBlur,
-            ),
-            child: bar,
           ),
         );
       },
@@ -2887,7 +2818,7 @@ class _PhoneUnderlay extends StatusTransitionWidget {
 
   @override
   Widget build(BuildContext context) {
-    final opaque = (activeTheme.lyricsBackgroundColor ?? P.ground).a == 1;
+    final opaque = P.ground.a == 1;
     return Visibility(
       key: const ValueKey('phone-underlay'),
       visible: !opaque || !animation.isCompleted,

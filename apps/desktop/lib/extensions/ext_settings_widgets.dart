@@ -105,7 +105,6 @@ class ExtSectionCard extends StatelessWidget {
         RepaintBoundary(
           child: GlassCard(
             width: double.infinity,
-            glassButtons: true,
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
             decoration: squircle(
               24,
@@ -192,7 +191,7 @@ class ExtGlassPanel extends StatelessWidget {
     return GlassSurface(
       tint: base,
       dark: P.dark,
-      cornerRadius: radius,
+      cornerRadius: resolveRadius(radius),
       interactive: false,
       style: LiquidGlassStyle(
         tint: base.withValues(
@@ -303,7 +302,7 @@ class ExtActionChip extends StatelessWidget {
   Widget build(BuildContext context) {
     // Keep destructive actions legible even over bright glass backdrops.
     final destructive = danger && !active;
-    final useGlass = !destructive && GlassSurface.enabled(context);
+    final useGlass = !destructive && GlassButton.enabledIn(context);
     final bg = active ? accent : P.raised;
     final fg = active
         ? (accent.computeLuminance() > 0.45 ? darkInk : white)
@@ -423,13 +422,6 @@ class ThemeBackdropLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = P.dark;
-    final gradColors = isDark
-        ? activeTheme.backgroundGradient
-        : (activeTheme.lightBackgroundGradient ??
-              activeTheme.backgroundGradient);
-    final hasGradient = gradColors != null && gradColors.length >= 2;
-
     Widget? imageWidget;
     final path = activeTheme.backgroundImagePath;
     if (path != null && path.isNotEmpty) {
@@ -444,78 +436,33 @@ class ThemeBackdropLayer extends StatelessWidget {
         );
       }
     }
-    if (imageWidget == null) {
-      final mem = isDark
-          ? activeTheme.darkBackgroundImageBytes
-          : (activeTheme.lightBackgroundImageBytes ??
-                activeTheme.darkBackgroundImageBytes);
-      if (mem != null && mem.isNotEmpty) {
-        imageWidget = Image.memory(
-          mem,
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.medium,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-        );
-      }
-    }
 
-    final noise = activeTheme.noiseOpacity.clamp(0.0, 0.25);
-    if (!hasGradient && imageWidget == null && noise <= 0.005) {
-      return const SizedBox.shrink();
-    }
+    if (imageWidget == null) return const SizedBox.shrink();
 
-    if (imageWidget != null) {
-      final blur =
-          !activeTheme.reducedBlurMode &&
-              !appRenderPaused &&
-              activeTheme.backgroundBlur > 0.1
-          ? ExtConfig.backgroundBlur.clamp(activeTheme.backgroundBlur)
-          : 0.0;
-      if (blur > 0.1) {
-        imageWidget = ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: imageWidget,
-        );
-      }
+    final blur =
+        !activeTheme.reducedBlurMode &&
+            !appRenderPaused &&
+            activeTheme.backgroundBlur > 0.1
+        ? ExtConfig.backgroundBlur.clamp(activeTheme.backgroundBlur)
+        : 0.0;
+    if (blur > 0.1) {
+      imageWidget = ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: imageWidget,
+      );
     }
-
-    Alignment angleAlign(double deg) {
-      final rad = deg * math.pi / 180.0;
-      return Alignment(math.cos(rad), math.sin(rad));
-    }
-
-    final start = angleAlign(activeTheme.gradientAngleDeg + 180.0);
-    final end = angleAlign(activeTheme.gradientAngleDeg);
 
     return IgnorePointer(
       child: RepaintBoundary(
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (hasGradient)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: start,
-                    end: end,
-                    colors: gradColors,
-                  ),
-                ),
+            imageWidget,
+            ColoredBox(
+              color: P.ground.withValues(
+                alpha: ExtConfig.backgroundDim.clamp(activeTheme.backgroundDim),
               ),
-            ?imageWidget,
-            if (imageWidget != null)
-              ColoredBox(
-                color: P.ground.withValues(
-                  alpha: ExtConfig.backgroundDim.clamp(
-                    activeTheme.backgroundDim,
-                  ),
-                ),
-              ),
-            if (noise > 0.005)
-              CustomPaint(
-                painter: _BackdropNoisePainter(opacity: noise, light: !isDark),
-              ),
+            ),
           ],
         ),
       ),
@@ -523,15 +470,12 @@ class ThemeBackdropLayer extends StatelessWidget {
   }
 }
 
-/// Independent backdrop layer for Now Playing / Lyrics (overrides gradient, image, blur, dim, and grain).
+/// Independent backdrop layer for Now Playing / Lyrics.
 class LyricsThemeBackdropLayer extends StatelessWidget {
   const LyricsThemeBackdropLayer({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final gradColors = activeTheme.lyricsBackgroundGradient;
-    final hasGradient = gradColors != null && gradColors.length >= 2;
-
     Widget? imageWidget;
     final path = activeTheme.lyricsBackgroundImagePath;
     if (path != null && path.isNotEmpty) {
@@ -546,110 +490,34 @@ class LyricsThemeBackdropLayer extends StatelessWidget {
         );
       }
     }
-    if (imageWidget == null) {
-      final mem = activeTheme.lyricsBackgroundImageBytes;
-      if (mem != null && mem.isNotEmpty) {
-        imageWidget = Image.memory(
-          mem,
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.medium,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-        );
-      }
-    }
 
-    final noise = activeTheme.lyricsBackgroundNoiseOpacity.clamp(0.0, 0.25);
-    if (!hasGradient && imageWidget == null && noise <= 0.005) {
-      return const SizedBox.shrink();
-    }
+    if (imageWidget == null) return const SizedBox.shrink();
 
-    if (imageWidget != null) {
-      final blur =
-          !activeTheme.reducedBlurMode &&
-              !appRenderPaused &&
-              activeTheme.lyricsBackgroundBlur > 0.1
-          ? ExtConfig.backgroundBlur.clamp(activeTheme.lyricsBackgroundBlur)
-          : 0.0;
-      if (blur > 0.1) {
-        imageWidget = ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: imageWidget,
-        );
-      }
+    final blur =
+        !activeTheme.reducedBlurMode &&
+            !appRenderPaused &&
+            activeTheme.backgroundBlur > 0.1
+        ? ExtConfig.backgroundBlur.clamp(activeTheme.backgroundBlur)
+        : 0.0;
+    if (blur > 0.1) {
+      imageWidget = ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: imageWidget,
+      );
     }
-
-    Alignment angleAlign(double deg) {
-      final rad = deg * math.pi / 180.0;
-      return Alignment(math.cos(rad), math.sin(rad));
-    }
-
-    final start = angleAlign(
-      activeTheme.lyricsBackgroundGradientAngleDeg + 180,
-    );
-    final end = angleAlign(activeTheme.lyricsBackgroundGradientAngleDeg);
-    final scrimBase = activeTheme.lyricsBackgroundColor ?? P.ground;
 
     return IgnorePointer(
       child: RepaintBoundary(
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (hasGradient)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: start,
-                    end: end,
-                    colors: gradColors,
-                  ),
-                ),
-              ),
-            ?imageWidget,
-            if (imageWidget != null)
-              ColoredBox(
-                color: scrimBase.withValues(
-                  alpha: ExtConfig.backgroundDim.clamp(
-                    activeTheme.lyricsBackgroundDim,
-                  ),
-                ),
-              ),
-            if (noise > 0.005)
-              CustomPaint(
-                painter: _BackdropNoisePainter(opacity: noise, light: false),
-              ),
+            imageWidget,
+            ColoredBox(color: P.ground.withValues(alpha: 0.45)),
           ],
         ),
       ),
     );
   }
-}
-
-class _BackdropNoisePainter extends CustomPainter {
-  const _BackdropNoisePainter({required this.opacity, required this.light});
-  final double opacity;
-  final bool light;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rng = math.Random(42);
-    final paint = Paint()
-      ..color = (light ? const Color(0xFF000000) : const Color(0xFFFFFFFF))
-          .withValues(alpha: opacity * 0.45);
-    const step = 10.0;
-    final maxPoints = ((size.width * size.height) / (step * step * 6))
-        .round()
-        .clamp(400, 3500);
-    for (var i = 0; i < maxPoints; i++) {
-      final x = rng.nextDouble() * size.width;
-      final y = rng.nextDouble() * size.height;
-      canvas.drawRect(Rect.fromLTWH(x, y, 1.2, 1.2), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BackdropNoisePainter old) =>
-      old.opacity != opacity || old.light != light;
 }
 
 /// Safe declarative JSON cards contributed by authorized plugins to the library/home page.

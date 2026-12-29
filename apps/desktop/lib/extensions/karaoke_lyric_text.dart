@@ -696,6 +696,32 @@ class _RenderSweep extends RenderProxyBox {
     }
   }
 
+  void _paintGlow(
+    Canvas canvas,
+    Rect bounds,
+    VoidCallback draw,
+    double factor,
+  ) {
+    if (!_config.glowEnabled || factor <= 0.01) return;
+    final outerSigma = (_config.glowRadius * 0.45).clamp(2.0, 16.0);
+    final innerSigma = (_config.glowRadius * 0.18).clamp(1.2, 6.5);
+    void bloom(double sigma, double strength) {
+      final alpha = (strength * _config.glowIntensity * factor).clamp(0.0, 1.0);
+      if (alpha <= 0.005) return;
+      canvas.saveLayer(
+        bounds.inflate(sigma * 3.5 + 6),
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma)
+          ..color = Color.fromRGBO(255, 255, 255, alpha),
+      );
+      draw();
+      canvas.restore();
+    }
+
+    bloom(outerSigma, 0.78);
+    bloom(innerSigma, 0.68);
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final paragraph = child;
@@ -726,6 +752,7 @@ class _RenderSweep extends RenderProxyBox {
       if (_config.shadows.isNotEmpty) {
         _paintShadows(canvas, bounds, () => draw(null));
       }
+      _paintGlow(canvas, bounds, () => draw(null), 0.45);
       draw(null);
       canvas.restore();
       return;
@@ -739,6 +766,19 @@ class _RenderSweep extends RenderProxyBox {
         // All finished words can share a single clip and paragraph draw.
         canvas.save();
         canvas.translate(0, -lift);
+        if (!shadow) {
+          _paintGlow(
+            canvas,
+            layer.sungBounds ?? bounds,
+            () {
+              canvas.save();
+              canvas.clipPath(mask, doAntiAlias: false);
+              draw(layer.painter);
+              canvas.restore();
+            },
+            0.45,
+          );
+        }
         canvas.clipPath(mask, doAntiAlias: false);
         draw(layer.painter);
         canvas.restore();
@@ -825,30 +865,16 @@ class _RenderSweep extends RenderProxyBox {
       canvas.restore();
       return;
     }
-    if (_config.glowEnabled && pulse > .015) {
+    if (_config.glowEnabled) {
       final lit = _litRect(f, x);
       if (!lit.isEmpty) {
-        // Clip the source ink before blurring it. Clipping the result would
-        // leave a hard rectangle at the edge of the word or the sweep.
-        void bloom(double sigma, double strength) {
-          canvas.saveLayer(
-            lit.inflate(sigma * 3.5 + 6),
-            Paint()
-              ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma)
-              ..color = Color.fromRGBO(
-                255,
-                255,
-                255,
-                strength * _config.glowIntensity * pulse,
-              ),
-          );
+        final factor = _config.reduceMotion ? 0.75 : (0.55 + 0.45 * pulse);
+        _paintGlow(canvas, lit, () {
+          canvas.save();
           canvas.clipRect(lit, doAntiAlias: false);
           draw();
           canvas.restore();
-        }
-
-        bloom(_config.glowRadius, .52);
-        bloom((_config.glowRadius * .36).clamp(2.2, 14.0), .42);
+        }, factor);
       }
     }
     final bright = Color.lerp(

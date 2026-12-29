@@ -23,7 +23,9 @@ void main() {
   setUpAll(prepareEnv);
 
   for (final mode in [GlassMode.off, GlassMode.ultra]) {
-    testWidgets('Windows mini player keeps round controls in $mode', (t) async {
+    testWidgets('Windows mini player follows theme corner radius in $mode', (
+      t,
+    ) async {
       setTestViewport(t, 1280, 800);
       final app = createTestApp()
         ..clearQueue()
@@ -51,16 +53,19 @@ void main() {
         of: player,
         matching: find.byWidgetPredicate((w) {
           if (mode != GlassMode.off) return w is GlassSurface;
-          return w is DecoratedBox &&
-              w.decoration is ShapeDecoration &&
-              (w.decoration as ShapeDecoration).shape is StadiumBorder;
+          if (w is! DecoratedBox || w.decoration is! ShapeDecoration) {
+            return false;
+          }
+          final shape = (w.decoration as ShapeDecoration).shape;
+          return shape is RoundedSuperellipseBorder ||
+              shape is RoundedRectangleBorder;
         }),
       );
       final panels = <Rect>[];
       for (final element in surfaces.evaluate()) {
         final bounds = t.getRect(find.byElementPredicate((e) => e == element));
         if (element.widget case GlassSurface(:final cornerRadius)) {
-          expect(cornerRadius, 26);
+          expect(cornerRadius, 3);
         }
         if (bounds.height == 52) panels.add(bounds);
       }
@@ -102,7 +107,7 @@ void main() {
           (w) =>
               w is AnimatedContainer &&
               w.decoration is BoxDecoration &&
-              (w.decoration! as BoxDecoration).shape == BoxShape.circle &&
+              (w.decoration! as BoxDecoration).borderRadius != null &&
               w.margin == const EdgeInsets.all(6),
         ),
       );
@@ -171,19 +176,8 @@ void main() {
       addTearDown(() => activeTheme = previous);
       activeTheme = ActiveThemeStyle(
         isDefault: false,
-        lyricsBackgroundColor: light ? white : const Color(0xff20171b),
-        lyricsBackgroundGradient: light
-            ? null
-            : const [
-                Color(0xff191315),
-                Color(0xff302328),
-                Color(0xff191519),
-                Color(0xff37282a),
-                Color(0xff16151a),
-              ],
-        lyricsBackgroundGradientAngleDeg: 0,
         paletteMixStrength: 0,
-        customAccent: const Color(0xffae918a),
+        userAccentColor: const Color(0xffae918a),
         scrubberStyle: light ? ThemeScrubberStyle.bar : ThemeScrubberStyle.pill,
       );
       final key = GlobalKey();
@@ -845,4 +839,47 @@ void main() {
     },
     skip: !Platform.isWindows,
   );
+
+  for (final mode in [GlassMode.off, GlassMode.ultra]) {
+    testWidgets('Now Playing bottom bar follows radiusScale=0 in $mode', (
+      t,
+    ) async {
+      setTestViewport(t, 1280, 800);
+      final app = createTestApp()
+        ..clearQueue()
+        ..queue = [fakeTrack('np-radius')];
+      app.themeEngine.prefs = ThemeEnginePrefs(glassMode: mode);
+      final previous = activeTheme;
+      addTearDown(() => activeTheme = previous);
+      activeTheme = const ActiveThemeStyle(
+        isDefault: false,
+        radiusScale: 0,
+      );
+      await t.pumpWidget(
+        appFor(app, locale: const Locale('en'), child: const NowPlayingPage()),
+      );
+      await pumpFrames(t, count: 6);
+      final seek = find.byKey(const ValueKey('np-seek-panel'));
+      expect(seek, findsOneWidget);
+      if (mode == GlassMode.ultra && Platform.isWindows) {
+        final glass = t.widget<NowPlayingGlass>(
+          find.descendant(of: seek, matching: find.byType(NowPlayingGlass)),
+        );
+        expect(glass.radius, 0.0);
+        final vol = t.widget<NowPlayingGlass>(
+          find.byWidgetPredicate(
+            (w) => w is NowPlayingGlass && w.volume != null,
+          ),
+        );
+        expect(vol.radius, 0.0);
+      } else {
+        final box = t.widget<DecoratedBox>(
+          find.descendant(of: seek, matching: find.byType(DecoratedBox)).first,
+        );
+        final shape = (box.decoration as ShapeDecoration).shape
+            as RoundedSuperellipseBorder;
+        expect(shape.borderRadius.resolve(TextDirection.ltr).topLeft.x, 0.0);
+      }
+    });
+  }
 }

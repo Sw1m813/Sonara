@@ -371,19 +371,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       );
     }
     final full = app.path.startsWith('/coverflow');
-    final showNav =
-        activeTheme.showSidebar &&
-        activeTheme.sidebarStyle != ThemeSidebarStyle.hidden;
-    final railW = !showNav
-        ? 0.0
-        : (activeTheme.sidebarStyle == ThemeSidebarStyle.compact
-              ? 56.0
-              : activeTheme.sidebarWidth);
-    final contentLeft = !showNav
-        ? 0.0
-        : (activeTheme.sidebarStyle == ThemeSidebarStyle.floating
-              ? railW + 16.0
-              : railW);
+    final showNav = activeTheme.showSidebar;
+    final railW = !showNav ? 0.0 : activeTheme.sidebarWidth;
+    final contentLeft = railW;
     final pageInsets = EdgeInsets.only(left: contentLeft, top: _titlebarHeight);
     final underlay = Stack(
       children: [
@@ -414,7 +404,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           // Full-width bottom fade below the sidebar so content dissolves
           // seamlessly with zero vertical seam at the rail edge.
           if (!GlassSurface.enabled(context) &&
-              activeTheme.miniPlayerStyle != ThemeMiniPlayerStyle.docked &&
               (app.hasQueue || app.connect.shouldShowRemotePlayer))
             Positioned(
               left: 0,
@@ -444,15 +433,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             ),
           if (showNav)
             Positioned(
-              left: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
-                  ? 10
-                  : 0,
-              top: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
-                  ? 12
-                  : 0,
-              bottom: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
-                  ? 12
-                  : 0,
+              left: 0,
+              top: 0,
+              bottom: 0,
               width: railW,
               child: const RepaintBoundary(child: Rail()),
             )
@@ -463,10 +446,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               child: Tap(
                 tip: ExtStrings.of(context.l10n.localeName).showSidebarTooltip,
                 onTap: () => app.themeEngine.updatePrefs(
-                  app.themeEngine.prefs.copyWith(
-                    showSidebarOverride: true,
-                    sidebarStyleOverride: ThemeSidebarStyle.rail,
-                  ),
+                  app.themeEngine.prefs.copyWith(showSidebarOverride: true),
                 ),
                 builder: (_, h, p) => Container(
                   width: 36,
@@ -1061,17 +1041,10 @@ class Rail extends StatelessWidget {
     final app = context.app;
     final path = app.path;
     bool on(String p) => path.startsWith(p);
-    final isFloating = activeTheme.sidebarStyle == ThemeSidebarStyle.floating;
-    final isCompact = activeTheme.sidebarStyle == ThemeSidebarStyle.compact;
-    final railW = isCompact ? 56.0 : activeTheme.sidebarWidth;
+    final railW = activeTheme.sidebarWidth;
     const blackLogo = Color(0xFF000000);
     const whiteLogo = Color(0xFFFFFFFF);
     final logoInk = app.isDark ? blackLogo : whiteLogo;
-    final useBlur =
-        isFloating &&
-        !activeTheme.reducedBlurMode &&
-        !appRenderPaused &&
-        activeTheme.glassBlur > 0.1;
     Widget content = SizedBox(
       width: railW,
       child: Stack(
@@ -1080,29 +1053,24 @@ class Rail extends StatelessWidget {
           Positioned.fill(
             child: Column(
               children: [
-                SizedBox(height: isFloating ? 24 : 92),
+                const SizedBox(height: 92),
                 Container(
-                  width: isCompact ? 34 : 40,
-                  height: isCompact ? 34 : 40,
+                  width: 40,
+                  height: 40,
                   alignment: Alignment.center,
                   decoration: squircle(
                     14,
                     color: app.isDark ? whiteLogo : blackLogo,
                   ),
-                  child: activeTheme.iconOverrides.containsKey('logo')
-                      ? Ico('logo', size: isCompact ? 18 : 22, color: logoInk)
-                      : SvgPicture.asset(
-                          'assets/app_icons/monochrome.svg',
-                          colorFilter: ColorFilter.mode(
-                            logoInk,
-                            BlendMode.srcIn,
-                          ),
-                          width: isCompact ? 34 : 40,
-                          height: isCompact ? 34 : 40,
-                          excludeFromSemantics: true,
-                        ),
+                  child: SvgPicture.asset(
+                    'assets/app_icons/monochrome.svg',
+                    colorFilter: ColorFilter.mode(logoInk, BlendMode.srcIn),
+                    width: 40,
+                    height: 40,
+                    excludeFromSemantics: true,
+                  ),
                 ),
-                SizedBox(height: isFloating ? 24 : 36),
+                const SizedBox(height: 36),
                 // Hidden when the current source provides no home or Discover (local mode has neither)
                 if (app.hasHome) ...[
                   _NavBtn(
@@ -1143,8 +1111,8 @@ class Rail extends StatelessWidget {
                   () => app.go('/settings'),
                 ),
                 const SizedBox(height: 12),
-                _Avatar(size: isCompact ? 36 : 40),
-                SizedBox(height: isFloating ? 16 : 24),
+                const _Avatar(size: 40),
+                const SizedBox(height: 24),
               ],
             ),
           ),
@@ -1153,45 +1121,15 @@ class Rail extends StatelessWidget {
     );
     if (GlassSurface.enabled(context)) {
       return Padding(
-        padding: isFloating
-            ? EdgeInsets.zero
-            : const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
         child: GlassSurface(
           tint: P.floating,
           dark: P.dark,
-          cornerRadius: resolveRadius(20, isCard: true),
+          cornerRadius: resolveRadius(24, isCard: true),
           interactive: false,
           child: content,
         ),
       );
-    }
-    if (isFloating) {
-      final rad = resolveRadius(20, isCard: true);
-      content = DecoratedBox(
-        decoration: squircle(
-          20,
-          color: useBlur
-              ? P.floating.withValues(
-                  alpha: activeTheme.glassOpacity.clamp(0.45, 0.96),
-                )
-              : P.floating,
-          side: BorderSide(color: P.border ?? P.line),
-          shadows: [_segShadow(P.dark)],
-        ),
-        child: content,
-      );
-      if (useBlur) {
-        content = ClipRSuperellipse(
-          borderRadius: BorderRadius.circular(rad),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(
-              sigmaX: activeTheme.glassBlur,
-              sigmaY: activeTheme.glassBlur,
-            ),
-            child: content,
-          ),
-        );
-      }
     }
     return content;
   }
@@ -1247,23 +1185,17 @@ BoxShadow _segShadow(bool dark) => BoxShadow(
 );
 
 bool _playerGlass(BuildContext context, bool onDark) =>
-    GlassSurface.enabled(context) &&
-    (onDark || activeTheme.miniPlayerStyle != ThemeMiniPlayerStyle.docked);
+    GlassSurface.enabled(context);
 
 // Windows uses the button width as the common bar height. A single button
 // is a circle and wider groups have the same semicircular ends.
 const _miniButtonWidth = 52.0;
 bool get _roundMiniPlayer => Platform.isWindows && !NativeGlass.supported;
 double get _miniHeight => _roundMiniPlayer ? _miniButtonWidth : 64;
-double _miniSegRadius() => _roundMiniPlayer
-    ? _miniButtonWidth / 2
-    : activeTheme.isDefault
-    ? 22.0
-    : (activeTheme.radiusMd * 1.5).clamp(8.0, 26.0);
+double _miniSegRadius() =>
+    resolveRadius(24, isCard: true).clamp(0.0, _miniHeight / 2);
 
-double _miniGlassRadius(double radius) => _roundMiniPlayer
-    ? _miniButtonWidth / 2
-    : resolveRadius(radius, isCard: radius >= 14);
+double _miniGlassRadius(double radius) => radius.clamp(0.0, _miniHeight / 2);
 
 ShapeDecoration _miniDecoration(
   double radius, {
@@ -1271,23 +1203,22 @@ ShapeDecoration _miniDecoration(
   BorderSide? side,
   List<BoxShadow>? shadows,
 }) {
-  final base = squircle(radius, color: color, side: side, shadows: shadows);
-  if (!_roundMiniPlayer) return base;
+  final base = squircle(24, color: color, side: side, shadows: shadows);
   final shape = base.shape;
+  final resolvedSide = shape is OutlinedBorder ? shape.side : BorderSide.none;
+  final clamped = BorderRadius.circular(radius.clamp(0.0, _miniHeight / 2));
   return ShapeDecoration(
-    shape: StadiumBorder(
-      side: shape is OutlinedBorder ? shape.side : BorderSide.none,
-    ),
+    shape: RoundedSuperellipseBorder(borderRadius: clamped, side: resolvedSide),
     color: base.color,
     shadows: base.shadows,
   );
 }
 
 Widget _miniClip({required double radius, required Widget child}) {
-  final corners = BorderRadius.circular(radius);
-  return _roundMiniPlayer
-      ? ClipRRect(borderRadius: corners, child: child)
-      : ClipRSuperellipse(borderRadius: corners, child: child);
+  return ClipRSuperellipse(
+    borderRadius: BorderRadius.circular(radius),
+    child: child,
+  );
 }
 
 class _Seg extends StatelessWidget {
@@ -1385,10 +1316,6 @@ class _MiniPlayerState extends State<MiniPlayer> {
       onDark: onDark,
       onTap: app.back,
     );
-    final isDocked =
-        !widget.collapse &&
-        !onDark &&
-        activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.docked;
     final fadeAlpha = (!onDark && activeTheme.hasBackdrop) ? 0.55 : 1.0;
     return ListenableBuilder(
       listenable: app.connect,
@@ -1443,12 +1370,10 @@ class _MiniPlayerState extends State<MiniPlayer> {
                 VolumeSeg(
                   width: _miniButtonWidth,
                   base: _miniHeight,
-                  radius: _roundMiniPlayer
-                      ? _miniButtonWidth / 2
-                      : resolveRadius(22, isButton: true),
+                  radius: _miniSegRadius(),
                   bg: pal.floating,
                   fill: pal.dark ? wa(0.18) : ba(0.1),
-                  shadow: !isDocked,
+                  shadow: true,
                   forceDark: onDark,
                 ),
                 const SizedBox(width: 6),
@@ -1497,7 +1422,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
           child: Stack(
             children: [
               // Full-width bottom fade lives in Shell so there is no vertical seam at the rail edge.
-              if (!isDocked && onDark && !GlassSurface.enabled(context))
+              if (onDark && !GlassSurface.enabled(context))
                 Positioned(
                   left: 0,
                   right: 0,
@@ -1524,7 +1449,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: isDocked ? 76 : 88,
+                  bottom: 88,
                   child: Center(
                     child: ConnectActiveBanner(
                       app: app,
@@ -1533,41 +1458,15 @@ class _MiniPlayerState extends State<MiniPlayer> {
                     ),
                   ),
                 ),
-              if (isDocked)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: P.floating.withValues(
-                        alpha: activeTheme.glassOpacity.clamp(0.75, 1.0),
-                      ),
-                      border: Border(
-                        top: BorderSide(
-                          color: P.border ?? P.line,
-                          width: activeTheme.borderWidth > 0
-                              ? activeTheme.borderWidth
-                              : 1.0,
-                        ),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Center(child: barRow),
-                    ),
-                  ),
-                )
-              else
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 16,
-                  height: 240,
-                  // Align to the bottom: the expanded volume bar (160) is shorter than this area, so centering would lift the whole player bar.
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: barRow,
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 16,
+                height: 240,
+                // Align to the bottom: the expanded volume bar (160) is shorter than this area, so centering would lift the whole player bar.
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: barRow,
                   ),
                 ),
             ],
@@ -2199,11 +2098,13 @@ class _ControlsSeg extends StatelessWidget {
           alignment: Alignment.center,
           decoration: _roundMiniPlayer
               ? BoxDecoration(
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(
+                    (_miniSegRadius() - 6).clamp(0.0, 20.0),
+                  ),
                   color: pal.ink.withValues(alpha: p ? .14 : (h ? .075 : 0)),
                 )
               : _miniDecoration(
-                  22,
+                  _miniSegRadius(),
                   color: !h
                       ? const Color(0x00000000)
                       : native
@@ -2501,8 +2402,8 @@ class _NowPlayingUnderlay extends StatusTransitionWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Preserve the background behind translucent custom themes.
-    final opaque = (activeTheme.lyricsBackgroundColor ?? P.ground).a == 1;
+    // Preserve the background behind translucent surfaces.
+    final opaque = P.ground.a == 1;
     final clip = animation.isAnimating && opaque;
     return Visibility(
       key: const Key('now-playing-underlay'),

@@ -80,8 +80,6 @@ void main() {
       addTearDown(() => activeTheme = oldTheme);
       activeTheme = const ActiveThemeStyle(
         isDefault: false,
-        shapeStyle: ThemeShapeStyle.pill,
-        hasShapeStyleOverride: true,
         radiusScale: 1.6,
         hasRadiusScaleOverride: true,
         coverRadius: 48.0,

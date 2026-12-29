@@ -770,19 +770,21 @@ class _AlbumsBodyState extends State<_AlbumsBody>
                                       shelfBox.maxWidth,
                                     );
                                     final visible = frame.visibleIndexes();
-                                    return CustomMultiChildLayout(
-                                      delegate: _CenterShelf(frame: frame),
-                                      children: [
-                                        for (final i in visible)
-                                          _shelfChild(
-                                            list,
-                                            sel,
-                                            i,
-                                            _shelfOpen(i, pos),
-                                            still,
-                                            app,
-                                          ),
-                                      ],
+                                    return LiquidGlassSiblings(
+                                      child: CustomMultiChildLayout(
+                                        delegate: _CenterShelf(frame: frame),
+                                        children: [
+                                          for (final i in visible)
+                                            _shelfChild(
+                                              list,
+                                              sel,
+                                              i,
+                                              _shelfOpen(i, pos),
+                                              still,
+                                              app,
+                                            ),
+                                        ],
+                                      ),
                                     );
                                   },
                                 ),
@@ -1138,7 +1140,8 @@ class _ShelfItem extends StatelessWidget {
             curve: Curves.easeOutCubic,
             offset: Offset(0, h && still && o == 0 ? -10 / hgt : 0),
             child: GlassCard(
-              enabled: o > .01,
+              coverTint: true,
+              minTintAlpha: 0.78 * (1 - o),
               dark: fg.computeLuminance() > .5,
               width: math.max(w, 1),
               height: hgt,

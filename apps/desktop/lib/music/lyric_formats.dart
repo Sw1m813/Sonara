@@ -13,9 +13,9 @@ import 'models.dart';
 /// playback position, so such lines are never the active line.
 const untimedLyricStart = 1 << 30;
 
-const _maxBytes = 256 * 1024;
-const _maxLines = 2048;
-const _maxWords = 1024;
+const maxLyricBytes = 256 * 1024;
+const maxLyricLines = 2048;
+const maxLyricWords = 1024;
 const _maxDepth = 64;
 
 final _eol = RegExp(r'\r?\n');
@@ -30,7 +30,7 @@ Lyrics? lyricsFromLookup(Object? v) {
   final text = json['text'];
   Lyrics? out;
   if (format is String && text is String) {
-    if (utf8.encode(text).length > _maxBytes) return null;
+    if (utf8.encode(text).length > maxLyricBytes) return null;
     switch (format.trim().toLowerCase()) {
       case 'lrc' || 'elrc':
         if (text.trim().isEmpty) return null;
@@ -48,14 +48,14 @@ Lyrics? lyricsFromLookup(Object? v) {
         return null;
     }
   } else if (json['lrc'] is String || json['lines'] is List) {
-    if (utf8.encode(jsonEncode(json)).length > _maxBytes) return null;
+    if (utf8.encode(jsonEncode(json)).length > maxLyricBytes) return null;
     try {
       out = Lyrics.fromJson(json);
     } catch (_) {
       return null;
     }
-    if (out.lines.length > _maxLines ||
-        out.lines.any((l) => l.words.length > _maxWords)) {
+    if (out.lines.length > maxLyricLines ||
+        out.lines.any((l) => l.words.length > maxLyricWords)) {
       return null;
     }
   }
@@ -63,8 +63,8 @@ Lyrics? lyricsFromLookup(Object? v) {
 }
 
 Lyrics? _linesOf(List<LyricLine> lines) {
-  if (lines.isEmpty || lines.length > _maxLines) return null;
-  if (lines.any((l) => l.words.length > _maxWords)) return null;
+  if (lines.isEmpty || lines.length > maxLyricLines) return null;
+  if (lines.any((l) => l.words.length > maxLyricWords)) return null;
   return Lyrics(lines: lines);
 }
 
@@ -95,14 +95,17 @@ final _qrcStamp = RegExp(r'\((\d+),(\d+)\)');
 
 /// Parses YRC: word timings come before their text, in absolute milliseconds.
 List<LyricLine> parseYrc(String src) {
+  if (utf8.encode(src).length > maxLyricBytes) return const [];
   final out = <LyricLine>[];
   for (final raw in src.split(_eol)) {
     final h = _lineHead.firstMatch(raw.trim());
     if (h == null) continue;
+    if (out.length >= maxLyricLines) return const [];
     final start = int.tryParse(h[1]!), dur = int.tryParse(h[2]!);
     if (start == null || dur == null) continue;
     final body = h[3]!;
     final stamps = _yrcStamp.allMatches(body).toList();
+    if (stamps.length > maxLyricWords) return const [];
     final words = <LyricWord>[];
     for (var i = 0; i < stamps.length; i++) {
       final end = i + 1 < stamps.length ? stamps[i + 1].start : body.length;
@@ -124,16 +127,19 @@ List<LyricLine> parseYrc(String src) {
 /// Parses QRC: word timings come after their text, in absolute milliseconds.
 /// The XML wrapper some servers add is not supported.
 List<LyricLine> parseQrc(String src) {
+  if (utf8.encode(src).length > maxLyricBytes) return const [];
   final out = <LyricLine>[];
   for (final raw in src.split(_eol)) {
     final h = _lineHead.firstMatch(raw.trim());
     if (h == null) continue;
+    if (out.length >= maxLyricLines) return const [];
     final start = int.tryParse(h[1]!), dur = int.tryParse(h[2]!);
     if (start == null || dur == null) continue;
     final body = h[3]!;
     final words = <LyricWord>[];
     var pos = 0;
     for (final m in _qrcStamp.allMatches(body)) {
+      if (words.length >= maxLyricWords) return const [];
       final text = body.substring(pos, m.start);
       pos = m.end;
       final ws = int.tryParse(m[1]!), wd = int.tryParse(m[2]!);
@@ -290,7 +296,7 @@ int _abs(_El e, String attr, int base) {
 /// `x-translation` role become the line's translation and `x-roman` spans are
 /// ignored. TTML styling, frame/tick clocks and XML entities are unsupported.
 List<LyricLine> parseTtml(String src) {
-  if (utf8.encode(src).length > _maxBytes) return const [];
+  if (utf8.encode(src).length > maxLyricBytes) return const [];
   final root = _parseXml(src);
   if (root == null) return const [];
   final out = <LyricLine>[];
@@ -310,6 +316,10 @@ List<LyricLine> parseTtml(String src) {
 
   for (final k in root.kids) {
     if (k is _El) walk(k, 0);
+  }
+  if (out.length > maxLyricLines ||
+      out.any((l) => l.words.length > maxLyricWords)) {
+    return const [];
   }
   return _sorted(out);
 }

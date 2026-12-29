@@ -157,7 +157,7 @@ class PluginPermissionPolicy {
     this.allowProcess = false,
     this.allowPlayerState = true,
     this.allowPlayerLyrics = true,
-    this.allowPlayerControl = true,
+    this.allowPlayerControl = false,
     this.allowPlayerQueue = true,
     this.allowUi = true,
     this.allowThemeRead = true,
@@ -226,7 +226,7 @@ class PluginPermissionPolicy {
         : true,
     allowPlayerControl: json['allowPlayerControl'] is bool
         ? json['allowPlayerControl']! as bool
-        : true,
+        : false,
     allowPlayerQueue: json['allowPlayerQueue'] is bool
         ? json['allowPlayerQueue']! as bool
         : true,

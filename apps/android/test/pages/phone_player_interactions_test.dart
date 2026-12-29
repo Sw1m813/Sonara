@@ -87,39 +87,6 @@ Future<void> _capture(WidgetTester t) async {
 void main() {
   setUpAll(prepareEnv);
   group('phone player', () {
-    for (final custom in [false, true]) {
-      testWidgets(
-        'light lyric pages respect explicit text colors, custom=$custom',
-        (t) async {
-          final previous = activeTheme;
-          addTearDown(() => activeTheme = previous);
-          const primary = Color(0xff384472);
-          const secondary = Color(0xff5c4969);
-          activeTheme = ActiveThemeStyle(
-            isDefault: false,
-            lyricsBackgroundColor: white,
-            paletteMixStrength: 0,
-            lyricsTextColor: custom ? primary : null,
-            lyricsSecondaryTextColor: custom ? secondary : null,
-          );
-          await _open(t, lyrics: true);
-          final lyric = t.widget<KaraokeLyricText>(
-            find.byType(KaraokeLyricText),
-          );
-          expect(lyric.activeColor, custom ? primary : darkInk);
-          final translation = t.widget<CjkText>(
-            find.byWidgetPredicate(
-              (w) => w is CjkText && w.data == 'Translation 4',
-            ),
-          );
-          expect(
-            translation.style!.color,
-            custom ? secondary : darkInk.withValues(alpha: .85),
-          );
-        },
-      );
-    }
-
     testWidgets(
       'restores the last settled tab, even after songs without lyrics',
       (t) async {

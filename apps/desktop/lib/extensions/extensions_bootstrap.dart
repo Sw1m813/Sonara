@@ -3,10 +3,9 @@
 
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
-/// Phase 0 bootstrap stub for desktop Connect and Theme Engine extensions.
+/// Phase 0 bootstrap stub for desktop Connect extensions.
 class ExtensionsBootstrap {
   const ExtensionsBootstrap._();
 
   static const int protocolVersion = ypmConnectProtocolVersion;
-  static const int themeSchemaVersion = ypmThemeSchemaVersion;
 }

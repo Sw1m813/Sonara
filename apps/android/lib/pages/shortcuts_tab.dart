@@ -156,7 +156,6 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             GlassCard(
               width: double.infinity,
               height: 68,
-              glassButtons: true,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: squircle(24, color: P.surface),
               child: Row(
@@ -181,7 +180,6 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             // Main 3-column shortcut table card
             GlassCard(
               width: double.infinity,
-              glassButtons: true,
               padding: EdgeInsets.fromLTRB(
                 mobileLayout ? 14 : 24,
                 6,
@@ -303,7 +301,6 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             GlassCard(
               width: double.infinity,
               height: 68,
-              glassButtons: true,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: squircle(24, color: P.surface),
               child: Row(
@@ -530,7 +527,7 @@ class _Keycap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final single = label.characters.length == 1;
-    final useGlass = GlassSurface.enabled(context);
+    final useGlass = GlassButton.enabledIn(context);
     final child = Container(
       height: 26,
       width: single ? 26 : null,
@@ -551,7 +548,7 @@ class _Keycap extends StatelessWidget {
     return GlassSurface(
       tint: P.dark ? const Color(0xff1b1c28) : white,
       dark: P.dark,
-      cornerRadius: 7,
+      cornerRadius: resolveRadius(7),
       interactive: false,
       style: _keycapGlassStyle(context),
       child: child,
@@ -565,7 +562,7 @@ class _IconKeycapRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final useGlass = GlassSurface.enabled(context);
+    final useGlass = GlassButton.enabledIn(context);
     return LiquidGlassSiblings(
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -576,7 +573,7 @@ class _IconKeycapRow extends StatelessWidget {
               GlassSurface(
                 tint: P.dark ? const Color(0xff1b1c28) : white,
                 dark: P.dark,
-                cornerRadius: 13,
+                cornerRadius: resolveRadius(13),
                 interactive: false,
                 style: _keycapGlassStyle(context),
                 child: SizedBox(

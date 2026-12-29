@@ -2,7 +2,7 @@
   <img src="./apps/desktop/assets/app_icons/3.png" alt="Sonara" width="112" height="112" />
 </p>
 <h1 align="center">Sonara</h1>
-<p align="center">1.7.5 · Sw1m813 &amp; Rhinemor · <a href="./apps/android/ios/README.md">Apple Watch</a></p>
+<p align="center">1.7.6 · Sw1m813 &amp; Rhinemor · <a href="./apps/android/ios/README.md">Apple Watch</a></p>
 
 > **上游原仓库 / Upstream Repositories**：基于 [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic)（`v3.1.1`，最后一个 Flutter 稳定版）与 [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic)（`v3.1.2`）构建，原项目版权归原作者所有。  
 > Built on [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic) (`v3.1.1`, last Flutter release) and [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic) (`v3.1.2`). All credit for the base players belongs to the original authors.

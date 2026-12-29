@@ -143,14 +143,8 @@ class NowPlayingPage extends StatelessWidget {
       duration: const Duration(milliseconds: 1200),
       curve: Curves.easeInOut,
       builder: (context, pal) {
-        final baseBg =
-            activeTheme.lyricsBackgroundColor ??
-            (activeTheme.hasUiPackage ? P.ground : null);
         return ColoredBox(
-          color: baseBg == null
-              ? pal.deep
-              : (Color.lerp(baseBg, pal.deep, activeTheme.paletteMixStrength) ??
-                    pal.deep),
+          color: pal.deep,
           child: ClipRect(
             child: LayoutBuilder(
               builder: (context, box) => Stack(
@@ -244,8 +238,7 @@ class _Art extends StatelessWidget {
       right = -(artW * bleedRatio);
     }
     final top = centerY - artH / 2;
-    final radius =
-        activeTheme.hasLyricsPackage || activeTheme.hasCoverRadiusOverride
+    final radius = activeTheme.hasCoverRadiusOverride
         ? activeTheme.coverRadius.clamp(0.0, 48.0)
         : (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
 
@@ -883,12 +876,8 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
       builder: (context, box) {
         final maxW = math.min(760.0, box.maxWidth);
         final fontScale = mobileLayout ? 0.72 : 1.0;
-        final useCustomFontSize =
-            activeTheme.hasLyricsPackage ||
-            activeTheme.hasLyricsFontSizeOverride;
-        final useCustomLineHeight =
-            activeTheme.hasLyricsPackage ||
-            activeTheme.hasLyricsLineHeightOverride;
+        final useCustomFontSize = activeTheme.hasLyricsFontSizeOverride;
+        final useCustomLineHeight = activeTheme.hasLyricsLineHeightOverride;
         final effBig = useCustomFontSize
             ? (activeTheme.lyricsFontSize * fontScale).clamp(18.0, 56.0)
             : widget.big;
@@ -1246,13 +1235,8 @@ class _LyricMask extends StatelessWidget {
   );
 }
 
-TextAlign? get _lyricAlignment {
-  if (activeTheme.hasLyricsAlignOverride) return activeTheme.lyricsAlign;
-  if (!activeTheme.hasLyricsPackage) return null;
-  return activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
-      ? TextAlign.center
-      : activeTheme.lyricsAlign;
-}
+TextAlign? get _lyricAlignment =>
+    activeTheme.hasLyricsAlignOverride ? activeTheme.lyricsAlign : null;
 
 class _LyricRow extends StatelessWidget {
   const _LyricRow({
@@ -1305,8 +1289,7 @@ class _LyricRow extends StatelessWidget {
             _ => 0.18,
           };
     final align = _lyricAlignment;
-    final lineHeight =
-        activeTheme.hasLyricsPackage || activeTheme.hasLyricsLineHeightOverride
+    final lineHeight = activeTheme.hasLyricsLineHeightOverride
         ? activeTheme.lyricsLineHeight
         : 1.1;
     final scaleOrigin = switch (align) {
@@ -1315,10 +1298,8 @@ class _LyricRow extends StatelessWidget {
       _ => Alignment.topLeft,
     };
     final ink = TransportBackdrop.foreground(context);
-    final effLyricsAccent =
-        activeTheme.lyricsAccentColor ??
-        TransportBackdrop.accentForeground(context);
-    final baseLyricText = activeTheme.lyricsTextColor ?? ink;
+    final effLyricsAccent = TransportBackdrop.accentForeground(context);
+    final baseLyricText = ink;
     final hl = activeTheme.lyricHighlightStyle;
     final lyricColor = (current && hl == ThemeLyricHighlight.accent)
         ? effLyricsAccent
@@ -1358,15 +1339,11 @@ class _LyricRow extends StatelessWidget {
             style: tsLyrics(
               subSize,
               w: w700,
-              c:
-                  activeTheme.lyricsSecondaryTextColor ??
-                  ink.withValues(alpha: .85),
+              c: ink.withValues(alpha: .85),
               h: 1.3,
             ),
           );
-    final maxBlur =
-        activeTheme.hasLyricsPackage ||
-            activeTheme.hasInactiveLyricsBlurOverride
+    final maxBlur = activeTheme.hasInactiveLyricsBlurOverride
         ? activeTheme.inactiveLyricsBlur
         : (mobileLayout ? 3.5 : 0.0);
     final rawBlurSigma =
@@ -1733,7 +1710,7 @@ class _BottomBar extends StatelessWidget {
             VolumeSeg(
               width: 58,
               base: 72,
-              radius: 24,
+              radius: resolveRadius(24, isCard: true).clamp(0.0, 29.0),
               bg: ba(0.22),
               fill: white,
               onCover: true,
@@ -2542,8 +2519,7 @@ class _PhoneBigInfo extends StatelessWidget {
             math
                 .min(box.maxWidth - 80, math.max(120.0, box.maxHeight - 170))
                 .clamp(120.0, 300.0);
-        final radius =
-            activeTheme.hasLyricsPackage || activeTheme.hasCoverRadiusOverride
+        final radius = activeTheme.hasCoverRadiusOverride
             ? activeTheme.coverRadius.clamp(0.0, 48.0)
             : art * 0.055;
         final isVinyl =
@@ -2647,9 +2623,7 @@ TextAlign _effLyricsAlign() => activeTheme.hasLyricsAlignOverride
     ? activeTheme.lyricsAlign
     : (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
           ? TextAlign.center
-          : (activeTheme.hasLyricsPackage
-                ? activeTheme.lyricsAlign
-                : TextAlign.left));
+          : TextAlign.left);
 
 class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     with SingleTickerProviderStateMixin {
@@ -2720,9 +2694,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     final dist = (k - scroll).abs();
     final near = (1 - dist).clamp(0.0, 1.0);
     final e = near * near * (3 - 2 * near);
-    final maxBlur =
-        activeTheme.hasLyricsPackage ||
-            activeTheme.hasInactiveLyricsBlurOverride
+    final maxBlur = activeTheme.hasInactiveLyricsBlurOverride
         ? activeTheme.inactiveLyricsBlur
         : 2.8;
     final rawBlurSigma =
@@ -2763,7 +2735,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
                 overflow: TextOverflow.ellipsis,
                 textAlign: effAlign,
                 style: tsLyrics(13.5, w: w700, c: ink, h: 1.15),
-                activeColor: activeTheme.lyricsAccentColor ?? ink,
+                activeColor: ink,
                 inactiveColor: ink.withValues(alpha: .45),
               )
             else
@@ -3515,13 +3487,7 @@ class _NpBackdrop extends StatelessWidget {
     duration: const Duration(milliseconds: 1200),
     curve: Curves.easeInOut,
     builder: (context, pal) {
-      final baseBg =
-          activeTheme.lyricsBackgroundColor ??
-          (activeTheme.hasUiPackage ? P.ground : null);
-      final bg = baseBg == null
-          ? pal.deep
-          : (Color.lerp(baseBg, pal.deep, activeTheme.paletteMixStrength) ??
-                pal.deep);
+      final bg = pal.deep;
       final light = bg.computeLuminance() > .18;
       final layers = <Widget>[
         if (activeTheme.hasLyricsBackdrop)

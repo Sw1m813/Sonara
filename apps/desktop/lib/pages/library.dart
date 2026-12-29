@@ -681,34 +681,36 @@ class _AlbumsBodyState extends State<_AlbumsBody>
                                       shelfBox.maxWidth,
                                     );
                                     final visible = frame.visibleIndexes();
-                                    return CustomMultiChildLayout(
-                                      delegate: _CenterShelf(frame: frame),
-                                      children: [
-                                        for (final i in visible)
-                                          LayoutId(
-                                            id: i,
-                                            child: FadeIn(
-                                              key: ValueKey(list[i].id),
-                                              delay: math.min(
-                                                (i - sel).abs() * 25,
-                                                400,
-                                              ),
-                                              dy: 24,
-                                              child: _ShelfItem(
-                                                album: list[i],
-                                                open: _shelfOpen(i, pos),
-                                                still: still,
-                                                onTap: () => i == _target
-                                                    ? app.go(
-                                                        AppState.albumRoute(
-                                                          list[i].id,
-                                                        ),
-                                                      )
-                                                    : _goTo(list, i),
+                                    return LiquidGlassSiblings(
+                                      child: CustomMultiChildLayout(
+                                        delegate: _CenterShelf(frame: frame),
+                                        children: [
+                                          for (final i in visible)
+                                            LayoutId(
+                                              id: i,
+                                              child: FadeIn(
+                                                key: ValueKey(list[i].id),
+                                                delay: math.min(
+                                                  (i - sel).abs() * 25,
+                                                  400,
+                                                ),
+                                                dy: 24,
+                                                child: _ShelfItem(
+                                                  album: list[i],
+                                                  open: _shelfOpen(i, pos),
+                                                  still: still,
+                                                  onTap: () => i == _target
+                                                      ? app.go(
+                                                          AppState.albumRoute(
+                                                            list[i].id,
+                                                          ),
+                                                        )
+                                                      : _goTo(list, i),
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                      ],
+                                        ],
+                                      ),
                                     );
                                   },
                                 ),
@@ -1064,7 +1066,8 @@ class _ShelfItem extends StatelessWidget {
             curve: Curves.easeOutCubic,
             offset: Offset(0, h && still && o == 0 ? -10 / hgt : 0),
             child: GlassCard(
-              enabled: o > 0.01,
+              coverTint: true,
+              minTintAlpha: 0.78 * (1 - o),
               interactive: true,
               dark: fg.computeLuminance() > .5,
               width: math.max(w, 1),

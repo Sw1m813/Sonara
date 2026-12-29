@@ -419,7 +419,6 @@ class ConnectPinPromptOverlay extends StatelessWidget {
             child: Center(
               child: GlassCard(
                 popup: true,
-                glassButtons: true,
                 width: cardW,
                 padding: const EdgeInsets.all(22),
                 decoration: squircle(

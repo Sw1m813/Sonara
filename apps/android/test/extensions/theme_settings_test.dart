@@ -10,67 +10,41 @@ import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 void main() {
   setUpAll(prepareEnv);
 
-  testWidgets('appearance lists only imported themes and supported shapes', (
+  testWidgets('appearance lists only supported shapes without theme packages', (
     t,
   ) async {
     setTestViewport(t, mobileLayout ? 390 : 1080, 850);
     final app = createTestApp();
     final s = ExtStrings.of('zh');
-    Future<void> open() async {
-      await t.pumpWidget(
-        appFor(
-          app,
-          locale: const Locale('zh'),
-          child: SingleChildScrollView(
-            child: ThemeSettingsSection(controller: app.themeEngine),
-          ),
+    await t.pumpWidget(
+      appFor(
+        app,
+        locale: const Locale('zh'),
+        child: SingleChildScrollView(
+          child: ThemeSettingsSection(controller: app.themeEngine),
         ),
-      );
-      await t.pump();
-      expect(t.takeException(), isNull);
-    }
-
-    await open();
-    for (final text in [
-      s.shapeRounded,
-      s.shapeSquircle,
-      s.shapePill,
-      s.importThemePackage,
-      s.exportFullTheme,
-    ]) {
-      expect(find.text(text), findsOneWidget);
-    }
+      ),
+    );
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.text(s.radiusScaleLabel), findsOneWidget);
     for (final text in [
       '直角',
+      '圆角轮廓风格',
+      '超椭圆',
+      '标准圆角',
+      '胶囊圆润',
       'Minimal Glass',
       'Warm Paper',
       'Editorial Sharp',
-      s.themeFullLabel,
-      s.themeUiSlotLabel,
-      s.themeLyricsSlotLabel,
+      '进阶主题包（.ypmtheme）',
+      '导入 .ypmtheme 主题包',
+      '导出总主题（全部）',
+      '已导入的主题（界面与歌词）',
+      '界面主题槽（仅覆盖主界面与控件）',
+      '歌词界面主题槽（仅覆盖播放页与歌词）',
     ]) {
       expect(find.text(text), findsNothing);
     }
-    final archive = YpmThemePackageBuilder.build(
-      manifest: const YpmThemeManifest(
-        id: 'my-theme',
-        name: 'Custom',
-        version: '1.0.0',
-      ),
-      assets: {},
-    );
-    expect(
-      await t.runAsync(() => app.themeEngine.applyPackageBytes(archive)),
-      isTrue,
-    );
-    await t.pump();
-    expect(find.text(s.themeFullLabel), findsOneWidget);
-    expect(find.text(s.themeUiSlotLabel), findsOneWidget);
-    expect(find.text(s.themeLyricsSlotLabel), findsOneWidget);
-    expect(find.text('my-theme'), findsNWidgets(3));
-    await t.runAsync(() => app.themeEngine.removeInstalledTheme('my-theme'));
-    await t.pump();
-    expect(find.text(s.themeFullLabel), findsNothing);
-    expect(find.text(s.importThemePackage), findsOneWidget);
   });
 }

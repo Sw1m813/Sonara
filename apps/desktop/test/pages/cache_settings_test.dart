@@ -284,8 +284,12 @@ void main() {
       await _flushIo(t, rounds: 35);
       await _pumpFrames(t);
 
-      expect(app.cacheRoot, p.normalize(customDir.path));
-      expect(find.text(p.normalize(customDir.path)), findsOneWidget);
+      final expectedManaged = p.join(
+        p.normalize(customDir.path),
+        AppState.customCacheFolderName,
+      );
+      expect(app.cacheRoot, expectedManaged);
+      expect(find.text(expectedManaged), findsOneWidget);
       expect(oldImg.existsSync(), isFalse);
       expect(unrelated.existsSync(), isTrue);
 

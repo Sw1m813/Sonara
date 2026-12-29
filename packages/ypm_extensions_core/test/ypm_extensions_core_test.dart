@@ -5,10 +5,9 @@ import 'package:test/test.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 void main() {
-  test('exposes baseline protocol and theme schema versions', () {
+  test('exposes baseline protocol version', () {
     expect(ypmConnectProtocolVersion, 1);
     expect(ypmConnectMdnsServiceType, '_ypmconnect._tcp');
-    expect(ypmThemeSchemaVersion, 3);
     expect(ConnectCapability.values, contains(ConnectCapability.l3Stream));
   });
 }

@@ -6405,12 +6405,8 @@ class AppState extends ChangeNotifier {
       WidgetsBinding.instance.platformDispatcher.platformBrightness ==
       Brightness.dark;
 
-  bool get isDark {
-    if (!activeTheme.hasUiPackage || activeTheme.hasBothThemeModes) {
-      return _themeMode == 'dark' || (_themeMode == 'system' && _systemDark);
-    }
-    return !activeTheme.isLight;
-  }
+  bool get isDark =>
+      _themeMode == 'dark' || (_themeMode == 'system' && _systemDark);
 
   /// Last system bar style pushed, so it is only set when the look changes.
   String? _styledKey;
@@ -6430,10 +6426,7 @@ class AppState extends ChangeNotifier {
   }
 
   void applyTheme() {
-    final pkgPalette = isDark
-        ? (activeTheme.customDarkPalette ?? activeTheme.customPalette)
-        : (activeTheme.customLightPalette ?? activeTheme.customPalette);
-    P = pkgPalette ?? (isDark ? Palette.darkPalette : Palette.lightPalette);
+    P = isDark ? Palette.darkPalette : Palette.lightPalette;
     final coverSeed =
         activeTheme.dynamicPaletteEnabled && track.cover.isNotEmpty
         ? CoverColors.instance.peek(track.cover)?.dominant
@@ -6443,16 +6436,8 @@ class AppState extends ChangeNotifier {
       dark: P.dark,
       bg: P.ground,
     );
-    final pkgAccent = isDark
-        ? (activeTheme.customDarkAccent ?? activeTheme.customAccent)
-        : (activeTheme.customLightAccent ?? activeTheme.customAccent);
     final swatchColor = (isDark ? swatchesDark : swatchesLight)[swatch];
-    accent =
-        dynamicAcc ??
-        activeTheme.userAccentColor ??
-        (activeTheme.preferUserSwatch
-            ? swatchColor
-            : (pkgAccent ?? swatchColor));
+    accent = dynamicAcc ?? activeTheme.userAccentColor ?? swatchColor;
     // Now Playing paints a dark cover tone even on the light theme, so it needs
     // light icons of its own; the key covers leaving the page as well.
     final key = '${isDark}_$npOpen';
@@ -6483,7 +6468,7 @@ class AppState extends ChangeNotifier {
   /// Cross-device Connect controller (Phase 1-3).
   late final ConnectController connect = ConnectController(this);
 
-  /// Declarative `.ypmtheme` Theme Engine runtime (Phase 4).
+  /// Quick Appearance runtime (fonts, wallpapers, glass, shape, accent).
   late final ThemeController themeEngine = ThemeController(this);
 
   /// Pro Audio controller (PEQ, volume ceiling, Signal Path).

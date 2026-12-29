@@ -53,12 +53,10 @@ class ExtStrings {
   // ───── Appearance — Tier 1 (Quick & Easy) ─────
   String get appearanceTitle => _t('外观与个性化', 'Appearance & Personalization');
   String get appearanceSubtitle => _t(
-    '可直接自定义背景图、字体与主题色；需要深度定制播放器时，再使用下方的进阶主题包导入或导出。',
-    'Customize background image, fonts, and accent color directly. Use advanced theme packages below for full styling.',
+    '可直接自定义背景图、字体、主题色、形状与歌词排版。',
+    'Customize background image, fonts, accent color, shapes, and lyrics layout directly.',
   );
   String get appearanceQuickHeader => _t('基础外观', 'Quick Appearance');
-  String get appearanceAdvancedHeader =>
-      _t('进阶主题包（.ypmtheme）', 'Advanced Theme Packages (.ypmtheme)');
 
   String get cardBackgroundTitle => _t('背景与质感', 'Background & Surface');
   String get backgroundImageLabel => _t('主页与界面背景图', 'App Background Image');
@@ -82,7 +80,6 @@ class ExtStrings {
     '点击任意色块即可立即覆盖当前主题色',
     'Select any color to immediately override the active theme accent',
   );
-  String get followThemeAccent => _t('跟随主题默认色', 'Follow Theme Default');
   String get dynamicPaletteLabel => _t('封面动态取色', 'Dynamic Cover Palette');
   String get dynamicPaletteHint => _t(
     '播放时自动提取专辑封面主色调作为界面点缀色',
@@ -111,24 +108,6 @@ class ExtStrings {
     '仅应用于正在播放页与歌词页，不影响主界面',
     'Applies only to Now Playing & Lyrics without affecting the main UI',
   );
-  String get themeFullLabel =>
-      _t('已导入的主题（界面与歌词）', 'Imported Themes (UI & Lyrics)');
-  String get themeUiSlotLabel => _t('界面主题槽（仅覆盖主界面与控件）', 'UI Theme Slot');
-  String get themeUiSlotHint => _t(
-    '只修改按钮、卡片、导航栏、配色与界面字体，不影响歌词页',
-    'Only changes buttons, cards, navigation, palette, and UI fonts',
-  );
-  String get themeLyricsSlotLabel =>
-      _t('歌词界面主题槽（仅覆盖播放页与歌词）', 'Lyrics Theme Slot');
-  String get themeLyricsSlotHint => _t(
-    '独立控制播放页背景、配色、黑胶/沉浸布局、进度条与歌词字体',
-    'Independently controls Now Playing backdrop, colors, layout, scrubber, and lyrics fonts',
-  );
-  String get resetUiTheme => _t('重置界面主题', 'Reset UI');
-  String get resetLyricsTheme => _t('重置歌词主题', 'Reset Lyrics');
-  String get exportUiTheme => _t('仅导出界面主题', 'Export UI Only');
-  String get exportLyricsTheme => _t('仅导出歌词主题', 'Export Lyrics Only');
-  String get exportFullTheme => _t('导出总主题（全部）', 'Export Full Theme');
   String fontLoadedToast(String name) =>
       _t('已加载字体：$name', 'Loaded font: $name');
   String get fontPresetCustom => _t('自定义字体', 'Custom Font');
@@ -144,22 +123,9 @@ class ExtStrings {
   String get compactTrackListLabel => _t('紧凑歌单行距', 'Compact Track List');
   String get showSidebarLabel => _t('显示左侧导航栏', 'Show Sidebar');
   String get cardShapeLayoutTitle => _t('形状与布局', 'Shape & Layout');
-  String get shapeStyleLabel => _t('圆角轮廓风格', 'Corner Shape Style');
-  String get shapeSquircle => _t('超椭圆', 'Squircle');
-  String get shapeRounded => _t('标准圆角', 'Rounded');
-  String get shapePill => _t('胶囊圆润', 'Pill');
   String get radiusScaleLabel => _t('全局圆角缩放', 'Radius Scale');
   String get surfaceOpacityLabel => _t('全局表面不透明度', 'Global Surface Opacity');
   String get borderWidthLabel => _t('全局边框宽度', 'Border Width');
-  String get sidebarStyleLabel => _t('侧边栏样式', 'Sidebar Style');
-  String get sidebarRail => _t('标准边栏', 'Rail');
-  String get sidebarFloating => _t('悬浮胶囊', 'Floating');
-  String get sidebarCompact => _t('紧凑窄栏', 'Compact');
-  String get sidebarHidden => _t('隐藏', 'Hidden');
-  String get miniPlayerStyleLabel => _t('迷你播放条样式', 'Mini Player Style');
-  String get miniPlayerFloating => _t('悬浮', 'Floating');
-  String get miniPlayerDocked => _t('贴底通栏', 'Docked');
-  String get miniPlayerCompact => _t('紧凑', 'Compact');
   String get mobileNavStyleLabel => _t('手机底栏样式', 'Mobile Nav Style');
   String get mobileNavDocked => _t('贴底', 'Docked');
   String get mobileNavFloating => _t('悬浮胶囊', 'Floating');
@@ -179,30 +145,7 @@ class ExtStrings {
   String get fontScaleLabel => _t('全局字号缩放', 'Global Font Scale');
   String get motionSpeedLabel => _t('动画速度', 'Motion Speed');
   String get cardTypographyMotionTitle => _t('排版与动效', 'Typography & Motion');
-  String get themeSchemaV3Badge => _t('v3 全域主题', 'v3 Full Theme');
-
-  // ───── Appearance — Tier 2 (Advanced Theme Packages) ─────
-  String get safeModeBanner => _t(
-    '安全模式已激活：已回退至默认主题，确认安全后可重新选择主题。',
-    'Safe mode active: reverted to the default theme until you choose another.',
-  );
-  String contrastWarningPrefix(String detail) =>
-      _t('对比度警告：$detail', 'Contrast warning: $detail');
-  String get importThemePackage => _t('导入 .ypmtheme 主题包', 'Import .ypmtheme');
-  String get exportCurrentTheme =>
-      _t('导出当前外观为 .ypmtheme', 'Export as .ypmtheme');
   String get resetAllAppearance => _t('恢复全部默认外观', 'Reset All Defaults');
-  String get themePackageActive => _t('当前使用', 'Active');
-  String themeImportSuccess(String name) =>
-      _t('已导入主题：$name', 'Imported theme: $name');
-  String themeImportFailed(String err) =>
-      _t('主题导入失败：$err', 'Theme import failed: $err');
-  String themeExportSuccess(String path) =>
-      _t('已导出主题包：$path', 'Exported theme to: $path');
-  String themeExportFailed(String err) =>
-      _t('主题导出失败：$err', 'Theme export failed: $err');
-  String get exportThemeDialogTitle => _t('导出主题包', 'Export Theme Package');
-  String get exportThemeDefaultName => _t('我的自定义外观', 'My Custom Look');
 
   // ───── Connect Settings ─────
   String get connectTitle => _t('跨设备 Connect', 'Cross-Device Connect');
@@ -325,7 +268,6 @@ class ExtStrings {
   );
   String connectRememberedToast(String name) =>
       _t('已记住设备 $name', 'Remembered device $name');
-  String get defaultThemeLabel => _t('默认主题', 'Default');
   String get folderActionPlay => _t('播放', 'Play');
   String get folderActionShuffle => _t('随机', 'Shuffle');
   String get connectQrHint =>

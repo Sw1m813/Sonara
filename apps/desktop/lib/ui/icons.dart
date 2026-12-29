@@ -2,7 +2,6 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../data.dart';
 import '../theme.dart';
@@ -16,7 +15,6 @@ Widget fadeOnly(Widget child, Animation<double> animation) =>
     FadeTransition(opacity: animation, child: child);
 
 /// Built-in icons use SVG artwork aligned to the 16, 20 or 24 px grid.
-/// Theme packages can supply their own SVG or bitmap artwork.
 class Ico extends StatelessWidget {
   const Ico(this.name, {super.key, this.size = 20, this.color});
   final String name;
@@ -30,38 +28,14 @@ class Ico extends StatelessWidget {
   // native AppKit glass, including when a surrounding card is retained.
   Widget _image(BuildContext context) {
     final c = color ?? P.ink;
-    final override = activeTheme.iconOverrides[name];
-    final effSize = activeTheme.isDefault ? size : size * activeTheme.iconScale;
-    final useTint = activeTheme.iconTintMode == ThemeIconTintMode.tint;
-    if (override != null && override.isNotEmpty) {
-      if (activeTheme.iconOverrideIsSvg[name] == true) {
-        return SvgPicture.memory(
-          override,
-          width: effSize,
-          height: effSize,
-          colorFilter: useTint ? ColorFilter.mode(c, BlendMode.srcIn) : null,
-          excludeFromSemantics: true,
-        );
-      }
-      return Image.memory(
-        override,
-        width: effSize,
-        height: effSize,
-        color: useTint ? c : null,
-        colorBlendMode: useTint ? BlendMode.srcIn : null,
-        filterQuality: FilterQuality.medium,
-        gaplessPlayback: true,
-        excludeFromSemantics: true,
-      );
-    }
     return SvgPicture.asset(
       size <= 16
           ? 'assets/icons/16/$name.svg'
           : size <= 20
           ? 'assets/icons/20/$name.svg'
           : 'assets/icons/$name.svg',
-      width: effSize,
-      height: effSize,
+      width: size,
+      height: size,
       colorFilter: ColorFilter.mode(c, BlendMode.srcIn),
       // Icons are decorative: button names come from the tooltip or nearby text
       excludeFromSemantics: true,
@@ -98,12 +72,6 @@ class Cover extends StatelessWidget {
         ? (r * (activeTheme.coverRadius / 24.0)).clamp(0.0, 36.0)
         : r;
     final effR = resolveRadius(baseR);
-    final useRect =
-        !activeTheme.isDefault &&
-        activeTheme.shapeStyle == ThemeShapeStyle.rounded;
-    if (useRect) {
-      return ClipRRect(borderRadius: BorderRadius.circular(effR), child: child);
-    }
     return ClipRSuperellipse(
       borderRadius: BorderRadius.circular(effR),
       child: child,

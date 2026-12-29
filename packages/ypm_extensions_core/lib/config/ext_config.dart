@@ -197,7 +197,7 @@ class ExtConfig {
     'webp',
   ];
   static const List<String> fontExtensions = ['ttf', 'otf', 'ttc'];
-  static const List<String> themePackageExtensions = ['ypmtheme', 'zip'];
+  static const int maxFontFileBytes = 8 * 1024 * 1024;
 
   // Plugin declarative extension slot caps (prevents UI spam / memory abuse)
   static const int maxHomeCardsPerPlugin = 4;

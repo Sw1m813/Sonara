@@ -64,9 +64,9 @@ class RoundBtn extends StatelessWidget {
             width: spec.height,
             height: spec.height,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
+            decoration: squircle(
+              spec.height / 2,
               color: p ? press : (h ? hover : bg),
-              shape: BoxShape.circle,
             ),
             child: TweenAnimationBuilder<double>(
               key: ValueKey('$icon$on'),

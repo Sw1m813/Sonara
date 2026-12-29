@@ -26,54 +26,14 @@ extension _Extensions on _IOSHost {
 
   void publishExtensions() {
     final theme = app.themeEngine;
-    final ui = theme.activeUiManifest;
-    final lyrics = theme.activeLyricsManifest;
-    final player = lyrics?.nowPlaying;
     send('appearance', {
-      'ui': theme.prefs.activeUiThemeId,
-      'lyrics': theme.prefs.activeLyricsThemeId,
-      'installed': theme.installedIds,
-      'builtins': BuiltinThemes.allBuiltinIds,
-      'darkAccent': ui?.darkTokens?.accent ?? ui?.primaryTokens.accent,
-      'lightAccent': ui?.lightTokens?.accent ?? ui?.primaryTokens.accent,
-      'darkBackground': ui?.darkTokens?.background,
-      'lightBackground': ui?.lightTokens?.background,
       'accent': theme.prefs.userAccentColorValue,
       'wallpaper': theme.prefs.backgroundImagePath,
       'lyricWallpaper': theme.prefs.lyricsBackgroundImagePath,
       'blurRadius': activeTheme.backgroundBlur,
       'shade': activeTheme.backgroundDim,
       'glassOpacity': activeTheme.glassOpacity,
-      'lyricShade': activeTheme.lyricsBackgroundDim,
-      'lyricBlurRadius': activeTheme.lyricsBackgroundBlur,
-      'lightImage': activeTheme.lightBackgroundImageBytes == null
-          ? 0
-          : identityHashCode(activeTheme.lightBackgroundImageBytes),
-      'darkImage': activeTheme.darkBackgroundImageBytes == null
-          ? 0
-          : identityHashCode(activeTheme.darkBackgroundImageBytes),
-      'lyricImage': activeTheme.lyricsBackgroundImageBytes == null
-          ? 0
-          : identityHashCode(activeTheme.lyricsBackgroundImageBytes),
-      'backGradient': [
-        ...?activeTheme.backgroundGradient?.map((c) => c.toARGB32()),
-      ],
-      'lightGradient': [
-        ...?activeTheme.lightBackgroundGradient?.map((c) => c.toARGB32()),
-      ],
       'reducedBlur': theme.prefs.reducedBlurMode,
-      'alignment': player?.lyricsAlign.name,
-      'size': player?.lyricsFontSize,
-      'spacing': player?.lyricsLineHeight,
-      'blur': player?.inactiveLyricsBlur,
-      'corner': player?.coverRadius,
-      'layout': player?.layoutStyle.name,
-      'gradient': player?.backgroundGradient,
-      'background': player?.backgroundColor,
-      'text': player?.textColor,
-      'secondary': player?.secondaryTextColor,
-      'highlight': player?.accentColor,
-      'safe': theme.safeModeTriggered,
     });
     final dialog = app.pluginUi.active;
     final prompt = app.signInPrompt;
@@ -190,36 +150,11 @@ extension _Extensions on _IOSHost {
               'detail': item.descOf(L),
             },
         ];
-      case 'theme.apply':
-        final scope = args['scope'] as String?;
-        final ok = await theme.applyThemeById(
-          id,
-          targetScope: scope == null ? null : ThemeScope.values.byName(scope),
-        );
-        if (!ok) throw StateError(theme.statusMessage);
-      case 'theme.import':
-        final bytes = await File(id).readAsBytes();
-        if (!await theme.applyPackageBytes(bytes)) {
-          throw StateError(theme.statusMessage);
-        }
-      case 'theme.export':
-        final bytes = await theme.buildCurrentThemeBytes(
-          name: 'Sonara',
-          scope: ThemeScope.values.byName(id),
-        );
-        final dir = await Directory.systemTemp.createTemp('sonara-theme-');
-        final out = File(p.join(dir.path, 'Sonara-$id.ypmtheme'));
-        await out.writeAsBytes(bytes);
-        return out.path;
-      case 'theme.delete':
-        if (theme.installedIds.contains(id)) {
-          await theme.removeInstalledTheme(id);
-        }
       case 'theme.accent':
         if (value is int) {
           await theme.setCustomAccent(value);
         } else {
-          await theme.followThemeAccent();
+          await theme.setCustomAccent(null);
         }
       case 'theme.wallpaper':
         final path = id.isEmpty ? null : id;

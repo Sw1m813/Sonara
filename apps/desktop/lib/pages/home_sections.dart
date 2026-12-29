@@ -897,17 +897,8 @@ class CategoryCards extends StatefulWidget {
 
   static const gap = 12.0, h = 48.0;
 
-  static ShapeDecoration decoration(Color color) {
-    // Keep the theme's border and tint, but always use semicircular ends.
-    final base = squircle(h / 2, color: color);
-    final shape = base.shape;
-    return ShapeDecoration(
-      shape: StadiumBorder(
-        side: shape is OutlinedBorder ? shape.side : BorderSide.none,
-      ),
-      color: base.color,
-    );
-  }
+  static ShapeDecoration decoration(Color color) =>
+      squircle(h / 2, color: color);
 
   @override
   State<CategoryCards> createState() => _CategoryCardsState();
