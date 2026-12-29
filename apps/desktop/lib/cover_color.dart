@@ -193,6 +193,7 @@ class CoverColors extends ChangeNotifier {
 
   String? _diskPath;
   String? get diskPath => _diskPath;
+  ValueChanged<int>? onDiskWrite;
   int _maxEntries = defaultMaxEntries;
   Duration _saveDebounce = defaultSaveDebounce;
   Timer? _saveTimer;
@@ -475,6 +476,7 @@ class CoverColors extends ChangeNotifier {
         tmp = File('$path.tmp');
         await tmp.writeAsString(snapshot, flush: true);
         await tmp.rename(path);
+        onDiskWrite?.call(utf8.encode(snapshot).length);
       } catch (_) {
         try {
           if (tmp != null && await tmp.exists()) await tmp.delete();

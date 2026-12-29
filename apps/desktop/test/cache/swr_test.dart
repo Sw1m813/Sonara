@@ -335,6 +335,19 @@ void main() {
     },
   );
 
+  test('disposal retires pending disk reads and background fetches', () async {
+    final s = store();
+    s.put('a@1/x', pol, 1);
+    await s.flush();
+    s.dropMemory();
+    final pendingRead = s.read('a@1/x', pol);
+    final pendingFetch = s.fetch('a@1/y', pol, () async => 2);
+    s.dispose();
+    expect(await pendingRead, isNull);
+    expect(await pendingFetch, 2);
+    expect(s.peek('a@1/y', pol), isNull);
+  });
+
   test('fresh disk hydration completes before freshness is checked', () async {
     final s = store();
     var calls = 0;

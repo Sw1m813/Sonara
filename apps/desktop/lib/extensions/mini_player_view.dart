@@ -52,7 +52,7 @@ class MiniPlayerWindowView extends StatelessWidget {
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onPanStart: Platform.isWindows
+      onPanStart: Platform.isWindows || Platform.isMacOS
           ? (_) => _winChannel.invokeMethod('startDrag').catchError((_) => null)
           : null,
       child: Container(
@@ -63,7 +63,7 @@ class MiniPlayerWindowView extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 8,
+                  vertical: 4,
                 ),
                 child: Row(
                   children: [
@@ -72,7 +72,14 @@ class MiniPlayerWindowView extends StatelessWidget {
                       child: SizedBox(
                         width: 56,
                         height: 56,
-                        child: Cover(t.cover, w: 56, h: 56, r: 10),
+                        child: t.cover.isEmpty
+                            ? ColoredBox(
+                                color: P.raised,
+                                child: Center(
+                                  child: Ico('music', color: P.muted),
+                                ),
+                              )
+                            : Cover(t.cover, w: 56, h: 56, r: 10),
                       ),
                     ),
                     const SizedBox(width: 12),

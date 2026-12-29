@@ -1889,6 +1889,7 @@ class _Storage extends StatefulWidget {
 
 class _StorageState extends State<_Storage> {
   CacheSizes? _sizes;
+  late final StreamSubscription<CacheSizes> _usage;
   bool _clearing = false;
   bool _switchingDir = false;
 
@@ -1897,13 +1898,17 @@ class _StorageState extends State<_Storage> {
   @override
   void initState() {
     super.initState();
-    _measure();
+    final app = context.appRead;
+    _usage = app.cacheUsage.listen((sizes) {
+      if (mounted) setState(() => _sizes = sizes);
+    });
+    unawaited(app.trimCaches());
   }
 
-  Future<void> _measure() async {
-    final sizes = await context.appRead.cacheSizes();
-    if (!mounted) return;
-    setState(() => _sizes = sizes);
+  @override
+  void dispose() {
+    _usage.cancel();
+    super.dispose();
   }
 
   Future<void> _clear() async {
@@ -1917,13 +1922,7 @@ class _StorageState extends State<_Storage> {
     if (!mounted) return;
     showToast(L.storageCleared(_mb(clearedBytes)));
     setState(() => _clearing = false);
-    await _measure();
-  }
-
-  Future<void> _setLimit(int bytes) async {
-    await context.appRead.setCacheLimitBytes(bytes);
-    if (!mounted) return;
-    await _measure();
+    await context.appRead.trimCaches();
   }
 
   Future<void> _changeFolder() async {
@@ -1942,7 +1941,6 @@ class _StorageState extends State<_Storage> {
     } finally {
       if (mounted) setState(() => _switchingDir = false);
     }
-    await _measure();
   }
 
   Future<void> _resetFolder() async {
@@ -1955,7 +1953,6 @@ class _StorageState extends State<_Storage> {
     } finally {
       if (mounted) setState(() => _switchingDir = false);
     }
-    await _measure();
   }
 
   @override
@@ -1968,15 +1965,14 @@ class _StorageState extends State<_Storage> {
     final i = sizes?.images ?? 0;
     final m = sizes?.audio ?? 0;
     final total = sizes?.total ?? 0;
-    final barCap = limit > 0
-        ? limit
-        : (total > AppState.defaultCacheLimitBytes
-              ? total
-              : AppState.defaultCacheLimitBytes);
-    final segs = <(double, Color)>[
-      if (barCap > 0 && a / barCap > 0.002) (a / barCap, _cacheApi),
-      if (barCap > 0 && m / barCap > 0.002) (m / barCap, _cacheAudio),
-      if (barCap > 0 && i / barCap > 0.002) (i / barCap, _cacheImg),
+    final cap = limit > 0 ? limit : AppState.defaultCacheLimitBytes;
+    final barCap = total > cap ? total : cap;
+    // Animate cumulative endpoints so a category appearing during a refresh
+    // or a window resize cannot make the bar overflow its current width.
+    final endpoints = [
+      (a + m + i, _cacheImg),
+      (a + m, _cacheAudio),
+      (a, _cacheApi),
     ];
     final limitLabel = limit > 0
         ? l.storageLimit(_formatCacheLimit(l, limit))
@@ -2011,23 +2007,18 @@ class _StorageState extends State<_Storage> {
                 child: Container(
                   height: 10,
                   color: P.raised,
-                  child: LayoutBuilder(
-                    builder: (context, c) {
-                      final sum = segs.fold<double>(0, (s, e) => s + e.$1);
-                      final scale = sum > 1.0 ? 1.0 / sum : 1.0;
-                      return Row(
-                        children: [
-                          for (final seg in segs)
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 600),
-                              curve: smooth,
-                              width:
-                                  c.maxWidth * (seg.$1 * scale).clamp(0.0, 1.0),
-                              color: seg.$2,
-                            ),
-                        ],
-                      );
-                    },
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      for (final (bytes, color) in endpoints)
+                        AnimatedFractionallySizedBox(
+                          alignment: AlignmentDirectional.centerStart,
+                          duration: const Duration(milliseconds: 600),
+                          curve: smooth,
+                          widthFactor: bytes / barCap,
+                          child: ColoredBox(color: color),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -2064,7 +2055,7 @@ class _StorageState extends State<_Storage> {
                   '',
                   _formatCacheLimit(l, preset),
                   checked: limit == preset,
-                  onTap: () => _setLimit(preset),
+                  onTap: () => app.setCacheLimitBytes(preset),
                 ),
             ],
           ),

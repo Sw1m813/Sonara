@@ -17,6 +17,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'disk_lru.dart';
+
 /// Freshness for one kind of data.
 class CachePolicy {
   const CachePolicy({
@@ -155,6 +157,7 @@ class _Invalidation {
 class SwrStore {
   SwrStore({
     required this.dir,
+    this.onDiskWrite,
     this.maxBytes = 200 << 20,
     this.maxMemoryEntries = 256,
     this.maxMemoryBytes = 32 << 20,
@@ -164,6 +167,7 @@ class SwrStore {
 
   String dir;
   int maxBytes;
+  final ValueChanged<int>? onDiskWrite;
   final int maxMemoryEntries;
   final int maxMemoryBytes;
   static const int _maxDiskMisses = 1024;
@@ -281,6 +285,7 @@ class SwrStore {
     CachePolicy policy, {
     Object? Function(Object? raw)? decode,
   }) {
+    if (_changes.isClosed) return null;
     if (!policy.persist || _mem.containsKey(key) || _diskMisses.contains(key)) {
       return null;
     }
@@ -434,6 +439,7 @@ class SwrStore {
   // ── Write ──
 
   void _put(String key, Object? data, CachePolicy policy) {
+    if (_changes.isClosed) return;
     _diskMisses.remove(key);
     final entry = CacheEntry(data, _now());
     _putMemory(key, entry);
@@ -647,7 +653,9 @@ class SwrStore {
         final tmp = File('$path.tmp');
         await tmp.writeAsString(text, flush: true);
         await tmp.rename(path);
-        if (_bytes != null) _bytes = _bytes! - old + utf8.encode(text).length;
+        final bytes = utf8.encode(text).length;
+        if (_bytes != null) _bytes = _bytes! - old + bytes;
+        onDiskWrite?.call(bytes);
       } on FileSystemException catch (err) {
         debugPrint('swr write: $err');
       }
@@ -655,7 +663,7 @@ class SwrStore {
     _writing[path] = w;
     w.whenComplete(() {
       if (identical(_writing[path], w)) _writing.remove(path);
-      _trimSoon();
+      if (onDiskWrite == null && !_changes.isClosed) _trimSoon();
     });
   }
 
@@ -709,25 +717,7 @@ class SwrStore {
   }
 
   /// Bytes in use (scans the directory).
-  Future<int> size() async {
-    var n = 0;
-    final d = Directory(dir);
-    if (!await d.exists()) return 0;
-    try {
-      await for (final f in d.list(recursive: true)) {
-        if (f is File) {
-          try {
-            n += await f.length();
-          } on FileSystemException {
-            // Just deleted
-          }
-        }
-      }
-    } on FileSystemException {
-      // Directory removed while scanning
-    }
-    return _bytes = n;
-  }
+  Future<int> size() async => _bytes = await cacheFileBytes(dir);
 
   Timer? _trimTimer;
   void _trimSoon() {
@@ -746,12 +736,11 @@ class SwrStore {
       // or caches still under the cap would be deleted too.
       final files = <(File, DateTime, int)>[];
       var n = 0;
-      await for (final f in Directory(dir).list(recursive: true)) {
-        if (f is File) {
-          final st = await f.stat();
-          files.add((f, st.modified, st.size));
-          n += st.size;
-        }
+      await for (final f in cacheFiles(dir)) {
+        final st = await f.stat();
+        if (st.type != FileSystemEntityType.file) continue;
+        files.add((f, st.modified, st.size));
+        n += st.size;
       }
       _bytes = n;
       if (n <= maxBytes) return;
@@ -774,32 +763,11 @@ class SwrStore {
   }
 
   /// Lists cached disk files for cross-cache LRU eviction.
-  Future<List<({DateTime modified, int bytes, Future<void> Function() delete})>>
-  evictableEntries() async {
-    final root = Directory(dir);
-    if (!await root.exists()) return const [];
-    final items =
-        <({DateTime modified, int bytes, Future<void> Function() delete})>[];
-    await for (final f in root.list(recursive: true)) {
-      if (f is! File || f.path.endsWith('.tmp')) continue;
-      try {
-        final st = await f.stat();
-        items.add((
-          modified: st.modified,
-          bytes: st.size,
-          delete: () async {
-            try {
-              if (await f.exists()) await f.delete();
-            } on FileSystemException {
-              // Being written, try next time
-            }
-            _bytes = null;
-          },
-        ));
-      } catch (_) {}
-    }
-    return items;
-  }
+  Future<List<DiskLruEntry>> evictableEntries() => singleFileEntries(
+    dir,
+    writing: _writing.containsKey,
+    onEvicted: () => _bytes = null,
+  );
 
   /// For tests: waits for all disk writes to finish.
   @visibleForTesting
@@ -828,6 +796,9 @@ class SwrStore {
 
   void dispose() {
     _trimTimer?.cancel();
+    _dirEpoch++;
+    _retireHydrations();
+    _inflight.clear();
     _changes.close();
   }
 }

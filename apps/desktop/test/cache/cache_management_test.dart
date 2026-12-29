@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:sonara/cache/audio_cache.dart';
 import 'package:sonara/cache/image_cache.dart';
 import 'package:sonara/cache/swr.dart';
 import 'package:sonara/cover_color.dart';
+import 'package:sonara/music/models.dart' show AudioStream;
 import 'package:sonara/state.dart';
 
 File _prefsFile() => File(p.join(AppState.supportDir(), 'prefs.json'));
@@ -57,6 +59,19 @@ File _writeAudioEntry(
     modified: modified,
   );
   return audio;
+}
+
+// Observe the disk directly so polling cannot trigger a size check or a trim.
+Future<void> _expectEvicted(File file) async {
+  final elapsed = Stopwatch()..start();
+  while (file.existsSync() && elapsed.elapsed < const Duration(seconds: 5)) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  expect(
+    file.existsSync(),
+    isFalse,
+    reason: 'Expected eviction of ${file.path}',
+  );
 }
 
 void main() {
@@ -130,6 +145,217 @@ void main() {
         expect(oldImg.existsSync(), isFalse);
         expect(midAudio.existsSync(), isFalse);
         expect(newImg.existsSync(), isTrue);
+      },
+    );
+
+    test(
+      'an API write evicts older audio when only the total exceeds the cap',
+      () async {
+        final app = AppState();
+        addTearDown(app.dispose);
+        final audio = _writeAudioEntry(
+          p.join(app.cacheRoot, 'audio'),
+          'old',
+          List.filled(3000, 1),
+          modified: DateTime(2025, 1, 1),
+        );
+        final image = _writeFile(
+          p.join(app.cacheRoot, 'images', 'aa', 'newer.img'),
+          List.filled(1000, 2),
+          modified: DateTime(2025, 1, 2),
+        );
+        await app.setCacheLimitBytes(5000);
+        expect(audio.existsSync(), isTrue);
+
+        const policy = CachePolicy(
+          fresh: Duration(minutes: 5),
+          maxAge: Duration(days: 1),
+        );
+        app.cache.put('src@u1/home', policy, {'data': 'x' * 1500});
+        await app.cache.flush();
+
+        await _expectEvicted(audio);
+        final after = await app.cacheSizes();
+        expect(after.total, lessThanOrEqualTo(app.cacheLimitBytes));
+        expect(after.audio, 0);
+        expect(after.api, greaterThanOrEqualTo(1500));
+        expect(image.existsSync(), isTrue);
+      },
+    );
+
+    test(
+      'a completed audio download makes room by evicting older artwork',
+      () async {
+        final previous = HttpOverrides.current;
+        HttpOverrides.global = null;
+        addTearDown(() => HttpOverrides.global = previous);
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          request.response.headers.contentType = ContentType('audio', 'mpeg');
+          request.response.add(List.filled(3000, 1));
+          await request.response.close();
+        });
+
+        final app = AppState();
+        addTearDown(app.dispose);
+        final image = _writeFile(
+          p.join(app.cacheRoot, 'images', 'aa', 'old.img'),
+          List.filled(2500, 2),
+          modified: DateTime(2025, 1, 1),
+        );
+        await app.setCacheLimitBytes(5000);
+        expect(image.existsSync(), isTrue);
+        await app.audioCache.cache(
+          'src@u1/new',
+          AudioStream(
+            url: 'http://127.0.0.1:${server.port}/new.mp3',
+            type: 'mp3',
+          ),
+        );
+
+        await _expectEvicted(image);
+        expect(await app.audioCache.get('src@u1/new'), isNotNull);
+        expect((await app.cacheSizes()).total, lessThanOrEqualTo(5000));
+      },
+    );
+
+    test('cover colors count towards the same limit as artwork', () async {
+      final app = AppState();
+      addTearDown(app.dispose);
+      _writeFile(
+        p.join(app.cacheRoot, 'images', 'aa', 'old.img'),
+        List.filled(4000, 1),
+        modified: DateTime(2025, 1, 1),
+      );
+      CoverColors.instance.initDiskCache(
+        p.join(app.cacheRoot, 'cover_colors.json'),
+      );
+      CoverColors.instance.debugPut(
+        'cover',
+        CoverPalette.fromColor(const Color(0xFF4477EE)),
+      );
+      await CoverColors.instance.flush();
+
+      await app.setCacheLimitBytes(4000);
+      final after = await app.cacheSizes();
+      expect(after.total, lessThanOrEqualTo(4000));
+      expect(after.coverColors, greaterThan(0));
+      expect(after.images, 0);
+    });
+
+    test('a stale eviction snapshot cannot remove a replaced image', () async {
+      final app = AppState();
+      addTearDown(app.dispose);
+      final image = _writeFile(
+        p.join(app.cacheRoot, 'images', 'aa', 'old.img'),
+        List.filled(512, 1),
+        modified: DateTime(2025, 1, 1),
+      );
+      final entry = (await ImageDiskCache.instance.evictableEntries()).single;
+      image.writeAsBytesSync(List.filled(1024, 2));
+      expect(await entry.evict(), 0);
+      expect(image.lengthSync(), 1024);
+    });
+
+    test(
+      'audio opened after a scan survives both eviction and expiry',
+      () async {
+        final audioDir = p.join(AppState.defaultCacheRoot(), 'audio');
+        final file = _writeAudioEntry(
+          audioDir,
+          'active',
+          List.filled(1024, 1),
+          modified: DateTime(2025, 1, 1),
+        );
+        var protected = false;
+        var now = DateTime.now();
+        final audio = AudioDiskCache(
+          dir: audioDir,
+          now: () => now,
+          inUse: (path) => protected && path == file.path,
+        );
+        addTearDown(audio.dispose);
+        final entry = (await audio.evictableEntries(force: true)).single;
+        protected = true;
+        expect(await entry.evict(), 0);
+        now = now.add(const Duration(days: 31));
+        await audio.trim(expiredOnly: true);
+        expect(file.existsSync(), isTrue);
+        protected = false;
+        await audio.trim(expiredOnly: true);
+        expect(file.existsSync(), isFalse);
+      },
+    );
+
+    test(
+      'in-progress files neither count against the cap nor get evicted',
+      () async {
+        final app = AppState();
+        addTearDown(app.dispose);
+        final temporary = [
+          for (final category in ['api', 'audio', 'images'])
+            _writeFile(
+              p.join(app.cacheRoot, category, 'sub', 'writing.tmp'),
+              List.filled(2048, 1),
+            ),
+        ];
+        final kept = _writeFile(
+          p.join(app.cacheRoot, 'images', 'aa', 'kept.img'),
+          List.filled(512, 2),
+          modified: DateTime(2025, 1, 1),
+        );
+
+        await app.setCacheLimitBytes(1024);
+        expect((await app.cacheSizes()).total, 512);
+        expect(kept.existsSync(), isTrue);
+        for (final file in temporary) {
+          expect(file.existsSync(), isTrue);
+        }
+      },
+    );
+
+    test(
+      'reselecting the same limit reconciles existing excess usage',
+      () async {
+        final app = AppState();
+        addTearDown(app.dispose);
+        await app.setCacheLimitBytes(5000);
+        final old = _writeFile(
+          p.join(app.cacheRoot, 'images', 'aa', 'old.img'),
+          List.filled(3000, 1),
+          modified: DateTime(2025, 1, 1),
+        );
+        final newer = _writeAudioEntry(
+          p.join(app.cacheRoot, 'audio'),
+          'new',
+          List.filled(3000, 2),
+          modified: DateTime(2025, 1, 2),
+        );
+
+        await app.setCacheLimitBytes(5000);
+        expect(old.existsSync(), isFalse);
+        expect(newer.existsSync(), isTrue);
+        expect((await app.cacheSizes()).total, lessThanOrEqualTo(5000));
+      },
+    );
+
+    test(
+      'switching to unlimited preserves valid entries above the old cap',
+      () async {
+        final app = AppState();
+        addTearDown(app.dispose);
+        await app.setCacheLimitBytes(1024);
+        final image = _writeFile(
+          p.join(app.cacheRoot, 'images', 'aa', 'old.img'),
+          List.filled(2048, 1),
+          modified: DateTime(2025, 1, 1),
+        );
+
+        await app.setCacheLimitBytes(0);
+        await app.trimCaches(force: true);
+        expect(image.existsSync(), isTrue);
+        expect((await app.cacheSizes()).total, 2048);
       },
     );
   });

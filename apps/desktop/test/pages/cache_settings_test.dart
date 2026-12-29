@@ -121,6 +121,73 @@ void main() {
   });
 
   testWidgets(
+    'opening storage trims existing excess and displays the remaining bytes',
+    (t) async {
+      t.view.physicalSize = const Size(1440, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+
+      _writeFile(
+        _prefsFile().path,
+        utf8.encode(jsonEncode({'cacheLimitBytes': 256 << 10})),
+      );
+      final app = AppState();
+      addTearDown(app.dispose);
+      final old = _writeFile(
+        p.join(app.cacheRoot, 'images', 'aa', 'old.img'),
+        List.filled(192 << 10, 1),
+      )..setLastModifiedSync(DateTime(2025, 1, 1));
+      final kept = _writeFile(
+        p.join(app.cacheRoot, 'images', 'bb', 'kept.img'),
+        List.filled(128 << 10, 2),
+      );
+
+      const locale = Locale('zh');
+      await t.pumpWidget(
+        appFor(
+          app,
+          child: const SettingsPage(isWindows: false),
+          locale: locale,
+        ),
+      );
+      await _flushIo(t, rounds: 60);
+      await _pumpFrames(t);
+
+      expect(old.existsSync(), isFalse);
+      expect(kept.existsSync(), isTrue);
+      final remaining = formatBytes(kept.lengthSync(), locale);
+      expect(find.text(remaining), findsOneWidget);
+      expect(
+        find.text(lookupAppLocalizations(locale).storageImage(remaining)),
+        findsOneWidget,
+      );
+
+      // Keep settings open as a background write pushes usage over the cap.
+      app.cache.put(
+        'src@u1/home',
+        const CachePolicy(
+          fresh: Duration(minutes: 5),
+          maxAge: Duration(days: 1),
+        ),
+        {'data': 'x' * (192 << 10)},
+      );
+      await _flushIo(t);
+      await t.pump(const Duration(seconds: 3));
+      await _flushIo(t, rounds: 60);
+      await _pumpFrames(t);
+      expect(kept.existsSync(), isFalse);
+      expect(find.text(formatBytes(192 << 10, locale)), findsOneWidget);
+      expect(
+        find.text(
+          lookupAppLocalizations(locale).storageImage(formatBytes(0, locale)),
+        ),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Clear cache dialog defaults to images & audio, disables confirm when none selected, and clears selectively',
     (t) async {
       t.view.physicalSize = const Size(1440, 1100);

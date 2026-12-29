@@ -1,5 +1,5 @@
 // Disk cache for streamed audio files: downloaded once into cache/audio and played from the
-// local file while valid, with no SWR background refetch. Default lifetime one month (30 days), cap 1 GB;
+// local file while valid, with no SWR background refetch. Default lifetime one month (30 days);
 // cleanup removes expired files first, then the least recently played until under the cap (playing touches the file time).
 //
 // Disk layout: <dir>/<namespace>/<hash of key>.json + <hash of key>.<extension>.
@@ -16,10 +16,13 @@ import 'package:path/path.dart' as p;
 
 import '../music/models.dart';
 import '../net/proxy.dart';
+import 'disk_lru.dart';
 
 class AudioDiskCache {
   AudioDiskCache({
     required this.dir,
+    this.onDiskWrite,
+    this.inUse,
     this.maxBytes = 5 << 30, // 5 GB
     this.ttl = const Duration(days: 30),
     this.version = 1,
@@ -31,6 +34,8 @@ class AudioDiskCache {
 
   String dir;
   int maxBytes;
+  final ValueChanged<int>? onDiskWrite;
+  final bool Function(String path)? inUse;
 
   /// Cache lifetime: older than this counts as expired and is deleted and fetched again.
   final Duration ttl;
@@ -106,7 +111,9 @@ class AudioDiskCache {
       final audioFile = File(p.join(metaFile.parent.path, fileName));
       final at = DateTime.fromMillisecondsSinceEpoch(atMs);
       if (_now().difference(at) > ttl) {
-        await _deleteEntry(metaFile, audioFile);
+        if (!(inUse?.call(audioFile.path) ?? false)) {
+          await _deleteEntry(metaFile, audioFile);
+        }
         return null;
       }
       if (!await audioFile.exists()) {
@@ -335,11 +342,12 @@ class AudioDiskCache {
       await tmpMeta.rename(metaPath);
       tmpMeta = null;
 
+      final bytes = written + utf8.encode(metaText).length;
       if (_bytes != null) {
-        _bytes = (_bytes! - oldSize + written + utf8.encode(metaText).length)
-            .clamp(0, 1 << 62);
+        _bytes = (_bytes! - oldSize + bytes).clamp(0, 1 << 62);
       }
-      _trimSoon();
+      onDiskWrite?.call(bytes);
+      if (onDiskWrite == null || maxBytes <= 0) _trimSoon();
     } catch (e) {
       if (!stale()) debugPrint('audio cache: $e');
     } finally {
@@ -469,29 +477,13 @@ class AudioDiskCache {
   }
 
   /// Bytes in use (scans the directory, excluding .tmp files being written).
-  Future<int> size() async {
-    final d = Directory(dir);
-    if (!await d.exists()) return _bytes = 0;
-    var n = 0;
-    try {
-      await for (final f in d.list(recursive: true)) {
-        if (f is File && !f.path.endsWith('.tmp')) {
-          try {
-            n += await f.length();
-          } on FileSystemException {
-            // Just deleted
-          }
-        }
-      }
-    } on FileSystemException {
-      // Directory removed while scanning
-    }
-    return _bytes = n;
-  }
+  Future<int> size() async => _bytes = await cacheFileBytes(dir);
 
   void _trimSoon() {
     _trimTimer?.cancel();
-    _trimTimer = Timer(const Duration(seconds: 5), () => trim().ignore());
+    _trimTimer = Timer(const Duration(seconds: 5), () {
+      trim(expiredOnly: onDiskWrite != null).ignore();
+    });
   }
 
   /// Changes the cache directory, cancelling in-flight downloads and resetting the cached size tally.
@@ -505,7 +497,7 @@ class AudioDiskCache {
 
   /// Deletes expired (older than [ttl]) and corrupt/leftover files first; if still over the cap, deletes the least recently played down to 90% of the cap.
   /// When [force] is true, recently written entries may also be evicted to honor an explicit cap reduction.
-  Future<void> trim({bool force = false}) async {
+  Future<void> trim({bool force = false, bool expiredOnly = false}) async {
     if (_disposed || _trimming) return;
     _trimming = true;
     try {
@@ -524,7 +516,10 @@ class AudioDiskCache {
       final referenced = <String>{};
       final others = <File>[];
 
-      await for (final entity in root.list(recursive: true)) {
+      await for (final entity in root.list(
+        recursive: true,
+        followLinks: false,
+      )) {
         if (entity is! File) continue;
         final path = entity.path;
         if (path.endsWith('.tmp')) {
@@ -558,6 +553,10 @@ class AudioDiskCache {
           }
           final audio = File(p.join(entity.parent.path, name));
           final at = DateTime.fromMillisecondsSinceEpoch(atMs);
+          if (inUse?.call(audio.path) ?? false) {
+            referenced.add(audio.path);
+            continue;
+          }
           if (now.difference(at) > ttl) {
             await _deleteEntry(entity, audio);
             continue;
@@ -585,7 +584,9 @@ class AudioDiskCache {
 
       // Remove orphan audio files with no matching .json
       for (final f in others) {
-        if (referenced.contains(f.path)) continue;
+        if (referenced.contains(f.path) || (inUse?.call(f.path) ?? false)) {
+          continue;
+        }
         try {
           if (fresh((await f.stat()).modified)) continue;
         } catch (_) {}
@@ -596,7 +597,7 @@ class AudioDiskCache {
       for (final e in live) {
         total += e.$4;
       }
-      if (maxBytes > 0 && total > maxBytes) {
+      if (!expiredOnly && maxBytes > 0 && total > maxBytes) {
         live.sort((a, b) => a.$3.compareTo(b.$3));
         for (final (audio, meta, used, sz) in live) {
           if (total <= maxBytes * 0.9) break;
@@ -614,17 +615,11 @@ class AudioDiskCache {
   }
 
   /// Lists live cached entries for cross-cache LRU eviction.
-  Future<List<({DateTime modified, int bytes, Future<void> Function() delete})>>
-  evictableEntries({bool force = false}) async {
-    final root = Directory(dir);
-    if (!await root.exists()) return const [];
+  Future<List<DiskLruEntry>> evictableEntries({bool force = false}) async {
     final wall = DateTime.now();
-    bool fresh(DateTime modified) =>
-        wall.difference(modified) < const Duration(minutes: 1);
-    final items =
-        <({DateTime modified, int bytes, Future<void> Function() delete})>[];
-    await for (final entity in root.list(recursive: true)) {
-      if (entity is! File || !entity.path.endsWith('.json')) continue;
+    final items = <DiskLruEntry>[];
+    await for (final entity in cacheFiles(dir)) {
+      if (!entity.path.endsWith('.json')) continue;
       try {
         final metaStat = await entity.stat();
         final j = jsonDecode(await entity.readAsString());
@@ -636,13 +631,21 @@ class AudioDiskCache {
         final audio = File(p.join(entity.parent.path, name));
         if (!await audio.exists()) continue;
         final audioStat = await audio.stat();
-        if (!force && fresh(audioStat.modified)) continue;
+        if (!force &&
+            wall.difference(audioStat.modified) < const Duration(minutes: 1)) {
+          continue;
+        }
+        bool busy() =>
+            _inflight.containsKey(j['key']) ||
+            (inUse?.call(audio.path) ?? false);
+        if (busy()) continue;
         items.add((
           modified: audioStat.modified,
-          bytes: audioStat.size + metaStat.size,
-          delete: () async {
-            await _deleteEntry(entity, audio);
+          evict: () async {
+            final removed = await evictUnchanged(audio, audioStat, busy);
+            if (removed == 0) return 0;
             _bytes = null;
+            return removed + await evictUnchanged(entity, metaStat, busy);
           },
         ));
       } catch (_) {}

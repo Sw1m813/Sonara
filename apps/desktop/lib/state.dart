@@ -116,15 +116,14 @@ class AppState extends ChangeNotifier {
     if (appIcon != 3 || Platform.isAndroid) unawaited(_applyIcon(appIcon));
     ImageDiskCache.instance.setDir(p.join(_cacheRoot, 'images'));
     ImageDiskCache.instance.maxBytes = _cacheLimitBytes;
+    ImageDiskCache.instance.onDiskWrite = _cacheWritten;
+    CoverColors.instance.onDiskWrite = _cacheWritten;
     final coverColorsPath = p.join(_cacheRoot, 'cover_colors.json');
     if (CoverColors.instance.diskPath != null &&
         CoverColors.instance.diskPath != coverColorsPath) {
       CoverColors.instance.initDiskCache(coverColorsPath);
     }
-    // Shortly after launch, check whether the disk caches are over their caps or expired
-    _trimTimer = Timer(const Duration(seconds: 20), () {
-      trimCaches().ignore();
-    });
+    _trimTimer = Timer(const Duration(seconds: 20), _checkCacheLimit);
     // Older versions only stored page-cache for home and Discover, now replaced by cache/api
     Directory(p.join(supportDir(), 'page-cache'))
         .delete(recursive: true)
@@ -136,8 +135,6 @@ class AppState extends ChangeNotifier {
     appRenderPause.addListener(_syncPositionListener);
     _syncPositionListener();
   }
-
-  Timer? _trimTimer;
 
   // Opening and closing the player need not invalidate an unchanged route.
   // Count actual app updates even if Flutter coalesces several in one frame.
@@ -1863,10 +1860,13 @@ class AppState extends ChangeNotifier {
   late final SwrStore cache = SwrStore(
     dir: p.join(_cacheRoot, 'api'),
     maxBytes: _cacheLimitBytes,
+    onDiskWrite: _cacheWritten,
   );
   late final AudioDiskCache audioCache = AudioDiskCache(
     dir: p.join(_cacheRoot, 'audio'),
     maxBytes: _cacheLimitBytes,
+    onDiskWrite: _cacheWritten,
+    inUse: _audioInUse,
   );
   StreamSubscription<String>? _cacheSub;
 
@@ -3677,7 +3677,11 @@ class AppState extends ChangeNotifier {
       final n = _gaplessNext;
       if (!_engineOnTrack || n == null || '${n.key}|$_rg' != sig) return;
       final rg = _rg;
-      await _eng.queueNext(s, key: t.key, rg: rg, gainDb: streamGainDb(s, rg));
+      await _openAudio(
+        s,
+        () =>
+            _eng.queueNext(s, key: t.key, rg: rg, gainDb: streamGainDb(s, rg)),
+      );
       _armedSig = sig;
       _armedStream = s;
     } catch (e) {
@@ -3997,13 +4001,16 @@ class AppState extends ChangeNotifier {
       final at = position;
       final rg = _rg;
       _engineSeconds = 0;
-      await _eng.open(
+      await _openAudio(
         s,
-        key: t.key,
-        play: playing,
-        start: at > 0.5 ? Duration(milliseconds: (at * 1000).round()) : null,
-        rg: rg,
-        gainDb: streamGainDb(s, rg),
+        () => _eng.open(
+          s,
+          key: t.key,
+          play: playing,
+          start: at > 0.5 ? Duration(milliseconds: (at * 1000).round()) : null,
+          rg: rg,
+          gainDb: streamGainDb(s, rg),
+        ),
       );
       if (generation == _syncGeneration && _loadedKey == t.key) {
         _engineKey = t.key;
@@ -5975,53 +5982,144 @@ class AppState extends ChangeNotifier {
   }
 
   /// Bytes each managed disk cache uses now.
-  Future<CacheSizes> cacheSizes() async => CacheSizes(
-    api: await cache.size(),
-    images: await ImageDiskCache.instance.size(),
-    audio: await audioCache.size(),
-    coverColors: await CoverColors.instance.size(),
-  );
+  Future<CacheSizes> cacheSizes() async {
+    final (api, images, audio, colors) = await (
+      cache.size(),
+      ImageDiskCache.instance.size(),
+      audioCache.size(),
+      CoverColors.instance.size(),
+    ).wait;
+    return CacheSizes(
+      api: api,
+      images: images,
+      audio: audio,
+      coverColors: colors,
+    );
+  }
+
+  final _cacheUsage = StreamController<CacheSizes>.broadcast();
+  Stream<CacheSizes> get cacheUsage => _cacheUsage.stream;
+  Timer? _trimTimer;
+  Timer? _writeTrimTimer;
+  Future<void>? _trimmingCaches;
+  bool _trimAgain = false;
+  bool _forceTrim = false;
+  int _cacheHeadroom = 0;
+
+  /// Count entire committed files, even replacements. This conservative estimate
+  /// avoids walking the disk on every cover write. Only a real scan can evict.
+  void _cacheWritten(int bytes) {
+    if (_disposed) return;
+    _cacheHeadroom -= bytes;
+    if (!_cacheUsage.hasListener &&
+        (_cacheLimitBytes <= 0 || _cacheHeadroom >= 0)) {
+      return;
+    }
+    // Keep the first deadline even during continuous scrolling or prefetch.
+    _writeTrimTimer ??= Timer(const Duration(seconds: 2), _checkCacheLimit);
+  }
+
+  void _checkCacheLimit() {
+    trimCaches().catchError((Object error) {
+      debugPrint('cache trim: $error');
+    });
+  }
 
   /// Updates the total cache limit (in bytes, `0` = unlimited), persists it to prefs.json,
   /// and immediately trims disk caches to honor the new limit.
   Future<void> setCacheLimitBytes(int bytes) async {
     if (bytes < 0) return;
-    if (_cacheLimitBytes == bytes) return;
-    _cacheLimitBytes = bytes;
-    _savePrefs({'cacheLimitBytes': bytes});
-    cache.maxBytes = bytes;
-    ImageDiskCache.instance.maxBytes = bytes;
-    audioCache.maxBytes = bytes;
-    notifyListeners();
+    if (_cacheLimitBytes != bytes) {
+      _cacheLimitBytes = bytes;
+      _savePrefs({'cacheLimitBytes': bytes});
+      cache.maxBytes = bytes;
+      ImageDiskCache.instance.maxBytes = bytes;
+      audioCache.maxBytes = bytes;
+      notifyListeners();
+    }
     await trimCaches(force: true);
   }
 
-  /// Trims expired entries and evicts least-recently-used files across disk caches
-  /// when combined usage exceeds [cacheLimitBytes].
-  Future<void> trimCaches({bool force = false}) async {
-    await audioCache.trim(force: force);
-    if (_cacheLimitBytes <= 0) return;
-    await ImageDiskCache.instance.trim();
-    await cache.trim();
+  /// Serialize startup, writes and settings changes. A request made during
+  /// a scan must see files and limits that the first scan may have missed.
+  Future<void> trimCaches({bool force = false}) {
+    if (_disposed) return Future.value();
+    _trimAgain = true;
+    _forceTrim |= force;
+    return _trimmingCaches ??= _runCacheTrims().whenComplete(() {
+      _trimmingCaches = null;
+    });
+  }
 
-    var total =
-        await cache.size() +
-        await ImageDiskCache.instance.size() +
-        await audioCache.size();
-    if (total <= _cacheLimitBytes) return;
+  Future<void> _runCacheTrims() async {
+    while (_trimAgain && !_disposed) {
+      final force = _forceTrim;
+      _trimAgain = _forceTrim = false;
+      _trimTimer?.cancel();
+      _writeTrimTimer?.cancel();
+      _writeTrimTimer = null;
+      _cacheHeadroom = 0;
+      final root = _cacheRoot;
+      final limit = _cacheLimitBytes;
+      bool stale() =>
+          _disposed || root != _cacheRoot || limit != _cacheLimitBytes;
 
-    final entries = [
-      ...await cache.evictableEntries(),
-      ...await ImageDiskCache.instance.evictableEntries(),
-      ...await audioCache.evictableEntries(force: force),
-    ]..sort((a, b) => a.modified.compareTo(b.modified));
+      // Expiration precedes a single LRU ordering across all categories.
+      await audioCache.trim(expiredOnly: true);
+      if (stale()) continue;
+      var sizes = await cacheSizes();
+      if (stale()) continue;
+      if (limit > 0 && sizes.coverColors > limit) {
+        await CoverColors.instance.clear();
+        sizes = await cacheSizes();
+      }
+      if (limit > 0 && sizes.total > limit && !stale()) {
+        final entries = [
+          ...await cache.evictableEntries(),
+          ...await ImageDiskCache.instance.evictableEntries(),
+          ...await audioCache.evictableEntries(force: force),
+        ]..sort((a, b) => a.modified.compareTo(b.modified));
 
-    final target = (_cacheLimitBytes * 0.9).floor();
-    for (final e in entries) {
-      if (total <= target) break;
-      await e.delete();
-      total -= e.bytes;
+        var total = sizes.total;
+        final target = (limit * 0.9).floor();
+        for (final e in entries) {
+          if (total <= target || stale()) break;
+          total -= await e.evict();
+        }
+        // Fresh audio may be protected, and files may be locked or replaced.
+        // Report actual bytes and retry once the one-minute grace period ends.
+        sizes = await cacheSizes();
+      }
+      if (stale()) continue;
+      _cacheHeadroom = limit - sizes.total;
+      _cacheUsage.add(sizes);
+      if (limit > 0 && sizes.total > limit) {
+        _trimTimer = Timer(const Duration(minutes: 1), _checkCacheLimit);
+      }
     }
+  }
+
+  // The engine cannot report a file as active until open/queueNext returns.
+  final _openingAudio = <m.AudioStream>{};
+
+  Future<void> _openAudio(
+    m.AudioStream stream,
+    Future<void> Function() open,
+  ) async {
+    if (!stream.url.startsWith('file:')) return open();
+    _openingAudio.add(stream);
+    try {
+      await open();
+    } finally {
+      _openingAudio.remove(stream);
+    }
+  }
+
+  bool _audioInUse(String path) {
+    final url = Uri.file(path).toString();
+    return _openingAudio.any((s) => s.url == url) ||
+        (_engineKey != null && _engineStream?.url == url) ||
+        (_armedSig != null && _armedStream?.url == url);
   }
 
   /// Clears selected cache categories (all categories when [categories] is omitted).
@@ -6107,6 +6205,7 @@ class AppState extends ChangeNotifier {
     _direct.clear();
     _scheduleRefresh();
     notifyListeners();
+    await trimCaches();
     return true;
   }
 
@@ -6167,22 +6266,48 @@ class AppState extends ChangeNotifier {
 
   bool miniMode = false;
   bool miniAlwaysOnTop = true;
+  bool _changingMiniMode = false;
 
   Future<void> setMiniMode(bool enabled, {bool? alwaysOnTop}) async {
+    if (_changingMiniMode || _disposed) return;
     final nextPin = alwaysOnTop ?? miniAlwaysOnTop;
-    miniMode = enabled;
-    miniAlwaysOnTop = nextPin;
-    notifyListeners();
-    if (!Platform.isWindows) return;
+    final previous = miniMode;
+    if (previous == enabled && miniAlwaysOnTop == nextPin) return;
+    _changingMiniMode = true;
+    // Keep the compact layout mounted throughout the native resize in both
+    // directions. The normal settings page cannot fit in a 380-point window.
+    if (enabled && !previous) {
+      miniMode = true;
+      notifyListeners();
+    }
+    var applied = !Platform.isMacOS && !Platform.isWindows;
     try {
-      const ch = MethodChannel('yesplaymusic/window');
-      await ch.invokeMethod<bool>('setMiniMode', {
-        'enabled': enabled,
-        'alwaysOnTop': nextPin,
-        'width': 380,
-        'height': 104,
-      });
-    } catch (_) {}
+      if (!applied) {
+        const ch = MethodChannel('yesplaymusic/window');
+        final ok = await ch.invokeMethod<bool>('setMiniMode', {
+          'enabled': enabled,
+          'alwaysOnTop': nextPin,
+          'width': 380,
+          'height': 104,
+        });
+        applied = ok == true;
+      }
+    } catch (error) {
+      debugPrint('setMiniMode: $error');
+    } finally {
+      _changingMiniMode = false;
+    }
+    if (_disposed) return;
+    if (!applied) {
+      miniMode = previous;
+      final s = ExtStrings.of(currentLocale.languageCode);
+      showToast(L.toastActionFailed(s.miniPlayerTitle));
+      notifyListeners();
+    } else if (miniMode != enabled || miniAlwaysOnTop != nextPin) {
+      miniMode = enabled;
+      miniAlwaysOnTop = nextPin;
+      notifyListeners();
+    }
   }
 
   Future<void> toggleMiniMode() => setMiniMode(!miniMode);
@@ -6392,6 +6517,14 @@ class AppState extends ChangeNotifier {
     desktopLyrics.dispose();
     audioPro.dispose();
     _trimTimer?.cancel();
+    _writeTrimTimer?.cancel();
+    if (ImageDiskCache.instance.onDiskWrite == _cacheWritten) {
+      ImageDiskCache.instance.onDiskWrite = null;
+    }
+    if (CoverColors.instance.onDiskWrite == _cacheWritten) {
+      CoverColors.instance.onDiskWrite = null;
+    }
+    _cacheUsage.close();
     _refreshTimer?.cancel();
     _pluginUpdateTimer?.cancel();
     _prefetchTimer?.cancel();
