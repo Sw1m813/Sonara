@@ -1,15 +1,20 @@
 // Copyright (c) 2026 Sw1m813
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart'
+    show computeAppleMusicLift;
 
 import '../data.dart';
 import '../ios/lyric_cues.dart' show LyricCue, lyricCues;
+import '../music/lyric_clock.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui/frame_clock.dart';
@@ -62,24 +67,38 @@ class KaraokeLyricText extends StatefulWidget {
   State<KaraokeLyricText> createState() => _KaraokeLyricTextState();
 }
 
-class _KaraokeLyricTextState extends State<KaraokeLyricText> {
+class _KaraokeLyricTextState extends State<KaraokeLyricText>
+    with SingleTickerProviderStateMixin {
+  static const _maxLeadMs = 250;
   final _clock = FrameClock.instance;
+  final _playhead = LyricClock();
   final _time = ValueNotifier<int>(0);
+  Ticker? _vsync;
+  Timer? _wake;
   AppState? _app;
   int _position = 0;
-  double _elapsedMs = 0;
+  int _activeUntil = 0;
+  bool _highRefresh = false;
   bool _enabled = false;
   bool _running = false;
   List<LyricCue> _cues = const [];
   ({LyricLine line, String text, bool simulate, bool trans, int end})? _source;
 
   @override
+  void initState() {
+    super.initState();
+    appRenderPause.addListener(_sync);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final app = context.app;
-    final enabled = TickerMode.valuesOf(context).enabled && !appRenderPaused;
-    if (_enabled != enabled) {
+    final enabled = TickerMode.valuesOf(context).enabled;
+    final highRefresh = View.of(context).display.refreshRate > 60;
+    if (_enabled != enabled || _highRefresh != highRefresh) {
       _enabled = enabled;
+      _highRefresh = highRefresh;
       _source = null;
     }
     if (_app != app) {
@@ -129,51 +148,94 @@ class _KaraokeLyricTextState extends State<KaraokeLyricText> {
   }
 
   void _sync() {
+    _wake?.cancel();
+    _wake = null;
+    if (!_enabled || appRenderPaused || _cues.isEmpty) {
+      _animate(false);
+      return;
+    }
     final app = _app!;
     final preview = widget.overridePositionMs;
     _position = preview?.call() ?? app.effectiveLyricPositionMs;
     _running = widget.overridePlaying ?? app.lyricClockRunning;
-    _time.value = _position;
-    _elapsedMs = 0;
-    // The shared 60 Hz clock also observes minimization and hidden windows.
-    // Avoid requesting frames in rests, between lyrics or after the last word.
-    if (_enabled &&
-        !appRenderPaused &&
-        _running &&
-        _cues.isNotEmpty &&
-        (preview != null ||
-            _cues.any(
-              (c) => c.endMs > _position && c.startMs < _position + 250,
-            ))) {
-      _clock.add(_tick);
+    if (preview != null) {
+      _time.value = _position;
+      _animate(_running);
+      return;
+    }
+    _playhead.sync(_position, playing: _running, force: true);
+    _updateCue(_position);
+  }
+
+  // Keep the settings preview and ordinary displays on the shared clock.
+  // Only actual sung words need the extra frames on a high-refresh display.
+  void _animate(bool active) {
+    if (active && _highRefresh && widget.overridePositionMs == null) {
+      _clock.remove(_onClock);
+      final ticker = _vsync ??= createTicker((_) => _tick());
+      if (!ticker.isActive) ticker.start();
     } else {
-      _clock.remove(_tick);
+      _vsync?.stop();
+      if (active) {
+        _clock.add(_onClock);
+      } else {
+        _clock.remove(_onClock);
+      }
     }
   }
 
-  void _tick(Duration _, double dt) {
+  void _onClock(Duration _, double _) => _tick();
+
+  void _tick() {
     if (appRenderPaused) {
-      _clock.remove(_tick);
+      _animate(false);
       return;
     }
-    // The settings sample loops on its own clock, independent of playback.
     if (widget.overridePositionMs case final preview?) {
       _time.value = preview();
       return;
     }
-    _elapsedMs += dt * 1000;
-    // A stalled source cannot run away. Pauses, seeks and offset changes
-    // snap to the player position through _sync.
-    _time.value = _position + math.min(_elapsedMs.round(), 250);
-    if (_elapsedMs >= 250 || _time.value >= _cues.last.endMs) {
-      _clock.remove(_tick);
+    final now = math.min(_playhead.positionMs, _position + _maxLeadMs);
+    if (now < _activeUntil) {
+      _time.value = now;
+    } else {
+      _updateCue(now);
+    }
+  }
+
+  // Between words the last completed cue represents the same ink for every
+  // player sample. Wake once for a nearby onset, never past the stall limit.
+  void _updateCue(int now) {
+    final limit = _position + _maxLeadMs;
+    var next = limit;
+    var completed = 0;
+    for (final cue in _cues) {
+      if (cue.endMs <= now) {
+        completed = math.max(completed, cue.endMs);
+      } else if (cue.startMs <= now) {
+        _activeUntil = math.min(limit, cue.endMs);
+        _time.value = now;
+        _animate(_running && now < _activeUntil);
+        return;
+      } else {
+        next = math.min(next, cue.startMs);
+      }
+    }
+    _activeUntil = 0;
+    _time.value = completed;
+    _animate(false);
+    if (_running && next < limit) {
+      _wake = Timer(Duration(milliseconds: next - now), _tick);
     }
   }
 
   @override
   void dispose() {
+    appRenderPause.removeListener(_sync);
     _app?.uiPos.removeListener(_sync);
-    _clock.remove(_tick);
+    _wake?.cancel();
+    _vsync?.dispose();
+    _clock.remove(_onClock);
     _time.dispose();
     super.dispose();
   }
@@ -257,7 +319,49 @@ typedef _Fragment = ({
   double end,
 });
 
-typedef _InkLayer = ({TextPainter? painter, List<_Fragment> fragments});
+/// The masks stay identical between cue boundaries, including during a pause.
+/// Rebuild them on a boundary crossing in either direction, not on every tick.
+class _InkLayer {
+  _InkLayer(this.painter, this.fragments);
+  final TextPainter? painter;
+  final List<_Fragment> fragments;
+  final pending = Path();
+  final active = <_Fragment>[];
+  Path? complete;
+  Rect? sungBounds;
+  double _from = 0, _until = 0;
+
+  void prepare(int now, Rect bounds) {
+    if (now >= _from && now < _until) return;
+    _from = double.negativeInfinity;
+    _until = double.infinity;
+    pending
+      ..reset()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(bounds);
+    active.clear();
+    complete = null;
+    sungBounds = null;
+    for (final f in fragments) {
+      // The first lit sample is strictly after the fragment's onset.
+      final onset = f.start.floorToDouble() + 1;
+      if (now < onset) {
+        _until = math.min(_until, onset);
+        continue;
+      }
+      pending.addRect(f.mask);
+      sungBounds = sungBounds?.expandToInclude(f.mask) ?? f.mask;
+      if (now >= f.end) {
+        _from = math.max(_from, f.end);
+        (complete ??= Path()).addRect(f.mask);
+      } else {
+        _from = math.max(_from, onset);
+        _until = math.min(_until, f.end);
+        active.add(f);
+      }
+    }
+  }
+}
 
 double _edge(_Fragment f, double fraction) {
   final feather = math.min(f.bounds.width * .42, f.bounds.height * .32);
@@ -279,6 +383,10 @@ class _RenderSweep extends RenderProxyBox {
   _RenderSweep(this._config);
   _Sweep _config;
   List<_InkLayer>? _layers;
+  InlineSpan? _measuredText;
+  TextPainter? _pendingPainter;
+  double _lift = 0;
+  int _lastEnd = 0;
 
   // Keep layout, hit testing and accessibility tied to the shaped paragraph.
   // Its repaint texture also needs space for the halo outside both line ends.
@@ -300,6 +408,9 @@ class _RenderSweep extends RenderProxyBox {
   }
 
   void _invalidateLayout() {
+    _pendingPainter?.dispose();
+    _pendingPainter = null;
+    _measuredText = null;
     for (final layer in _layers ?? const <_InkLayer>[]) {
       layer.painter?.dispose();
     }
@@ -313,7 +424,9 @@ class _RenderSweep extends RenderProxyBox {
   }
 
   set config(_Sweep value) {
-    if (_config.cues != value.cues || _config.active != value.active) {
+    if (_config.cues != value.cues ||
+        _config.active != value.active ||
+        _config.inactive != value.inactive) {
       _invalidateLayout();
     }
     if (attached && _config.time != value.time) {
@@ -343,7 +456,9 @@ class _RenderSweep extends RenderProxyBox {
   }
 
   List<_InkLayer> _measure(RenderParagraph paragraph) {
+    _measuredText = paragraph.text;
     final result = <_Fragment>[];
+    _lastEnd = 0;
     for (final cue in _config.cues) {
       final runs = paragraph.getBoxesForSelection(
         TextSelection(baseOffset: cue.from, extentOffset: cue.to),
@@ -372,12 +487,15 @@ class _RenderSweep extends RenderProxyBox {
       }
       final width = boxes.fold(0.0, (v, b) => v + b.right - b.left);
       if (width <= 0) continue;
+      _lastEnd = math.max(_lastEnd, cue.endMs);
       final msPerPixel = (cue.endMs - cue.startMs) / width;
       var start = cue.startMs.toDouble();
-      for (final box in boxes) {
+      for (final (index, box) in boxes.indexed) {
         final bounds = box.toRect();
         if (bounds.isEmpty) continue;
-        final end = start + bounds.width * msPerPixel;
+        final end = index == boxes.length - 1
+            ? cue.endMs.toDouble()
+            : start + bounds.width * msPerPixel;
         result.add((
           bounds: bounds,
           mask: bounds,
@@ -421,11 +539,87 @@ class _RenderSweep extends RenderProxyBox {
         end: f.end,
       );
     }
+    // Use the same displacement for every word, even across font changes.
+    _lift = result.isEmpty ? 0 : result.first.bounds.height * .065;
     if (result.isEmpty || result.first.bounds.top == result.last.bounds.top) {
-      return [(painter: null, fragments: result)];
+      if (result.isNotEmpty) _pendingPainter = _pendingInk(paragraph);
+      return [_InkLayer(null, result)];
     }
     return _wrappedLayers(paragraph, result);
   }
+
+  // Reuse the shaped CJK runs. A single uniform foreground can be tinted
+  // once instead of filtering an offscreen paragraph on every sweep frame.
+  TextPainter? _pendingInk(RenderParagraph paragraph) {
+    final span = paragraph.text;
+    final style = span.style;
+    if (span is! TextSpan ||
+        style == null ||
+        style.color != _config.active ||
+        !paragraph.softWrap ||
+        paragraph.didExceedMaxLines ||
+        !_plainInk(span)) {
+      return null;
+    }
+    // srcIn multiplies both alphas, including a translucent active color.
+    final color = _config.inactive.withValues(
+      alpha: _config.inactive.a * _config.active.a,
+    );
+    final painter = _layout(
+      paragraph,
+      TextSpan(
+        text: span.text,
+        style: style.copyWith(color: color),
+        children: span.children,
+      ),
+    );
+    if (painter.didExceedMaxLines ||
+        painter.width > paragraph.size.width ||
+        painter.height > paragraph.size.height ||
+        painter.computeLineMetrics().length != 1) {
+      painter.dispose();
+      return null;
+    }
+    return painter;
+  }
+
+  static bool _plainInk(TextSpan span) {
+    final style = span.style;
+    if (style != null &&
+        (style.foreground != null ||
+            style.background != null ||
+            style.backgroundColor != null ||
+            (style.decoration != null &&
+                style.decoration != TextDecoration.none) ||
+            (style.shadows?.isNotEmpty ?? false))) {
+      return false;
+    }
+    for (final child in span.children ?? const <InlineSpan>[]) {
+      if (child is! TextSpan ||
+          child.style?.color != null ||
+          !_plainInk(child)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  TextPainter _layout(RenderParagraph paragraph, InlineSpan span) =>
+      TextPainter(
+        text: span,
+        textAlign: paragraph.textAlign,
+        textDirection: paragraph.textDirection,
+        textScaler: paragraph.textScaler,
+        maxLines: paragraph.maxLines,
+        ellipsis: paragraph.overflow == TextOverflow.ellipsis ? '…' : null,
+        locale: paragraph.locale,
+        strutStyle: paragraph.strutStyle,
+        textWidthBasis: paragraph.textWidthBasis,
+        textHeightBehavior: paragraph.textHeightBehavior,
+      )..layout(
+        minWidth: paragraph.constraints.minWidth,
+        maxWidth: paragraph.constraints.maxWidth,
+      );
 
   // Selection boxes measure line advances. CJK ascenders can extend into the
   // row above, while a Latin descender can cross into the row below. Isolate
@@ -435,26 +629,10 @@ class _RenderSweep extends RenderProxyBox {
     RenderParagraph paragraph,
     List<_Fragment> fragments,
   ) {
-    TextPainter layout(InlineSpan span) =>
-        TextPainter(
-          text: span,
-          textAlign: paragraph.textAlign,
-          textDirection: paragraph.textDirection,
-          textScaler: paragraph.textScaler,
-          maxLines: paragraph.maxLines,
-          ellipsis: paragraph.overflow == TextOverflow.ellipsis ? '…' : null,
-          locale: paragraph.locale,
-          strutStyle: paragraph.strutStyle,
-          textWidthBasis: paragraph.textWidthBasis,
-          textHeightBehavior: paragraph.textHeightBehavior,
-        )..layout(
-          minWidth: paragraph.constraints.minWidth,
-          maxWidth: paragraph.constraints.maxWidth,
-        );
     final text = paragraph.text.toPlainText();
     final rows = <String>[];
     final parity = <double, int>{};
-    final measured = layout(paragraph.text);
+    final measured = _layout(paragraph, paragraph.text);
     var last = 0;
     for (var i = 0; i < text.length;) {
       final range = measured.getLineBoundary(TextPosition(offset: i));
@@ -476,14 +654,15 @@ class _RenderSweep extends RenderProxyBox {
       i = range.end;
     }
     measured.dispose();
-    if (rows.isEmpty) return [(painter: null, fragments: fragments)];
+    if (rows.isEmpty) return [_InkLayer(null, fragments)];
     rows[rows.length - 1] += text.substring(last);
     final style = paragraph.text.style ?? const TextStyle();
     final hidden = style.copyWith(color: const Color(0x00000000));
     return [
       for (var pass = 0; pass < 2; pass++)
-        (
-          painter: layout(
+        _InkLayer(
+          _layout(
+            paragraph,
             TextSpan(
               style: style,
               children: [
@@ -492,7 +671,7 @@ class _RenderSweep extends RenderProxyBox {
               ],
             ),
           ),
-          fragments: [
+          [
             for (final f in fragments)
               if ((parity[f.bounds.top] ?? 0) == pass) f,
           ],
@@ -500,23 +679,7 @@ class _RenderSweep extends RenderProxyBox {
     ];
   }
 
-  void _paintShadows(
-    Canvas canvas,
-    VoidCallback draw,
-    List<_Fragment> fragments,
-    int now,
-  ) {
-    final lit = Path();
-    for (final f in fragments) {
-      if (now <= f.start) continue;
-      lit.addRect(
-        now >= f.end
-            ? f.mask
-            : _litRect(f, _edge(f, (now - f.start) / (f.end - f.start))),
-      );
-    }
-    final bounds = lit.getBounds();
-    if (bounds.isEmpty) return;
+  void _paintShadows(Canvas canvas, Rect bounds, VoidCallback draw) {
     for (final shadow in _config.shadows) {
       final sigma = shadow.blurSigma;
       canvas.save();
@@ -527,7 +690,6 @@ class _RenderSweep extends RenderProxyBox {
           ..colorFilter = ColorFilter.mode(shadow.color, BlendMode.srcIn)
           ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
       );
-      canvas.clipPath(lit, doAntiAlias: false);
       draw();
       canvas.restore();
       canvas.restore();
@@ -541,6 +703,8 @@ class _RenderSweep extends RenderProxyBox {
       super.paint(context, offset);
       return;
     }
+    // A paint-only span change need not trigger performLayout.
+    if (!identical(_measuredText, paragraph.text)) _invalidateLayout();
     final layers = _layers ??= _measure(paragraph);
     final now = _config.time.value;
     final canvas = context.canvas;
@@ -554,58 +718,81 @@ class _RenderSweep extends RenderProxyBox {
       }
     }
 
-    if (_config.shadows.isNotEmpty) {
-      for (final layer in layers) {
-        _paintShadows(canvas, () => draw(layer.painter), layer.fragments, now);
+    final lift = _config.wordFloat && !_config.reduceMotion ? _lift : 0.0;
+    final bounds = (Offset.zero & size).inflate(24);
+    if (now >= _lastEnd) {
+      // Keep the last frame raised until the page switches the active row.
+      canvas.translate(0, -lift);
+      if (_config.shadows.isNotEmpty) {
+        _paintShadows(canvas, bounds, () => draw(null));
       }
-    }
-    if (layers.every((layer) => layer.fragments.every((f) => now >= f.end))) {
       draw(null);
       canvas.restore();
       return;
     }
-    // Merge the pending ink before applying opacity. Two unsung glyphs may
-    // touch on tightly spaced rows, and neither should brighten that seam.
-    final bounds = (Offset.zero & size).inflate(24);
-    canvas.saveLayer(
-      bounds,
-      Paint()
-        ..colorFilter = ColorFilter.mode(_config.inactive, BlendMode.srcIn),
-    );
     for (final layer in layers) {
-      final pending = Path()
-        ..fillType = PathFillType.evenOdd
-        ..addRect(bounds);
-      for (final f in layer.fragments) {
-        if (now > f.start) pending.addRect(f.mask);
-      }
-      canvas.save();
-      canvas.clipPath(pending, doAntiAlias: false);
-      draw(layer.painter);
-      canvas.restore();
+      layer.prepare(now, bounds);
     }
-    canvas.restore();
-    for (final layer in layers) {
-      final complete = Path();
-      for (final f in layer.fragments) {
-        if (now >= f.end) complete.addRect(f.mask);
-      }
-      if (!complete.getBounds().isEmpty) {
+
+    void sung(_InkLayer layer, {bool shadow = false}) {
+      if (layer.complete case final mask?) {
+        // All finished words can share a single clip and paragraph draw.
         canvas.save();
-        canvas.clipPath(complete, doAntiAlias: false);
+        canvas.translate(0, -lift);
+        canvas.clipPath(mask, doAntiAlias: false);
         draw(layer.painter);
         canvas.restore();
       }
-      for (final f in layer.fragments) {
-        if (now > f.start && now < f.end) {
-          _paintWord(canvas, () => draw(layer.painter), f, now);
+      for (final f in layer.active) {
+        _paintWord(canvas, () => draw(layer.painter), f, now, lift, shadow);
+      }
+    }
+
+    if (_config.shadows.isNotEmpty) {
+      for (final layer in layers) {
+        if (layer.sungBounds case final rect?) {
+          _paintShadows(
+            canvas,
+            rect.inflate(lift),
+            () => sung(layer, shadow: true),
+          );
         }
       }
+    }
+    if (_pendingPainter case final pending?) {
+      canvas.save();
+      canvas.clipPath(layers.single.pending, doAntiAlias: false);
+      pending.paint(canvas, Offset.zero);
+      canvas.restore();
+    } else {
+      // Merge overlapping rows before tinting so seams cannot brighten.
+      canvas.saveLayer(
+        bounds,
+        Paint()
+          ..colorFilter = ColorFilter.mode(_config.inactive, BlendMode.srcIn),
+      );
+      for (final layer in layers) {
+        canvas.save();
+        canvas.clipPath(layer.pending, doAntiAlias: false);
+        draw(layer.painter);
+        canvas.restore();
+      }
+      canvas.restore();
+    }
+    for (final layer in layers) {
+      sung(layer);
     }
     canvas.restore();
   }
 
-  void _paintWord(Canvas canvas, VoidCallback draw, _Fragment f, int now) {
+  void _paintWord(
+    Canvas canvas,
+    VoidCallback draw,
+    _Fragment f,
+    int now,
+    double lift,
+    bool shadow,
+  ) {
     final rect = f.bounds;
     final duration = f.end - f.start;
     final fraction = (now - f.start) / duration;
@@ -615,24 +802,28 @@ class _RenderSweep extends RenderProxyBox {
     final feather = math.min(rect.width * .42, rect.height * .32);
     final x = _edge(f, fraction);
     final dx = f.rtl ? -feather : feather;
-    final bright = Color.lerp(
-      _config.active,
-      const Color(0xffffffff),
-      .16 * pulse,
-    )!;
-    final gradient = ui.Gradient.linear(Offset(x - dx, 0), Offset(x + dx, 0), [
-      bright,
-      _config.inactive,
-    ]);
     canvas.save();
-    if (_config.wordFloat && pulse > 0) {
-      canvas.translate(0, -rect.height * .065 * pulse);
+    if (lift > 0) {
+      // Rise with the sweep. Only the glow and held-note scale pulse back.
+      final dy = computeAppleMusicLift(
+        frac: fraction,
+        nowMs: now,
+        endMs: f.end.ceil(),
+        maxLiftPx: lift,
+      );
+      canvas.translate(0, dy);
       if (duration >= 750) {
         final scale = 1 + .036 * pulse;
         canvas.translate(rect.center.dx, rect.center.dy);
         canvas.scale(scale, scale);
         canvas.translate(-rect.center.dx, -rect.center.dy);
       }
+    }
+    if (shadow) {
+      canvas.clipRect(_litRect(f, x), doAntiAlias: false);
+      draw();
+      canvas.restore();
+      return;
     }
     if (_config.glowEnabled && pulse > .015) {
       final lit = _litRect(f, x);
@@ -660,6 +851,15 @@ class _RenderSweep extends RenderProxyBox {
         bloom((_config.glowRadius * .36).clamp(2.2, 14.0), .42);
       }
     }
+    final bright = Color.lerp(
+      _config.active,
+      const Color(0xffffffff),
+      .16 * pulse,
+    )!;
+    final gradient = ui.Gradient.linear(Offset(x - dx, 0), Offset(x + dx, 0), [
+      bright,
+      _config.inactive,
+    ]);
     canvas.clipRect(f.mask, doAntiAlias: false);
     canvas.saveLayer(f.mask, Paint());
     draw();
