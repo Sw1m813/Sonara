@@ -79,7 +79,7 @@ class GlassSwitchTrack extends StatelessWidget {
   Widget build(BuildContext context) => GlassSurface(
     tint: tint,
     dark: P.dark,
-    cornerRadius: radius ?? height / 2,
+    cornerRadius: resolveRadius(radius ?? height / 2).clamp(0.0, height / 2),
     interactive: false,
     style: LiquidGlassStyle(
       tint: tint.withValues(alpha: .38 + .38 * amount),
@@ -121,20 +121,31 @@ bool capsuleControlsOf(BuildContext context) {
   return scope?.notifier?.themeEngine.prefs.capsuleControls ?? true;
 }
 
+/// Scale buttons independently of the radius used on large cards.
+double buttonRadius(BuildContext context, double halfExtent, double radius) =>
+    resolveRadius(capsuleControlsOf(context) ? halfExtent : radius)
+        .clamp(0.0, halfExtent);
+
 /// [radius] describes the rounded rectangle. The capsule uses the shorter side.
 ShapeDecoration buttonDecoration(
   BuildContext context,
   double radius, {
+  double? height,
   Color? color,
   BorderSide? side,
   List<BoxShadow>? shadows,
-}) => controlDecoration(
-  capsule: capsuleControlsOf(context),
-  radius: radius,
-  color: color,
-  side: side,
-  shadows: shadows,
-);
+}) {
+  final capsule = capsuleControlsOf(context);
+  final half = height == null ? null : height / 2;
+  final scaled = resolveRadius(capsule && half != null ? half : radius);
+  return controlDecoration(
+    capsule: capsule && (half == null ? scaled > 0 : scaled >= half),
+    radius: half == null ? scaled : math.min(scaled, half),
+    color: color,
+    side: side,
+    shadows: shadows,
+  );
+}
 
 /// Keep the button's original layout and PressScale. Only replace its fill.
 class GlassButton extends StatelessWidget {
@@ -163,17 +174,18 @@ class GlassButton extends StatelessWidget {
   final Widget child;
   final bool dark, enabled;
 
+  static bool enabledIn(BuildContext context) =>
+      GlassSurface.enabled(context) &&
+      context.findAncestorWidgetOfExactType<GlassSurface>() == null;
+
   @override
   Widget build(BuildContext context) {
-    final glass =
-        enabled &&
-        GlassSurface.enabled(context) &&
-        (context.findAncestorWidgetOfExactType<GlassSurface>() == null ||
-            context.findAncestorWidgetOfExactType<GlassCard>()?.glassButtons ==
-                true);
+    final glass = enabled && enabledIn(context);
+    final extent = math.min(width ?? height, height);
     final decoration = buttonDecoration(
       context,
       radius ?? (height * .32).roundToDouble(),
+      height: extent,
       color: color,
       side: side,
     );
@@ -192,7 +204,7 @@ class GlassButton extends StatelessWidget {
       RoundedRectangleBorder(
         :final borderRadius,
       ) => borderRadius.resolve(Directionality.of(context)).topLeft.x,
-      _ => height / 2,
+      _ => extent / 2,
     };
     final base = dark ? const Color(0xff171824) : white;
     return GlassSurface(
@@ -265,10 +277,16 @@ class CoverGlass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final half = height == null
+        ? null
+        : math.min(width ?? height!, height!) / 2;
+    final scaled = resolveRadius(capsule ? half! : radius);
+    final r = half == null ? scaled : math.min(scaled, half);
+    final stadium = capsule && r == half;
     if (!GlassSurface.enabled(context)) {
       final decoration = controlDecoration(
-        capsule: capsule,
-        radius: radius,
+        capsule: stadium,
+        radius: r,
         color: color,
       );
       if (duration case final time?) {
@@ -292,14 +310,13 @@ class CoverGlass extends StatelessWidget {
       );
     }
     // Keep glass and edge-to-edge fills aligned, including vertical volume.
-    final r = capsule ? math.min(width ?? height!, height!) / 2 : radius;
     Widget content = Container(
       alignment: alignment,
       padding: padding,
       child: child,
     );
     if (track) {
-      content = clipControl(capsule: capsule, radius: r, child: content);
+      content = clipControl(capsule: stadium, radius: r, child: content);
     }
     return SizedBox(
       width: width,
@@ -333,7 +350,8 @@ class GlassCard extends StatelessWidget {
     this.clipBehavior = Clip.none,
     this.enabled = true,
     this.popup = false,
-    this.glassButtons = false,
+    this.coverTint = false,
+    this.minTintAlpha,
     this.interactive = false,
     this.dark,
   });
@@ -345,7 +363,8 @@ class GlassCard extends StatelessWidget {
   final EdgeInsetsGeometry? margin, padding;
   final Duration? duration;
   final Clip clipBehavior;
-  final bool enabled, interactive, popup, glassButtons;
+  final bool enabled, interactive, popup, coverTint;
+  final double? minTintAlpha;
   final bool? dark;
 
   @override
@@ -395,9 +414,15 @@ class GlassCard extends StatelessWidget {
     final opacity = activeTheme.isDefault
         ? 1.0
         : activeTheme.glassOpacity * activeTheme.surfaceOpacity;
-    final tintAlpha = popup
+    final baseTintAlpha = popup
         ? (shade ? .46 : .58)
+        : coverTint
+        ? ((shade ? .54 : .62) * opacity).clamp(shade ? .36 : .46, .72)
         : ((shade ? .38 : .46) * opacity).clamp(.1, .55);
+    final floor = minTintAlpha?.clamp(0.0, 1.0);
+    final tintAlpha = floor != null && floor > baseTintAlpha
+        ? floor
+        : baseTintAlpha;
     final inset = decoration.padding.add(padding ?? EdgeInsets.zero);
     // Keep a card's artwork and labels in a bounded picture. Otherwise the
     // following panes replay a page-sized picture for each preceding card.

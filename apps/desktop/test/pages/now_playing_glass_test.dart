@@ -9,6 +9,7 @@ import 'package:prism_ui/liquid_glass.dart' show LiquidGlass, LiquidGlassDebug;
 import 'package:sonara/extensions/theme_controller.dart';
 import 'package:sonara/pages/now_playing.dart';
 import 'package:sonara/shell.dart' show MiniPlayer, VolumeSeg, Shell;
+import 'package:sonara/state.dart' show NpTab;
 import 'package:sonara/theme.dart';
 import 'package:sonara/ui.dart' show Cover, Ico, Scrubber;
 import 'package:sonara/ui/liquid_glass.dart' show GlassSurface;
@@ -22,7 +23,9 @@ void main() {
   setUpAll(prepareEnv);
 
   for (final mode in [GlassMode.off, GlassMode.ultra]) {
-    testWidgets('Windows mini player keeps round controls in $mode', (t) async {
+    testWidgets('Windows mini player follows theme corner radius in $mode', (
+      t,
+    ) async {
       setTestViewport(t, 1280, 800);
       final app = createTestApp()
         ..clearQueue()
@@ -50,16 +53,19 @@ void main() {
         of: player,
         matching: find.byWidgetPredicate((w) {
           if (mode != GlassMode.off) return w is GlassSurface;
-          return w is DecoratedBox &&
-              w.decoration is ShapeDecoration &&
-              (w.decoration as ShapeDecoration).shape is StadiumBorder;
+          if (w is! DecoratedBox || w.decoration is! ShapeDecoration) {
+            return false;
+          }
+          final shape = (w.decoration as ShapeDecoration).shape;
+          return shape is RoundedSuperellipseBorder ||
+              shape is RoundedRectangleBorder;
         }),
       );
       final panels = <Rect>[];
       for (final element in surfaces.evaluate()) {
         final bounds = t.getRect(find.byElementPredicate((e) => e == element));
         if (element.widget case GlassSurface(:final cornerRadius)) {
-          expect(cornerRadius, 26);
+          expect(cornerRadius, 3);
         }
         if (bounds.height == 52) panels.add(bounds);
       }
@@ -101,7 +107,7 @@ void main() {
           (w) =>
               w is AnimatedContainer &&
               w.decoration is BoxDecoration &&
-              (w.decoration! as BoxDecoration).shape == BoxShape.circle &&
+              (w.decoration! as BoxDecoration).borderRadius != null &&
               w.margin == const EdgeInsets.all(6),
         ),
       );
@@ -170,19 +176,8 @@ void main() {
       addTearDown(() => activeTheme = previous);
       activeTheme = ActiveThemeStyle(
         isDefault: false,
-        lyricsBackgroundColor: light ? white : const Color(0xff20171b),
-        lyricsBackgroundGradient: light
-            ? null
-            : const [
-                Color(0xff191315),
-                Color(0xff302328),
-                Color(0xff191519),
-                Color(0xff37282a),
-                Color(0xff16151a),
-              ],
-        lyricsBackgroundGradientAngleDeg: 0,
         paletteMixStrength: 0,
-        customAccent: const Color(0xffae918a),
+        userAccentColor: const Color(0xffae918a),
         scrubberStyle: light ? ThemeScrubberStyle.bar : ThemeScrubberStyle.pill,
       );
       final key = GlobalKey();
@@ -204,9 +199,9 @@ void main() {
         ),
         findsNothing,
       );
-      final rail = find.byType(GlassSeekRail);
+      final fill = find.byType(GlassSeekFill);
       expect(
-        t.widget<GlassSeekRail>(rail).fraction,
+        t.widget<GlassSeekFill>(fill).fraction,
         closeTo(171 / 276, .00001),
       );
       for (final pane in t.widgetList<LiquidGlass>(
@@ -280,31 +275,26 @@ void main() {
         );
       }
 
-      final bar = t.getRect(rail);
-      final played = pixel(bar.centerLeft + Offset(bar.width * .25, 0));
-      final remaining = pixel(bar.centerLeft + Offset(bar.width * .85, 0));
+      final bar = t.getRect(fill);
+      expect(bar, t.getRect(seek));
       final head = bar.centerLeft + Offset(bar.width * 171 / 276, 0);
-      final aboveHead = pixel(head - Offset(0, 7));
-      final aboveTrack = pixel(head - Offset(14, 7));
-      expect(
-        (aboveHead.computeLuminance() - aboveTrack.computeLuminance()).abs(),
-        lessThan(.05),
-        reason: 'The thumb stays hidden during playback',
-      );
-      final ratio =
-          (played.computeLuminance() + .05) /
-          (remaining.computeLuminance() + .05);
-      expect(
-        ratio,
-        greaterThanOrEqualTo(3),
-        reason: 'Played and remaining must be distinct',
-      );
+      for (final dy in [-16.0, 0.0, 16.0]) {
+        final played = pixel(head + Offset(-4, dy));
+        final remaining = pixel(head + Offset(4, dy));
+        expect(
+          played.computeLuminance() - remaining.computeLuminance(),
+          greaterThan(.015),
+          reason: 'The fill must reach the playhead across the full height',
+        );
+      }
       checkContrast(
         t.getCenter(play) - Offset(playSize / 3, 0),
         icons.first.color!,
       );
-      final below = pixel(bar.centerLeft + Offset(bar.width * .25, 16));
-      expect(below.computeLuminance(), lessThan(.15));
+      expect(
+        find.descendant(of: seek, matching: find.byType(CjkText)),
+        findsNWidgets(2),
+      );
       for (final time in ['2:51', '4:36']) {
         final label = find.descendant(
           of: seek,
@@ -313,6 +303,7 @@ void main() {
           ),
         );
         final ink = t.widget<CjkText>(label).style!.color!;
+        expect(t.getCenter(label).dy, closeTo(bar.center.dy, 1));
         checkContrast(
           t.getRect(label).center + Offset(time == '2:51' ? 22 : -22, 0),
           ink,
@@ -330,11 +321,10 @@ void main() {
       expect(app.muted, isTrue);
       expect(t.widget<NowPlayingGlass>(volume).volume, 0);
       final target = t.getRect(find.byType(Scrubber));
-      expect(target.left, bar.left);
-      expect(target.width, bar.width);
+      expect(target, bar);
       await t.tapAt(target.centerLeft + Offset(target.width * .983, 0));
       await t.pump();
-      expect(t.widget<GlassSeekRail>(rail).fraction, closeTo(.983, .00001));
+      expect(t.widget<GlassSeekFill>(fill).fraction, closeTo(.983, .00001));
     }, skip: !Platform.isWindows);
   }
 
@@ -407,12 +397,13 @@ void main() {
         expect(width - 2 * collapse.left, lessThanOrEqualTo(1360));
         if (width == 1575) {
           expect(collapse.left, closeTo(173, .5));
-          expect(t.getSize(find.byType(GlassSeekRail)).width, greaterThan(460));
+          expect(t.getSize(find.byType(GlassSeekFill)).width, greaterThan(460));
         }
         expect(t.getRect(panel('seek')).right, lessThan(shuffleRect.left));
         expect(shuffleRect.right, lessThan(capsule.left));
         expect(capsule.right, lessThan(repeatRect.left));
-        expect(t.getSize(find.byType(GlassSeekRail)).width, greaterThan(48));
+        expect(t.getRect(find.byType(GlassSeekFill)), t.getRect(panel('seek')));
+        expect(t.getSize(panel('seek')).width, greaterThan(48));
         expect(
           find.descendant(
             of: shufflePanel,
@@ -482,20 +473,24 @@ void main() {
     app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.ultra);
     await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
     await pumpFrames(t, count: 18);
-    final rail = find.byType(GlassSeekRail);
-    final old = t.widget<GlassSeekRail>(rail);
+    final fill = find.byType(GlassSeekFill);
+    final old = t.widget<GlassSeekFill>(fill);
     final captures = LiquidGlassDebug.atlasRecorders;
     for (var i = 1; i <= 30; i++) {
       app.position = 20 + i / 10;
       await t.pump();
     }
-    expect(t.widget<GlassSeekRail>(rail).fraction, greaterThan(old.fraction));
+    expect(t.widget<GlassSeekFill>(fill).fraction, greaterThan(old.fraction));
     expect(find.text('0:23'), findsOneWidget);
+    // The fill ends within the sampling radius of the adjacent glass button.
+    app.position = 275;
+    await t.pump();
+    expect(find.text('4:35'), findsOneWidget);
     expect(LiquidGlassDebug.atlasRecorders, captures);
   }, skip: !Platform.isWindows);
 
   testWidgets(
-    'glass seek uses the visible rail for previews, dragging and cancellation',
+    'glass seek uses the full capsule for previews, dragging and cancellation',
     (t) async {
       setTestViewport(t, 1024, 768);
       final app = createTestApp()
@@ -507,20 +502,20 @@ void main() {
       );
       await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
       await pumpFrames(t);
-      final rail = find.byType(GlassSeekRail);
-      GlassSeekRail current() => t.widget<GlassSeekRail>(rail);
+      final fill = find.byType(GlassSeekFill);
+      GlassSeekFill current() => t.widget<GlassSeekFill>(fill);
       final target = t.getRect(find.byType(Scrubber));
-      final bounds = t.getRect(rail);
+      final bounds = t.getRect(fill);
       Offset point(double f) => bounds.centerLeft + Offset(bounds.width * f, 0);
-      expect(target.left, bounds.left);
-      expect(target.right, bounds.right);
+      expect(target, bounds);
+      expect(bounds, t.getRect(find.byKey(const ValueKey('np-seek-panel'))));
       expect(target.height, greaterThanOrEqualTo(50));
       expect(find.text('9:59'), findsOneWidget);
       expect(find.text('110:00'), findsOneWidget);
       app.position = 600;
       await t.pump();
       expect(find.text('10:00'), findsOneWidget);
-      expect(t.getRect(rail), bounds);
+      expect(t.getRect(fill), bounds);
       final before = current();
       app.position = 600.00001;
       await t.pump();
@@ -579,7 +574,7 @@ void main() {
   );
 
   testWidgets(
-    'rail stays translucent and handle-free while hovering and dragging',
+    'seek fill spans the capsule height and clips at the rounded corners',
     (t) async {
       final key = GlobalKey();
       for (final light in [false, true]) {
@@ -599,9 +594,8 @@ void main() {
                     child: SizedBox(
                       width: 240,
                       height: 24,
-                      child: GlassSeekRail(
+                      child: GlassSeekFill(
                         fraction: .5,
-                        height: 8,
                         hover: hover,
                         dragging: dragging,
                       ),
@@ -619,19 +613,19 @@ void main() {
           int alpha(int x, int y) =>
               data!.getUint8((y * image.width + x) * 4 + 3);
           final played = alpha(64, 24);
-          final remaining = alpha(414, 24);
-          expect(played, inInclusiveRange(105, 210));
-          expect(remaining, lessThan(60));
-          final halfHeight =
-              8 +
-              (dragging
-                  ? 2
-                  : hover != null
-                  ? 1
-                  : 0);
-          for (final x in [236, 239, 240, 360]) {
-            expect(alpha(x, 24 - halfHeight - 2), 0);
-            expect(alpha(x, 24 + halfHeight + 1), 0);
+          expect(played, inInclusiveRange(20, 80));
+          expect(alpha(1, 1), 0);
+          expect(alpha(1, 24), played);
+          final preview = alpha(300, 24);
+          expect(
+            preview,
+            hover == null ? equals(0) : inExclusiveRange(0, played),
+          );
+          for (final y in [1, 24, 46]) {
+            expect(alpha(64, y), played);
+            expect(alpha(235, y), played);
+            expect(alpha(245, y), preview);
+            expect(alpha(414, y), 0);
           }
           image.dispose();
         }
@@ -639,9 +633,7 @@ void main() {
     },
   );
 
-  testWidgets('disabled and reduced blur use the clear rail without a lens', (
-    t,
-  ) async {
+  testWidgets('disabled and reduced blur keep the full seek area', (t) async {
     setTestViewport(t, 1280, 800);
     final app = createTestApp();
     for (final prefs in const [
@@ -653,7 +645,9 @@ void main() {
       await pumpFrames(t);
       expect(find.byType(NowPlayingGlass), findsNothing);
       expect(find.byType(Scrubber), findsOneWidget);
-      expect(find.byType(GlassSeekRail), findsOneWidget);
+      final panel = t.getRect(find.byKey(const ValueKey('np-seek-panel')));
+      expect(t.getRect(find.byType(GlassSeekFill)), panel);
+      expect(t.getRect(find.byType(Scrubber)), panel);
     }
   });
 
@@ -735,7 +729,7 @@ void main() {
       await t.pump();
       await checkMiniClock('1:45', '2:48');
       expect(c.remoteSnapshot!.positionMs, 5000);
-      app.openNowPlaying();
+      app.openNowPlaying(NpTab.queue);
       await pumpFrames(t);
       expect(c.shouldShowRemotePlayer, isTrue);
       expect(
@@ -754,6 +748,43 @@ void main() {
         of: find.byKey(const ValueKey('np-elapsed-clock')),
         matching: find.text(text),
       );
+      final queue = snapshot.copyWith(
+        queueTotal: 1,
+        queue: const [
+          ConnectTrackRef(title: 'Queued remote', artist: 'Artist'),
+        ],
+      );
+      await c.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.queueResponse,
+          id: 'queue',
+          payload: {'snapshot': queue.toJson()},
+        ),
+        fromPeer: peer,
+      );
+      await pumpFrames(t);
+      final row = find.text('Queued remote');
+      final play = find.byKey(const ValueKey('np-desktop-play'));
+      final previousRow = t.widget(row);
+      final previousPlay = t.widget(play);
+      // A fresh snapshot decodes new track objects, but only time changed.
+      final tick = snapshot.copyWith(
+        revision: 2,
+        positionMs: snapshot.durationMs,
+        queueTotal: 1,
+      );
+      await c.debugReceiveMessage(
+        ConnectMessage(
+          type: ConnectMessageType.stateUpdate,
+          id: 'tick',
+          payload: {'snapshot': tick.toJson()},
+        ),
+        fromPeer: peer,
+      );
+      await t.pump();
+      expect(readout('3:30'), findsOneWidget);
+      expect(t.widget(play), same(previousPlay));
+      expect(t.widget(row), same(previousRow));
       final originalMs = c.remoteSnapshot!.positionMs;
       final seek = await t.startGesture(point(.4));
       await t.pump();
@@ -808,4 +839,61 @@ void main() {
     },
     skip: !Platform.isWindows,
   );
+
+  for (final mode in [GlassMode.off, GlassMode.ultra]) {
+    testWidgets('Now Playing bottom bar follows radiusScale=0 in $mode', (
+      t,
+    ) async {
+      setTestViewport(t, 1280, 800);
+      final app = createTestApp()
+        ..clearQueue()
+        ..queue = [fakeTrack('np-radius')];
+      app.themeEngine.prefs = ThemeEnginePrefs(glassMode: mode);
+      final previous = activeTheme;
+      addTearDown(() => activeTheme = previous);
+      activeTheme = const ActiveThemeStyle(isDefault: false, radiusScale: 0);
+      await t.pumpWidget(
+        appFor(app, locale: const Locale('en'), child: const NowPlayingPage()),
+      );
+      await pumpFrames(t, count: 6);
+      final seek = find.byKey(const ValueKey('np-seek-panel'));
+      expect(seek, findsOneWidget);
+      if (mode == GlassMode.off) {
+        final box = t.widget<DecoratedBox>(
+          find.descendant(of: seek, matching: find.byType(DecoratedBox)).first,
+        );
+        final shape =
+            (box.decoration as ShapeDecoration).shape
+                as RoundedSuperellipseBorder;
+        expect(
+          shape.borderRadius.resolve(TextDirection.ltr),
+          BorderRadius.zero,
+        );
+        return;
+      }
+
+      // Glass buttons paint their corners on the surface, independently of
+      // any decoration used for the time labels or the progress fill.
+      for (final panel in [seek, find.byType(VolumeSeg)]) {
+        final surface = find.descendant(
+          of: panel,
+          matching: find.byType(GlassSurface),
+        );
+        expect(surface, findsOneWidget);
+        expect(t.widget<GlassSurface>(surface).cornerRadius, 0.0);
+      }
+      if (Platform.isWindows) {
+        final glass = t.widget<NowPlayingGlass>(
+          find.descendant(of: seek, matching: find.byType(NowPlayingGlass)),
+        );
+        expect(glass.radius, 0.0);
+        final vol = t.widget<NowPlayingGlass>(
+          find.byWidgetPredicate(
+            (w) => w is NowPlayingGlass && w.volume != null,
+          ),
+        );
+        expect(vol.radius, 0.0);
+      }
+    });
+  }
 }

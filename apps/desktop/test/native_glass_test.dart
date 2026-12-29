@@ -483,9 +483,9 @@ void main() {
     expect(find.text(l10n.controlShape), findsOneWidget);
     expect(find.text(l10n.controlShapeCapsule), findsOneWidget);
     expect(find.text(l10n.controlShapeRoundedRectangle), findsOneWidget);
-    expect(find.text(strings.cardShapeLayoutTitle), findsNothing);
-    expect(find.text(strings.appearanceAdvancedHeader), findsNothing);
-    expect(find.text(strings.appearanceSubtitle), findsNothing);
+    expect(find.text(strings.cardShapeLayoutTitle), findsOneWidget);
+    expect(find.textContaining('.ypmtheme'), findsNothing);
+    expect(find.text(strings.appearanceSubtitle), findsOneWidget);
 
     final chips = find.byType(ExtActionChip);
     final boxes = find.descendant(

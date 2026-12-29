@@ -2,11 +2,9 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/liquid_glass.dart'
-    show LiquidGlassFallback, LiquidGlassPage;
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlassPage;
 
 import 'data.dart';
 import 'l10n/l10n.dart';
@@ -375,19 +373,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       );
     }
     final full = app.path.startsWith('/coverflow');
-    final showNav =
-        activeTheme.showSidebar &&
-        activeTheme.sidebarStyle != ThemeSidebarStyle.hidden;
-    final railW = !showNav
-        ? 0.0
-        : (activeTheme.sidebarStyle == ThemeSidebarStyle.compact
-              ? 56.0
-              : activeTheme.sidebarWidth);
-    final contentLeft = !showNav
-        ? 0.0
-        : (activeTheme.sidebarStyle == ThemeSidebarStyle.floating
-              ? railW + 16.0
-              : railW);
+    final showNav = activeTheme.showSidebar;
+    final railW = !showNav ? 0.0 : activeTheme.sidebarWidth;
+    final contentLeft = railW;
     final pageInsets = EdgeInsets.only(left: contentLeft, top: _titlebarHeight);
     final underlay = Stack(
       children: [
@@ -418,7 +406,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           // Full-width bottom fade below the sidebar so content dissolves
           // seamlessly with zero vertical seam at the rail edge.
           if (!GlassSurface.enabled(context) &&
-              activeTheme.miniPlayerStyle != ThemeMiniPlayerStyle.docked &&
               (app.hasQueue || app.connect.shouldShowRemotePlayer))
             Positioned(
               left: 0,
@@ -448,15 +435,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             ),
           if (showNav)
             Positioned(
-              left: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
-                  ? 10
-                  : 0,
-              top: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
-                  ? 12
-                  : 0,
-              bottom: activeTheme.sidebarStyle == ThemeSidebarStyle.floating
-                  ? 12
-                  : 0,
+              left: 0,
+              top: 0,
+              bottom: 0,
               width: railW,
               child: const RepaintBoundary(child: Rail()),
             )
@@ -467,10 +448,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               child: Tap(
                 tip: ExtStrings.of(context.l10n.localeName).showSidebarTooltip,
                 onTap: () => app.themeEngine.updatePrefs(
-                  app.themeEngine.prefs.copyWith(
-                    showSidebarOverride: true,
-                    sidebarStyleOverride: ThemeSidebarStyle.rail,
-                  ),
+                  app.themeEngine.prefs.copyWith(showSidebarOverride: true),
                 ),
                 builder: (_, h, p) => Container(
                   width: 36,
@@ -901,8 +879,8 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
           opacity: _unit(opacity),
           child: Transform.translate(
             offset: Offset(x, 0),
-            child: _ScrollAwareGlassPage(
-              transitionMoving: widget.isolatePageGlass && _incoming != null,
+            child: LiquidGlassPage(
+              moving: widget.isolatePageGlass && _incoming != null,
               child: RepaintBoundary(child: page.child),
             ),
           ),
@@ -952,72 +930,6 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
   void dispose() {
     _controller.dispose();
     super.dispose();
-  }
-}
-
-/// Activates [LiquidGlassPage.moving] while any vertical scroll view inside
-/// the page is actively gliding, so sibling glass chips/keycaps coalesce into
-/// shared backdrop captures during scroll and return to exact per-pane slots
-/// the moment motion settles.
-class _ScrollAwareGlassPage extends StatefulWidget {
-  const _ScrollAwareGlassPage({
-    required this.transitionMoving,
-    required this.child,
-  });
-
-  final bool transitionMoving;
-  final Widget child;
-
-  @override
-  State<_ScrollAwareGlassPage> createState() => _ScrollAwareGlassPageState();
-}
-
-class _ScrollAwareGlassPageState extends State<_ScrollAwareGlassPage> {
-  int _activeScrolls = 0;
-  bool _scrolling = false;
-  bool _syncScheduled = false;
-
-  void _syncScrollingState() {
-    final next = _activeScrolls > 0;
-    if (next == _scrolling) return;
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      if (_syncScheduled) return;
-      _syncScheduled = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _syncScheduled = false;
-        if (!mounted) return;
-        final desired = _activeScrolls > 0;
-        if (desired != _scrolling) {
-          setState(() => _scrolling = desired);
-        }
-      });
-    } else if (mounted) {
-      setState(() => _scrolling = next);
-    }
-  }
-
-  bool _onScroll(ScrollNotification notification) {
-    if (notification.metrics.axis != Axis.vertical) return false;
-    if (notification is ScrollStartNotification) {
-      _activeScrolls++;
-      _syncScrollingState();
-    } else if (notification is ScrollEndNotification) {
-      if (_activeScrolls > 0) _activeScrolls--;
-      _syncScrollingState();
-    }
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: LiquidGlassPage(
-        moving: widget.transitionMoving || _scrolling,
-        child: widget.child,
-      ),
-    );
   }
 }
 
@@ -1149,20 +1061,12 @@ class Rail extends StatelessWidget {
     final app = context.app;
     final path = app.path;
     bool on(String p) => path.startsWith(p);
-    final isFloating = activeTheme.sidebarStyle == ThemeSidebarStyle.floating;
-    final isCompact = activeTheme.sidebarStyle == ThemeSidebarStyle.compact;
-    final railW = isCompact ? 56.0 : activeTheme.sidebarWidth;
-    final capsule = app.themeEngine.prefs.capsuleControls;
+    final railW = activeTheme.sidebarWidth;
+    final capsule = capsuleControlsOf(context);
     const blackLogo = Color(0xFF000000);
     const whiteLogo = Color(0xFFFFFFFF);
     final logoInk = app.isDark ? blackLogo : whiteLogo;
-    final customLogo = activeTheme.iconOverrides.containsKey('logo');
-    final useBlur =
-        isFloating &&
-        !activeTheme.reducedBlurMode &&
-        !appRenderPaused &&
-        activeTheme.glassBlur > 0.1;
-    Widget content = SizedBox(
+    final content = SizedBox(
       width: railW,
       child: Stack(
         children: [
@@ -1170,27 +1074,21 @@ class Rail extends StatelessWidget {
           Positioned.fill(
             child: Column(
               children: [
-                SizedBox(height: isFloating ? 24 : 92),
+                const SizedBox(height: 92),
                 Container(
-                  width: isCompact ? 34 : 40,
-                  height: isCompact ? 34 : 40,
+                  width: 40,
+                  height: 40,
                   alignment: Alignment.center,
-                  decoration: capsule && !customLogo
+                  decoration: capsule
                       ? null
                       : _squareButton(
-                          capsule,
+                          false,
                           14,
                           app.isDark ? whiteLogo : blackLogo,
                         ),
-                  child: customLogo
-                      ? Ico('logo', size: isCompact ? 18 : 22, color: logoInk)
-                      : SidebarLogo(
-                          ink: logoInk,
-                          size: isCompact ? 34 : 40,
-                          circular: capsule,
-                        ),
+                  child: SidebarLogo(ink: logoInk, size: 40, circular: capsule),
                 ),
-                SizedBox(height: isFloating ? 24 : 36),
+                const SizedBox(height: 36),
                 // Hidden when the current source provides no home or Discover (local mode has neither)
                 if (app.hasHome) ...[
                   _NavBtn(
@@ -1231,8 +1129,8 @@ class Rail extends StatelessWidget {
                   () => app.go('/settings'),
                 ),
                 const SizedBox(height: 12),
-                _Avatar(size: isCompact ? 36 : 40),
-                SizedBox(height: isFloating ? 16 : 24),
+                const _Avatar(size: 40),
+                const SizedBox(height: 24),
               ],
             ),
           ),
@@ -1240,9 +1138,7 @@ class Rail extends StatelessWidget {
       ),
     );
     if (GlassSurface.enabled(context)) {
-      final inset = isFloating
-          ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(horizontal: 3, vertical: 8);
+      const inset = EdgeInsets.symmetric(horizontal: 3, vertical: 8);
       return Padding(
         padding: inset,
         child: GlassSurface(
@@ -1253,35 +1149,6 @@ class Rail extends StatelessWidget {
           child: content,
         ),
       );
-    }
-    if (isFloating) {
-      content = DecoratedBox(
-        decoration: controlDecoration(
-          capsule: capsule,
-          radius: 20,
-          side: BorderSide(color: P.border ?? P.line),
-          color: useBlur
-              ? P.floating.withValues(
-                  alpha: activeTheme.glassOpacity.clamp(0.45, 0.96),
-                )
-              : P.floating,
-          shadows: [_segShadow(P.dark)],
-        ),
-        child: content,
-      );
-      if (useBlur) {
-        content = clipControl(
-          capsule: capsule,
-          radius: capsule ? railW / 2 : 20,
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(
-              sigmaX: activeTheme.glassBlur,
-              sigmaY: activeTheme.glassBlur,
-            ),
-            child: content,
-          ),
-        );
-      }
     }
     return content;
   }
@@ -1338,8 +1205,7 @@ BoxShadow _segShadow(bool dark) => BoxShadow(
 );
 
 bool _playerGlass(BuildContext context, bool onDark) =>
-    GlassSurface.enabled(context) &&
-    (onDark || activeTheme.miniPlayerStyle != ThemeMiniPlayerStyle.docked);
+    GlassSurface.enabled(context);
 
 /// Shared geometry for the mini player and the Now Playing bar.
 abstract final class PlayerBarMetrics {
@@ -1355,8 +1221,13 @@ bool get _compactMini => Platform.isWindows && !NativeGlass.supported;
 double get _miniHeight => _compactMini ? 52 : PlayerBarMetrics.height;
 double _miniButtonWidth(BuildContext context) =>
     _compactMini ? _miniHeight : PlayerBarMetrics.buttonWidth(context);
+// Keep explicit Windows corner settings on the compact bar.
+bool _miniCapsule(BuildContext context) =>
+    capsuleControlsOf(context) &&
+    !(_compactMini &&
+        (activeTheme.cardRadius != null || activeTheme.radiusScale != 1));
 double get _miniRadius => _compactMini
-    ? 17
+    ? resolveRadius(17, isCard: true).clamp(0.0, _miniHeight / 2)
     : activeTheme.isDefault
     ? PlayerBarMetrics.radius
     : (activeTheme.radiusMd * 1.5).clamp(8.0, 26.0);
@@ -1375,7 +1246,7 @@ class _Seg extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = onDark ? Palette.darkPalette : P;
-    final capsule = capsuleControlsOf(context);
+    final capsule = _miniCapsule(context);
     final radius = _miniRadius;
     final useBlur =
         !onDark &&
@@ -1444,6 +1315,8 @@ class MiniPlayer extends StatefulWidget {
 }
 
 class _MiniPlayerState extends State<MiniPlayer> {
+  final _connectAnchor = GlobalKey<ConnectPanelAnchorState>();
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
@@ -1457,10 +1330,6 @@ class _MiniPlayerState extends State<MiniPlayer> {
       onDark: onDark,
       onTap: app.back,
     );
-    final isDocked =
-        !widget.collapse &&
-        !onDark &&
-        activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.docked;
     final fadeAlpha = (!onDark && activeTheme.hasBackdrop) ? 0.55 : 1.0;
     return ListenableBuilder(
       listenable: app.connect,
@@ -1521,7 +1390,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
                   radius: _miniRadius,
                   bg: pal.floating,
                   fill: pal.dark ? wa(0.18) : ba(0.1),
-                  shadow: !isDocked,
+                  shadow: true,
                   forceDark: onDark,
                 ),
                 const SizedBox(width: PlayerBarMetrics.gap),
@@ -1533,24 +1402,29 @@ class _MiniPlayerState extends State<MiniPlayer> {
                   onTap: () => app.openNowPlaying(NpTab.queue),
                 ),
                 const SizedBox(width: PlayerBarMetrics.gap),
-                Tap(
-                  tip: ExtStrings.of(context.l10n.localeName).connectTooltip,
-                  onTap: () => showConnectModal(context, app),
-                  builder: (_, h, p) => _Seg(
-                    width: _miniButtonWidth(context),
-                    hover: h,
-                    onDark: onDark,
-                    child: Center(
-                      child: PressScale(
-                        pressed: p,
-                        down: 0.86,
-                        child: ConnectGlyph(
-                          size: 20,
-                          color: c.isControllingRemote
-                              ? accent
-                              : (c.isAnyPeerConnected
-                                    ? accent.withValues(alpha: 0.65)
-                                    : pal.muted),
+                ConnectPanelAnchor(
+                  key: _connectAnchor,
+                  connect: c,
+                  builder: (open) => Tap(
+                    key: const ValueKey('mini-connect'),
+                    tip: ExtStrings.of(context.l10n.localeName).connectTooltip,
+                    onTap: open,
+                    builder: (_, h, p) => _Seg(
+                      width: _miniButtonWidth(context),
+                      hover: h,
+                      onDark: onDark,
+                      child: Center(
+                        child: PressScale(
+                          pressed: p,
+                          down: 0.86,
+                          child: ConnectGlyph(
+                            size: 20,
+                            color: c.isControllingRemote
+                                ? accent
+                                : (c.isAnyPeerConnected
+                                      ? accent.withValues(alpha: 0.65)
+                                      : pal.muted),
+                          ),
                         ),
                       ),
                     ),
@@ -1565,7 +1439,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
           child: Stack(
             children: [
               // Full-width bottom fade lives in Shell so there is no vertical seam at the rail edge.
-              if (!isDocked && onDark && !GlassSurface.enabled(context))
+              if (onDark && !GlassSurface.enabled(context))
                 Positioned(
                   left: 0,
                   right: 0,
@@ -1592,48 +1466,23 @@ class _MiniPlayerState extends State<MiniPlayer> {
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: isDocked ? 76 : 88,
+                  bottom: 88,
                   child: Center(
-                    child: ConnectActiveBanner(app: app, floating: true),
-                  ),
-                ),
-              if (isDocked)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: P.floating.withValues(
-                        alpha: activeTheme.glassOpacity.clamp(0.75, 1.0),
-                      ),
-                      border: Border(
-                        top: BorderSide(
-                          color: P.border ?? P.line,
-                          width: activeTheme.borderWidth > 0
-                              ? activeTheme.borderWidth
-                              : 1.0,
-                        ),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Center(child: barRow),
+                    child: ConnectActiveBanner(
+                      app: app,
+                      floating: true,
+                      onSelectOutput: () => _connectAnchor.currentState?.open(),
                     ),
                   ),
-                )
-              else
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 16,
-                  height: 240,
-                  // Align to the bottom: the expanded volume bar (160) is shorter than this area, so centering would lift the whole player bar.
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: barRow,
-                  ),
                 ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 16,
+                height: 240,
+                // Align to the bottom: the expanded volume bar (160) is shorter than this area, so centering would lift the whole player bar.
+                child: Align(alignment: Alignment.bottomCenter, child: barRow),
+              ),
             ],
           ),
         );
@@ -1714,7 +1563,7 @@ class _NowSeg extends StatelessWidget {
     final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
     final pal = onDark ? Palette.darkPalette : P;
     // Inset the square artwork so its corners clear the curved end of the pill.
-    final capsule = app.themeEngine.prefs.capsuleControls;
+    final capsule = _miniCapsule(context);
     final coverSize = _compactMini
         ? 40.0
         : capsule
@@ -2165,7 +2014,7 @@ class _LyricSeg extends StatelessWidget {
     final app = context.app;
     final c = app.connect;
     final pal = onDark ? Palette.darkPalette : P;
-    final capsule = capsuleControlsOf(context);
+    final capsule = _miniCapsule(context);
     final glass = _playerGlass(context, onDark);
     final clipR = capsule ? _miniHeight / 2 : _miniRadius;
     final content = c.shouldShowRemotePlayer
@@ -2263,7 +2112,7 @@ class PlayerTransport extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     final pal = onDark || onCover ? Palette.darkPalette : P;
-    final capsule = app.themeEngine.prefs.capsuleControls;
+    final capsule = _miniCapsule(context);
     final compact = !onCover && _compactMini;
     final buttonWidth = capsule && !compact ? 56.0 : 52.0;
     final height = onCover ? PlayerBarMetrics.height : _miniHeight;
@@ -2290,10 +2139,13 @@ class PlayerTransport extends StatelessWidget {
                   : height,
               alignment: Alignment.center,
               decoration: compact
-                  ? _squareButton(
-                      capsule,
-                      12,
-                      pal.ink.withValues(alpha: p ? .14 : (h ? .075 : 0)),
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(
+                        capsule ? 20 : (_miniRadius - 6).clamp(0.0, 20.0),
+                      ),
+                      color: pal.ink.withValues(
+                        alpha: p ? .14 : (h ? .075 : 0),
+                      ),
                     )
                   : controlDecoration(
                       capsule: capsule,
@@ -2403,7 +2255,12 @@ class _VolumeSegState extends State<VolumeSeg> {
   }
 
   Widget _surface(bool glass, double height, Widget child) {
-    final capsule = capsuleControlsOf(context);
+    // On the playback page the bar has already applied the theme radius.
+    final capsule =
+        _miniCapsule(context) &&
+        (!widget.onCover ||
+            NativeGlass.supported ||
+            widget.radius == widget.width / 2);
     if (widget.onCover && NativeGlass.supported) {
       return CoverGlass(
         capsule: capsule,
@@ -2617,13 +2474,12 @@ class _NowPlayingUnderlay extends StatusTransitionWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Preserve the background behind translucent custom themes.
-    final clip =
-        animation.isAnimating &&
-        (activeTheme.lyricsBackgroundColor ?? P.ground).a == 1;
+    // Preserve the background behind translucent surfaces.
+    final opaque = P.ground.a == 1;
+    final clip = animation.isAnimating && opaque;
     return Visibility(
       key: const Key('now-playing-underlay'),
-      visible: !animation.isCompleted,
+      visible: !opaque || !animation.isCompleted,
       maintainState: true,
       child: ClipRect(
         clipper: clip ? _ExposedPageClip(animation) : null,
@@ -2812,10 +2668,8 @@ class NowPlayingHost extends StatelessWidget {
         final slide = pageSlide(controller.value);
         return FractionalTranslation(
           translation: Offset(0, 1 - slide),
-          child: LiquidGlassFallback(
-            enabled: controller.isAnimating && GlassSurface.enabled(context),
-            child: child!,
-          ),
+          // The transport row shares a live backdrop even while moving.
+          child: child,
         );
       },
       child: Shortcuts(

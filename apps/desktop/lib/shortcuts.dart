@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'extensions/connect_ui.dart' show ConnectPanelAnchor;
 import 'l10n/l10n.dart';
 import 'shortcut_config.dart';
 import 'state.dart';
@@ -129,7 +130,8 @@ final List<AppShortcut> builtInShortcuts = [
     const ['Esc'],
     const [SingleActivator(LogicalKeyboardKey.escape)],
     (a) {
-      if (!a.npOpen) return false;
+      // HardwareKeyboard also sees the Escape handled by the Connect picker.
+      if (!a.npOpen || ConnectPanelAnchor.hasPanelFocus) return false;
       a.closeNowPlaying();
       return true;
     },

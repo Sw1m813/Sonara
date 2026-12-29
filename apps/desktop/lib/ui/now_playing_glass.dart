@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/liquid_glass.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart'
+    show ThemeScrubberStyle;
 
 import '../theme.dart';
 import 'liquid_glass.dart';
@@ -170,201 +172,114 @@ class _TransportRim extends CustomPainter {
   bool shouldRepaint(_TransportRim old) => corners != old.corners;
 }
 
-/// The desktop pane and the phone's narrow lens stay fixed. Only this rail
-/// follows playback. Its painted range matches the full Scrubber hit area.
-class GlassSeekRail extends StatelessWidget {
-  const GlassSeekRail({
+/// The whole capsule is the track. Only its outer corners are rounded so the
+/// vertical edge matches the pointer position even near the start and end.
+class GlassSeekFill extends StatelessWidget {
+  const GlassSeekFill({
     super.key,
     required this.fraction,
-    required this.height,
     required this.dragging,
     this.hover,
-    this.tint,
+    this.style = ThemeScrubberStyle.bar,
+    this.radius,
   });
 
-  final double fraction, height;
+  final double fraction;
   final bool dragging;
   final double? hover;
-  final Color? tint;
+  final ThemeScrubberStyle style;
+  final double? radius;
 
   @override
   Widget build(BuildContext context) {
-    final light = TransportBackdrop.isLight(context);
-    final focus = dragging
-        ? 1.0
-        : hover != null
-        ? .5
-        : 0.0;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: focus),
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : themeDuration(fast),
-      curve: Curves.easeOut,
-      builder: (_, amount, _) {
-        // Allow for the slightly thicker rail while scrubbing and antialiasing.
-        const inset = 2.0;
-        return Stack(
-          clipBehavior: Clip.none,
-          alignment: Alignment.center,
-          children: [
-            Positioned(
-              left: -inset,
-              right: -inset,
-              height: height + 2 * inset,
-              child: ClipRect(
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: _SeekRailPainter(
-                      fraction: fraction,
-                      height: height,
-                      light: light,
-                      tint: tint,
-                      hover: hover,
-                      focus: amount,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+    final ink = TransportBackdrop.iconColor(context);
+    final light = ink == darkInk;
+    final fill = switch (style) {
+      ThemeScrubberStyle.bar => ink.withValues(alpha: light ? .10 : .18),
+      ThemeScrubberStyle.pill => Color.lerp(
+        ink,
+        accent,
+        .4,
+      )!.withValues(alpha: light ? .14 : .22),
+      ThemeScrubberStyle.thin => ink.withValues(alpha: light ? .08 : .12),
+    };
+    return CustomPaint(
+      size: Size.infinite,
+      painter: _SeekFillPainter(
+        fraction.clamp(0.0, 1.0),
+        dragging ? null : hover?.clamp(0.0, 1.0),
+        dragging,
+        style == ThemeScrubberStyle.thin,
+        ink,
+        fill,
+        radius,
+        activeTheme.radiusScale,
+      ),
     );
   }
 }
 
-class _SeekRailPainter extends CustomPainter {
-  const _SeekRailPainter({
-    required this.fraction,
-    required this.height,
-    required this.light,
-    required this.tint,
-    required this.hover,
-    required this.focus,
-  });
-  final double fraction, height, focus;
-  final bool light;
-  final Color? tint;
+/// Keep pointer and playhead updates in paint, without laying out bands.
+class _SeekFillPainter extends CustomPainter {
+  const _SeekFillPainter(
+    this.fraction,
+    this.hover,
+    this.dragging,
+    this.thin,
+    this.ink,
+    this.fill,
+    this.radius,
+    this.radiusScale,
+  );
+
+  final double fraction;
   final double? hover;
+  final bool dragging, thin;
+  final Color ink, fill;
+  final double? radius;
+  final double radiusScale;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final inset = (size.height - height) / 2;
-    final w = size.width - 2 * inset;
-    if (w <= 0) return;
-    final y = size.height / 2;
-    final x = w * fraction.clamp(0.0, 1.0);
-    final h = math.min(w, height + 2 * focus);
-    final ink = light ? darkInk : white;
+    final played = size.width * fraction;
+    final marker = size.width * (hover ?? fraction);
     final paint = Paint();
-    RRect track(double end) => RRect.fromLTRBR(
-      inset + math.min(0, end - h),
-      y - h / 2,
-      inset + end,
-      y + h / 2,
-      Radius.circular(h / 2),
-    );
-    final bounds = track(w);
-    final rect = bounds.outerRect;
-    // Let the backdrop show through the middle. A neutral shade in the
-    // channel maintains separation even on mid-tone artwork.
-    final channel = light ? const Color(0x299ba1ac) : const Color(0x36191d24);
-    paint.shader = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [
-        ink.withValues(alpha: .23),
-        channel,
-        channel,
-        ink.withValues(alpha: .35),
-      ],
-      stops: const [0, .21, .69, 1],
-    ).createShader(rect);
-    canvas.drawRRect(bounds, paint);
-    paint
-      ..shader = null
-      ..color = ink.withValues(alpha: light ? .12 : .18)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .75;
-    canvas.drawRRect(bounds.deflate(.375), paint);
-    paint.style = PaintingStyle.fill;
-    final marker = (hover ?? fraction).clamp(0.0, 1.0) * w;
-    // Keep a round cap even in the first few pixels of a long track.
-    final clipStart = x < h && (x > 0 || hover != null);
-    if (clipStart) {
-      canvas.save();
-      canvas.clipRRect(bounds);
-    }
-    if (marker > x) {
-      canvas.drawRRect(
-        track(marker),
-        paint..color = ink.withValues(alpha: .14),
+    void band(double left, double right, Color color) {
+      canvas.drawRect(
+        Rect.fromLTRB(left, 0, right, size.height),
+        paint..color = color,
       );
     }
-    if (x > 0) {
-      final played = track(x);
-      final color = Color.lerp(ink, tint ?? ink, .12)!;
-      // A fine specular rim above a translucent body. Keep all reflections
-      // anchored to the rail so that they don't slide as the song advances.
-      paint
-        ..color = white
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            ink.withValues(alpha: .94),
-            color.withValues(alpha: .64),
-            color.withValues(alpha: light ? .57 : .54),
-            color.withValues(alpha: light ? .52 : .47),
-            ink.withValues(alpha: .81),
-          ],
-          stops: const [0, .13, .36, .73, 1],
-        ).createShader(rect);
-      canvas.drawRRect(played, paint);
-      paint.shader = LinearGradient(
-        colors: [
-          ink.withValues(alpha: .19),
-          ink.withValues(alpha: .02),
-          ink.withValues(alpha: .24),
-          ink.withValues(alpha: .02),
-          ink.withValues(alpha: .15),
-        ],
-        stops: const [0, .16, .37, .61, 1],
-      ).createShader(rect);
-      canvas.drawRRect(played, paint);
-      // Light gathers along the rounded cut edge without adding a handle.
-      final edge = played.outerRect;
-      paint.shader =
-          LinearGradient(
-            colors: [
-              ink.withValues(alpha: 0),
-              ink.withValues(alpha: .28),
-              ink.withValues(alpha: .85),
-            ],
-            stops: const [0, .85, 1],
-          ).createShader(
-            Rect.fromLTRB(
-              edge.right - h * 2,
-              edge.top,
-              edge.right,
-              edge.bottom,
-            ),
-          );
-      canvas.drawRRect(played, paint);
+
+    canvas.save();
+    final r = (radius ?? resolveRadius(size.height / 2, isCard: true))
+        .clamp(0.0, size.height / 2);
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(r)),
+    );
+    if (played > 0) band(0, played, fill);
+    if (marker > played) {
+      band(played, marker, ink.withValues(alpha: ink == darkInk ? .04 : .08));
     }
-    if (clipStart) canvas.restore();
+    if (dragging || hover != null) {
+      band(marker - 1, marker + 1, ink.withValues(alpha: .42));
+    } else if (thin && played > 0) {
+      band(played - 1, played, ink.withValues(alpha: .45));
+    }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_SeekRailPainter old) =>
+  bool shouldRepaint(_SeekFillPainter old) =>
       old.fraction != fraction ||
-      old.height != height ||
-      old.light != light ||
-      old.tint != tint ||
       old.hover != hover ||
-      old.focus != focus;
+      old.dragging != dragging ||
+      old.thin != thin ||
+      old.ink != ink ||
+      old.fill != fill ||
+      old.radius != radius ||
+      old.radiusScale != radiusScale;
 }
 
 /// A translucent level and fine meniscus keep the white readout legible.

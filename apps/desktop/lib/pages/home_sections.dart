@@ -117,42 +117,44 @@ class ModesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final heroes = modes.take(2).toList();
     final rows = modes.skip(2).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 200,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < heroes.length; i++) ...[
-                if (i > 0) const SizedBox(width: 24),
-                Expanded(child: _hero(heroes[i])),
-              ],
-              if (heroes.length == 1) const Expanded(child: SizedBox()),
-            ],
-          ),
-        ),
-        for (var r = 0; r < rows.length; r += 3) ...[
-          const SizedBox(height: 24),
+    return LiquidGlassSiblings(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           SizedBox(
-            height: 80,
+            height: 200,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (var i = r; i < r + 3; i++) ...[
-                  if (i > r) const SizedBox(width: 16),
-                  Expanded(
-                    child: i < rows.length
-                        ? _ModeRow(src: src, mode: rows[i])
-                        : const SizedBox(),
-                  ),
+                for (var i = 0; i < heroes.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 24),
+                  Expanded(child: _hero(heroes[i])),
                 ],
+                if (heroes.length == 1) const Expanded(child: SizedBox()),
               ],
             ),
           ),
+          for (var r = 0; r < rows.length; r += 3) ...[
+            const SizedBox(height: 24),
+            SizedBox(
+              height: 80,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = r; i < r + 3; i++) ...[
+                    if (i > r) const SizedBox(width: 16),
+                    Expanded(
+                      child: i < rows.length
+                          ? _ModeRow(src: src, mode: rows[i])
+                          : const SizedBox(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -877,8 +879,7 @@ class _ShelfCard extends StatelessWidget {
 // Final "发现 · 顶部分类与更多分类": top row of colored-dot category cards (horizontal scroll + expand),
 // below them sub-category pills, with "More categories" expanding in place below the pills.
 
-/// Top category cards: a horizontally scrolling row with an expand button at the far right; expanded, all cards wrap.
-/// Cards are a colored dot + name; selected is inverted (like pills), hover white 8%, normally 5%.
+/// Discover category pills scroll horizontally and wrap when expanded.
 class CategoryCards extends StatefulWidget {
   const CategoryCards({
     super.key,
@@ -895,6 +896,9 @@ class CategoryCards extends StatefulWidget {
   final ValueChanged<bool> onExpand;
 
   static const gap = 12.0, h = 48.0;
+
+  static ShapeDecoration decoration(Color color) =>
+      squircle(h / 2, color: color);
 
   @override
   State<CategoryCards> createState() => _CategoryCardsState();
@@ -979,7 +983,9 @@ class _CategoryCardsState extends State<CategoryCards> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Wrap(spacing: g, runSpacing: g, children: _cards()),
+            child: LiquidGlassSiblings(
+              child: Wrap(spacing: g, runSpacing: g, children: _cards()),
+            ),
           ),
           const SizedBox(width: g),
           SizedBox(
@@ -1056,7 +1062,7 @@ Color categoryDot(String name, {bool onInk = false}) {
   return dots[h % dots.length];
 }
 
-/// A category button with a fixed color dot and a shape-aware background.
+/// A Discover category button with a colored dot and a label.
 class _GroupCard extends StatelessWidget {
   const _GroupCard({
     super.key,

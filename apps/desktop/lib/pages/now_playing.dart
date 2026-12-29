@@ -42,9 +42,44 @@ class NowPlayingPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    return ListenableBuilder(
-      listenable: app.connect,
-      builder: (context, _) {
+    return connectSelection(
+      app.connect,
+      select: (c) {
+        if (!c.isControllingRemote) return null;
+        final track = c.remoteTrack;
+        final showQueue = track != null && app.npTab == NpTab.queue;
+        // Keep the controller's throttled retry on every notification while
+        // waiting for a queue, even if the visible selection stays the same.
+        if (showQueue && c.remoteQueue.isEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            c.ensureRemoteQueueRequested();
+          });
+        }
+        // Each incoming snapshot decodes a new track object. Compare the
+        // values used by the artwork, metadata and seek preview instead.
+        return (
+          peer: c.connectedPeerId,
+          track: track == null
+              ? null
+              : (
+                  track.trackId,
+                  track.title,
+                  track.artist,
+                  track.album,
+                  track.coverUrl,
+                  track.durationMs,
+                ),
+          playing: c.remotePlaying,
+          shuffle: c.remoteShuffle,
+          repeat: c.remoteRepeatMode,
+          volume: c.remoteVolume,
+          muted: c.remoteMuted,
+          queue: showQueue ? c.remoteQueue : null,
+          queueIndex: showQueue ? c.remoteQueueIndex : null,
+          device: showQueue ? c.remoteDeviceLabel : null,
+        );
+      },
+      builder: (_) {
         final c = app.connect;
         final isRemote = c.shouldShowRemotePlayer;
         final rt = c.remoteTrack;
@@ -100,9 +135,6 @@ class NowPlayingPage extends StatelessWidget {
             ),
           );
         } else if (isRemote) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            c.ensureRemoteQueueRequested();
-          });
           final rq = c.remoteQueue.map(_remoteTrack).toList(growable: false);
           body = Padding(
             key: ValueKey('remote-queue-${c.remoteQueue.length}'),
@@ -283,8 +315,7 @@ class _Art extends StatelessWidget {
       right = -(artW * bleedRatio);
     }
     final top = centerY - artH / 2;
-    final radius =
-        activeTheme.hasLyricsPackage || activeTheme.hasCoverRadiusOverride
+    final radius = activeTheme.hasCoverRadiusOverride
         ? activeTheme.coverRadius.clamp(0.0, 48.0)
         : (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
 
@@ -925,12 +956,8 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
     return LayoutBuilder(
       builder: (context, box) {
         final maxW = math.min(760.0, box.maxWidth);
-        final useCustomFontSize =
-            activeTheme.hasLyricsPackage ||
-            activeTheme.hasLyricsFontSizeOverride;
-        final useCustomLineHeight =
-            activeTheme.hasLyricsPackage ||
-            activeTheme.hasLyricsLineHeightOverride;
+        final useCustomFontSize = activeTheme.hasLyricsFontSizeOverride;
+        final useCustomLineHeight = activeTheme.hasLyricsLineHeightOverride;
         final effBig = useCustomFontSize
             ? activeTheme.lyricsFontSize.clamp(18.0, 56.0)
             : _big;
@@ -1213,13 +1240,8 @@ class _LyricMask extends StatelessWidget {
   );
 }
 
-TextAlign? get _lyricAlignment {
-  if (activeTheme.hasLyricsAlignOverride) return activeTheme.lyricsAlign;
-  if (!activeTheme.hasLyricsPackage) return null;
-  return activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
-      ? TextAlign.center
-      : activeTheme.lyricsAlign;
-}
+TextAlign? get _lyricAlignment =>
+    activeTheme.hasLyricsAlignOverride ? activeTheme.lyricsAlign : null;
 
 class _LyricRow extends StatelessWidget {
   const _LyricRow({
@@ -1263,8 +1285,7 @@ class _LyricRow extends StatelessWidget {
             _ => 0.18,
           };
     final align = _lyricAlignment;
-    final lineHeight =
-        activeTheme.hasLyricsPackage || activeTheme.hasLyricsLineHeightOverride
+    final lineHeight = activeTheme.hasLyricsLineHeightOverride
         ? activeTheme.lyricsLineHeight
         : 1.1;
     final scaleOrigin = switch (align) {
@@ -1272,8 +1293,8 @@ class _LyricRow extends StatelessWidget {
       TextAlign.right => Alignment.topRight,
       _ => Alignment.topLeft,
     };
-    final effLyricsAccent = activeTheme.lyricsAccentColor ?? accent;
-    final baseLyricText = activeTheme.lyricsTextColor ?? white;
+    final effLyricsAccent = accent;
+    const baseLyricText = white;
     final hl = activeTheme.lyricHighlightStyle;
     final lyricColor = (current && hl == ThemeLyricHighlight.accent)
         ? effLyricsAccent
@@ -1310,16 +1331,9 @@ class _LyricRow extends StatelessWidget {
         : CjkText(
             s,
             textAlign: align,
-            style: tsLyrics(
-              subSize,
-              w: w700,
-              c: activeTheme.lyricsSecondaryTextColor ?? wa(0.85),
-              h: 1.3,
-            ),
+            style: tsLyrics(subSize, w: w700, c: wa(0.85), h: 1.3),
           );
-    final maxBlur =
-        activeTheme.hasLyricsPackage ||
-            activeTheme.hasInactiveLyricsBlurOverride
+    final maxBlur = activeTheme.hasInactiveLyricsBlurOverride
         ? activeTheme.inactiveLyricsBlur
         : 0.0;
     final rawBlurSigma =
@@ -1601,9 +1615,10 @@ class _BottomBar extends StatelessWidget {
       NativeGlass.supported ? PlayerBarMetrics.buttonWidth(context) : height;
   static double radius(BuildContext context) => NativeGlass.supported
       ? PlayerBarMetrics.radius
-      : capsuleControlsOf(context)
-      ? height / 2
-      : 16;
+      : resolveRadius(
+          capsuleControlsOf(context) ? height / 2 : 16,
+          isCard: true,
+        ).clamp(0.0, height / 2);
 
   // Match the player stage, including when the desktop window is resized.
   // Preserve room for the time labels at narrow widths and cap the reach
@@ -1619,9 +1634,22 @@ class _BottomBar extends StatelessWidget {
     final app = context.app;
     final ink = TransportBackdrop.iconColor(context);
     final l = context.l10n;
-    // The page already listens to Connect. Propagate each snapshot to all
-    // transport controls while keying the seek preview to just the track.
+    // Only the seek bar and clocks follow the remote position. Keep the
+    // preview alive across snapshots of the same track.
     final remote = remoteTrack;
+    final progress = remote == null
+        ? const _Progress()
+        : connectSelection(
+            app.connect,
+            select: (c) => (c.remotePositionSec, c.remoteDurationSec),
+            builder: (_) => _Progress(
+              key: ValueKey((
+                app.connect.connectedPeerId,
+                remote.trackId,
+                remote.title,
+              )),
+            ),
+          );
     return LayoutBuilder(
       builder: (context, box) {
         final native = NativeGlass.supported;
@@ -1653,20 +1681,19 @@ class _BottomBar extends StatelessWidget {
             ),
             gap,
             Expanded(
-              child: RepaintBoundary(
-                child: remote == null
-                    ? const _Progress()
-                    : _Progress(
-                        key: ValueKey((
-                          app.connect.connectedPeerId,
-                          remote.trackId,
-                          remote.title,
-                        )),
-                      ),
+              // Paint the fill after its neighbors so the glass buttons never
+              // sample the moving edge, even in the last pixels of a track.
+              child: Row(
+                textDirection: Directionality.of(context) == TextDirection.ltr
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                children: [
+                  _TransportControls(slot: slot, spacing: spacing),
+                  gap,
+                  Expanded(child: RepaintBoundary(child: progress)),
+                ],
               ),
             ),
-            gap,
-            _TransportControls(slot: slot, spacing: spacing),
             gap,
             panel(
               'heart',
@@ -1689,14 +1716,17 @@ class _BottomBar extends StatelessWidget {
               onCover: true,
             ),
             gap,
-            panel(
-              'connect',
-              _BarButton(
-                icon: 'connect',
-                width: width,
-                tip: ExtStrings.of(l.localeName).connectButtonTooltip,
-                color: app.connect.isControllingRemote ? accent : ink,
-                onTap: () => showConnectModal(context, app),
+            ConnectPanelAnchor(
+              connect: app.connect,
+              builder: (open) => panel(
+                'connect',
+                _BarButton(
+                  icon: 'connect',
+                  width: width,
+                  tip: ExtStrings.of(l.localeName).connectButtonTooltip,
+                  color: app.connect.isControllingRemote ? accent : ink,
+                  onTap: open,
+                ),
               ),
             ),
             gap,
@@ -1757,10 +1787,12 @@ class _BarPanel extends StatelessWidget {
       );
     }
     return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
+      decoration: ShapeDecoration(
         color: ba(.64),
-        border: Border.all(color: wa(.12)),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: BorderSide(color: wa(.12)),
+        ),
       ),
       child: child,
     );
@@ -1829,22 +1861,29 @@ class _BarButton extends StatelessWidget {
       tipOnCover: true,
       onTap: onTap,
       builder: (_, hover, pressed) {
+        final fillColor = ink.withValues(
+          alpha: pressed
+              ? .18
+              : hover
+              ? .105
+              : 0,
+        );
+        final btnR =
+            (_BottomBar.radius(context) - (_BottomBar.height - diameter) / 2)
+                .clamp(0.0, diameter / 2);
         final button = AnimatedContainer(
           duration: fast,
           width: diameter,
           height: diameter,
           alignment: Alignment.center,
-          decoration: buttonDecoration(
-            context,
-            diameter * .32,
-            color: ink.withValues(
-              alpha: pressed
-                  ? .18
-                  : hover
-                  ? .105
-                  : 0,
-            ),
-          ),
+          decoration: NativeGlass.supported
+              ? buttonDecoration(context, diameter * .32, color: fillColor)
+              : ShapeDecoration(
+                  color: fillColor,
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.circular(btnR),
+                  ),
+                ),
           child: PressScale(pressed: pressed, down: .86, child: glyph),
         );
         return SizedBox(
@@ -2030,13 +2069,7 @@ class _TransportControls extends StatelessWidget {
 
 /// Keep layout invalidations from a playback tick inside the seek target.
 class _GlassSeekTarget extends StatelessWidget {
-  const _GlassSeekTarget({
-    required this.height,
-    this.tint,
-    required this.remotePreview,
-  });
-  final double height;
-  final Color? tint;
+  const _GlassSeekTarget({required this.remotePreview});
   final ValueNotifier<int?> remotePreview;
 
   @override
@@ -2061,32 +2094,32 @@ class _GlassSeekTarget extends StatelessWidget {
       builder: (_, at, dragging) {
         final progress = remote ? c.remoteProgress : app.progress;
         final fraction = dragging && at != null ? at : progress;
-        final rail = NativeGlass.supported
-            ? _FullWidthRail(
-                fraction: fraction,
-                hover: at,
-                dragging: dragging,
-                elapsed: remote
-                    ? remotePreview.value?.toDouble() ?? c.remotePositionSec
-                    : app.position,
-                duration: duration,
-                style: remote
-                    ? ThemeScrubberStyle.bar
-                    : activeTheme.scrubberStyle,
-              )
-            : GlassSeekRail(
-                fraction: fraction,
-                height: height,
-                tint: tint,
-                hover: dragging ? null : at,
-                dragging: dragging,
-              );
+        final style = remote
+            ? ThemeScrubberStyle.bar
+            : activeTheme.scrubberStyle;
         return TipAnchor(
           text: fmtTime((at ?? 0) * duration),
           show: at != null && (!dragging || remote),
           onCover: true,
           dx: (at ?? 0) * width,
-          child: rail,
+          child: NativeGlass.supported
+              ? _FullWidthRail(
+                  fraction: fraction,
+                  hover: at,
+                  dragging: dragging,
+                  elapsed: remote
+                      ? remotePreview.value?.toDouble() ?? c.remotePositionSec
+                      : app.position,
+                  duration: duration,
+                  style: style,
+                )
+              : GlassSeekFill(
+                  fraction: fraction,
+                  style: style,
+                  hover: dragging ? null : at,
+                  dragging: dragging,
+                  radius: _BottomBar.radius(context),
+                ),
         );
       },
     );
@@ -2223,8 +2256,7 @@ class _FullWidthRail extends StatelessWidget {
   }
 }
 
-/// Keep the clocks outside the desktop rail. The painted track, the hover
-/// preview and the pointer coordinates therefore use exactly the same width.
+/// Overlay the clocks without taking any width away from the seek target.
 class _Progress extends StatefulWidget {
   const _Progress({super.key});
 
@@ -2241,8 +2273,9 @@ class _ProgressState extends State<_Progress> {
     super.dispose();
   }
 
-  static const _clockShade = BoxDecoration(
-    gradient: LinearGradient(
+  BoxDecoration get _clockShade => BoxDecoration(
+    borderRadius: BorderRadius.all(Radius.circular(_BottomBar.radius(context))),
+    gradient: const LinearGradient(
       colors: [
         Color(0x1e060811),
         Color(0x00060811),
@@ -2260,24 +2293,19 @@ class _ProgressState extends State<_Progress> {
     final remote = c.shouldShowRemotePlayer;
     if (NativeGlass.supported) {
       return SizedBox(
+        key: const ValueKey('np-seek-panel'),
         height: _BottomBar.height,
-        child: _GlassSeekTarget(
-          height: _BottomBar.height,
-          remotePreview: _remotePreview,
-        ),
+        child: _GlassSeekTarget(remotePreview: _remotePreview),
       );
     }
-    final styleName = remote
-        ? ThemeScrubberStyle.bar
-        : activeTheme.scrubberStyle;
     final total = fmtTime(remote ? c.remoteDurationSec : app.playbackDuration);
     final ink = TransportBackdrop.iconColor(context);
     final style = ts(14, w: w600, c: ink, tnum: true).copyWith(
       shadows: [Shadow(color: ink == white ? darkInk : white, blurRadius: 3)],
     );
-    final digits = MediaQuery.textScalerOf(context).scale(14) * total.length;
 
-    Widget clock(String text, {bool secondary = false}) => Center(
+    Widget clock(String text, {bool secondary = false}) => Align(
+      alignment: secondary ? Alignment.centerRight : Alignment.centerLeft,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: CjkText(
@@ -2291,74 +2319,51 @@ class _ProgressState extends State<_Progress> {
       ),
     );
 
+    final clocks = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Row(
+        textDirection: TextDirection.ltr,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: RepaintBoundary(
+              key: const ValueKey('np-elapsed-clock'),
+              child: remote
+                  ? ValueListenableBuilder<int?>(
+                      valueListenable: _remotePreview,
+                      builder: (_, seconds, _) => clock(
+                        fmtTime(seconds?.toDouble() ?? c.remotePositionSec),
+                      ),
+                    )
+                  : LayoutBuilder(
+                      // Isolate second ticks from the static glass backdrop.
+                      builder: (_, _) => PlaybackProgressBuilder(
+                        width: 0,
+                        builder: (_) => clock(fmtTime(app.position)),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: clock(total, secondary: true)),
+        ],
+      ),
+    );
+
     return SizedBox(
       height: _BottomBar.height,
       child: _BarPanel(
         key: const ValueKey('np-seek-panel'),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            // Reserve equal gutters for the entire track, even as the minutes gain digits.
-            final side = math.min(box.maxWidth * .25, 24 + digits * .67);
-            Widget slot(Widget child) => SizedBox(
-              width: side,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: math.min(12, side * .15),
-                ),
-                child: child,
-              ),
-            );
-            final face = Row(
-              textDirection: TextDirection.ltr,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                slot(
-                  RepaintBoundary(
-                    key: const ValueKey('np-elapsed-clock'),
-                    child: remote
-                        ? ValueListenableBuilder<int?>(
-                            valueListenable: _remotePreview,
-                            builder: (_, seconds, _) => clock(
-                              fmtTime(
-                                seconds?.toDouble() ?? c.remotePositionSec,
-                              ),
-                            ),
-                          )
-                        : LayoutBuilder(
-                            // A separate layout scope keeps each second tick from
-                            // repainting the full glass pane and its neighbors.
-                            builder: (_, _) => PlaybackProgressBuilder(
-                              width: 0,
-                              builder: (_) => clock(fmtTime(app.position)),
-                            ),
-                          ),
-                  ),
-                ),
-                Expanded(
-                  child: _GlassSeekTarget(
-                    remotePreview: _remotePreview,
-                    height: switch (styleName) {
-                      ThemeScrubberStyle.thin => 2.5,
-                      ThemeScrubberStyle.pill => 7,
-                      ThemeScrubberStyle.bar => 6,
-                    },
-                    tint: styleName == ThemeScrubberStyle.pill ? accent : null,
-                  ),
-                ),
-                slot(clock(total, secondary: true)),
-              ],
-            );
-            return ink == white
-                ? DecoratedBox(
-                    decoration: _clockShade.copyWith(
-                      borderRadius: BorderRadius.circular(
-                        _BottomBar.radius(context),
-                      ),
-                    ),
-                    child: face,
-                  )
-                : face;
-          },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _GlassSeekTarget(remotePreview: _remotePreview),
+            IgnorePointer(
+              child: ink == white
+                  ? DecoratedBox(decoration: _clockShade, child: clocks)
+                  : clocks,
+            ),
+          ],
         ),
       ),
     );
@@ -2376,13 +2381,7 @@ class _NpBackdrop extends StatelessWidget {
     duration: const Duration(milliseconds: 1200),
     curve: Curves.easeInOut,
     builder: (context, pal) {
-      final baseBg =
-          activeTheme.lyricsBackgroundColor ??
-          (activeTheme.hasUiPackage ? P.ground : null);
-      final bg = baseBg == null
-          ? pal.deep
-          : (Color.lerp(baseBg, pal.deep, activeTheme.paletteMixStrength) ??
-                pal.deep);
+      final bg = pal.deep;
       final layers = <Widget>[
         if (activeTheme.hasLyricsBackdrop)
           const Positioned.fill(child: LyricsThemeBackdropLayer()),

@@ -11,7 +11,7 @@ import '../shortcuts.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
-import '../ui/liquid_glass.dart' show GlassSurface;
+import '../ui/liquid_glass.dart' show GlassSurface, buttonRadius;
 import '../ui/modal_depth.dart';
 
 /// Settings → Shortcuts tab: global toggle, 3-column customizable shortcut table,
@@ -126,7 +126,6 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             GlassCard(
               width: double.infinity,
               height: 68,
-              glassButtons: true,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: squircle(24, color: P.surface),
               child: Row(
@@ -151,7 +150,6 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             // Main 3-column shortcut table card
             GlassCard(
               width: double.infinity,
-              glassButtons: true,
               padding: const EdgeInsets.fromLTRB(24, 6, 24, 6),
               decoration: squircle(24, color: P.surface),
               child: Column(
@@ -276,7 +274,6 @@ class _ShortcutsTabState extends State<ShortcutsTab> {
             GlassCard(
               width: double.infinity,
               height: 68,
-              glassButtons: true,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: squircle(24, color: P.surface),
               child: Row(
@@ -367,7 +364,7 @@ class _ShortcutSlotState extends State<_ShortcutSlot> {
       content = CustomPaint(
         painter: _DashedRRectPainter(
           color: borderColor,
-          radius: capsuleControlsOf(context) ? 14 : 8,
+          radius: buttonRadius(context, 14, 8),
           strokeWidth: widget.editing ? 1.5 : 1,
         ),
         child: Container(
@@ -378,6 +375,7 @@ class _ShortcutSlotState extends State<_ShortcutSlot> {
               ? buttonDecoration(
                   context,
                   8,
+                  height: 28,
                   color: accent.withValues(alpha: 0.10),
                 )
               : null,
@@ -513,7 +511,7 @@ class _Keycap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final single = label.characters.length == 1;
-    final useGlass = GlassSurface.enabled(context);
+    final useGlass = GlassButton.enabledIn(context);
     final child = Container(
       height: 26,
       width: single ? 26 : null,
@@ -526,6 +524,7 @@ class _Keycap extends StatelessWidget {
           : buttonDecoration(
               context,
               7,
+              height: 26,
               color: P.dark ? const Color(0xFF232328) : P.raised,
               side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
             ),
@@ -535,7 +534,7 @@ class _Keycap extends StatelessWidget {
     return GlassSurface(
       tint: P.dark ? const Color(0xff1b1c28) : white,
       dark: P.dark,
-      cornerRadius: capsuleControlsOf(context) ? 13 : 7,
+      cornerRadius: buttonRadius(context, 13, 7),
       interactive: false,
       style: _keycapGlassStyle(context),
       child: child,
@@ -549,7 +548,7 @@ class _IconKeycapRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final useGlass = GlassSurface.enabled(context);
+    final useGlass = GlassButton.enabledIn(context);
     return LiquidGlassSiblings(
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -560,7 +559,7 @@ class _IconKeycapRow extends StatelessWidget {
               GlassSurface(
                 tint: P.dark ? const Color(0xff1b1c28) : white,
                 dark: P.dark,
-                cornerRadius: capsuleControlsOf(context) ? 13 : 7,
+                cornerRadius: buttonRadius(context, 13, 7),
                 interactive: false,
                 style: _keycapGlassStyle(context),
                 child: SizedBox(
@@ -577,6 +576,7 @@ class _IconKeycapRow extends StatelessWidget {
                 decoration: buttonDecoration(
                   context,
                   7,
+                  height: 26,
                   color: P.dark ? const Color(0xFF232328) : P.raised,
                   side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
                 ),
@@ -880,7 +880,6 @@ class _ShortcutEditorPopoverState extends State<_ShortcutEditorPopover> {
     return GlassCard(
       key: const ValueKey('shortcut-editor-popover'),
       popup: true,
-      glassButtons: true,
       width: 348,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
       decoration: squircle(
@@ -1063,7 +1062,7 @@ class _LargePreviewKeycap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final single = label.characters.length == 1;
-    final useGlass = GlassSurface.enabled(context);
+    final useGlass = GlassButton.enabledIn(context);
     final child = Container(
       height: 40,
       constraints: const BoxConstraints(minWidth: 40),
@@ -1074,6 +1073,7 @@ class _LargePreviewKeycap extends StatelessWidget {
           : buttonDecoration(
               context,
               10,
+              height: 40,
               color: P.dark ? const Color(0xFF232328) : P.surface,
               side: BorderSide(color: P.dark ? wa(0.10) : ba(0.08)),
             ),
@@ -1083,7 +1083,7 @@ class _LargePreviewKeycap extends StatelessWidget {
     return GlassSurface(
       tint: P.dark ? const Color(0xff1b1c28) : white,
       dark: P.dark,
-      cornerRadius: capsuleControlsOf(context) ? 20 : 10,
+      cornerRadius: buttonRadius(context, 20, 10),
       interactive: false,
       style: _keycapGlassStyle(context),
       child: child,
@@ -1121,7 +1121,7 @@ class _ModifierPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final useGlass = GlassSurface.enabled(context);
+    final useGlass = GlassButton.enabledIn(context);
     return Tap(
       onTap: onTap,
       selected: selected,
@@ -1151,7 +1151,13 @@ class _ModifierPill extends StatelessWidget {
             duration: fast,
             height: height,
             alignment: Alignment.center,
-            decoration: buttonDecoration(context, 12, color: bg, side: side),
+            decoration: buttonDecoration(
+              context,
+              12,
+              height: height,
+              color: bg,
+              side: side,
+            ),
             child: inner,
           );
         }
@@ -1163,7 +1169,7 @@ class _ModifierPill extends StatelessWidget {
                 ? accent
                 : (P.dark ? const Color(0xff1b1c28) : white),
             dark: P.dark,
-            cornerRadius: capsuleControlsOf(context) ? height / 2 : 12,
+            cornerRadius: buttonRadius(context, height / 2, 12),
             interactive: false,
             style: _keycapGlassStyle(
               context,
@@ -1177,6 +1183,7 @@ class _ModifierPill extends StatelessWidget {
                   ? buttonDecoration(
                       context,
                       12,
+                      height: height,
                       side: BorderSide(color: accent, width: 1.4),
                     )
                   : null,
@@ -1385,7 +1392,7 @@ class _MiniKeyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final useGlass = GlassSurface.enabled(context);
+    final useGlass = GlassButton.enabledIn(context);
     return Tap(
       onTap: onTap,
       selected: selected,
@@ -1404,7 +1411,7 @@ class _MiniKeyButton extends StatelessWidget {
             width: width,
             height: height,
             alignment: Alignment.center,
-            decoration: buttonDecoration(context, 7, color: bg),
+            decoration: buttonDecoration(context, 7, height: height, color: bg),
             child: tx(label, 12, w: selected ? w700 : w600, c: fg),
           );
         }
@@ -1416,7 +1423,7 @@ class _MiniKeyButton extends StatelessWidget {
                 ? accent
                 : (P.dark ? const Color(0xff1b1c28) : white),
             dark: selected ? fg.computeLuminance() > 0.5 : P.dark,
-            cornerRadius: capsuleControlsOf(context) ? height / 2 : 7,
+            cornerRadius: buttonRadius(context, height / 2, 7),
             interactive: false,
             style: _keycapGlassStyle(
               context,

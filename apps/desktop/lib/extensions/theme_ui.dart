@@ -138,15 +138,9 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
         final hasBg = bgPath != null && bgPath.isNotEmpty;
         final lyricsBgPath = prefs.lyricsBackgroundImagePath;
         final hasLyricsBg = lyricsBgPath != null && lyricsBgPath.isNotEmpty;
-        final currentAlign =
-            prefs.lyricsAlignOverride ??
-            controller.activeLyricsManifest?.nowPlaying.lyricsAlign ??
-            ThemeLyricsAlign.left;
+        final currentAlign = prefs.lyricsAlignOverride ?? ThemeLyricsAlign.left;
         final swatches = isDark ? swatchesDark : swatchesLight;
-        final hasThemeAccent =
-            activeTheme.customAccent != null && !activeTheme.isDefault;
-        final inactiveBlurDefault =
-            !activeTheme.hasLyricsPackage && Platform.isAndroid
+        final inactiveBlurDefault = Platform.isAndroid
             ? 3.5
             : activeTheme.inactiveLyricsBlur;
         final inactiveBlurVal =
@@ -159,6 +153,8 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
             prefs.borderWidthOverride ?? activeTheme.borderWidth;
         final coverRadiusVal =
             prefs.coverRadiusOverride ?? activeTheme.coverRadius;
+        final radiusScaleVal =
+            prefs.radiusScaleOverride ?? activeTheme.radiusScale;
         final fontScaleVal = prefs.fontScaleOverride ?? activeTheme.fontScale;
         final motionSpeedVal =
             prefs.motionSpeedOverride ?? activeTheme.motionSpeed;
@@ -202,22 +198,8 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             tx(s.appearanceTitle, 22, w: w700, c: P.ink),
-            if (controller.safeModeTriggered) ...[
-              const SizedBox(height: 12),
-              _NoticeBanner(
-                text: s.safeModeBanner,
-                tint: const Color(0xFFF6C453),
-              ),
-            ],
-            if (controller.activeWarnings.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              _NoticeBanner(
-                text: s.contrastWarningPrefix(
-                  controller.activeWarnings.join(' · '),
-                ),
-                tint: const Color(0xFFFF9A5C),
-              ),
-            ],
+            const SizedBox(height: 6),
+            tx(s.appearanceSubtitle, 13, w: w500, c: P.muted, lines: 3),
             if (_toast.isNotEmpty) ...[
               const SizedBox(height: 12),
               _NoticeBanner(text: _toast, tint: accent),
@@ -291,6 +273,56 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                 ),
                 ThemeFontSettings(controller: controller, onNotice: _flash),
                 ExtSectionCard(
+                  title: s.cardShapeLayoutTitle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _stepper(
+                        s.radiusScaleLabel,
+                        radiusScaleVal,
+                        ExtConfig.radiusScale,
+                        '${radiusScaleVal.toStringAsFixed(1)}×',
+                        (v) => save(prefs.copyWith(radiusScaleOverride: v)),
+                      ),
+                      const ExtDivider(),
+                      if (_isDesktop)
+                        ExtSettingRow(
+                          label: context.l10n.controlShape,
+                          hint: context.l10n.controlShapeHint,
+                          trailing: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final shape in ControlShape.values)
+                                ExtActionChip(
+                                  label: switch (shape) {
+                                    ControlShape.capsule =>
+                                      context.l10n.controlShapeCapsule,
+                                    ControlShape.roundedRectangle =>
+                                      context.l10n.controlShapeRoundedRectangle,
+                                  },
+                                  active: shape == prefs.controlShape,
+                                  onTap: () =>
+                                      save(prefs.copyWith(controlShape: shape)),
+                                ),
+                            ],
+                          ),
+                        )
+                      else
+                        _chipRow<ThemeMobileNavStyle>(
+                          s.mobileNavStyleLabel,
+                          [
+                            (ThemeMobileNavStyle.docked, s.mobileNavDocked),
+                            (ThemeMobileNavStyle.floating, s.mobileNavFloating),
+                          ],
+                          activeTheme.mobileNavStyle,
+                          (v) =>
+                              save(prefs.copyWith(mobileNavStyleOverride: v)),
+                        ),
+                    ],
+                  ),
+                ),
+                ExtSectionCard(
                   title: s.cardTypographyMotionTitle,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,15 +349,6 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
               right: [
                 ExtSectionCard(
                   title: s.cardAccentTitle,
-                  trailing:
-                      hasThemeAccent &&
-                          (prefs.preferUserSwatch ||
-                              prefs.userAccentColorValue != null)
-                      ? ExtActionChip(
-                          label: s.followThemeAccent,
-                          onTap: controller.followThemeAccent,
-                        )
-                      : null,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -344,8 +367,7 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                               builder: (_, h, _) {
                                 final selected =
                                     prefs.userAccentColorValue == null &&
-                                    app.swatch == i &&
-                                    (!hasThemeAccent || prefs.preferUserSwatch);
+                                    app.swatch == i;
                                 return Container(
                                   width: 34,
                                   height: 34,
@@ -387,11 +409,11 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                 onTap: () => controller.setCustomAccent(
                                   preset.argbFor(isDark),
                                 ),
-                                builder: (_, h, p) {
+                                builder: (context, h, p) {
                                   final argb = preset.argbFor(isDark);
                                   final selected =
                                       prefs.userAccentColorValue == argb;
-                                  final useGlass = GlassSurface.enabled(
+                                  final useGlass = GlassButton.enabledIn(
                                     context,
                                   );
                                   return PressScale(
@@ -519,31 +541,6 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                   ],
                                 ),
                               ],
-                            ],
-                          ),
-                        ),
-                        const ExtDivider(),
-                      ],
-                      if (_isDesktop) ...[
-                        ExtSettingRow(
-                          label: context.l10n.controlShape,
-                          hint: context.l10n.controlShapeHint,
-                          trailing: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              for (final shape in ControlShape.values)
-                                ExtActionChip(
-                                  label: switch (shape) {
-                                    ControlShape.capsule =>
-                                      context.l10n.controlShapeCapsule,
-                                    ControlShape.roundedRectangle =>
-                                      context.l10n.controlShapeRoundedRectangle,
-                                  },
-                                  active: shape == prefs.controlShape,
-                                  onTap: () =>
-                                      save(prefs.copyWith(controlShape: shape)),
-                                ),
                             ],
                           ),
                         ),

@@ -354,11 +354,8 @@ class _AppIconPicker extends StatelessWidget {
             Builder(
               builder: (context) {
                 final selected = app.appIcon == id;
-                final asset = AppState.appIconAsset(id);
-                // Paint the preview with its selection ring. A separate cached
-                // layer per icon can leave a stale empty tile after a repaint.
                 final preview = SvgPicture.asset(
-                  asset,
+                  AppState.appIconAsset(id),
                   width: size,
                   height: size,
                   excludeFromSemantics: true,
@@ -382,9 +379,9 @@ class _AppIconPicker extends StatelessWidget {
                       children: [
                         Container(
                           padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(17),
-                            border: Border.all(
+                          decoration: squircle(
+                            15,
+                            side: BorderSide(
                               width: 2,
                               color: selected
                                   ? accent
@@ -497,7 +494,6 @@ class _Section extends StatelessWidget {
           const SizedBox(height: 10),
           GlassCard(
             width: double.infinity,
-            glassButtons: true,
             padding: const EdgeInsets.symmetric(horizontal: 24),
             decoration: squircle(24, color: P.surface),
             child: child,
@@ -1799,7 +1795,6 @@ class _About extends StatelessWidget {
     final a = Analytics.instance;
     final l = context.l10n;
     return GlassCard(
-      glassButtons: true,
       padding: const EdgeInsets.all(24),
       decoration: squircle(24, color: P.surface),
       child: ListenableBuilder(
@@ -2312,7 +2307,6 @@ class _PluginSafeModeCard extends StatelessWidget {
     final active = app.pluginSafeMode;
     return GlassCard(
       enabled: !active,
-      glassButtons: true,
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       decoration: squircle(
@@ -2591,7 +2585,6 @@ class _OfficialCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = plugin;
     return GlassCard(
-      glassButtons: true,
       padding: const EdgeInsets.all(24),
       decoration: squircle(24, color: P.surface),
       child: Column(
@@ -2824,7 +2817,6 @@ class _PluginCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final sc = status.color ?? P.faint;
     return GlassCard(
-      glassButtons: true,
       decoration: squircle(24, color: P.surface),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
