@@ -112,19 +112,21 @@ class ProAudioSettingsSection extends StatelessWidget {
               ),
             ),
             const ExtDivider(),
-            ExtRangeStepper(
-              label: s.audioVolumeCeilingLabel,
-              value: pro.volumeCeiling,
-              spec: const RangeSpec(
-                min: 0.1,
-                max: 1.0,
-                step: 0.05,
-                defaultValue: 1.0,
+            if (!app.usesSystemVolume) ...[
+              ExtRangeStepper(
+                label: s.audioVolumeCeilingLabel,
+                value: pro.volumeCeiling,
+                spec: const RangeSpec(
+                  min: 0.1,
+                  max: 1.0,
+                  step: 0.05,
+                  defaultValue: 1.0,
+                ),
+                valueText: '${(pro.volumeCeiling * 100).round()}%',
+                onChanged: (v) => pro.setVolumeCeiling(v),
               ),
-              valueText: '${(pro.volumeCeiling * 100).round()}%',
-              onChanged: (v) => pro.setVolumeCeiling(v),
-            ),
-            const ExtDivider(),
+              const ExtDivider(),
+            ],
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: SignalPathCompactCard(app: app),
@@ -216,12 +218,15 @@ class SignalPathCompactCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          tx(
-            '${s.signalPathActiveDevice}: ${info.deviceId} · ${s.signalPathVolume}: ${info.volumePercent}%',
-            11,
-            w: w500,
-            c: P.muted,
-            lines: 1,
+          ListenableBuilder(
+            listenable: app,
+            builder: (_, _) => tx(
+              '${s.signalPathActiveDevice}: ${info.deviceId} · ${s.signalPathVolume}: ${(app.audioPro.localOutputVolume * 100).round()}%',
+              11,
+              w: w500,
+              c: P.muted,
+              lines: 1,
+            ),
           ),
         ],
       ),

@@ -37,7 +37,9 @@ class AudioProController extends ChangeNotifier {
   DeviceAudioProfile get activeProfile => profiles.forDevice(selectedDeviceId);
   bool get exclusiveEnabled => false;
   bool get bitPerfectEnabled => activeProfile.bitPerfect;
-  double get volumeCeiling => activeProfile.maxVolume;
+  double get volumeCeiling =>
+      app.usesSystemVolume ? 1.0 : activeProfile.maxVolume;
+  double get localOutputVolume => app.effectiveVolume.clamp(0.0, volumeCeiling);
 
   File get _storeFile => File(p.join(AppState.supportDir(), 'pro_audio.json'));
 
@@ -101,7 +103,7 @@ class AudioProController extends ChangeNotifier {
     final prof = activeProfile;
     final eng = _proEngine;
     if (eng != null) {
-      await eng.setVolumeCeiling(prof.maxVolume);
+      await eng.setVolumeCeiling(volumeCeiling);
       await eng.setBitPerfect(prof.bitPerfect);
       // Built-in 10-band graphic EQ is the sole EQ; ensure legacy PEQ profiles cannot override it.
       await eng.setUseParametricEq(false);
@@ -132,6 +134,7 @@ class AudioProController extends ChangeNotifier {
   }
 
   Future<void> setVolumeCeiling(double ceiling) async {
+    if (app.usesSystemVolume) return;
     final clamped = clampVolumeCeiling(ceiling);
     final prof = activeProfile;
     profiles.put(prof.copyWith(maxVolume: clamped));
@@ -184,7 +187,7 @@ class AudioProController extends ChangeNotifier {
         eqActive: !bitPerfectEnabled && app.eq.active,
         peqActive: false,
         volumeCeilingActive: volumeCeiling < 0.999,
-        volumePercent: (app.volume.clamp(0.0, volumeCeiling) * 100).round(),
+        volumePercent: (localOutputVolume * 100).round(),
       );
       _notify();
       return;

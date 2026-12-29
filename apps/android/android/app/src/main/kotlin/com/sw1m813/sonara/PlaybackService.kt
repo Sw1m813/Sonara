@@ -185,6 +185,12 @@ class PlaybackService : Service() {
             )
         }
         hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (hasAudioFocus) {
+            // A manual restart after transient focus loss can regain focus
+            // synchronously, without a later AUDIOFOCUS_GAIN callback.
+            pausedByTransientFocus = false
+            send("audioDuck", 1.0)
+        }
     }
 
     private fun abandonFocus() {

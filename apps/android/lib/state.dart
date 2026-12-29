@@ -3125,18 +3125,18 @@ class AppState extends ChangeNotifier {
     return total == 0 ? 0 : (position / total).clamp(0.0, 1.0);
   }
 
-  /// Slider position; actual loudness is converted with AudioEngine.mpvVolume's exponential curve.
-  /// 0.72 is about −11 dB, as loud as the default 0.65 before the curve changed.
-  // Volume and mute are stored in prefs, so they survive restarts
-  double volume = ((_prefs()['volume'] as num?) ?? 0.72).toDouble().clamp(
-    0.0,
-    1.0,
-  );
-  bool muted = _prefs()['muted'] == true;
+  /// Android owns the media stream level. Only a Connect controller can
+  /// temporarily change this player's software gain while it is a receiver.
+  bool get usesSystemVolume => Platform.isAndroid;
+  late double volume = usesSystemVolume
+      ? 1.0
+      : ((_prefs()['volume'] as num?) ?? 0.72).toDouble().clamp(0.0, 1.0);
+  late bool muted = !usesSystemVolume && _prefs()['muted'] == true;
   Timer? _volumeSave;
 
   /// Changes constantly while dragging the volume bar; written to disk half a second after it stops.
   void _saveVolumeSoon() {
+    if (usesSystemVolume) return;
     _volumeSave?.cancel();
     _volumeSave = Timer(
       const Duration(milliseconds: 500),
@@ -4273,6 +4273,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     playing = !playing;
+    if (playing && !connect.isAnyPeerConnected) restoreSystemVolume();
     notifyListeners();
     _sync();
   }
@@ -4282,6 +4283,7 @@ class AppState extends ChangeNotifier {
       connect.sendRemoteCommand(ConnectCommandAction.play);
       return;
     }
+    if (!connect.isAnyPeerConnected) restoreSystemVolume();
     playing = true;
     if (_engineOnTrack &&
         _isCurrentStreamExpired() &&
@@ -4404,6 +4406,7 @@ class AppState extends ChangeNotifier {
       connect.remoteNext();
       return;
     }
+    if (play && !connect.isAnyPeerConnected) restoreSystemVolume();
     // User-initiated navigation re-arms skipping and forgives the failure chain;
     // [_next] itself must not reset these or a skip chain would never terminate.
     _skipUnavailableOnLoad = true;
@@ -4453,6 +4456,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (queue.isEmpty) return;
+    if (play && !connect.isAnyPeerConnected) restoreSystemVolume();
     _skipUnavailableOnLoad = true;
     _unavailableLoadFailures = 0;
     // Pressing prev while paused in the app also starts playing right away;
@@ -4484,6 +4488,7 @@ class AppState extends ChangeNotifier {
       unawaited(connect.playTrackOnRemote(t));
       return;
     }
+    restoreSystemVolume();
     checkLiked([t]);
     _skipUnavailableOnLoad = false;
     _unavailableLoadFailures = 0;
@@ -4536,6 +4541,7 @@ class AppState extends ChangeNotifier {
       unawaited(connect.playListOnRemote(ts, start: start, shuffled: shuffled));
       return;
     }
+    restoreSystemVolume();
     _skipUnavailableOnLoad = true;
     _unavailableLoadFailures = 0;
     queueFrom = from;
@@ -4570,6 +4576,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (queue.isEmpty) return;
+    restoreSystemVolume();
     _skipUnavailableOnLoad = false;
     _unavailableLoadFailures = 0;
     final previous = index;
@@ -5567,12 +5574,24 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Drop a receiver's session-only gain when the user takes playback back.
+  /// Never raise the device's media stream or change the selected peer.
+  void restoreSystemVolume() {
+    if (!usesSystemVolume || connect.suppressRemoteIntercept) return;
+    if (volume == 1 && !muted) return;
+    volume = 1;
+    muted = false;
+    _engine?.setVolume(1);
+    notifyListeners();
+  }
+
   void setVolume(double v) {
     if (!v.isFinite) return;
     if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
       connect.remoteSetVolume(v);
       return;
     }
+    if (usesSystemVolume && !connect.suppressRemoteIntercept) return;
     volume = v.clamp(0.0, 1.0);
     muted = volume == 0;
     _engine?.setVolume(effectiveVolume);
@@ -5598,6 +5617,7 @@ class AppState extends ChangeNotifier {
       connect.remoteToggleMute();
       return;
     }
+    if (usesSystemVolume && !connect.suppressRemoteIntercept) return;
     if (muted && volume == 0) {
       setVolume(.1);
       return;

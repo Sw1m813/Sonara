@@ -850,6 +850,7 @@ class ConnectController extends ChangeNotifier {
       requestRemotePullHandoff();
     }
     _activeOutputPeerId = null;
+    app.restoreSystemVolume();
     _syncInterpTimer();
     unawaited(_syncAndroidRemoteVolume());
     _notify();
@@ -1174,6 +1175,7 @@ class ConnectController extends ChangeNotifier {
     activeRemotePeer = null;
     clientConnected = false;
     _activeOutputPeerId = null;
+    if (!app.playing) app.restoreSystemVolume();
     _lastQueueReqVersion = -1;
     _lastPeerPlaying.clear();
     _lastPeerTrackKey.clear();
@@ -1951,6 +1953,9 @@ class ConnectController extends ChangeNotifier {
     // playback state or its saved volume to the newly connected device.
     remoteSnapshot = null;
     _activeOutputPeerId = null;
+    // A network drop must not suddenly unmute or boost a playing receiver.
+    // A new local playback request will restore unity gain in that case.
+    if (previousPeerId != null && !app.playing) app.restoreSystemVolume();
     _lastQueueReqVersion = -1;
     _lastPeerPlaying.remove(previousPeerId);
     _lastPeerTrackKey.remove(previousPeerId);
