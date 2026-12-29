@@ -209,12 +209,9 @@ class _SettingsPageState extends State<SettingsPage> {
                         duration: fast,
                         height: 40,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: squircle(
-                          20,
-                          color: sel
-                              ? P.raised
-                              : (h ? hover : hover.withValues(alpha: 0)),
-                        ),
+                        color: sel
+                            ? P.raised
+                            : (h ? hover : hover.withValues(alpha: 0)),
                         child: Row(
                           children: [
                             SizedBox(
@@ -357,14 +354,11 @@ class _AppIconPicker extends StatelessWidget {
             Builder(
               builder: (context) {
                 final selected = app.appIcon == id;
-                final preview = ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(resolveRadius(11)),
-                  child: SvgPicture.asset(
-                    'assets/app_icons/$id.svg',
-                    width: size,
-                    height: size,
-                    excludeFromSemantics: true,
-                  ),
+                final preview = SvgPicture.asset(
+                  AppState.appIconAsset(id),
+                  width: size,
+                  height: size,
+                  excludeFromSemantics: true,
                 );
                 final number = id.toString().padLeft(2, '0');
                 final label =
@@ -500,7 +494,7 @@ class _Section extends StatelessWidget {
           const SizedBox(height: 10),
           GlassCard(
             width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             decoration: squircle(24, color: P.surface),
             child: child,
           ),
@@ -630,9 +624,10 @@ class _Appearance extends StatelessWidget {
                       width: 32,
                       height: 32,
                       alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
+                      decoration: buttonDecoration(
+                        context,
+                        10,
+                        side: BorderSide(
                           width: 2,
                           color: app.swatch == i
                               ? P.ink
@@ -646,10 +641,7 @@ class _Appearance extends StatelessWidget {
                         child: Container(
                           width: 24,
                           height: 24,
-                          decoration: BoxDecoration(
-                            color: col,
-                            shape: BoxShape.circle,
-                          ),
+                          decoration: buttonDecoration(context, 8, color: col),
                         ),
                       ),
                     ),
@@ -708,8 +700,9 @@ class _GeneralPrefs extends StatelessWidget {
                 width: 172,
                 height: 40,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: squircle(
-                  20,
+                decoration: buttonDecoration(
+                  context,
+                  13,
                   color: P.dark
                       ? (h ? wa(0.12) : wa(0.08))
                       : (h ? ba(0.10) : ba(0.06)),
@@ -948,7 +941,7 @@ String _eqPresetName(AppLocalizations l, EqPreset p) => switch (p) {
   EqPreset.custom => l.eqPresetCustom,
 };
 
-/// Pill dropdown (styled like the language picker) that opens the [items] menu.
+/// Dropdown styled like the language picker that opens the [items] menu.
 /// Long names (German, Russian) are truncated.
 class _Pick extends StatelessWidget {
   const _Pick({required this.label, required this.items});
@@ -965,8 +958,9 @@ class _Pick extends StatelessWidget {
           width: 172,
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: squircle(
-            20,
+          decoration: buttonDecoration(
+            context,
+            13,
             color: P.dark
                 ? (h ? wa(0.12) : wa(0.08))
                 : (h ? ba(0.10) : ba(0.06)),
@@ -1193,10 +1187,7 @@ class _Equalizer extends StatelessWidget {
                           duration: fast,
                           height: 30,
                           padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: squircle(
-                            15,
-                            color: h ? P.hover : P.raised,
-                          ),
+                          color: h ? P.hover : P.raised,
                           child: Center(
                             widthFactor: 1,
                             child: tx(es.eqSavePreset, 11, w: w700, c: P.ink),
@@ -1228,10 +1219,7 @@ class _Equalizer extends StatelessWidget {
                             duration: fast,
                             height: 30,
                             padding: const EdgeInsets.symmetric(horizontal: 9),
-                            decoration: squircle(
-                              15,
-                              color: h ? P.hover : P.raised,
-                            ),
+                            color: h ? P.hover : P.raised,
                             child: Center(
                               widthFactor: 1,
                               child: tx(
@@ -1264,8 +1252,9 @@ class _Equalizer extends StatelessWidget {
                           height: 32,
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           alignment: Alignment.center,
-                          decoration: squircle(
-                            16,
+                          decoration: buttonDecoration(
+                            context,
+                            10,
                             color: h ? P.hover : const Color(0x00000000),
                           ),
                           child: tx(l.actionReset, 13, w: w700, c: P.muted),
@@ -1373,10 +1362,7 @@ class _Equalizer extends StatelessWidget {
                           duration: fast,
                           width: 28,
                           height: 28,
-                          decoration: squircle(
-                            14,
-                            color: h ? P.hover : P.raised,
-                          ),
+                          color: h ? P.hover : P.raised,
                           child: Center(
                             child: tx('−', 12, w: w700, c: P.ink),
                           ),
@@ -1415,10 +1401,7 @@ class _Equalizer extends StatelessWidget {
                           duration: fast,
                           width: 28,
                           height: 28,
-                          decoration: squircle(
-                            14,
-                            color: h ? P.hover : P.raised,
-                          ),
+                          color: h ? P.hover : P.raised,
                           child: Center(
                             child: tx('+', 12, w: w700, c: P.ink),
                           ),
@@ -1676,7 +1659,7 @@ class _AboutTab extends StatelessWidget {
       child: FadeIn(
         child: Column(
           children: [
-            Image.asset(
+            SvgPicture.asset(
               AppState.appIconAsset(context.app.appIcon),
               width: 96,
               height: 96,
@@ -1892,6 +1875,7 @@ class _Storage extends StatefulWidget {
 
 class _StorageState extends State<_Storage> {
   CacheSizes? _sizes;
+  late final StreamSubscription<CacheSizes> _usage;
   bool _clearing = false;
   bool _switchingDir = false;
 
@@ -1900,13 +1884,17 @@ class _StorageState extends State<_Storage> {
   @override
   void initState() {
     super.initState();
-    _measure();
+    final app = context.appRead;
+    _usage = app.cacheUsage.listen((sizes) {
+      if (mounted) setState(() => _sizes = sizes);
+    });
+    unawaited(app.trimCaches());
   }
 
-  Future<void> _measure() async {
-    final sizes = await context.appRead.cacheSizes();
-    if (!mounted) return;
-    setState(() => _sizes = sizes);
+  @override
+  void dispose() {
+    _usage.cancel();
+    super.dispose();
   }
 
   Future<void> _clear() async {
@@ -1920,13 +1908,7 @@ class _StorageState extends State<_Storage> {
     if (!mounted) return;
     showToast(L.storageCleared(_mb(clearedBytes)));
     setState(() => _clearing = false);
-    await _measure();
-  }
-
-  Future<void> _setLimit(int bytes) async {
-    await context.appRead.setCacheLimitBytes(bytes);
-    if (!mounted) return;
-    await _measure();
+    await context.appRead.trimCaches();
   }
 
   Future<void> _changeFolder() async {
@@ -1945,7 +1927,6 @@ class _StorageState extends State<_Storage> {
     } finally {
       if (mounted) setState(() => _switchingDir = false);
     }
-    await _measure();
   }
 
   Future<void> _resetFolder() async {
@@ -1958,7 +1939,6 @@ class _StorageState extends State<_Storage> {
     } finally {
       if (mounted) setState(() => _switchingDir = false);
     }
-    await _measure();
   }
 
   @override
@@ -1971,15 +1951,14 @@ class _StorageState extends State<_Storage> {
     final i = sizes?.images ?? 0;
     final m = sizes?.audio ?? 0;
     final total = sizes?.total ?? 0;
-    final barCap = limit > 0
-        ? limit
-        : (total > AppState.defaultCacheLimitBytes
-              ? total
-              : AppState.defaultCacheLimitBytes);
-    final segs = <(double, Color)>[
-      if (barCap > 0 && a / barCap > 0.002) (a / barCap, _cacheApi),
-      if (barCap > 0 && m / barCap > 0.002) (m / barCap, _cacheAudio),
-      if (barCap > 0 && i / barCap > 0.002) (i / barCap, _cacheImg),
+    final cap = limit > 0 ? limit : AppState.defaultCacheLimitBytes;
+    final barCap = total > cap ? total : cap;
+    // Animate cumulative endpoints so a category appearing during a refresh
+    // or a window resize cannot make the bar overflow its current width.
+    final endpoints = [
+      (a + m + i, _cacheImg),
+      (a + m, _cacheAudio),
+      (a, _cacheApi),
     ];
     final limitLabel = limit > 0
         ? l.storageLimit(_formatCacheLimit(l, limit))
@@ -2014,23 +1993,18 @@ class _StorageState extends State<_Storage> {
                 child: Container(
                   height: 10,
                   color: P.raised,
-                  child: LayoutBuilder(
-                    builder: (context, c) {
-                      final sum = segs.fold<double>(0, (s, e) => s + e.$1);
-                      final scale = sum > 1.0 ? 1.0 / sum : 1.0;
-                      return Row(
-                        children: [
-                          for (final seg in segs)
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 600),
-                              curve: smooth,
-                              width:
-                                  c.maxWidth * (seg.$1 * scale).clamp(0.0, 1.0),
-                              color: seg.$2,
-                            ),
-                        ],
-                      );
-                    },
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      for (final (bytes, color) in endpoints)
+                        AnimatedFractionallySizedBox(
+                          alignment: AlignmentDirectional.centerStart,
+                          duration: const Duration(milliseconds: 600),
+                          curve: smooth,
+                          widthFactor: bytes / barCap,
+                          child: ColoredBox(color: color),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -2067,7 +2041,7 @@ class _StorageState extends State<_Storage> {
                   '',
                   _formatCacheLimit(l, preset),
                   checked: limit == preset,
-                  onTap: () => _setLimit(preset),
+                  onTap: () => app.setCacheLimitBytes(preset),
                 ),
             ],
           ),
@@ -2705,7 +2679,7 @@ class _LinkInstallCard extends StatelessWidget {
   }
 }
 
-/// Music source: a row of radio pills after "Music source"; the selected one has a white round background with a check.
+/// Music source options with a checkmark on the selected source.
 class _SourcePicker extends StatelessWidget {
   const _SourcePicker();
 
@@ -2765,8 +2739,9 @@ class _SourcePill extends StatelessWidget {
           duration: fast,
           height: 44,
           padding: const EdgeInsets.only(left: 13, right: 18),
-          decoration: squircle(
-            22,
+          decoration: buttonDecoration(
+            context,
+            14,
             color: selected || h
                 ? (P.dark ? wa(0.12) : ba(0.08))
                 : (P.dark ? wa(0.06) : ba(0.04)),

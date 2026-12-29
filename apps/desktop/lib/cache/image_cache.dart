@@ -1,5 +1,5 @@
 // Disk cache for network images: covers and avatars are downloaded once into cache/images and survive restarts.
-// Its size is counted separately from the API cache (cap 2 GB); over the cap, the least recently used are deleted.
+// The app shares one disk budget across images, audio, API responses and cover colors.
 // Cover display (DiskCachedImage) and dominant color (CoverTone) share one copy and download only once.
 
 import 'dart:async';
@@ -13,6 +13,7 @@ import 'package:flutter/painting.dart';
 import 'package:path/path.dart' as p;
 
 import '../net/proxy.dart';
+import 'disk_lru.dart';
 
 class ImageDiskCache {
   ImageDiskCache._();
@@ -21,6 +22,7 @@ class ImageDiskCache {
   /// Cache directory; when unset (in tests) images are downloaded but not stored.
   String? dir;
   int maxBytes = 5 << 30; // 5 GB
+  ValueChanged<int>? onDiskWrite;
 
   /// Changes the cache directory and resets the cached size tally.
   void setDir(String? newDir) {
@@ -156,8 +158,12 @@ class ImageDiskCache {
         await tmp.writeAsBytes(b, flush: true);
         await tmp.rename(path);
         if (_bytes != null) _bytes = _bytes! + b.length;
-        _trimTimer?.cancel();
-        _trimTimer = Timer(const Duration(seconds: 5), () => trim().ignore());
+        if (onDiskWrite case final report?) {
+          report(b.length);
+        } else {
+          _trimTimer?.cancel();
+          _trimTimer = Timer(const Duration(seconds: 5), () => trim().ignore());
+        }
       } on FileSystemException catch (e) {
         debugPrint('image cache: $e');
       } finally {
@@ -182,25 +188,7 @@ class ImageDiskCache {
   }
 
   /// Bytes in use.
-  Future<int> size() async {
-    final d = dir;
-    if (d == null || !await Directory(d).exists()) return _bytes = 0;
-    var n = 0;
-    try {
-      await for (final f in Directory(d).list(recursive: true)) {
-        if (f is File) {
-          try {
-            n += await f.length();
-          } on FileSystemException {
-            // Just deleted
-          }
-        }
-      }
-    } on FileSystemException {
-      // Directory removed while scanning
-    }
-    return _bytes = n;
-  }
+  Future<int> size() async => _bytes = await cacheFileBytes(dir);
 
   /// Over the cap, deletes the least recently used down to 90% of the cap.
   Future<void> trim() async {
@@ -211,11 +199,10 @@ class ImageDiskCache {
       final total = _bytes ?? await size();
       if (total <= maxBytes) return;
       final files = <(File, DateTime, int)>[];
-      await for (final f in Directory(d).list(recursive: true)) {
-        if (f is File) {
-          final st = await f.stat();
-          files.add((f, st.modified, st.size));
-        }
+      await for (final f in cacheFiles(dir)) {
+        final st = await f.stat();
+        if (st.type != FileSystemEntityType.file) continue;
+        files.add((f, st.modified, st.size));
       }
       files.sort((a, b) => a.$2.compareTo(b.$2));
       var n = total;
@@ -237,32 +224,11 @@ class ImageDiskCache {
   }
 
   /// Lists cached image files for cross-cache LRU eviction.
-  Future<List<({DateTime modified, int bytes, Future<void> Function() delete})>>
-  evictableEntries() async {
-    final d = dir;
-    if (d == null || !await Directory(d).exists()) return const [];
-    final items =
-        <({DateTime modified, int bytes, Future<void> Function() delete})>[];
-    await for (final f in Directory(d).list(recursive: true)) {
-      if (f is! File || f.path.endsWith('.tmp')) continue;
-      try {
-        final st = await f.stat();
-        items.add((
-          modified: st.modified,
-          bytes: st.size,
-          delete: () async {
-            try {
-              if (await f.exists()) await f.delete();
-            } on FileSystemException {
-              // Try next time
-            }
-            _bytes = null;
-          },
-        ));
-      } catch (_) {}
-    }
-    return items;
-  }
+  Future<List<DiskLruEntry>> evictableEntries() => singleFileEntries(
+    dir,
+    writing: _saving.containsKey,
+    onEvicted: () => _bytes = null,
+  );
 
   /// Clears images on disk (images already decoded in memory are untouched).
   Future<void> clear() async {

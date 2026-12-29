@@ -2,12 +2,13 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:sonara/pages/settings.dart';
-
-import 'pages/pages_smoke_test.dart' show appFor, prepareEnv;
-
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:sonara/pages/settings.dart';
 import 'package:sonara/state.dart';
+
+import 'helpers/icon_previews.dart';
+import 'pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,19 +33,11 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }
-      final folder = Platform.isMacOS ? 'macos_app_icons' : 'app_icons';
-      Finder preview(int id) => find.image(
-        ResizeImage(AssetImage('assets/$folder/$id.png'), width: 48),
-      );
       for (var id = 1; id <= 12; id++) {
-        expect(preview(id), findsOneWidget);
+        expect(iconPreview(id), findsOneWidget);
       }
-      final option = preview(8);
-      await t.ensureVisible(option);
-      await t.tap(option);
-      await t.pump();
-      expect(state.appIcon, 8);
-      await state.setAppIcon(3);
+      await selectIcon(t, state, 8);
+      await t.runAsync(() => state.setAppIcon(3));
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -81,10 +74,22 @@ void main() {
       expect(app.appIcon, 12);
       expect(calls, hasLength(2));
       if (Platform.isMacOS) {
-        expect(
-          calls.first,
-          File('assets/macos_app_icons/12.png').readAsBytesSync(),
+        final native = img.decodePng(calls.first as Uint8List)!;
+        expect((native.width, native.height), (512, 512));
+        final source = await iconPixels(
+          'assets/macos_app_icons/svg/12.svg',
+          512,
         );
+        for (final y in [96, 256]) {
+          final pixel = native.getPixel(256, y);
+          final offset = (y * 512 + 256) * 4;
+          expect([
+            pixel.r,
+            pixel.g,
+            pixel.b,
+            pixel.a,
+          ], Uint8List.sublistView(source, offset, offset + 4));
+        }
       }
       final restored = AppState();
       addTearDown(restored.dispose);

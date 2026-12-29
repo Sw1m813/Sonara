@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
 
 import '../l10n/l10n.dart';
@@ -67,10 +68,11 @@ class PluginIcon extends StatelessWidget {
           borderRadius: radius,
           child: img == null
               ? (bundled
-                    ? Image.asset(
-                        'assets/plugins/$id.png',
+                    ? SvgPicture.asset(
+                        'assets/plugins/svg/$id.svg',
                         fit: BoxFit.cover,
-                        cacheWidth: (size * 3).round(),
+                        excludeFromSemantics: true,
+                        errorBuilder: (_, _, _) => letter,
                       )
                     : letter)
               : Image(
@@ -252,7 +254,11 @@ class InfoChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: 28,
     padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: squircle(14, color: P.dark ? wa(0.08) : ba(0.05)),
+    decoration: buttonDecoration(
+      context,
+      9,
+      color: P.dark ? wa(0.08) : ba(0.05),
+    ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -548,8 +554,9 @@ class DangerTextBtn extends StatelessWidget {
           duration: fast,
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 18),
-          decoration: squircle(
-            24,
+          decoration: buttonDecoration(
+            context,
+            15,
             color: h ? const Color(0x1FE5484D) : const Color(0x00E5484D),
           ),
           child: Row(
@@ -655,7 +662,7 @@ class SourceIcon extends StatelessWidget {
 }
 
 /// Official plugins, shown under "Official plugins" on the plugins page.
-/// Icons ship with the app at `assets/plugins/<id>.png`, so they show even before installing.
+/// Icons ship with the app at `assets/plugins/svg/<id>.svg`, so they show even before installing.
 class OfficialPlugin {
   const OfficialPlugin(this.id, this.name, this.link);
 

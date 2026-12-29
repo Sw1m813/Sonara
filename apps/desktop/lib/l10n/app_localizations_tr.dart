@@ -22,6 +22,19 @@ class AppLocalizationsTr extends AppLocalizations {
   String get liquidGlassUltra => 'Ultra';
 
   @override
+  String get controlShape => 'Denetim şekli';
+
+  @override
+  String get controlShapeHint =>
+      'Düğmeler, sekmeler, oynatma çubukları ve kenar çubuğu için';
+
+  @override
+  String get controlShapeCapsule => 'Daire ve kapsül';
+
+  @override
+  String get controlShapeRoundedRectangle => 'Yuvarlatılmış dikdörtgen';
+
+  @override
   String get appName => 'Sonara';
 
   @override

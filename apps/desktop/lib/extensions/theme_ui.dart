@@ -56,8 +56,7 @@ class _ThemeGlyphPainter extends CustomPainter {
   bool shouldRepaint(_ThemeGlyphPainter old) => old.color != color;
 }
 
-/// Layered Appearance & Theme Engine panel matching upstream `squircle(24)` cards:
-/// - Quick Appearance: background image, accent colors, fonts, lyrics/layout
+/// Appearance settings for desktop controls, colors, fonts and lyrics.
 class ThemeSettingsSection extends StatefulWidget {
   const ThemeSettingsSection({super.key, required this.controller});
   final ThemeController controller;
@@ -285,8 +284,31 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                         '${radiusScaleVal.toStringAsFixed(1)}×',
                         (v) => save(prefs.copyWith(radiusScaleOverride: v)),
                       ),
-                      if (!_isDesktop) ...[
-                        const ExtDivider(),
+                      const ExtDivider(),
+                      if (_isDesktop)
+                        ExtSettingRow(
+                          label: context.l10n.controlShape,
+                          hint: context.l10n.controlShapeHint,
+                          trailing: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final shape in ControlShape.values)
+                                ExtActionChip(
+                                  label: switch (shape) {
+                                    ControlShape.capsule =>
+                                      context.l10n.controlShapeCapsule,
+                                    ControlShape.roundedRectangle =>
+                                      context.l10n.controlShapeRoundedRectangle,
+                                  },
+                                  active: shape == prefs.controlShape,
+                                  onTap: () =>
+                                      save(prefs.copyWith(controlShape: shape)),
+                                ),
+                            ],
+                          ),
+                        )
+                      else
                         _chipRow<ThemeMobileNavStyle>(
                           s.mobileNavStyleLabel,
                           [
@@ -297,7 +319,6 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                           (v) =>
                               save(prefs.copyWith(mobileNavStyleOverride: v)),
                         ),
-                      ],
                     ],
                   ),
                 ),
@@ -351,9 +372,10 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                   width: 34,
                                   height: 34,
                                   alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
+                                  decoration: buttonDecoration(
+                                    context,
+                                    11,
+                                    side: BorderSide(
                                       width: 2,
                                       color: selected
                                           ? P.ink
@@ -363,9 +385,10 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                   child: Container(
                                     width: h ? 26 : 24,
                                     height: h ? 26 : 24,
-                                    decoration: BoxDecoration(
+                                    decoration: buttonDecoration(
+                                      context,
+                                      8,
                                       color: col,
-                                      shape: BoxShape.circle,
                                     ),
                                   ),
                                 );
@@ -386,7 +409,7 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                 onTap: () => controller.setCustomAccent(
                                   preset.argbFor(isDark),
                                 ),
-                                builder: (_, h, p) {
+                                builder: (context, h, p) {
                                   final argb = preset.argbFor(isDark);
                                   final selected =
                                       prefs.userAccentColorValue == argb;
@@ -404,23 +427,19 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 10,
                                       ),
-                                      decoration: squircle(
-                                        useGlass ? 15 : 10,
-                                        color: selected
-                                            ? accent.withValues(alpha: 0.28)
-                                            : (useGlass
-                                                  ? (P.dark
-                                                        ? wa(h ? 0.16 : 0.10)
-                                                        : ba(h ? 0.12 : 0.06))
-                                                  : (h ? P.hover : P.raised)),
-                                        side: useGlass
-                                            ? BorderSide.none
-                                            : BorderSide(
-                                                color: selected
-                                                    ? accent
-                                                    : P.line,
-                                              ),
-                                      ),
+                                      radius: 10,
+                                      color: selected
+                                          ? accent.withValues(alpha: 0.28)
+                                          : (useGlass
+                                                ? (P.dark
+                                                      ? wa(h ? 0.16 : 0.10)
+                                                      : ba(h ? 0.12 : 0.06))
+                                                : (h ? P.hover : P.raised)),
+                                      side: useGlass
+                                          ? BorderSide.none
+                                          : BorderSide(
+                                              color: selected ? accent : P.line,
+                                            ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
@@ -758,7 +777,8 @@ class ThemeFontSettings extends StatelessWidget {
                       horizontal: 10,
                       vertical: 7,
                     ),
-                    decoration: squircle(
+                    decoration: buttonDecoration(
+                      context,
                       10,
                       color: hover || pressed ? P.raised : null,
                     ),

@@ -22,6 +22,19 @@ class AppLocalizationsRu extends AppLocalizations {
   String get liquidGlassUltra => 'Ультра';
 
   @override
+  String get controlShape => 'Форма кнопок';
+
+  @override
+  String get controlShapeHint =>
+      'Для кнопок, вкладок, панелей воспроизведения и боковой панели';
+
+  @override
+  String get controlShapeCapsule => 'Круги и капсулы';
+
+  @override
+  String get controlShapeRoundedRectangle => 'Скруглённые прямоугольники';
+
+  @override
   String get appName => 'Sonara';
 
   @override

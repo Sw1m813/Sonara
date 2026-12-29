@@ -851,17 +851,38 @@ void main() {
       app.themeEngine.prefs = ThemeEnginePrefs(glassMode: mode);
       final previous = activeTheme;
       addTearDown(() => activeTheme = previous);
-      activeTheme = const ActiveThemeStyle(
-        isDefault: false,
-        radiusScale: 0,
-      );
+      activeTheme = const ActiveThemeStyle(isDefault: false, radiusScale: 0);
       await t.pumpWidget(
         appFor(app, locale: const Locale('en'), child: const NowPlayingPage()),
       );
       await pumpFrames(t, count: 6);
       final seek = find.byKey(const ValueKey('np-seek-panel'));
       expect(seek, findsOneWidget);
-      if (mode == GlassMode.ultra && Platform.isWindows) {
+      if (mode == GlassMode.off) {
+        final box = t.widget<DecoratedBox>(
+          find.descendant(of: seek, matching: find.byType(DecoratedBox)).first,
+        );
+        final shape =
+            (box.decoration as ShapeDecoration).shape
+                as RoundedSuperellipseBorder;
+        expect(
+          shape.borderRadius.resolve(TextDirection.ltr),
+          BorderRadius.zero,
+        );
+        return;
+      }
+
+      // Glass buttons paint their corners on the surface, independently of
+      // any decoration used for the time labels or the progress fill.
+      for (final panel in [seek, find.byType(VolumeSeg)]) {
+        final surface = find.descendant(
+          of: panel,
+          matching: find.byType(GlassSurface),
+        );
+        expect(surface, findsOneWidget);
+        expect(t.widget<GlassSurface>(surface).cornerRadius, 0.0);
+      }
+      if (Platform.isWindows) {
         final glass = t.widget<NowPlayingGlass>(
           find.descendant(of: seek, matching: find.byType(NowPlayingGlass)),
         );
@@ -872,13 +893,6 @@ void main() {
           ),
         );
         expect(vol.radius, 0.0);
-      } else {
-        final box = t.widget<DecoratedBox>(
-          find.descendant(of: seek, matching: find.byType(DecoratedBox)).first,
-        );
-        final shape = (box.decoration as ShapeDecoration).shape
-            as RoundedSuperellipseBorder;
-        expect(shape.borderRadius.resolve(TextDirection.ltr).topLeft.x, 0.0);
       }
     });
   }

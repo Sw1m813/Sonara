@@ -16,6 +16,22 @@
   "@liquidGlassUltra": {
     "description": "Floating surface glass quality setting: liquidGlassUltra"
   },
+  "controlShape": "控件形状",
+  "@controlShape": {
+    "description": "Appearance setting for the shape of buttons, navigation tabs, playback bars and the sidebar"
+  },
+  "controlShapeHint": "应用于按钮、标签、播放栏和侧栏",
+  "@controlShapeHint": {
+    "description": "Parts of the interface affected by the control shape setting"
+  },
+  "controlShapeCapsule": "圆形与胶囊形",
+  "@controlShapeCapsule": {
+    "description": "Shape option with round buttons and capsule-shaped groups"
+  },
+  "controlShapeRoundedRectangle": "圆角矩形",
+  "@controlShapeRoundedRectangle": {
+    "description": "Shape option with rounded rectangular controls"
+  },
   "appName": "Sonara",
   "@appName": {
     "description": "Localized application name used by the window title and system menus"

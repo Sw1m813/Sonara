@@ -21,6 +21,11 @@ class MainFlutterWindow: NSWindow {
   private var hideAfterFullScreen = false
 
   @objc private func didExitFullScreen(_ note: Notification) {
+    if let request = pendingMini {
+      pendingMini = nil
+      enterMini(size: request.size, pinned: request.pinned, restoreFullScreen: true)
+      request.reply(true)
+    }
     guard hideAfterFullScreen else { return }
     hideAfterFullScreen = false
     orderOut(nil)
@@ -30,6 +35,71 @@ class MainFlutterWindow: NSWindow {
   private let frameStore = WindowFrameStore()
   private var pendingSave: DispatchWorkItem?
   private var windowChannel: FlutterMethodChannel?
+
+  // Keep the normal frame independent from the compact window, including when
+  // quitting while pinned or moving the player to a different display.
+  private struct NormalWindow {
+    let frame: NSRect
+    let minSize: NSSize
+    let maxSize: NSSize
+    let behavior: NSWindow.CollectionBehavior
+    let level: NSWindow.Level
+    let fullScreen: Bool
+  }
+  private var normalWindow: NormalWindow?
+  private var pendingMini: (id: UUID, size: NSSize, pinned: Bool, reply: (Bool) -> Void)?
+
+  func setMiniMode(enabled: Bool, pinned: Bool, size: NSSize, reply: @escaping (Bool) -> Void) {
+    guard pendingMini == nil else { return reply(false) }
+    if !enabled {
+      if let normal = normalWindow {
+        level = normal.level
+        maxSize = normal.maxSize
+        minSize = normal.minSize
+        collectionBehavior = normal.behavior
+        let visible = NSScreen.screens.contains { $0.visibleFrame.intersects(normal.frame) }
+        let target = visible ? normal.frame : (frameStore.initialFrame() ?? normal.frame)
+        setFrame(target, display: true)
+        normalWindow = nil
+        if normal.fullScreen { toggleFullScreen(nil) }
+      }
+    } else if let normal = normalWindow {
+      // Changing the pin must neither move the player nor replace its restore frame.
+      level = pinned ? .floating : normal.level
+    } else if styleMask.contains(.fullScreen) {
+      // AppKit still owns the frame until the Space transition has finished.
+      let id = UUID()
+      pendingMini = (id, size, pinned, reply)
+      toggleFullScreen(nil)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+        guard let self, let request = self.pendingMini, request.id == id else { return }
+        self.pendingMini = nil
+        request.reply(false)
+      }
+      return
+    } else {
+      enterMini(size: size, pinned: pinned, restoreFullScreen: false)
+    }
+    reply(true)
+  }
+
+  private func enterMini(size: NSSize, pinned: Bool, restoreFullScreen: Bool) {
+    if pendingSave != nil { persistFrame() }
+    normalWindow = NormalWindow(
+      frame: frame, minSize: minSize, maxSize: maxSize, behavior: collectionBehavior,
+      level: level, fullScreen: restoreFullScreen)
+    var target = NSRect(x: frame.minX, y: frame.maxY - size.height,
+                        width: size.width, height: size.height)
+    if let area = screen?.visibleFrame {
+      target.origin.x = max(area.minX, min(target.minX, area.maxX - size.width))
+      target.origin.y = max(area.minY, min(target.minY, area.maxY - size.height))
+    }
+    collectionBehavior = collectionBehavior.subtracting(.fullScreenPrimary).union(.fullScreenNone)
+    minSize = size
+    maxSize = size
+    if pinned { level = .floating }
+    setFrame(target, display: true)
+  }
 
   private var titlebarHeight: CGFloat {
     guard let contentView = contentView else { return 0 }
@@ -46,6 +116,7 @@ class MainFlutterWindow: NSWindow {
 
   /// Moving or resizing sends a stream of these; write once it settles.
   @objc private func frameDidChange(_ note: Notification) {
+    guard normalWindow == nil else { return }
     pendingSave?.cancel()
     let work = DispatchWorkItem { [weak self] in self?.persistFrame() }
     pendingSave = work
@@ -56,6 +127,7 @@ class MainFlutterWindow: NSWindow {
   func persistFrame() {
     pendingSave?.cancel()
     pendingSave = nil
+    guard normalWindow == nil else { return }
     frameStore.save(self)
   }
 
@@ -110,6 +182,14 @@ class MainFlutterWindow: NSWindow {
       switch call.method {
       case "titlebarHeight":
         result(titlebarHeight)
+      case "setMiniMode":
+        guard let args = call.arguments as? [String: Any],
+              let enabled = args["enabled"] as? Bool,
+              let pinned = args["alwaysOnTop"] as? Bool else { return result(false) }
+        let size = NSSize(
+          width: min(640, max(320, args["width"] as? Int ?? 380)),
+          height: min(220, max(104, args["height"] as? Int ?? 104)))
+        self.setMiniMode(enabled: enabled, pinned: pinned, size: size) { result($0) }
       case "albumTicks":
         if let steps = call.arguments as? Int, steps > 0 {
           // Ask AppKit for the current input device on each gesture update.

@@ -22,6 +22,18 @@ class AppLocalizationsKo extends AppLocalizations {
   String get liquidGlassUltra => '최고';
 
   @override
+  String get controlShape => '컨트롤 모양';
+
+  @override
+  String get controlShapeHint => '버튼, 탭, 재생 막대 및 사이드바에 적용';
+
+  @override
+  String get controlShapeCapsule => '원형과 캡슐형';
+
+  @override
+  String get controlShapeRoundedRectangle => '둥근 모서리 사각형';
+
+  @override
   String get appName => 'Sonara';
 
   @override

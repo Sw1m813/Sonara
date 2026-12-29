@@ -21,6 +21,7 @@ import 'package:sonara/pages/settings.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
+import 'package:sonara/ui/icons.dart' show SidebarLogo;
 import 'package:sonara/ui/tap.dart';
 import 'package:sonara/ui/toggle.dart';
 
@@ -121,19 +122,23 @@ void main() {
   ) async {
     await boot(t);
 
-    final logo = find.byWidgetPredicate(
-      (w) =>
-          w is SvgPicture &&
-          w.bytesLoader ==
-              const SvgAssetLoader('assets/app_icons/monochrome.svg'),
-    );
+    final logo = find.byType(SidebarLogo);
     expect(logo, findsOneWidget);
+    final mark = t.widget<SidebarLogo>(logo);
+    final svg = t.widget<SvgPicture>(
+      find.descendant(of: logo, matching: find.byType(SvgPicture)),
+    );
     expect(
-      t.widget<SvgPicture>(logo).colorFilter,
-      ColorFilter.mode(
-        app.isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
-        BlendMode.srcIn,
+      svg.bytesLoader,
+      SvgAssetLoader(
+        mark.circular
+            ? 'assets/app_icons/svg/sidebar.svg'
+            : 'assets/app_icons/svg/monochrome.svg',
       ),
+    );
+    expect(
+      mark.ink,
+      app.isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
     );
     expect(find.ancestor(of: logo, matching: find.byType(Tap)), findsNothing);
     expect(

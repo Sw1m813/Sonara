@@ -59,10 +59,12 @@ flutter:
     - assets/icons/
     - assets/icons/20/
     - assets/icons/16/
-    - assets/plugins/
-    - assets/app_icon.png
-    - assets/app_icons/
-    - path: assets/macos_app_icons/
+    - assets/plugins/svg/
+    - assets/app_icon.svg
+    - path: assets/app_icon.png
+      platforms: [windows]
+    - assets/app_icons/svg/
+    - path: assets/macos_app_icons/svg/
       platforms: [macos]
   fonts:
     - family: Archivo

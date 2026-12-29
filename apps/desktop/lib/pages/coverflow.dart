@@ -781,7 +781,7 @@ class _CoverflowPageState extends State<CoverflowPage>
       children: [
         _art(cover, size, dpr, round: it.round),
         if (shade > 0.005) ColoredBox(color: ba(shade)),
-        // Hovering the front cover shows a play / pause overlay (Sketch: 25% black scrim + 80 white circle + 36 icon)
+        // Hovering the front cover shows a play / pause overlay
         if (isFront && action != null)
           IgnorePointer(
             ignoring: !_frontHover,
@@ -799,7 +799,7 @@ class _CoverflowPageState extends State<CoverflowPage>
                     tip: tip,
                     tipOnCover: true,
                     onTap: action,
-                    builder: (_, hh, p) => PressScale(
+                    builder: (context, hh, p) => PressScale(
                       pressed: p,
                       hover: hh,
                       up: 1.06,
@@ -807,9 +807,10 @@ class _CoverflowPageState extends State<CoverflowPage>
                         width: btnSize,
                         height: btnSize,
                         alignment: Alignment.center,
-                        decoration: const BoxDecoration(
+                        decoration: buttonDecoration(
+                          context,
+                          btnSize * 0.32,
                           color: white,
-                          shape: BoxShape.circle,
                         ),
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 180),

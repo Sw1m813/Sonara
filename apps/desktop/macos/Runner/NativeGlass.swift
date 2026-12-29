@@ -46,6 +46,13 @@ private final class NativeGlassView: NSView {
     }
     channel = FlutterMethodChannel(name: "sonara/native-glass/\(id)", binaryMessenger: messenger)
     super.init(frame: .zero)
+    if #available(macOS 26.0, *) {
+      // Flutter bounds each platform view to a rectangle. Clip AppKit's outer
+      // shadow to the glass outline before it reaches those square corners.
+      wantsLayer = true
+      layer?.cornerCurve = .continuous
+      layer?.masksToBounds = true
+    }
     setAccessibilityElement(false)
     effect.setAccessibilityElement(false)
     effect.autoresizingMask = [.width, .height]
@@ -78,6 +85,7 @@ private final class NativeGlassView: NSView {
     appearance = NSAppearance(named: (values["dark"] as? Bool ?? false) ? .darkAqua : .aqua)
     let radius = max(0, (values["cornerRadius"] as? NSNumber)?.doubleValue ?? 0)
     if #available(macOS 26.0, *), let glass = effect as? NSGlassEffectView {
+      layer?.cornerRadius = radius
       glass.cornerRadius = radius
       if let argb = (values["tint"] as? NSNumber)?.uint32Value {
         glass.tintColor = NSColor(

@@ -22,6 +22,19 @@ class AppLocalizationsPl extends AppLocalizations {
   String get liquidGlassUltra => 'Ultra';
 
   @override
+  String get controlShape => 'Kształt przycisków';
+
+  @override
+  String get controlShapeHint =>
+      'Dotyczy przycisków, kart, pasków odtwarzania i paska bocznego';
+
+  @override
+  String get controlShapeCapsule => 'Koła i kapsułki';
+
+  @override
+  String get controlShapeRoundedRectangle => 'Zaokrąglone prostokąty';
+
+  @override
   String get appName => 'Sonara';
 
   @override

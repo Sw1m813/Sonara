@@ -22,6 +22,18 @@ class AppLocalizationsJa extends AppLocalizations {
   String get liquidGlassUltra => '最高';
 
   @override
+  String get controlShape => 'コントロールの形状';
+
+  @override
+  String get controlShapeHint => 'ボタン、タブ、再生バー、サイドバーに適用';
+
+  @override
+  String get controlShapeCapsule => '円形とカプセル形';
+
+  @override
+  String get controlShapeRoundedRectangle => '角丸長方形';
+
+  @override
   String get appName => 'Sonara';
 
   @override

@@ -22,6 +22,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get liquidGlassUltra => '超高';
 
   @override
+  String get controlShape => '控件形状';
+
+  @override
+  String get controlShapeHint => '应用于按钮、标签、播放栏和侧栏';
+
+  @override
+  String get controlShapeCapsule => '圆形与胶囊形';
+
+  @override
+  String get controlShapeRoundedRectangle => '圆角矩形';
+
+  @override
   String get appName => 'Sonara';
 
   @override
@@ -2245,6 +2257,18 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get liquidGlassUltra => '極致';
+
+  @override
+  String get controlShape => '控制項形狀';
+
+  @override
+  String get controlShapeHint => '套用至按鈕、分頁、播放列與側邊欄';
+
+  @override
+  String get controlShapeCapsule => '圓形與膠囊形';
+
+  @override
+  String get controlShapeRoundedRectangle => '圓角矩形';
 
   @override
   String get appName => 'Sonara';

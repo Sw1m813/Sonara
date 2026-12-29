@@ -143,6 +143,8 @@ void main() {
             style: style,
             activeColor: active,
             inactiveColor: pending,
+            // Compare glyph coverage independently of the completed-word halo.
+            overrideGlowEnabled: false,
             overrideWordFloat: floating,
           ),
         );
@@ -352,6 +354,7 @@ void main() {
     Future<({int peak, int ink})> sample(
       double seconds,
       bool glow, {
+      bool bloom = false,
       double width = 460,
     }) async {
       app.position = seconds;
@@ -387,6 +390,7 @@ void main() {
                       ),
                       activeColor: const Color(0xffffffff),
                       inactiveColor: const Color(0x6bffffff),
+                      overrideGlowEnabled: bloom,
                     ),
                   ),
                 ),
@@ -421,6 +425,8 @@ void main() {
     final lit = await sample(2.8, false);
     expect(lit.peak, 255);
     expect((await sample(2.8, true)).ink, greaterThan(lit.ink));
+    expect(await sample(0.5, false, bloom: true), pending);
+    expect((await sample(2.8, false, bloom: true)).ink, greaterThan(lit.ink));
   });
 
   test(

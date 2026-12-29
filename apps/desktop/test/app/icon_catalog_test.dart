@@ -9,6 +9,7 @@ import 'package:sonara/pages/settings.dart';
 import 'package:sonara/state.dart';
 
 import '../helpers/fakes.dart';
+import '../helpers/icon_previews.dart';
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
 void main() {
@@ -32,14 +33,24 @@ void main() {
         final frame = ico.frames.firstWhere((f) => f.width == size);
         expect(frame.getPixel(size ~/ 2, size ~/ 2).a, 255, reason: file);
       }
-      final original = await rootBundle.load('assets/app_icons/$id.png');
-      final preview = img.decodePng(Uint8List.sublistView(original))!;
+      // The reference PNGs are kept in the source tree for native launchers.
+      final preview = img.decodePng(
+        File('assets/app_icons/$id.png').readAsBytesSync(),
+      )!;
       final ink = preview.getPixel(preview.width ~/ 2, preview.height ~/ 2);
       final native = ico.frames
           .firstWhere((f) => f.width == 256)
           .getPixel(128, 128);
       expect(ink.a, 255);
       expect((native.r, native.g, native.b), (ink.r, ink.g, ink.b));
+      final vector = await iconPixels('assets/app_icons/svg/$id.svg', 256);
+      final center = 4 * (128 * 256 + 128);
+      expect(Uint8List.sublistView(vector, center, center + 4), [
+        ink.r,
+        ink.g,
+        ink.b,
+        ink.a,
+      ], reason: file);
       colours.add((ink.r, ink.g, ink.b));
     }
     expect(colours, hasLength(12));
@@ -53,6 +64,12 @@ void main() {
     final app = createTestApp();
     openSettings(app, SettingsTab.appearance);
     final key = GlobalKey();
+    final originals = (await t.runAsync(
+      () => Future.wait([
+        for (var id = 1; id <= 12; id++)
+          iconPixels(AppState.appIconAsset(id), 48),
+      ]),
+    ))!;
     await t.pumpWidget(
       appFor(
         app,
@@ -61,34 +78,16 @@ void main() {
     );
     await pumpFrames(t);
     final context = key.currentContext!;
-    final icons = [
-      for (var id = 1; id <= 12; id++)
-        ResizeImage(AssetImage(AppState.appIconAsset(id)), width: 48),
-    ];
-    await t.runAsync(
-      () =>
-          Future.wait([for (final icon in icons) precacheImage(icon, context)]),
-    );
-    await t.pump();
-
-    await t.tap(find.image(icons[9]));
-    await t.pump();
-    expect(app.appIcon, 10);
+    await selectIcon(t, app, 10);
     final boundary = context.findRenderObject()! as RenderRepaintBoundary;
     final snapshot = boundary.toImageSync();
     try {
       final pixels = (await t.runAsync(snapshot.toByteData))!;
-      for (final icon in icons) {
-        final option = find.image(icon);
-        final original = t
-            .widget<RawImage>(
-              find.descendant(of: option, matching: find.byType(RawImage)),
-            )
-            .image!;
-        expect(original.width, 48);
-        expect(original.height, 48);
+      for (var id = 1; id <= 12; id++) {
+        final option = iconPreview(id);
+        expect(t.getSize(option), const Size.square(48));
         final center = boundary.globalToLocal(t.getCenter(option));
-        final source = (await t.runAsync(original.toByteData))!;
+        final source = originals[id - 1];
         // Check the painted waveform and the coloured background. A selected
         // outline alone must not satisfy the test.
         for (final dy in [0, -17]) {
@@ -100,14 +99,14 @@ void main() {
             expect(
               pixels.getUint8(painted + channel),
               closeTo(source.getUint8(expected + channel), 8),
-              reason: '$icon, offset $dy, colour channel $channel',
+              reason: 'icon $id, offset $dy, colour channel $channel',
             );
           }
         }
       }
     } finally {
       snapshot.dispose();
-      await app.setAppIcon(3);
+      await t.runAsync(() => app.setAppIcon(3));
       await t.pumpWidget(const SizedBox.shrink());
     }
   });

@@ -451,10 +451,11 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
     Widget btn(String label, VoidCallback? onTap, {bool danger = false}) => Tap(
       onTap: onTap,
-      builder: (_, h, _) => Container(
+      builder: (context, h, _) => Container(
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: squircle(
+        decoration: buttonDecoration(
+          context,
           10,
           color: onTap == null
               ? P.raised.withValues(alpha: 0.45)
@@ -650,7 +651,12 @@ class _PlaylistPageState extends State<PlaylistPage> {
     );
   }
 
-  Widget _row(List<_PlEntry> rows, int i, {required bool reorderable}) {
+  Widget _row(
+    BuildContext context,
+    List<_PlEntry> rows,
+    int i, {
+    required bool reorderable,
+  }) {
     final row = rows[i];
     final rowView = _PlRowView(
       i: i,
@@ -673,13 +679,9 @@ class _PlaylistPageState extends State<PlaylistPage> {
             )
           : null,
     );
-    // Switching between reorderable and filtered views can attach both
-    // scroll positions for one frame. Do not replay entrance fades then.
-    final animateEntry =
-        i < 16 &&
-        _tracksScroll.positions.length == 1 &&
-        _tracksScroll.position.hasPixels &&
-        _tracksScroll.offset < 24;
+    // Sorting swaps list views. Both can share the controller for one frame.
+    final position = Scrollable.of(context).position;
+    final animateEntry = i < 16 && position.hasPixels && position.pixels < 24;
     return Padding(
       key: ValueKey(row.id),
       padding: const EdgeInsets.only(bottom: 4),
@@ -703,7 +705,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
         scrollCacheExtent: const ScrollCacheExtent.pixels(640),
         itemExtent: extent,
         itemCount: rows.length,
-        itemBuilder: (_, i) => _row(rows, i, reorderable: false),
+        itemBuilder: (context, i) => _row(context, rows, i, reorderable: false),
       );
     }
     return CustomScrollView(
@@ -715,7 +717,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
           sliver: SliverReorderableList(
             itemCount: rows.length,
             itemExtent: extent,
-            itemBuilder: (_, i) => _row(rows, i, reorderable: true),
+            itemBuilder: (context, i) =>
+                _row(context, rows, i, reorderable: true),
             findChildIndexCallback: (key) => _rowIndex(key, rows),
             onReorderItem: _reorder,
             proxyDecorator: _dragProxy,
@@ -831,13 +834,14 @@ class _PlaylistPageState extends State<PlaylistPage> {
                     const SizedBox(width: 12),
                     Tap(
                       onTap: _toggleSelectMode,
-                      builder: (_, h, _) {
+                      builder: (context, h, _) {
                         final es = ExtStrings.of(currentLocale.languageCode);
                         return Container(
                           height: 32,
                           padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: squircle(
-                            16,
+                          decoration: buttonDecoration(
+                            context,
+                            10,
                             color: _selecting
                                 ? accent
                                 : h
@@ -1034,14 +1038,15 @@ class _Panel extends StatelessWidget {
                             onTap: () => showToast(
                               l.playlistTagCount(t.$1, int.tryParse(t.$2) ?? 0),
                             ),
-                            builder: (_, h, _) => AnimatedContainer(
+                            builder: (context, h, _) => AnimatedContainer(
                               duration: fast,
                               height: 30,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
                               ),
-                              decoration: squircle(
-                                15,
+                              decoration: buttonDecoration(
+                                context,
+                                10,
                                 color: ba(h ? 0.35 : 0.2),
                               ),
                               child: Row(

@@ -48,8 +48,11 @@ void main() {
         final height = t.getSize(pill).height;
         expect(height, CategoryCards.h);
         if (mode == GlassMode.off) {
+          final body = find
+              .descendant(of: pill, matching: find.byType(AnimatedContainer))
+              .first;
           final decoration =
-              t.widget<GlassButton>(pill).decoration as ShapeDecoration;
+              t.widget<AnimatedContainer>(body).decoration as ShapeDecoration;
           expect(decoration.shape, isA<StadiumBorder>());
         } else {
           final surface = find.descendant(

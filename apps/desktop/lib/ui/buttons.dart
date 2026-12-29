@@ -135,10 +135,7 @@ class Btn extends StatelessWidget {
           duration: themeDuration(fast),
           height: size.height,
           padding: EdgeInsets.symmetric(horizontal: size.padH),
-          decoration: squircle(
-            resolveRadius(size.height / 2, isButton: true),
-            color: active ? (p ? c.press : (h ? c.hover : c.bg)) : c.bg,
-          ),
+          color: active ? (p ? c.press : (h ? c.hover : c.bg)) : c.bg,
           child: Row(
             mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -224,10 +221,7 @@ class IconBtn extends StatelessWidget {
           width: size.height,
           height: size.height,
           alignment: Alignment.center,
-          decoration: squircle(
-            size.height / 2,
-            color: active ? (p ? c.press : (h ? c.hover : c.bg)) : c.bg,
-          ),
+          color: active ? (p ? c.press : (h ? c.hover : c.bg)) : c.bg,
           child: ico,
         ),
       ),

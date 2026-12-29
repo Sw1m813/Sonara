@@ -1062,7 +1062,7 @@ Color categoryDot(String name, {bool onInk = false}) {
   return dots[h % dots.length];
 }
 
-/// A Discover category pill with a colored dot and a label.
+/// A Discover category button with a colored dot and a label.
 class _GroupCard extends StatelessWidget {
   const _GroupCard({
     super.key,
@@ -1085,9 +1085,10 @@ class _GroupCard extends StatelessWidget {
         duration: fast,
         height: CategoryCards.h,
         padding: const EdgeInsets.only(left: 16, right: 18),
-        decoration: CategoryCards.decoration(
-          on ? P.ink : (P.dark ? wa(h ? 0.08 : 0.05) : ba(h ? 0.06 : 0.04)),
-        ),
+        radius: 14,
+        color: on
+            ? P.ink
+            : (P.dark ? wa(h ? 0.08 : 0.05) : ba(h ? 0.06 : 0.04)),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1193,14 +1194,11 @@ class CategoryChip extends StatelessWidget {
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         // No alignment: setting it makes it fill the whole row inside Wrap
-        decoration: squircle(
-          18,
-          color: selected
-              ? P.ink
-              : (P.dark
-                    ? wa(h || open ? 0.12 : 0.08)
-                    : ba(h || open ? 0.09 : 0.05)),
-        ),
+        color: selected
+            ? P.ink
+            : (P.dark
+                  ? wa(h || open ? 0.12 : 0.08)
+                  : ba(h || open ? 0.09 : 0.05)),
         child: Center(
           widthFactor: 1,
           child: tx(
@@ -1470,7 +1468,11 @@ class _SongCell extends StatelessWidget {
                         width: 40,
                         height: 40,
                         alignment: Alignment.center,
-                        decoration: squircle(6, color: ba(0.4)),
+                        decoration: buttonDecoration(
+                          context,
+                          6,
+                          color: ba(0.4),
+                        ),
                         child: current && !h && LiveSpectrum.supported
                             ? PlayingBars(playing: app.playing, color: white)
                             : Ico(

@@ -131,7 +131,8 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
           Row(
             children: [
               _FolderActionBtn(
-                label: '← ${ExtStrings.of(context.l10n.localeName).folderLibraryTitle}',
+                label:
+                    '← ${ExtStrings.of(context.l10n.localeName).folderLibraryTitle}',
                 onTap: () => setState(() => _selectedPath = null),
               ),
               const SizedBox(width: 12),
@@ -144,7 +145,8 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
                 ),
               ),
               _FolderActionBtn(
-                label: ExtStrings.of(context.l10n.localeName).folderLibraryPlayAll,
+                label: ExtStrings.of(context.l10n.localeName)
+                    .folderLibraryPlayAll,
                 accented: true,
                 onTap: () => app.playList(
                   selected.tracks,
@@ -217,9 +219,8 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
                       tx(g.name, 14, w: w700, c: P.ink),
                       const SizedBox(height: 2),
                       tx(
-                        ExtStrings.of(
-                          context.l10n.localeName,
-                        ).folderLibraryTrackCount(g.tracks.length),
+                        ExtStrings.of(context.l10n.localeName)
+                            .folderLibraryTrackCount(g.tracks.length),
                         12,
                         w: w500,
                         c: P.muted,
@@ -228,7 +229,8 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
                   ),
                 ),
                 _FolderActionBtn(
-                  label: ExtStrings.of(context.l10n.localeName).folderActionPlay,
+                  label: ExtStrings.of(context.l10n.localeName)
+                      .folderActionPlay,
                   accented: true,
                   onTap: () => app.playList(
                     g.tracks,
@@ -239,7 +241,8 @@ class _FolderLibraryBodyState extends State<FolderLibraryBody> {
                 ),
                 const SizedBox(width: 8),
                 _FolderActionBtn(
-                  label: ExtStrings.of(context.l10n.localeName).folderActionShuffle,
+                  label: ExtStrings.of(context.l10n.localeName)
+                      .folderActionShuffle,
                   onTap: () => app.playList(
                     g.tracks,
                     start: 0,
@@ -310,7 +313,13 @@ class _FolderTrackRow extends StatelessWidget {
                 ],
               ),
             ),
-            tx(fmtTime(track.seconds.toDouble()), 12, w: w500, c: P.faint, tnum: true),
+            tx(
+              fmtTime(track.seconds.toDouble()),
+              12,
+              w: w500,
+              c: P.faint,
+              tnum: true,
+            ),
           ],
         ),
       ),
@@ -335,7 +344,8 @@ class _FolderActionBtn extends StatelessWidget {
       onTap: onTap,
       builder: (_, h, p) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: squircle(
+        decoration: buttonDecoration(
+          context,
           8,
           color: accented
               ? accent.withValues(alpha: p ? 0.78 : (h ? 0.9 : 1.0))

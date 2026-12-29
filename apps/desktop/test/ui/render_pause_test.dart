@@ -96,6 +96,7 @@ void main() {
       final initialState = Completer<Object?>();
       messenger.setMockMethodCallHandler(window, (call) async {
         if (call.method == 'state') return initialState.future;
+        if (call.method == 'setMiniMode') return true;
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(window, null));
