@@ -1,6 +1,7 @@
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,7 +19,7 @@ import 'package:sonara/pages/settings.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart'
-    show ActiveThemeStyle, activeTheme, squircle, wa, white;
+    show ActiveThemeStyle, activeTheme, squircle, tx, wa, white;
 import 'package:sonara/ui/buttons.dart' show Btn, IconBtn;
 import 'package:sonara/ui/icons.dart';
 import 'package:sonara/ui/liquid_glass.dart';
@@ -135,6 +136,83 @@ void main() {
     scroll.jumpTo(0);
     await tester.pumpAndSettle();
     expect(fades.last, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('settings text fades within the top 40 pt over native glass', (
+    tester,
+  ) async {
+    _mockGlass(tester, fades: []);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    const label = ValueKey('foreground');
+    Future<void> show(bool enabled) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: NativeGlassFade(
+            controller: scroll,
+            enabled: enabled,
+            child: SingleChildScrollView(
+              controller: scroll,
+              child: NativeGlass(
+                tint: const Color(0xff202020),
+                dark: true,
+                cornerRadius: 16,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 50),
+                    RepaintBoundary(
+                      key: label,
+                      child: tx('主题色 Accent', 15, c: white),
+                    ),
+                    const SizedBox(height: 800),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // Sample only the Flutter glyphs, independent of AppKit and font metrics.
+    Future<int> alphaAt(double top) async {
+      scroll.jumpTo(50 - top);
+      await tester.pumpAndSettle();
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(label),
+      );
+      return (await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        try {
+          final pixels = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          var sum = 0;
+          for (var i = 3; i < pixels.lengthInBytes; i += 4) {
+            sum += pixels.getUint8(i);
+          }
+          return sum;
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    await show(true);
+    final full = await alphaAt(50);
+    final lower = await alphaAt(26);
+    final middle = await alphaAt(13);
+    final edge = await alphaAt(1);
+    expect(lower, inExclusiveRange(0, full));
+    expect(middle, inExclusiveRange(0, lower));
+    expect(edge, lessThan(middle));
+    expect(await alphaAt(50), full);
+    await alphaAt(1);
+    await show(false);
+    expect(await alphaAt(1), full);
     await tester.pumpWidget(const SizedBox());
   });
 

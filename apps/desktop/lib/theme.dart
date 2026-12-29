@@ -6,6 +6,7 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'l10n/l10n.dart';
 import 'ui/frame_clock.dart';
+import 'ui/native_glass.dart' show NativeGlassFade;
 
 /// True while hidden/backgrounded to suppress expensive GPU blur passes.
 final appRenderPause = RenderPause();
@@ -682,7 +683,7 @@ class CjkText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final eff = DefaultTextStyle.of(context).style.merge(style);
-    return Text.rich(
+    final text = Text.rich(
       cjkify(span ?? TextSpan(text: data), eff),
       style: style,
       textAlign: textAlign,
@@ -691,6 +692,7 @@ class CjkText extends StatelessWidget {
       softWrap: softWrap,
       strutStyle: strutStyle,
     );
+    return NativeGlassFade.maskText(context, text);
   }
 }
 

@@ -1,6 +1,12 @@
+import 'dart:math' show sqrt;
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+const _blurHeight = 40.0;
 
 /// Mirrors the viewport's top fade on AppKit layers outside Flutter's shader.
 class NativeGlassFade extends StatefulWidget {
@@ -17,9 +23,18 @@ class NativeGlassFade extends StatefulWidget {
 
   @override
   State<NativeGlassFade> createState() => _NativeGlassFadeState();
+
+  static Widget maskText(BuildContext context, Widget text) {
+    if (!NativeGlass.supported) return text;
+    final owner = context
+        .dependOnInheritedWidgetOfExactType<_FadeScope>()
+        ?.owner;
+    return owner == null ? text : _GlassTextMask(owner, text);
+  }
 }
 
 class _NativeGlassFadeState extends State<NativeGlassFade> {
+  final _labels = <_RenderGlassText>{};
   final _views = <_NativeGlassState>{};
   final _strength = ValueNotifier<double>(0);
   bool _scheduled = false;
@@ -27,24 +42,42 @@ class _NativeGlassFadeState extends State<NativeGlassFade> {
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_schedule);
+    widget.controller.addListener(_scrollChanged);
   }
 
   @override
   void didUpdateWidget(NativeGlassFade oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_schedule);
-      widget.controller.addListener(_schedule);
+      oldWidget.controller.removeListener(_scrollChanged);
+      widget.controller.addListener(_scrollChanged);
     }
     _schedule();
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_schedule);
+    widget.controller.removeListener(_scrollChanged);
     _strength.dispose();
     super.dispose();
+  }
+
+  double get _scrollStrength {
+    final positions = widget.controller.positions;
+    if (!widget.enabled || positions.length != 1) return 0;
+    final position = positions.single;
+    if (!position.hasPixels || !position.hasContentDimensions) return 0;
+    return (position.extentBefore / 24).clamp(0.0, 1.0);
+  }
+
+  void _scrollChanged() {
+    if (_labels.isNotEmpty) {
+      final viewport = context.findRenderObject();
+      for (final label in _labels) {
+        label.onScroll(viewport);
+      }
+    }
+    _schedule();
   }
 
   void _schedule() {
@@ -53,15 +86,7 @@ class _NativeGlassFadeState extends State<NativeGlassFade> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
       if (!mounted) return;
-      final positions = widget.controller.positions;
-      final position = positions.length == 1 ? positions.single : null;
-      final strength =
-          widget.enabled &&
-              position != null &&
-              position.hasPixels &&
-              position.hasContentDimensions
-          ? (position.extentBefore / 24).clamp(0.0, 1.0)
-          : 0.0;
+      final strength = _scrollStrength;
       _strength.value = strength;
       final viewport = context.findRenderObject();
       for (final view in _views) {
@@ -75,7 +100,8 @@ class _NativeGlassFadeState extends State<NativeGlassFade> {
     owner: widget.enabled ? this : null,
     child: NotificationListener<ScrollMetricsNotification>(
       onNotification: (notification) {
-        if (notification.depth == 0) _schedule();
+        // A resize can correct the offset without notifying the controller.
+        if (notification.depth == 0) _scrollChanged();
         return false;
       },
       child: Stack(
@@ -98,7 +124,7 @@ class _NativeGlassFadeState extends State<NativeGlassFade> {
                 ),
                 builder: (_, strength, blur) => strength == 0
                     ? const SizedBox.shrink()
-                    : SizedBox(height: 40 * strength, child: blur),
+                    : SizedBox(height: _blurHeight * strength, child: blur),
               ),
             ),
         ],
@@ -114,6 +140,99 @@ class _FadeScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_FadeScope oldWidget) => owner != oldWidget.owner;
+}
+
+/// Keep the entire mask on the text's own Flutter surface. A ShaderMask
+/// around a card can end on a different canvas after a nested AppKitView.
+class _GlassTextMask extends SingleChildRenderObjectWidget {
+  _GlassTextMask(this.owner, Widget text)
+    : super(key: ObjectKey(owner), child: text);
+
+  final _NativeGlassFadeState owner;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderGlassText(owner);
+}
+
+class _RenderGlassText extends RenderProxyBox {
+  _RenderGlassText(this._owner);
+
+  final _NativeGlassFadeState _owner;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _owner._labels.add(this);
+  }
+
+  @override
+  void detach() {
+    _owner._labels.remove(this);
+    super.detach();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  double? _edgeTop(RenderObject? viewport) {
+    if (!hasSize || viewport == null || !viewport.attached) return null;
+    final y = localToGlobal(Offset.zero, ancestor: viewport).dy;
+    return y < _blurHeight && y + size.height > 0 ? y : null;
+  }
+
+  // Glass cards cache their foreground in a RepaintBoundary. Only invalidate
+  // a card when a label enters, traverses or leaves the header.
+  void onScroll(RenderObject? viewport) {
+    if (layer != null || _edgeTop(viewport) != null) markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final strength = _owner._scrollStrength;
+    final top = strength > 0
+        ? _edgeTop(_owner.context.findRenderObject())
+        : null;
+    if (top == null) {
+      layer = null;
+      super.paint(context, offset);
+      return;
+    }
+
+    // Wait until the whole label is inside the strip before blurring.
+    // Include the Gaussian fringe in the mask so it cannot leave a halo.
+    final depth = 1 - (top + size.height) / _blurHeight;
+    final sigma = depth > 0 ? 3.2 * strength * sqrt(depth) : 0.0;
+    final pad = (sigma * 3).ceilToDouble();
+    final mask = (layer ??= ShaderMaskLayer()) as ShaderMaskLayer;
+    mask
+      ..blendMode = BlendMode.dstIn
+      ..maskRect = (offset & size).inflate(pad)
+      ..shader = ui.Gradient.linear(
+        Offset(0, pad - top),
+        Offset(0, pad - top + _blurHeight),
+        [
+          const Color(0xffffffff).withValues(alpha: 1 - strength),
+          const Color(0xffffffff).withValues(alpha: 1 - .9 * strength),
+          const Color(0xffffffff).withValues(alpha: 1 - .5 * strength),
+          const Color(0xffffffff),
+        ],
+        const [0, .35, .72, 1],
+      );
+    if (sigma <= 0) {
+      context.pushLayer(mask, super.paint, offset);
+    } else {
+      context.pushLayer(mask, (context, offset) {
+        context.pushLayer(
+          ImageFilterLayer(
+            imageFilter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          ),
+          super.paint,
+          offset,
+        );
+      }, offset);
+    }
+  }
 }
 
 /// Uses the system material, including its accessibility and appearance rules.
