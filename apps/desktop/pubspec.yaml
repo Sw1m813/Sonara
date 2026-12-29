@@ -1,7 +1,7 @@
 name: sonara
 description: "Sonara — a cross-device desktop music player with Connect & themes."
 publish_to: 'none'
-version: 1.7.5+31
+version: 1.7.6+32
 
 environment:
   sdk: ^3.14.0
@@ -59,13 +59,12 @@ flutter:
     - assets/icons/
     - assets/icons/20/
     - assets/icons/16/
-    - assets/icons/png/24/
-    - assets/icons/png/20/
-    - assets/icons/png/16/
-    - assets/plugins/
-    - assets/app_icon.png
-    - assets/app_icons/
-    - path: assets/macos_app_icons/
+    - assets/plugins/svg/
+    - assets/app_icon.svg
+    - path: assets/app_icon.png
+      platforms: [windows]
+    - assets/app_icons/svg/
+    - path: assets/macos_app_icons/svg/
       platforms: [macos]
   fonts:
     - family: Archivo

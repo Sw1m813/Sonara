@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0.35" y1="0" x2="0.65" y2="1">
+      <stop stop-color="#C4E6EA"/>
+      <stop offset="1" stop-color="#9CCAD6"/>
+    </linearGradient>
+    <linearGradient id="bevel" x2="0" y2="1">
+      <stop stop-color="#FFFFFF" stop-opacity="0.46"/>
+      <stop offset="0.61" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.62" stop-color="#26385A" stop-opacity="0"/>
+      <stop offset="1" stop-color="#26385A" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="122" fill="url(#sky)"/>
+  <rect x="3" y="3" width="506" height="506" rx="119" fill="none" stroke="url(#bevel)" stroke-width="6"/>
+  <g transform="matrix(1 0 -0.21255656 1 256 256)">
+    <path fill="#39647C" d="M-160 -4a25 25 0 0 1 50 0V39a25 25 0 0 1 -50 0Z M-93 77V-88a59 59 0 0 1 118 0V88a9 9 0 0 0 18 0V-52a25 25 0 0 1 50 0V88a59 59 0 0 1 -118 0V-88a9 9 0 0 0 -18 0V77a25 25 0 0 1 -50 0Z"/>
+    <path fill="#F77968" d="M110 -48a27 27 0 0 1 54 0V-20a27 27 0 0 1 -54 0Z"/>
+  </g>
+</svg>

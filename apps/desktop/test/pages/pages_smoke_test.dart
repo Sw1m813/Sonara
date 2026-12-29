@@ -20,6 +20,7 @@ import 'package:sonara/pages/settings.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
+import 'package:sonara/ui/icons.dart' show SidebarLogo;
 import 'package:sonara/ui/tap.dart';
 import 'package:sonara/ui/toggle.dart';
 
@@ -118,16 +119,10 @@ void main() {
   testWidgets('sidebar logo is non-interactive', (t) async {
     await boot(t);
 
-    final logo = find.byWidgetPredicate(
-      (w) =>
-          w is Image &&
-          w.image is AssetImage &&
-          (w.image as AssetImage).assetName ==
-              'assets/app_icons/monochrome.png',
-    );
+    final logo = find.byType(SidebarLogo);
     expect(logo, findsOneWidget);
     expect(
-      t.widget<Image>(logo).color,
+      t.widget<SidebarLogo>(logo).ink,
       app.isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
     );
     expect(find.ancestor(of: logo, matching: find.byType(Tap)), findsNothing);

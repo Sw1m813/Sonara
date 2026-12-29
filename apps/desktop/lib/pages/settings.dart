@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -342,7 +343,6 @@ class _AppIconPicker extends StatelessWidget {
     final app = context.app;
     final l = context.l10n;
     const size = 48.0;
-    final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Wrap(
@@ -357,20 +357,11 @@ class _AppIconPicker extends StatelessWidget {
                 final asset = AppState.appIconAsset(id);
                 // Paint the preview with its selection ring. A separate cached
                 // layer per icon can leave a stale empty tile after a repaint.
-                final preview = Image.asset(
+                final preview = SvgPicture.asset(
                   asset,
                   width: size,
                   height: size,
-                  cacheWidth: pixels,
-                  gaplessPlayback: true,
                   excludeFromSemantics: true,
-                  // Retry the original PNG without the thumbnail decoder.
-                  errorBuilder: (_, _, _) => Image.asset(
-                    asset,
-                    width: size,
-                    height: size,
-                    excludeFromSemantics: true,
-                  ),
                 );
                 final number = id.toString().padLeft(2, '0');
                 final label =
@@ -1672,7 +1663,7 @@ class _AboutTab extends StatelessWidget {
       child: FadeIn(
         child: Column(
           children: [
-            Image.asset(
+            SvgPicture.asset(
               AppState.appIconAsset(context.app.appIcon),
               width: 96,
               height: 96,

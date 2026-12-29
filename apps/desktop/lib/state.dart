@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/services.dart'
-    show Clipboard, ClipboardData, MethodChannel, rootBundle;
+    show Clipboard, ClipboardData, MethodChannel;
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
@@ -5905,13 +5908,34 @@ class AppState extends ChangeNotifier {
       value is int && value >= 1 && value <= 12 ? value : 3;
 
   static String appIconAsset(int id) => Platform.isMacOS
-      ? 'assets/macos_app_icons/$id.png'
-      : 'assets/app_icons/$id.png';
+      ? 'assets/macos_app_icons/svg/$id.svg'
+      : 'assets/app_icons/svg/$id.svg';
 
   int _appIcon = iconFromPrefs(_prefs()['appIcon']);
   int get appIcon => _appIcon;
   bool _changingIcon = false;
   int _iconRevision = 0;
+
+  // The Dock and GTK channel accepts encoded image bytes. Rasterize the
+  // same SVG shown in Settings only when a new native icon is requested.
+  static Future<Uint8List> _nativeIconBytes(int id) async {
+    final icon = await vg.loadPicture(SvgAssetLoader(appIconAsset(id)), null);
+    try {
+      final image = await icon.picture.toImage(
+        icon.size.width.round(),
+        icon.size.height.round(),
+      );
+      try {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (bytes == null) throw const FormatException('Unable to encode icon');
+        return Uint8List.sublistView(bytes);
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      icon.picture.dispose();
+    }
+  }
 
   Future<bool> _applyIcon(int id) async {
     try {
@@ -5920,13 +5944,9 @@ class AppState extends ChangeNotifier {
       if (Platform.isMacOS && id == 3) {
         argument = null;
       } else if (Platform.isLinux || Platform.isMacOS) {
-        final data = await rootBundle.load(appIconAsset(id));
+        argument = await _nativeIconBytes(id);
         // A slow startup restore must not replace a newer icon selection.
         if (revision != _iconRevision) return false;
-        argument = data.buffer.asUint8List(
-          data.offsetInBytes,
-          data.lengthInBytes,
-        );
       }
       await const MethodChannel('yesplaymusic/window')
           .invokeMethod<void>('setAppIcon', argument);

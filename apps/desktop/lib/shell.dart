@@ -1156,6 +1156,7 @@ class Rail extends StatelessWidget {
     const blackLogo = Color(0xFF000000);
     const whiteLogo = Color(0xFFFFFFFF);
     final logoInk = app.isDark ? blackLogo : whiteLogo;
+    final customLogo = activeTheme.iconOverrides.containsKey('logo');
     final useBlur =
         isFloating &&
         !activeTheme.reducedBlurMode &&
@@ -1174,21 +1175,19 @@ class Rail extends StatelessWidget {
                   width: isCompact ? 34 : 40,
                   height: isCompact ? 34 : 40,
                   alignment: Alignment.center,
-                  decoration: _squareButton(
-                    capsule,
-                    14,
-                    app.isDark ? whiteLogo : blackLogo,
-                  ),
-                  child: activeTheme.iconOverrides.containsKey('logo')
+                  decoration: capsule && !customLogo
+                      ? null
+                      : _squareButton(
+                          capsule,
+                          14,
+                          app.isDark ? whiteLogo : blackLogo,
+                        ),
+                  child: customLogo
                       ? Ico('logo', size: isCompact ? 18 : 22, color: logoInk)
-                      : Image.asset(
-                          'assets/app_icons/monochrome.png',
-                          color: logoInk,
-                          width: isCompact ? 34 : 40,
-                          height: isCompact ? 34 : 40,
-                          filterQuality: FilterQuality.medium,
-                          gaplessPlayback: true,
-                          excludeFromSemantics: true,
+                      : SidebarLogo(
+                          ink: logoInk,
+                          size: isCompact ? 34 : 40,
+                          circular: capsule,
                         ),
                 ),
                 SizedBox(height: isFloating ? 24 : 36),
