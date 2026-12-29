@@ -41,9 +41,44 @@ class NowPlayingPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    return ListenableBuilder(
-      listenable: app.connect,
-      builder: (context, _) {
+    return connectSelection(
+      app.connect,
+      select: (c) {
+        if (!c.isControllingRemote) return null;
+        final track = c.remoteTrack;
+        final showQueue = track != null && app.npTab == NpTab.queue;
+        // Keep the controller's throttled retry on every notification while
+        // waiting for a queue, even if the visible selection stays the same.
+        if (showQueue && c.remoteQueue.isEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            c.ensureRemoteQueueRequested();
+          });
+        }
+        // Each incoming snapshot decodes a new track object. Compare the
+        // values used by the artwork, metadata and seek preview instead.
+        return (
+          peer: c.connectedPeerId,
+          track: track == null
+              ? null
+              : (
+                  track.trackId,
+                  track.title,
+                  track.artist,
+                  track.album,
+                  track.coverUrl,
+                  track.durationMs,
+                ),
+          playing: c.remotePlaying,
+          shuffle: c.remoteShuffle,
+          repeat: c.remoteRepeatMode,
+          volume: c.remoteVolume,
+          muted: c.remoteMuted,
+          queue: showQueue ? c.remoteQueue : null,
+          queueIndex: showQueue ? c.remoteQueueIndex : null,
+          device: showQueue ? c.remoteDeviceLabel : null,
+        );
+      },
+      builder: (_) {
         final c = app.connect;
         final isRemote = c.shouldShowRemotePlayer;
         final rt = c.remoteTrack;
@@ -99,9 +134,6 @@ class NowPlayingPage extends StatelessWidget {
             ),
           );
         } else if (isRemote) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            c.ensureRemoteQueueRequested();
-          });
           final rq = c.remoteQueue.map(_remoteTrack).toList(growable: false);
           body = Padding(
             key: ValueKey('remote-queue-${c.remoteQueue.length}'),
@@ -1598,9 +1630,22 @@ class _BottomBar extends StatelessWidget {
     final app = context.app;
     final ink = TransportBackdrop.iconColor(context);
     final l = context.l10n;
-    // The page already listens to Connect. Propagate each snapshot to all
-    // transport controls while keying the seek preview to just the track.
+    // Only the seek bar and clocks follow the remote position. Keep the
+    // preview alive across snapshots of the same track.
     final remote = remoteTrack;
+    final progress = remote == null
+        ? const _Progress()
+        : connectSelection(
+            app.connect,
+            select: (c) => (c.remotePositionSec, c.remoteDurationSec),
+            builder: (_) => _Progress(
+              key: ValueKey((
+                app.connect.connectedPeerId,
+                remote.trackId,
+                remote.title,
+              )),
+            ),
+          );
     return LayoutBuilder(
       builder: (context, box) {
         final spacing = box.maxWidth < 940 ? 6.0 : 8.0;
@@ -1628,20 +1673,19 @@ class _BottomBar extends StatelessWidget {
             ),
             gap,
             Expanded(
-              child: RepaintBoundary(
-                child: remote == null
-                    ? const _Progress()
-                    : _Progress(
-                        key: ValueKey((
-                          app.connect.connectedPeerId,
-                          remote.trackId,
-                          remote.title,
-                        )),
-                      ),
+              // Paint the fill after its neighbors so the glass buttons never
+              // sample the moving edge, even in the last pixels of a track.
+              child: Row(
+                textDirection: Directionality.of(context) == TextDirection.ltr
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                children: [
+                  _TransportControls(slot: slot, spacing: spacing),
+                  gap,
+                  Expanded(child: RepaintBoundary(child: progress)),
+                ],
               ),
             ),
-            gap,
-            _TransportControls(slot: slot, spacing: spacing),
             gap,
             circle(
               'heart',
@@ -1664,14 +1708,17 @@ class _BottomBar extends StatelessWidget {
               onCover: true,
             ),
             gap,
-            circle(
-              'connect',
-              _BarButton(
-                icon: 'connect',
-                width: height,
-                tip: ExtStrings.of(l.localeName).connectButtonTooltip,
-                color: app.connect.isControllingRemote ? accent : ink,
-                onTap: () => showConnectModal(context, app),
+            ConnectPanelAnchor(
+              connect: app.connect,
+              builder: (open) => circle(
+                'connect',
+                _BarButton(
+                  icon: 'connect',
+                  width: height,
+                  tip: ExtStrings.of(l.localeName).connectButtonTooltip,
+                  color: app.connect.isControllingRemote ? accent : ink,
+                  onTap: open,
+                ),
               ),
             ),
             gap,
@@ -1983,13 +2030,7 @@ class _TransportControls extends StatelessWidget {
 
 /// Keep layout invalidations from a playback tick inside the seek target.
 class _GlassSeekTarget extends StatelessWidget {
-  const _GlassSeekTarget({
-    required this.height,
-    this.tint,
-    required this.remotePreview,
-  });
-  final double height;
-  final Color? tint;
+  const _GlassSeekTarget({required this.remotePreview});
   final ValueNotifier<int?> remotePreview;
 
   @override
@@ -2013,19 +2054,17 @@ class _GlassSeekTarget extends StatelessWidget {
           : app.seek,
       builder: (_, at, dragging) {
         final progress = remote ? c.remoteProgress : app.progress;
-        final rail = GlassSeekRail(
-          fraction: dragging && at != null ? at : progress,
-          height: height,
-          tint: tint,
-          hover: dragging ? null : at,
-          dragging: dragging,
-        );
         return TipAnchor(
           text: fmtTime((at ?? 0) * duration),
           show: at != null && (!dragging || remote),
           onCover: true,
           dx: (at ?? 0) * width,
-          child: rail,
+          child: GlassSeekFill(
+            fraction: dragging && at != null ? at : progress,
+            style: remote ? ThemeScrubberStyle.bar : activeTheme.scrubberStyle,
+            hover: dragging ? null : at,
+            dragging: dragging,
+          ),
         );
       },
     );
@@ -2043,8 +2082,7 @@ class _GlassSeekTarget extends StatelessWidget {
   }
 }
 
-/// Keep the clocks outside the desktop rail. The painted track, the hover
-/// preview and the pointer coordinates therefore use exactly the same width.
+/// Overlay the clocks without taking any width away from the seek target.
 class _Progress extends StatefulWidget {
   const _Progress({super.key});
 
@@ -2079,17 +2117,14 @@ class _ProgressState extends State<_Progress> {
     final app = context.app;
     final c = app.connect;
     final remote = c.shouldShowRemotePlayer;
-    final styleName = remote
-        ? ThemeScrubberStyle.bar
-        : activeTheme.scrubberStyle;
     final total = fmtTime(remote ? c.remoteDurationSec : app.playbackDuration);
     final ink = TransportBackdrop.iconColor(context);
     final style = ts(14, w: w600, c: ink, tnum: true).copyWith(
       shadows: [Shadow(color: ink == white ? darkInk : white, blurRadius: 3)],
     );
-    final digits = MediaQuery.textScalerOf(context).scale(14) * total.length;
 
-    Widget clock(String text, {bool secondary = false}) => Center(
+    Widget clock(String text, {bool secondary = false}) => Align(
+      alignment: secondary ? Alignment.centerRight : Alignment.centerLeft,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: CjkText(
@@ -2103,67 +2138,51 @@ class _ProgressState extends State<_Progress> {
       ),
     );
 
+    final clocks = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Row(
+        textDirection: TextDirection.ltr,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: RepaintBoundary(
+              key: const ValueKey('np-elapsed-clock'),
+              child: remote
+                  ? ValueListenableBuilder<int?>(
+                      valueListenable: _remotePreview,
+                      builder: (_, seconds, _) => clock(
+                        fmtTime(seconds?.toDouble() ?? c.remotePositionSec),
+                      ),
+                    )
+                  : LayoutBuilder(
+                      // Isolate second ticks from the static glass backdrop.
+                      builder: (_, _) => PlaybackProgressBuilder(
+                        width: 0,
+                        builder: (_) => clock(fmtTime(app.position)),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: clock(total, secondary: true)),
+        ],
+      ),
+    );
+
     return SizedBox(
       height: _BottomBar.height,
       child: _BarPanel(
         key: const ValueKey('np-seek-panel'),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            // Reserve equal gutters for the entire track, even as the minutes gain digits.
-            final side = math.min(box.maxWidth * .25, 24 + digits * .67);
-            Widget slot(Widget child) => SizedBox(
-              width: side,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: math.min(12, side * .15),
-                ),
-                child: child,
-              ),
-            );
-            final face = Row(
-              textDirection: TextDirection.ltr,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                slot(
-                  RepaintBoundary(
-                    key: const ValueKey('np-elapsed-clock'),
-                    child: remote
-                        ? ValueListenableBuilder<int?>(
-                            valueListenable: _remotePreview,
-                            builder: (_, seconds, _) => clock(
-                              fmtTime(
-                                seconds?.toDouble() ?? c.remotePositionSec,
-                              ),
-                            ),
-                          )
-                        : LayoutBuilder(
-                            // A separate layout scope keeps each second tick from
-                            // repainting the full glass pane and its neighbors.
-                            builder: (_, _) => PlaybackProgressBuilder(
-                              width: 0,
-                              builder: (_) => clock(fmtTime(app.position)),
-                            ),
-                          ),
-                  ),
-                ),
-                Expanded(
-                  child: _GlassSeekTarget(
-                    remotePreview: _remotePreview,
-                    height: switch (styleName) {
-                      ThemeScrubberStyle.thin => 2.5,
-                      ThemeScrubberStyle.pill => 7,
-                      ThemeScrubberStyle.bar => 6,
-                    },
-                    tint: styleName == ThemeScrubberStyle.pill ? accent : null,
-                  ),
-                ),
-                slot(clock(total, secondary: true)),
-              ],
-            );
-            return ink == white
-                ? DecoratedBox(decoration: _clockShade, child: face)
-                : face;
-          },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _GlassSeekTarget(remotePreview: _remotePreview),
+            IgnorePointer(
+              child: ink == white
+                  ? DecoratedBox(decoration: _clockShade, child: clocks)
+                  : clocks,
+            ),
+          ],
         ),
       ),
     );

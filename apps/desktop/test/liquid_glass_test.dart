@@ -84,6 +84,107 @@ void main() {
     expect(LiquidGlassDebug.heldCaptures, 0);
   });
 
+  for (final mode in [GlassMode.standard, GlassMode.ultra]) {
+    testWidgets(
+      'a scrolling ${mode.name} grid reuses its backdrop while the fixed bar refreshes',
+      (tester) async {
+        setTestViewport(tester, 640, 480);
+        final scroll = ScrollController();
+        final background = ValueNotifier(const Color(0xff195481));
+        addTearDown(scroll.dispose);
+        addTearDown(background.dispose);
+        final grid = SingleChildScrollView(
+          controller: scroll,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var i = 0; i < 9; i++)
+                GlassCard(
+                  width: 208,
+                  height: 236,
+                  decoration: squircle(22, color: P.surface),
+                  // This artwork moves behind the bar, above the shared backdrop.
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ColoredBox(
+                      color: Color(0xff246688 + i * 52643),
+                      child: const SizedBox(width: 160, height: 48),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(),
+              child: GlassHost(
+                mode: mode,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RepaintBoundary(
+                      child: ValueListenableBuilder<Color>(
+                        valueListenable: background,
+                        builder: (_, color, _) => ColoredBox(color: color),
+                      ),
+                    ),
+                    RepaintBoundary(child: LiquidGlassSiblings(child: grid)),
+                    const Positioned(
+                      left: 80,
+                      right: 80,
+                      bottom: 16,
+                      height: 48,
+                      child: GlassSurface(
+                        tint: Color(0xff123456),
+                        dark: true,
+                        cornerRadius: 24,
+                        child: SizedBox.expand(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final before = LiquidGlassDebug.lastCapture!.panes;
+        expect(before, hasLength(7));
+        final gridAtlas = before.first.atlas;
+        expect(
+          before.take(6).every((p) => identical(p.atlas, gridAtlas)),
+          isTrue,
+        );
+        expect(before.last.atlas, isNot(same(gridAtlas)));
+
+        // Bring a third row into view without changing the wallpaper.
+        scroll.jumpTo(32);
+        await tester.pump();
+        final moved = LiquidGlassDebug.lastCapture!.panes;
+        expect(moved, hasLength(10));
+        expect(moved.first.pane.top, before.first.pane.top - 32);
+        expect(
+          moved.take(9).every((p) => identical(p.atlas, gridAtlas)),
+          isTrue,
+        );
+        expect(moved.last.pane, before.last.pane);
+        expect(moved.last.atlas, isNot(same(before.last.atlas)));
+
+        background.value = const Color(0xffb34f71);
+        await tester.pump();
+        final changed = LiquidGlassDebug.lastCapture!.panes;
+        expect(changed.first.atlas, isNot(same(gridAtlas)));
+        expect(changed.last.atlas, isNot(same(moved.last.atlas)));
+        await tester.pumpWidget(const SizedBox());
+        expect(LiquidGlassDebug.heldCaptures, 0);
+      },
+    );
+  }
+
   testWidgets(
     'sliding cards share the theme but keep distinct sample positions',
     (tester) async {
@@ -153,12 +254,21 @@ void main() {
 
       expect(red(3) - red(0), greaterThan(100));
 
-      // Stop moving. Each category returns to its own slot as on main.
+      // Stopping a slide must not change the material or split the row.
       shift.value = 16;
       await tester.pump();
       final settled = LiquidGlassDebug.lastCapture!.panes;
-      expect(settled.map((p) => p.place).toSet(), hasLength(4));
+      expect(settled.map((p) => p.place).toSet(), hasLength(1));
       expect(settled.first.pane.left, before.first.pane.left + 16);
+
+      // Only the first two panes remain on screen at the edge of the page.
+      final right =
+          tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      shift.value = right - before[2].pane.left + 1;
+      await tester.pump();
+      final pair = LiquidGlassDebug.lastCapture!.panes;
+      expect(pair, hasLength(2));
+      expect(pair.first.place, pair.last.place);
     },
   );
   testWidgets('glass pages retain the original slide, fade and reversal', (
@@ -843,13 +953,24 @@ void main() {
     }
     tester.view.physicalSize = const Size(1360, 720);
     await tester.pump();
+    void expectLiveTransport() {
+      final bar = tester.getRect(find.byKey(const ValueKey('np-seek-panel')));
+      final panes = LiquidGlassDebug.lastCapture!.panes;
+      expect(
+        panes.any((p) => p.pane.contains(bar.center) && p.pane.width > 300),
+        isTrue,
+        reason: 'Visible progress must not fall back to a dark tint mid-slide',
+      );
+    }
+
     app.openNowPlaying(NpTab.lyrics);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 90));
-    expect(LiquidGlassDebug.lastCapture!.panes, isEmpty);
-    final slideRecorders = LiquidGlassDebug.atlasRecorders;
-    await tester.pump(const Duration(milliseconds: 220));
-    expect(LiquidGlassDebug.atlasRecorders, slideRecorders);
+    await tester.pump(const Duration(milliseconds: 160));
+    expectLiveTransport();
+    await tester.pump(const Duration(milliseconds: 150));
+    expectLiveTransport();
+    await tester.pump(const Duration(milliseconds: 80));
+    expectLiveTransport();
     expect(find.byType(NowPlayingPage), findsOneWidget);
     for (final tab in [NpTab.lyrics, NpTab.queue]) {
       app.setNpTab(tab);
@@ -870,8 +991,9 @@ void main() {
     }
     app.closeNowPlaying();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(LiquidGlassDebug.lastCapture!.panes, isEmpty);
+    await tester.pump(const Duration(milliseconds: 5));
+    expectLiveTransport();
+    await tester.pump(const Duration(milliseconds: 115));
     app.openNowPlaying();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));

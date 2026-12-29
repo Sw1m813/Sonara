@@ -641,42 +641,48 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     }
     var snapshots = 0;
     var keptBands = 0;
+    var cacheIndex = 0;
     for (var level = 0; level < levels; level++) {
       final members = [
         for (final entry in placed)
           if (entry.level == level) entry,
       ];
-      final (:atlas, :taken, :kept) = _snapshot(level, [
-        for (final entry in members) ...[entry, ?entry.haze],
-      ]);
-      if (taken) {
-        snapshots++;
-        keptBands += kept;
-      }
-      final contrastImage = _bakeContrast(level, atlas, members);
-      var contrastIndex = 0;
-      for (final entry in members) {
-        entry.atlas = atlas;
-        Offset? contrastUv;
-        if (contrastImage != null &&
-            !entry.pane.preblurred &&
-            entry.pane.program != null &&
-            entry.style.contrast != 0) {
-          contrastUv = Offset((contrastIndex + 0.5) / contrastImage.width, 0.5);
-          contrastIndex++;
+      // Finish sampling the entire level before publishing any of its panes.
+      // A later atlas on the same level must not see its siblings as glass.
+      final batches = _snapshots(level, cacheIndex, members);
+      for (final (:atlas, :taken, :kept, :panes) in batches) {
+        if (taken) {
+          snapshots++;
+          keptBands += kept;
         }
-        _publish(
-          entry,
-          atlas,
-          contrastImage: contrastUv != null ? contrastImage : null,
-          contrastUv: contrastUv,
-        );
+        final contrastImage = _bakeContrast(cacheIndex++, atlas, panes);
+        var contrastIndex = 0;
+        for (final entry in panes) {
+          entry.atlas = atlas;
+          Offset? contrastUv;
+          if (contrastImage != null &&
+              !entry.pane.preblurred &&
+              entry.pane.program != null &&
+              entry.style.contrast != 0) {
+            contrastUv = Offset(
+              (contrastIndex + 0.5) / contrastImage.width,
+              0.5,
+            );
+            contrastIndex++;
+          }
+          _publish(
+            entry,
+            atlas,
+            contrastImage: contrastUv != null ? contrastImage : null,
+            contrastUv: contrastUv,
+          );
+        }
       }
     }
-    while (_atlases.length > levels) {
+    while (_atlases.length > cacheIndex) {
       _retireImage(_atlases.removeLast().image);
     }
-    while (_contrasts.length > levels) {
+    while (_contrasts.length > cacheIndex) {
       _retireImage(_contrasts.removeLast()?.image);
     }
     assert(() {
@@ -866,28 +872,30 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     return true;
   }
 
-  // Flat cards on a sliding page share the theme behind the row. Pack one
-  // backdrop per blur and scale, then map each pane into it independently.
-  // The player samples the page composite once for each blur and scale.
-  ({ui.Image atlas, bool taken, int kept}) _snapshot(
-    int level,
-    List<_Behind> members,
-  ) {
-    if (level != 0 || !members.any((e) => e.page != null)) {
-      return _pack(level, members);
+  // An explicit sibling group samples the same backdrop at rest and in
+  // motion. Changing its packing when a slide ends makes the edges flash.
+  List<_Snapshot> _snapshots(int level, int cacheIndex, List<_Behind> panes) {
+    final members = [
+      for (final e in panes) ...[e, ?e.haze],
+    ];
+    if (level != 0 || !panes.any((e) => e.siblings != null)) {
+      return [_pack(cacheIndex, members, panes)];
     }
     final groups = <(_SiblingsLayer, Object, double, double), List<_Behind>>{};
     for (final e in members) {
       final row = e.siblings;
       final group = e.pane.group;
-      if (row == null || e.root != this || e.blurSigma == 0 || group == null) {
-        continue;
-      }
+      if (row == null || e.root != this || group == null) continue;
+      // Stop before the row even when clipping or a press leaves only one
+      // compatible pane. The sample must never include a sibling's artwork.
+      e.sharedTheme = true;
+      if (e.blurSigma == 0) continue;
       (groups[(row, group, e.texelsPerDp, e.blurSigma)] ??= []).add(e);
     }
     final aliases = <_Behind, _Behind>{};
+    final grids = <_SiblingsLayer>{};
     for (final group in groups.values) {
-      if (group.length < 3) continue;
+      if (group.length < 2) continue;
       final first = group.first;
       final scale = first.texelsPerDp;
       var area = 0.0;
@@ -900,7 +908,20 @@ class _LiquidGlassHostLayer extends ContainerLayer {
           region.longestSide * scale > _maxCaptureSide) {
         continue;
       }
-      first.sharedTheme = true;
+      // For grids covering most of the view, keep the sample coordinates
+      // fixed as rows enter/leave. The existing picture key still invalidates
+      // the capture on a backdrop change. Never do this for a small strip.
+      if (region.width >= bounds.width * .8 &&
+          region.height >= bounds.height * .8 &&
+          bounds.longestSide * scale <= _maxCaptureSide) {
+        if (!first.hazed) grids.add(first.siblings!);
+        region = Rect.fromLTRB(
+          (bounds.left * scale).floor() / scale,
+          (bounds.top * scale).floor() / scale,
+          (bounds.right * scale).ceil() / scale,
+          (bounds.bottom * scale).ceil() / scale,
+        );
+      }
       first.slot = region;
       first.texels = Size(
         (region.width * scale).roundToDouble(),
@@ -910,11 +931,24 @@ class _LiquidGlassHostLayer extends ContainerLayer {
         aliases[e] = first;
       }
     }
-    if (aliases.isEmpty) return _pack(level, members);
-    final result = _pack(
-      level,
-      members.where((e) => !aliases.containsKey(e)).toList(),
-    );
+    if (aliases.isEmpty) return [_pack(cacheIndex, members, panes)];
+    // A foreground bar reads the scrolling content while the grid behind
+    // it often samples a static background. Give them independent lifetimes
+    // without carrying a chain of previous images on Skia. Haze and its
+    // owner must stay together, including when haze slots are shared.
+    bool inGrid(_Behind e) => grids.contains(e.siblings);
+    _Snapshot pack(List<_Behind> batch) => _pack(cacheIndex++, [
+      for (final e in batch) ...[
+        if (!aliases.containsKey(e)) e,
+        if (e.haze case final haze? when !aliases.containsKey(haze)) haze,
+      ],
+    ], batch);
+    final result = grids.isNotEmpty && !panes.every(inGrid)
+        ? [
+            pack(panes.where(inGrid).toList()),
+            pack(panes.where((e) => !inGrid(e)).toList()),
+          ]
+        : [pack(panes)];
     aliases.forEach((e, first) {
       e.slot = first.slot;
       e.place = first.place;
@@ -923,10 +957,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     return result;
   }
 
-  ({ui.Image atlas, bool taken, int kept}) _pack(
-    int level,
-    List<_Behind> members,
-  ) {
+  _Snapshot _pack(int level, List<_Behind> members, List<_Behind> panes) {
     // Slots that blur alike lie together, under one layer that blurs them;
     // one that does not blur lies alone, so it is kept or drawn on its own.
     final classes = <Object, List<_Behind>>{};
@@ -1014,7 +1045,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
               band.$2.rect == last[band.$1].rect &&
               listEquals(band.$2.drawn, last[band.$1].drawn),
         )) {
-      return (atlas: previous.image, taken: false, kept: 0);
+      return (atlas: previous.image, taken: false, kept: 0, panes: panes);
     }
     // Skia keeps what an image was drawn from for as long as the image lives,
     // so a capture copied from the last would hold every one before it.
@@ -1108,7 +1139,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       _retireImage(previous.image);
       _atlases[level] = (image: image, bands: bands);
     }
-    return (atlas: image, taken: true, kept: kept);
+    return (atlas: image, taken: true, kept: kept, panes: panes);
   }
 
   ui.Image? _bakeContrast(int level, ui.Image atlas, List<_Behind> members) {
@@ -1317,6 +1348,12 @@ typedef _Placement = ({
 });
 
 typedef _Band = ({Rect rect, double sigma, List<Object?> drawn});
+typedef _Snapshot = ({
+  ui.Image atlas,
+  bool taken,
+  int kept,
+  List<_Behind> panes,
+});
 
 bool _encloses(Rect outer, Rect inner) =>
     outer.left <= inner.left &&

@@ -148,11 +148,13 @@ class TextTabs extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.gap = 20,
+    this.unselectedColor,
   });
   final List<String> labels;
   final int selected;
   final ValueChanged<int> onChanged;
   final double gap;
+  final Color? unselectedColor;
 
   @override
   Widget build(BuildContext context) {
@@ -174,7 +176,9 @@ class TextTabs extends StatelessWidget {
                       13,
                       w: w700,
                       f: F.semi,
-                      c: i == selected ? P.ink : (h ? P.muted : P.faint),
+                      c: i == selected
+                          ? P.ink
+                          : (h ? P.muted : unselectedColor ?? P.faint),
                     ),
                     child: CjkText(labels[i]),
                   ),

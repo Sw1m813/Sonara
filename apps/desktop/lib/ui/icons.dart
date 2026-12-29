@@ -15,14 +15,8 @@ import '../theme.dart';
 Widget fadeOnly(Widget child, Animation<double> animation) =>
     FadeTransition(opacity: animation, child: child);
 
-/// Icons come in only three sizes, 24 / 20 / 16, each with an SVG set pixel-aligned to its own grid.
-/// （assets/icons、assets/icons/20、assets/icons/16）。
-///
-/// These three sizes display pre-rendered PNGs (`assets/icons/png/<size>/`, with 2.0x and 3.0x),
-/// not SVGs drawn live: Flutter anti-aliases thin paths with only 4 gray levels (both Impeller and
-/// Skia), so diagonals and curves look stepped; PNGs rendered with resvg have edges as smooth as Sketch.
-/// Regenerate the PNGs after changing an SVG. Large icons over 24 (cover placeholders, the big play button on Now Playing)
-/// and other sizes still draw SVGs.
+/// Built-in icons use SVG artwork aligned to the 16, 20 or 24 px grid.
+/// Theme packages can supply their own SVG or bitmap artwork.
 class Ico extends StatelessWidget {
   const Ico(this.name, {super.key, this.size = 20, this.color});
   final String name;
@@ -55,18 +49,6 @@ class Ico extends StatelessWidget {
         height: effSize,
         color: useTint ? c : null,
         colorBlendMode: useTint ? BlendMode.srcIn : null,
-        filterQuality: FilterQuality.medium,
-        gaplessPlayback: true,
-        excludeFromSemantics: true,
-      );
-    }
-    if (size == 16 || size == 20 || size == 24) {
-      return Image.asset(
-        'assets/icons/png/${size.toInt()}/$name.png',
-        width: effSize,
-        height: effSize,
-        color: c,
-        colorBlendMode: BlendMode.srcIn,
         filterQuality: FilterQuality.medium,
         gaplessPlayback: true,
         excludeFromSemantics: true,

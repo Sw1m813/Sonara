@@ -1,9 +1,11 @@
 // Sidebar nav icon colors: semi-transparent white/black in the dark theme,
 // compositing to the opaque P.ink / P.muted tones over plain P.ground.
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
+import 'package:sonara/ui/icons.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -17,9 +19,8 @@ Finder navIco(String name) => find.descendant(
   of: find.byType(Rail),
   matching: find.byWidgetPredicate(
     (w) =>
-        w is Image &&
-        w.image is AssetImage &&
-        (w.image as AssetImage).assetName == 'assets/icons/png/24/$name.png',
+        w is SvgPicture &&
+        w.bytesLoader == SvgAssetLoader('assets/icons/$name.svg'),
   ),
 );
 
@@ -33,6 +34,19 @@ void main() {
   });
   tearDown(() => app.dispose());
 
+  testWidgets('built-in icons use size-specific SVGs', (t) async {
+    for (final (size, path) in [
+      (16.0, 'assets/icons/16/play.svg'),
+      (20.0, 'assets/icons/20/play.svg'),
+      (24.0, 'assets/icons/play.svg'),
+    ]) {
+      await t.pumpWidget(Center(child: Ico('play', size: size)));
+      final icon = find.byType(SvgPicture);
+      expect(t.widget<SvgPicture>(icon).bytesLoader, SvgAssetLoader(path));
+      expect(t.getSize(icon), Size.square(size));
+    }
+  });
+
   testWidgets('nav icons use translucent tints in the dark theme', (t) async {
     t.view.physicalSize = const Size(1280, 800);
     t.view.devicePixelRatio = 1;
@@ -44,11 +58,18 @@ void main() {
     expect(find.byType(Rail), findsOneWidget);
 
     // On the start page the library tab is active, every other tab inactive.
-    final active = t.widget<Image>(navIco('library'));
-    expect(active.color, const Color(0xF2FFFFFF));
+    final active = t.widget<SvgPicture>(navIco('library'));
+    expect(
+      active.colorFilter,
+      const ColorFilter.mode(Color(0xF2FFFFFF), BlendMode.srcIn),
+    );
     for (final name in ['search', 'gear']) {
-      final inactive = t.widget<Image>(navIco(name));
-      expect(inactive.color, const Color(0xA8FFFFFF), reason: name);
+      final inactive = t.widget<SvgPicture>(navIco(name));
+      expect(
+        inactive.colorFilter,
+        const ColorFilter.mode(Color(0xA8FFFFFF), BlendMode.srcIn),
+        reason: name,
+      );
     }
   });
 }

@@ -565,6 +565,7 @@ const _fallback = [
   'Hiragino Sans',
   'Apple SD Gothic Neo',
   'Heiti SC',
+  'Noto Sans SC',
   'Microsoft YaHei',
   'Noto Sans CJK SC',
 ];
@@ -684,6 +685,15 @@ InlineSpan cjkify(InlineSpan span, TextStyle inherited) {
   final eff = inherited.merge(span.style);
   final w = eff.fontWeight ?? FontWeight.w400;
   final cw = cjkWeight(w, eff.fontSize ?? 14);
+  // ts and tsLyrics put the selected CJK face first in their own fallback
+  // list. Prefer it for CJK runs even when the Latin face also has Han glyphs.
+  final fallback = eff.fontFamilyFallback;
+  final first = fallback?.firstOrNull;
+  final useCjkFont =
+      first != null &&
+      first != eff.fontFamily &&
+      (first == activeTheme.uiCjkFontFamily ||
+          first == activeTheme.lyricsCjkFontFamily);
   final kids = span.children;
   final newKids = kids?.map((k) => cjkify(k, eff)).toList();
   final kidsChanged =
@@ -692,7 +702,14 @@ InlineSpan cjkify(InlineSpan span, TextStyle inherited) {
           .any((i) => !identical(kids[i], newKids[i]));
   final text = span.text;
   final runs = <InlineSpan>[];
-  if (text != null && cw != w && text.runes.any(_isCjk)) {
+  if (text != null && (cw != w || useCjkFont) && text.runes.any(_isCjk)) {
+    final cjkStyle = TextStyle(
+      fontWeight: cw,
+      fontFamily: useCjkFont ? first : null,
+      fontFamilyFallback: useCjkFont
+          ? [?eff.fontFamily, ...fallback!.skip(1)]
+          : null,
+    );
     final buf = StringBuffer();
     bool? cur;
     void flush() {
@@ -700,7 +717,7 @@ InlineSpan cjkify(InlineSpan span, TextStyle inherited) {
       runs.add(
         TextSpan(
           text: buf.toString(),
-          style: cur! ? TextStyle(fontWeight: cw) : null,
+          style: cur! ? cjkStyle : null,
           recognizer: span.recognizer,
           mouseCursor: span.mouseCursor,
           onEnter: span.onEnter,

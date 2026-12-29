@@ -2150,11 +2150,11 @@ class _SongRowView extends StatelessWidget {
               width: 300,
               child: LinkText(
                 albumLinks(app, track),
-                style: ts(13, w: w500, c: P.muted),
+                style: ts(13, w: w600, c: P.muted),
               ),
             ),
             Expanded(
-              child: tx(s.added, 13, w: w500, c: P.faint),
+              child: tx(s.added, 13, w: w600, c: P.faint),
             ),
             // Same as the album page: a heart appears on hover, liked songs always show a red heart
             AnimatedOpacity(

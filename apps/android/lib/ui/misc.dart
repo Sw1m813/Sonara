@@ -83,9 +83,16 @@ class _FadeInState extends State<FadeIn> {
   }
 }
 
-/// Scroll behavior that hides scrollbars.
+/// Hide scrollbars and the white glow when a phone list reaches its edge.
 class NoBars extends ScrollBehavior {
   const NoBars();
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
+
   @override
   Widget buildScrollbar(
     BuildContext context,

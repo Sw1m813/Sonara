@@ -426,39 +426,41 @@ class _AlbumsGrid extends StatelessWidget {
         return x == null ? 1 : -1;
       });
     }
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 20,
-        childAspectRatio: 0.78,
-      ),
-      itemCount: list.length,
-      itemBuilder: (context, i) {
-        final a = list[i];
-        return Tap(
-          onTap: () => app.go(AppState.albumRoute(a.id)),
-          onMenu: (pos) => showMenu(context, pos, albumMenu(context, a)),
-          builder: (_, h, p) => GlassArtworkCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, c) =>
-                        Cover(a.cover, w: c.maxWidth, h: c.maxHeight, r: 14),
+    return LiquidGlassSiblings(
+      child: GridView.builder(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 20,
+          childAspectRatio: 0.78,
+        ),
+        itemCount: list.length,
+        itemBuilder: (context, i) {
+          final a = list[i];
+          return Tap(
+            onTap: () => app.go(AppState.albumRoute(a.id)),
+            onMenu: (pos) => showMenu(context, pos, albumMenu(context, a)),
+            builder: (_, h, p) => GlassArtworkCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, c) =>
+                          Cover(a.cover, w: c.maxWidth, h: c.maxHeight, r: 14),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                tx(a.title, 14, w: w700, f: F.semi, lines: 2, h: 1.3),
-                const SizedBox(height: 2),
-                tx(a.artist, 12, w: w500, c: P.muted),
-              ],
+                  const SizedBox(height: 10),
+                  tx(a.title, 14, w: w700, f: F.semi, lines: 2, h: 1.3),
+                  const SizedBox(height: 2),
+                  tx(a.artist, 12, w: w500, c: P.muted),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -2232,11 +2234,11 @@ class _SongRowView extends StatelessWidget {
                 width: 300,
                 child: LinkText(
                   albumLinks(app, track),
-                  style: ts(13, w: w500, c: P.muted),
+                  style: ts(13, w: w600, c: P.muted),
                 ),
               ),
               Expanded(
-                child: tx(s.added, 13, w: w500, c: P.faint),
+                child: tx(s.added, 13, w: w600, c: P.faint),
               ),
             ],
             // Same as the album page: a heart appears on hover, liked songs always show a red heart

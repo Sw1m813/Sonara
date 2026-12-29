@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme.dart';
+import 'home_sections.dart' show CategoryCards;
 
 /// Loading skeleton for the home page (final "插件源 · 首页加载中（骨架）" and "首页与发现 · 骨架组件"):
 /// draws only card and cover outlines, positioned and sized like the real components, so the layout doesn't jump when content arrives.
@@ -99,7 +100,7 @@ class Shine extends StatelessWidget {
   }
 }
 
-/// On the Discover page's first load, before the categories are known: outlines of a row of category cards.
+/// On first load, show outlines of the Discover category pills.
 /// [chips] are the rows of sub-category pills below.
 class CategoryBones extends StatelessWidget {
   const CategoryBones({super.key, this.cards = true, this.chips = 0});
@@ -129,7 +130,7 @@ class CategoryBones extends StatelessWidget {
       if (cards) ...[
         const SizedBox(height: 32),
         SizedBox(
-          height: 48,
+          height: CategoryCards.h,
           child: Row(
             children: [
               Expanded(
@@ -140,15 +141,19 @@ class CategoryBones extends StatelessWidget {
                     child: Row(
                       children: [
                         for (final (i, w) in _cardW.indexed) ...[
-                          if (i > 0) const SizedBox(width: 12),
-                          _box(w: w, h: 48, r: 14),
+                          if (i > 0) const SizedBox(width: CategoryCards.gap),
+                          Container(
+                            width: w,
+                            height: CategoryCards.h,
+                            decoration: CategoryCards.decoration(_card),
+                          ),
                         ],
                       ],
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: CategoryCards.gap),
               _dot(40),
             ],
           ),

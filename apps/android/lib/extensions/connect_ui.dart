@@ -258,19 +258,13 @@ class _MobileConnectVolumeState extends State<MobileConnectVolume> {
             onEnd: _finish,
             onCancel: () => _finish(cancel: true),
             trackBuilder: (v) {
-              final rail = GlassSeekRail(
+              final rail = PhoneSliderTrack(
                 fraction: v,
-                height: 5,
                 dragging: _preview != null,
               );
-              if (!onCover) {
-                return TransportBackdrop(light: !P.dark, child: rail);
-              }
-              if (!NowPlayingGlass.enabled(context)) return rail;
-              return Stack(
-                fit: StackFit.expand,
-                children: [const PhoneSeekLens(height: 5), rail],
-              );
+              return onCover
+                  ? rail
+                  : TransportBackdrop(light: !P.dark, child: rail);
             },
           ),
         ),
@@ -1131,7 +1125,9 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                   label: s.connectSelfLoopbackBtn,
                   onTap: () async {
                     final ok = await c.runLoopbackHealthCheck();
-                    if (mounted) setState(() => _feedback = ok ? 'OK' : 'FAILED');
+                    if (mounted) {
+                      setState(() => _feedback = ok ? 'OK' : 'FAILED');
+                    }
                   },
                 ),
                 _SmallBtn(

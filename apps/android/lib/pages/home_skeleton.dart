@@ -112,7 +112,7 @@ class Shine extends StatelessWidget {
   }
 }
 
-/// On the Discover page's first load, before the categories are known: outlines of a row of category cards.
+/// On first load, show outlines of the Discover category pills.
 /// [chips] are the rows of sub-category pills below.
 class CategoryBones extends StatelessWidget {
   const CategoryBones({super.key, this.cards = true, this.chips = 0});
@@ -158,7 +158,11 @@ class CategoryBones extends StatelessWidget {
                         children: [
                           for (final (i, w) in _cardW.indexed) ...[
                             if (i > 0) SizedBox(width: gap),
-                            _box(w: w, h: height, r: 14),
+                            Container(
+                              width: w,
+                              height: height,
+                              decoration: DiscoverLayout.tabDecoration(_card),
+                            ),
                           ],
                         ],
                       ),

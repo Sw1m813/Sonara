@@ -22,34 +22,46 @@ void main() {
     });
     previous.dispose();
     activeTheme = const ActiveThemeStyle();
+    const viewport = Size(640, 480);
     await t.pumpWidget(
       AppScope(
         state: app,
-        child: const Directionality(
-          textDirection: TextDirection.ltr,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [ThemeBackdropLayer(), LyricsThemeBackdropLayer()],
+        child: const MediaQuery(
+          data: MediaQueryData(size: viewport),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [ThemeBackdropLayer(), LyricsThemeBackdropLayer()],
+            ),
           ),
         ),
       ),
     );
     expect(find.byType(Image), findsNothing);
     await t.runAsync(app.themeEngine.init);
-    // Start file IO in the real async zone before the next frame resolves it.
-    await t.runAsync(() async {
+    // Precache the same resized file keys both backdrops resolve at 1x.
+    final providers = [
       for (final path in [
         activeTheme.backgroundImagePath!,
         activeTheme.lyricsBackgroundImagePath!,
-      ]) {
+      ])
+        ResizeImage(FileImage(File(path)), width: viewport.width.round()),
+    ];
+    await t.runAsync(() async {
+      for (final provider in providers) {
         await precacheImage(
-          FileImage(File(path)),
+          provider,
           t.element(find.byType(ThemeBackdropLayer)),
         ).timeout(const Duration(seconds: 5));
       }
     });
     await t.pump();
     expect(find.byType(Image), findsNWidgets(2));
+    expect(
+      t.widgetList<Image>(find.byType(Image)).map((w) => w.image),
+      providers,
+    );
     expect(
       t
           .widgetList<RawImage>(find.byType(RawImage))

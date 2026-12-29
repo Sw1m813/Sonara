@@ -17,12 +17,14 @@ void main() {
         ),
       );
       final backgrounds = <Color>{};
-      void checkContrast() {
+      Future<void> checkContrast() async {
+        await tester.pumpAndSettle();
         final box = tester.widget<Container>(find.byType(Container));
         final fill = (box.decoration! as ShapeDecoration).color!;
         final label = tester.widget<RichText>(find.byType(RichText));
         final ink = label.text.style!.color!;
         expect(fill.a, 1);
+        expect(ink.a, 1);
         expect(
           (ink.computeLuminance() + .05) / (fill.computeLuminance() + .05),
           greaterThanOrEqualTo(4.5),
@@ -30,17 +32,16 @@ void main() {
         backgrounds.add(fill);
       }
 
-      checkContrast();
+      await checkContrast();
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       addTearDown(mouse.removePointer);
       final center = tester.getCenter(find.byType(ExtActionChip));
       await mouse.moveTo(center);
-      await tester.pump();
-      checkContrast();
+      await checkContrast();
       await mouse.down(center);
       await tester.pump(const Duration(milliseconds: 150));
-      checkContrast();
+      await checkContrast();
       await mouse.up();
       expect(backgrounds, hasLength(3));
     },

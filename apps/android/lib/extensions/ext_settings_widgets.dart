@@ -290,6 +290,28 @@ class ExtActionChip extends StatelessWidget {
   final bool danger;
   final double? width;
 
+  static const _pressedDangerAlpha = 0.28;
+
+  Color _dangerLabel(Color dangerColor) {
+    if (P.dark) return white;
+    // Keep the label stable across states, using the strongest tint as the
+    // contrast check. Preserve theme colors that already pass unchanged.
+    final pressed = Color.alphaBlend(
+      dangerColor.withValues(alpha: _pressedDangerAlpha),
+      P.surface,
+    ).toARGB32();
+    final ink = dangerColor.withValues(alpha: 1);
+    if (contrastRatio(ink.toARGB32(), pressed) >= 4.5) return ink;
+    return Color(
+      deriveDynamicAccent(
+        ink.toARGB32(),
+        dark: false,
+        backgroundArgb: pressed,
+        maxSaturation: 1,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final destructive = danger && !active;
@@ -298,7 +320,7 @@ class ExtActionChip extends StatelessWidget {
     final bg = active ? accent : P.raised;
     final fg = active
         ? (accent.computeLuminance() > 0.45 ? darkInk : white)
-        : (destructive ? (P.dark ? white : dangerColor) : P.ink);
+        : (destructive ? _dangerLabel(dangerColor) : P.ink);
     final radius = useGlass ? 15.0 : 10.0;
     return Tap(
       onTap: onTap,
@@ -310,7 +332,9 @@ class ExtActionChip extends StatelessWidget {
                         : h
                         ? const Color(0xFFBF354F)
                         : const Color(0xFFA82D46))
-                  : dangerColor.withValues(alpha: p ? 0.28 : (h ? 0.22 : 0.16)))
+                  : dangerColor.withValues(
+                      alpha: p ? _pressedDangerAlpha : (h ? 0.22 : 0.16),
+                    ))
             : useGlass
             ? (active
                   ? accent.withValues(alpha: p ? 0.72 : (h ? 0.90 : 0.84))

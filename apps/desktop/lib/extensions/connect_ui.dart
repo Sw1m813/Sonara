@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Sw1m813
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
@@ -10,8 +12,9 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../ui/buttons.dart';
 import '../ui/liquid_glass.dart';
-import '../ui/dialog.dart';
+import '../ui/modal_depth.dart';
 import '../ui/tap.dart';
 import '../ui/toggle.dart';
 import 'connect_controller.dart';
@@ -102,10 +105,12 @@ class ConnectActiveBanner extends StatelessWidget {
   const ConnectActiveBanner({
     super.key,
     required this.app,
+    required this.onSelectOutput,
     this.floating = false,
   });
 
   final AppState app;
+  final VoidCallback onSelectOutput;
   final bool floating;
 
   @override
@@ -172,7 +177,7 @@ class ConnectActiveBanner extends StatelessWidget {
         );
         return Tap(
           tip: s.connectSwitchOutputTooltip,
-          onTap: () => showConnectModal(context, app),
+          onTap: onSelectOutput,
           builder: (_, _, _) => bar,
         );
       },
@@ -345,15 +350,159 @@ class ConnectPinPromptOverlay extends StatelessWidget {
   }
 }
 
-/// Opens the minimal Spotify Connect-style Device Picker modal dialog.
-void showConnectModal(BuildContext context, AppState app) {
-  final connect = app.connect;
-  showDialogCard(
-    context,
-    title: ExtStrings.of(context.l10n.localeName).connectModalTitle,
-    width: 440,
-    body: (close) => _ConnectModalBody(connect: connect),
-  );
+/// Keeps the device picker attached to the player button as the window resizes.
+class ConnectPanelAnchor extends StatefulWidget {
+  const ConnectPanelAnchor({
+    super.key,
+    required this.connect,
+    required this.builder,
+  });
+
+  final ConnectController connect;
+  final Widget Function(VoidCallback open) builder;
+
+  static bool get hasPanelFocus =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<ConnectPanelAnchor>() !=
+      null;
+
+  @override
+  ConnectPanelAnchorState createState() => ConnectPanelAnchorState();
+}
+
+class ConnectPanelAnchorState extends State<ConnectPanelAnchor> {
+  final _portal = OverlayPortalController();
+  final _lease = AppModalLease();
+  final _focus = FocusScopeNode();
+
+  void open() {
+    _lease.acquire();
+    _portal.show();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _portal.isShowing) _focus.requestFocus();
+    });
+  }
+
+  void _close() {
+    _portal.hide();
+    _lease.release();
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    // The player can disappear with the picker open. Notify other layers
+    // after the tree has finished unmounting.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _lease.release());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return OverlayPortal.overlayChildLayoutBuilder(
+      controller: _portal,
+      overlayLocation: OverlayChildLocation.rootOverlay,
+      overlayChildBuilder: _buildOverlay,
+      child: widget.builder(open),
+    );
+  }
+
+  Widget _buildOverlay(BuildContext context, OverlayChildLayoutInfo info) {
+    final button = MatrixUtils.transformRect(
+      info.childPaintTransform,
+      Offset.zero & info.childSize,
+    );
+    final size = info.overlaySize;
+    const margin = 12.0;
+    final width = (size.width - margin * 2).clamp(0.0, 408.0);
+    final left = (button.center.dx - width / 2)
+        .clamp(margin, math.max(margin, size.width - width - margin))
+        .toDouble();
+    final bottom = math.max(margin, size.height - button.top + 10.0);
+    final maxHeight = (size.height - bottom - margin).clamp(0.0, 560.0);
+    return FocusScope(
+      node: _focus,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          _close();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ModalBarrier(
+            semanticsLabel: context.l10n.actionClose,
+            onDismiss: _close,
+          ),
+          Positioned(
+            left: left,
+            bottom: bottom,
+            width: width,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: themeDuration(const Duration(milliseconds: 160)),
+              curve: themeCurve(Curves.easeOutCubic),
+              builder: (_, t, child) => Opacity(
+                opacity: t,
+                child: Transform.translate(
+                  offset: Offset(0, 6 * (1 - t)),
+                  child: child,
+                ),
+              ),
+              child: MouseRegion(child: _buildPanel(context, maxHeight)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPanel(BuildContext context, double maxHeight) {
+    final title = ExtStrings.of(context.l10n.localeName).connectModalTitle;
+    return GlassCard(
+      key: const ValueKey('connect-device-panel'),
+      popup: true,
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      decoration: squircle(
+        22,
+        color: activeTheme.isDefault && P.dark
+            ? const Color(0xFF1C1C1F)
+            : P.floating,
+        side: BorderSide(color: P.border ?? P.line),
+        shadows: [
+          BoxShadow(
+            color: ba(P.dark ? .36 : .16),
+            blurRadius: 28,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: tx(title, 18, w: w700, f: F.semi),
+              ),
+              IconBtn(
+                'close',
+                size: BtnSize.s,
+                tip: context.l10n.actionClose,
+                onTap: _close,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Flexible(child: _ConnectModalBody(connect: widget.connect)),
+        ],
+      ),
+    );
+  }
 }
 
 class _ConnectModalBody extends StatefulWidget {
@@ -497,7 +646,7 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
       listenable: c,
       builder: (context, _) {
         if (_pinTarget != null) {
-          return _buildPinView(c, _pinTarget!);
+          return SingleChildScrollView(child: _buildPinView(c, _pinTarget!));
         }
         final remote = c.remoteSnapshot;
         final controllingRemote = c.isControllingRemote;

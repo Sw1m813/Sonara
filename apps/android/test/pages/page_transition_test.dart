@@ -1,11 +1,14 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlassDebug;
+import 'package:sonara/extensions/theme_controller.dart' show GlassMode;
 import 'package:sonara/pages/library.dart';
 import 'package:sonara/pages/profile.dart';
 import 'package:sonara/pages/remote.dart';
 import 'package:sonara/pages/settings.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
+import 'package:sonara/ui/liquid_glass.dart' show GlassHost, GlassSurface;
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -48,6 +51,49 @@ void main() {
     app.clearQueue();
   });
   tearDown(() => app.dispose());
+
+  testWidgets('phone glass stays live through a page slide and reversal', (
+    t,
+  ) async {
+    Widget page(bool second) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: GlassHost(
+        mode: GlassMode.standard,
+        child: PageTransitionSwitcher(
+          back: !second,
+          isolatePageGlass: true,
+          child: Center(
+            key: ValueKey(second),
+            child: SizedBox(
+              width: second ? 120 : 96,
+              height: 48,
+              child: const GlassSurface(
+                tint: Color(0xff123456),
+                dark: true,
+                cornerRadius: 16,
+                child: SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Distinct widths identify which visible pages still sample a backdrop.
+    Iterable<int> widths() =>
+        LiquidGlassDebug.lastCapture!.panes.map((p) => p.pane.width.round());
+    await t.pumpWidget(page(false));
+    expect(widths(), [96]);
+    await t.pumpWidget(page(true));
+    expect(widths(), contains(96));
+    await t.pump(const Duration(milliseconds: 160));
+    expect(widths(), unorderedEquals([96, 120]));
+    await t.pumpWidget(page(false));
+    await t.pump(const Duration(milliseconds: 64));
+    expect(widths(), unorderedEquals([96, 120]));
+    await _finishTransition(t);
+    expect(widths(), [96]);
+  }, skip: !mobileLayout);
 
   testWidgets('back navigation to an outgoing page does not duplicate it', (
     t,

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/liquid_glass.dart';
 
@@ -424,9 +427,51 @@ class GlassCard extends StatelessWidget {
 
 class _GlassSurfaceState extends State<GlassSurface> {
   int? _pointer;
+  Offset? _touchStart;
+  Timer? _pressDelay;
+
+  void _down(PointerDownEvent event) {
+    if (_pointer != null) return;
+    // A raw listener keeps receiving moves after a list wins the drag. Give
+    // touch scrolling a chance to start before lighting up the whole card.
+    if (event.kind == PointerDeviceKind.touch &&
+        Scrollable.maybeOf(context) != null) {
+      _pointer = event.pointer;
+      _touchStart = event.position;
+      _pressDelay = Timer(kPressTimeout, () {
+        setState(() => _pressDelay = null);
+      });
+    } else {
+      setState(() => _pointer = event.pointer);
+    }
+  }
+
+  void _move(PointerMoveEvent event) {
+    final start = _touchStart;
+    if (_pointer != event.pointer || start == null) return;
+    final slop = computeHitSlop(
+      event.kind,
+      MediaQuery.maybeGestureSettingsOf(context),
+    );
+    if ((event.position - start).distance > slop) _release(event);
+  }
 
   void _release(PointerEvent event) {
-    if (event.pointer == _pointer) setState(() => _pointer = null);
+    if (event.pointer != _pointer) return;
+    _touchStart = null;
+    if (_pressDelay != null) {
+      _pressDelay!.cancel();
+      _pressDelay = null;
+      _pointer = null;
+    } else {
+      setState(() => _pointer = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pressDelay?.cancel();
+    super.dispose();
   }
 
   @override
@@ -436,6 +481,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
         LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
     final pressed =
         _pointer != null &&
+        _pressDelay == null &&
         !MediaQuery.disableAnimationsOf(context) &&
         (activeTheme.isDefault || activeTheme.motionSpeed > .01);
     final opacity = activeTheme.isDefault ? 1.0 : activeTheme.glassOpacity;
@@ -476,7 +522,8 @@ class _GlassSurfaceState extends State<GlassSurface> {
     if (!widget.interactive) return pane;
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (event) => setState(() => _pointer = event.pointer),
+      onPointerDown: _down,
+      onPointerMove: _move,
       onPointerUp: _release,
       onPointerCancel: _release,
       child: PressScale(pressed: pressed, down: .975, child: pane),

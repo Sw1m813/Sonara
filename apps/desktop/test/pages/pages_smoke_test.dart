@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:path/path.dart' as p;
@@ -115,20 +116,24 @@ void main() {
     await _frames(t);
   }
 
-  testWidgets('sidebar logo is non-interactive', (t) async {
+  testWidgets('sidebar logo uses the monochrome SVG and is non-interactive', (
+    t,
+  ) async {
     await boot(t);
 
     final logo = find.byWidgetPredicate(
       (w) =>
-          w is Image &&
-          w.image is AssetImage &&
-          (w.image as AssetImage).assetName ==
-              'assets/app_icons/monochrome.png',
+          w is SvgPicture &&
+          w.bytesLoader ==
+              const SvgAssetLoader('assets/app_icons/monochrome.svg'),
     );
     expect(logo, findsOneWidget);
     expect(
-      t.widget<Image>(logo).color,
-      app.isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
+      t.widget<SvgPicture>(logo).colorFilter,
+      ColorFilter.mode(
+        app.isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
+        BlendMode.srcIn,
+      ),
     );
     expect(find.ancestor(of: logo, matching: find.byType(Tap)), findsNothing);
     expect(

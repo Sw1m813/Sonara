@@ -673,8 +673,13 @@ class _PlaylistPageState extends State<PlaylistPage> {
             )
           : null,
     );
+    // Switching between reorderable and filtered views can attach both
+    // scroll positions for one frame. Do not replay entrance fades then.
     final animateEntry =
-        i < 16 && (!_tracksScroll.hasClients || _tracksScroll.offset < 24);
+        i < 16 &&
+        _tracksScroll.positions.length == 1 &&
+        _tracksScroll.position.hasPixels &&
+        _tracksScroll.offset < 24;
     return Padding(
       key: ValueKey(row.id),
       padding: const EdgeInsets.only(bottom: 4),
@@ -943,7 +948,8 @@ class _Panel extends StatelessWidget {
     final d = data;
     final meta = d.owner.isNotEmpty ? d.owner : l.countTracks(d.total);
     // Title is at most three lines; past two lines the description loses two lines, so the play button isn't pushed down
-    final titleLines = _lines(d.name, _titleStyle, 294, 3);
+    final titleStyle = _titleStyle;
+    final titleLines = _lines(d.name, titleStyle, 294, 3);
     final base = d.tags.isEmpty ? 5 : 3;
     final descLines = titleLines > 2 ? math.max(1, base - 2) : base;
     // Card height floats slightly with the content: the button is 24 from the bottom, same as from the left
@@ -987,7 +993,7 @@ class _Panel extends StatelessWidget {
                         d.name,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: _titleStyle,
+                        style: titleStyle,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1112,7 +1118,7 @@ class _Panel extends StatelessWidget {
   }
 }
 
-final _titleStyle = ts(34, w: w900, f: F.wide, c: white, h: 1.1);
+TextStyle get _titleStyle => ts(34, w: w900, f: F.wide, c: white, h: 1.1);
 
 /// How many lines [text] takes in [style] at [width], at most [max].
 int _lines(String text, TextStyle style, double width, int max) {
@@ -1280,11 +1286,11 @@ class _PlRowView extends StatelessWidget {
               width: 228,
               child: LinkText(
                 albumLinks(app, track),
-                style: ts(13, w: w500, c: P.muted),
+                style: ts(13, w: w600, c: P.muted),
               ),
             ),
             const SizedBox(width: 12),
-            tx(added, 13, w: w500, c: P.faint),
+            tx(added, 13, w: w600, c: P.faint),
             const Spacer(),
             // Liked songs always show a red heart; others show an outlined heart only on hover
             if (h || liked) ...[

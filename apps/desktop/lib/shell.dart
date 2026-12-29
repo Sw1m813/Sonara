@@ -2,11 +2,10 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/liquid_glass.dart'
-    show LiquidGlassFallback, LiquidGlassPage;
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlassPage;
 
 import 'data.dart';
 import 'l10n/l10n.dart';
@@ -893,8 +892,8 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
           opacity: _unit(opacity),
           child: Transform.translate(
             offset: Offset(x, 0),
-            child: _ScrollAwareGlassPage(
-              transitionMoving: widget.isolatePageGlass && _incoming != null,
+            child: LiquidGlassPage(
+              moving: widget.isolatePageGlass && _incoming != null,
               child: RepaintBoundary(child: page.child),
             ),
           ),
@@ -944,72 +943,6 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
   void dispose() {
     _controller.dispose();
     super.dispose();
-  }
-}
-
-/// Activates [LiquidGlassPage.moving] while any vertical scroll view inside
-/// the page is actively gliding, so sibling glass chips/keycaps coalesce into
-/// shared backdrop captures during scroll and return to exact per-pane slots
-/// the moment motion settles.
-class _ScrollAwareGlassPage extends StatefulWidget {
-  const _ScrollAwareGlassPage({
-    required this.transitionMoving,
-    required this.child,
-  });
-
-  final bool transitionMoving;
-  final Widget child;
-
-  @override
-  State<_ScrollAwareGlassPage> createState() => _ScrollAwareGlassPageState();
-}
-
-class _ScrollAwareGlassPageState extends State<_ScrollAwareGlassPage> {
-  int _activeScrolls = 0;
-  bool _scrolling = false;
-  bool _syncScheduled = false;
-
-  void _syncScrollingState() {
-    final next = _activeScrolls > 0;
-    if (next == _scrolling) return;
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      if (_syncScheduled) return;
-      _syncScheduled = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _syncScheduled = false;
-        if (!mounted) return;
-        final desired = _activeScrolls > 0;
-        if (desired != _scrolling) {
-          setState(() => _scrolling = desired);
-        }
-      });
-    } else if (mounted) {
-      setState(() => _scrolling = next);
-    }
-  }
-
-  bool _onScroll(ScrollNotification notification) {
-    if (notification.metrics.axis != Axis.vertical) return false;
-    if (notification is ScrollStartNotification) {
-      _activeScrolls++;
-      _syncScrollingState();
-    } else if (notification is ScrollEndNotification) {
-      if (_activeScrolls > 0) _activeScrolls--;
-      _syncScrollingState();
-    }
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: LiquidGlassPage(
-        moving: widget.transitionMoving || _scrolling,
-        child: widget.child,
-      ),
-    );
   }
 }
 
@@ -1158,13 +1091,14 @@ class Rail extends StatelessWidget {
                   ),
                   child: activeTheme.iconOverrides.containsKey('logo')
                       ? Ico('logo', size: isCompact ? 18 : 22, color: logoInk)
-                      : Image.asset(
-                          'assets/app_icons/monochrome.png',
-                          color: logoInk,
+                      : SvgPicture.asset(
+                          'assets/app_icons/monochrome.svg',
+                          colorFilter: ColorFilter.mode(
+                            logoInk,
+                            BlendMode.srcIn,
+                          ),
                           width: isCompact ? 34 : 40,
                           height: isCompact ? 34 : 40,
-                          filterQuality: FilterQuality.medium,
-                          gaplessPlayback: true,
                           excludeFromSemantics: true,
                         ),
                 ),
@@ -1436,6 +1370,8 @@ class MiniPlayer extends StatefulWidget {
 }
 
 class _MiniPlayerState extends State<MiniPlayer> {
+  final _connectAnchor = GlobalKey<ConnectPanelAnchorState>();
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
@@ -1524,24 +1460,29 @@ class _MiniPlayerState extends State<MiniPlayer> {
                   onTap: () => app.openNowPlaying(NpTab.queue),
                 ),
                 const SizedBox(width: 6),
-                Tap(
-                  tip: ExtStrings.of(context.l10n.localeName).connectTooltip,
-                  onTap: () => showConnectModal(context, app),
-                  builder: (_, h, p) => _Seg(
-                    width: _miniButtonWidth,
-                    hover: h,
-                    onDark: onDark,
-                    child: Center(
-                      child: PressScale(
-                        pressed: p,
-                        down: 0.86,
-                        child: ConnectGlyph(
-                          size: 20,
-                          color: c.isControllingRemote
-                              ? accent
-                              : (c.isAnyPeerConnected
-                                    ? accent.withValues(alpha: 0.65)
-                                    : pal.muted),
+                ConnectPanelAnchor(
+                  key: _connectAnchor,
+                  connect: c,
+                  builder: (open) => Tap(
+                    key: const ValueKey('mini-connect'),
+                    tip: ExtStrings.of(context.l10n.localeName).connectTooltip,
+                    onTap: open,
+                    builder: (_, h, p) => _Seg(
+                      width: _miniButtonWidth,
+                      hover: h,
+                      onDark: onDark,
+                      child: Center(
+                        child: PressScale(
+                          pressed: p,
+                          down: 0.86,
+                          child: ConnectGlyph(
+                            size: 20,
+                            color: c.isControllingRemote
+                                ? accent
+                                : (c.isAnyPeerConnected
+                                      ? accent.withValues(alpha: 0.65)
+                                      : pal.muted),
+                          ),
                         ),
                       ),
                     ),
@@ -1585,7 +1526,11 @@ class _MiniPlayerState extends State<MiniPlayer> {
                   right: 0,
                   bottom: isDocked ? 76 : 88,
                   child: Center(
-                    child: ConnectActiveBanner(app: app, floating: true),
+                    child: ConnectActiveBanner(
+                      app: app,
+                      floating: true,
+                      onSelectOutput: () => _connectAnchor.currentState?.open(),
+                    ),
                   ),
                 ),
               if (isDocked)
@@ -2557,12 +2502,11 @@ class _NowPlayingUnderlay extends StatusTransitionWidget {
   @override
   Widget build(BuildContext context) {
     // Preserve the background behind translucent custom themes.
-    final clip =
-        animation.isAnimating &&
-        (activeTheme.lyricsBackgroundColor ?? P.ground).a == 1;
+    final opaque = (activeTheme.lyricsBackgroundColor ?? P.ground).a == 1;
+    final clip = animation.isAnimating && opaque;
     return Visibility(
       key: const Key('now-playing-underlay'),
-      visible: !animation.isCompleted,
+      visible: !opaque || !animation.isCompleted,
       maintainState: true,
       child: ClipRect(
         clipper: clip ? _ExposedPageClip(animation) : null,
@@ -2751,10 +2695,8 @@ class NowPlayingHost extends StatelessWidget {
         final slide = pageSlide(controller.value);
         return FractionalTranslation(
           translation: Offset(0, 1 - slide),
-          child: LiquidGlassFallback(
-            enabled: controller.isAnimating && GlassSurface.enabled(context),
-            child: child!,
-          ),
+          // The transport row shares a live backdrop even while moving.
+          child: child,
         );
       },
       child: Shortcuts(

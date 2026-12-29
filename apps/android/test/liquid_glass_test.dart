@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:sonara/data.dart';
@@ -80,6 +81,107 @@ void main() {
     expect(LiquidGlassDebug.heldCaptures, 0);
   });
 
+  for (final mode in [GlassMode.standard, GlassMode.ultra]) {
+    testWidgets(
+      'a scrolling ${mode.name} grid reuses its backdrop while the fixed bar refreshes',
+      (tester) async {
+        setTestViewport(tester, 640, 480);
+        final scroll = ScrollController();
+        final background = ValueNotifier(const Color(0xff195481));
+        addTearDown(scroll.dispose);
+        addTearDown(background.dispose);
+        final grid = SingleChildScrollView(
+          controller: scroll,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var i = 0; i < 9; i++)
+                GlassCard(
+                  width: 208,
+                  height: 236,
+                  decoration: squircle(22, color: P.surface),
+                  // This artwork moves behind the bar, above the shared backdrop.
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ColoredBox(
+                      color: Color(0xff246688 + i * 52643),
+                      child: const SizedBox(width: 160, height: 48),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(),
+              child: GlassHost(
+                mode: mode,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RepaintBoundary(
+                      child: ValueListenableBuilder<Color>(
+                        valueListenable: background,
+                        builder: (_, color, _) => ColoredBox(color: color),
+                      ),
+                    ),
+                    RepaintBoundary(child: LiquidGlassSiblings(child: grid)),
+                    const Positioned(
+                      left: 80,
+                      right: 80,
+                      bottom: 16,
+                      height: 48,
+                      child: GlassSurface(
+                        tint: Color(0xff123456),
+                        dark: true,
+                        cornerRadius: 24,
+                        child: SizedBox.expand(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final before = LiquidGlassDebug.lastCapture!.panes;
+        expect(before, hasLength(7));
+        final gridAtlas = before.first.atlas;
+        expect(
+          before.take(6).every((p) => identical(p.atlas, gridAtlas)),
+          isTrue,
+        );
+        expect(before.last.atlas, isNot(same(gridAtlas)));
+
+        // Bring a third row into view without changing the wallpaper.
+        scroll.jumpTo(32);
+        await tester.pump();
+        final moved = LiquidGlassDebug.lastCapture!.panes;
+        expect(moved, hasLength(10));
+        expect(moved.first.pane.top, before.first.pane.top - 32);
+        expect(
+          moved.take(9).every((p) => identical(p.atlas, gridAtlas)),
+          isTrue,
+        );
+        expect(moved.last.pane, before.last.pane);
+        expect(moved.last.atlas, isNot(same(before.last.atlas)));
+
+        background.value = const Color(0xffb34f71);
+        await tester.pump();
+        final changed = LiquidGlassDebug.lastCapture!.panes;
+        expect(changed.first.atlas, isNot(same(gridAtlas)));
+        expect(changed.last.atlas, isNot(same(moved.last.atlas)));
+        await tester.pumpWidget(const SizedBox());
+        expect(LiquidGlassDebug.heldCaptures, 0);
+      },
+    );
+  }
+
   testWidgets(
     'sliding cards share the theme but keep distinct sample positions',
     (tester) async {
@@ -149,12 +251,21 @@ void main() {
 
       expect(red(3) - red(0), greaterThan(100));
 
-      // Stop moving. Each category returns to its own slot as on main.
+      // Stopping a slide must not change the material or split the row.
       shift.value = 16;
       await tester.pump();
       final settled = LiquidGlassDebug.lastCapture!.panes;
-      expect(settled.map((p) => p.place).toSet(), hasLength(4));
+      expect(settled.map((p) => p.place).toSet(), hasLength(1));
       expect(settled.first.pane.left, before.first.pane.left + 16);
+
+      // Only the first two panes remain on screen at the edge of the page.
+      final right =
+          tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      shift.value = right - before[2].pane.left + 1;
+      await tester.pump();
+      final pair = LiquidGlassDebug.lastCapture!.panes;
+      expect(pair, hasLength(2));
+      expect(pair.first.place, pair.last.place);
     },
   );
   testWidgets('a stationary glass rail follows atlas updates and repacking', (
@@ -382,6 +493,17 @@ void main() {
 
   Future<void> shot(WidgetTester tester, GlobalKey key, String name) async {
     if (!const bool.fromEnvironment('GLASS_SCREENSHOTS')) return;
+    final loaders = tester
+        .widgetList<SvgPicture>(find.byType(SvgPicture))
+        .map((icon) => icon.bytesLoader)
+        .whereType<SvgAssetLoader>()
+        .toSet();
+    await tester.runAsync(() async {
+      await Future.wait([
+        for (final loader in loaders) loader.loadBytes(key.currentContext),
+      ]);
+    });
+    await tester.pump();
     final image =
         (key.currentContext!.findRenderObject()! as RenderRepaintBoundary)
             .toImageSync(pixelRatio: 1.5);
@@ -473,14 +595,16 @@ void main() {
       expect(selected, isTrue);
       quality.value = GlassMode.ultra;
       await frames(t);
-      final context = t.element(search);
-      await t.runAsync(() async {
-        await Future.wait([
-          for (final name in ['library', 'gear'])
-            precacheImage(AssetImage('assets/icons/png/24/$name.png'), context),
-        ]);
-      });
-      await frames(t);
+      for (final name in ['library', 'gear', 'search']) {
+        final icon = find.descendant(
+          of: find.byKey(ValueKey('mnav-$name')),
+          matching: find.byType(SvgPicture),
+        );
+        expect(
+          t.widget<SvgPicture>(icon).bytesLoader,
+          SvgAssetLoader('assets/icons/$name.svg'),
+        );
+      }
       await shot(t, key, 'android-glass-bars');
       expect(LiquidGlassDebug.lastCapture!.panes, hasLength(5));
       await t.tap(search);
@@ -618,7 +742,58 @@ void main() {
     expect(LiquidGlassDebug.heldCaptures, 0);
   }, skip: !mobileLayout);
 
-  testWidgets('phone shell opens the glass playback controls', (t) async {
+  testWidgets('scrolling over a glass card does not trigger a press glow', (
+    t,
+  ) async {
+    final app = setup(t);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await t.pumpWidget(
+      appFor(
+        app,
+        child: GlassHost(
+          mode: GlassMode.standard,
+          child: ListView(
+            controller: scroll,
+            children: const [
+              GlassSurface(
+                tint: Color(0xff123456),
+                dark: true,
+                cornerRadius: 20,
+                child: SizedBox(height: 220),
+              ),
+              SizedBox(height: 1400),
+            ],
+          ),
+        ),
+      ),
+    );
+    await frames(t);
+    final glass = find.byType(LiquidGlass);
+    bool pressed() => t.widget<LiquidGlass>(glass).pressed;
+    final finger = await t.startGesture(t.getCenter(glass));
+    await t.pump(const Duration(milliseconds: 16));
+    expect(pressed(), isFalse);
+    await finger.moveBy(const Offset(0, -40));
+    await finger.moveBy(const Offset(0, -40));
+    await t.pump(const Duration(milliseconds: 150));
+    expect(scroll.offset, greaterThan(0));
+    expect(pressed(), isFalse);
+    await finger.up();
+    await t.pumpAndSettle();
+
+    final hold = await t.startGesture(t.getCenter(glass));
+    await t.pump(const Duration(milliseconds: 150));
+    expect(pressed(), isTrue);
+    await hold.moveBy(const Offset(0, -40));
+    await t.pump();
+    expect(pressed(), isFalse);
+    await hold.cancel();
+  }, skip: !mobileLayout);
+
+  testWidgets('phone playback controls stay flat above the glass shell', (
+    t,
+  ) async {
     final app = setup(t);
     final key = GlobalKey();
     await t.pumpWidget(
@@ -636,21 +811,17 @@ void main() {
     );
     await frames(t);
     expect(find.byType(MobileNavBar), findsOneWidget);
-    final context = t.element(find.byType(MobileNavBar));
-    await t.runAsync(() async {
-      await Future.wait([
-        for (final name in ['repeat', 'queue'])
-          precacheImage(AssetImage('assets/icons/png/20/$name.png'), context),
-      ]);
-    });
     await shot(t, key, 'android-glass-home');
     final before = LiquidGlassDebug.lastCapture!.panes.length;
+    expect(find.byType(GlowingOverscrollIndicator), findsNothing);
     app.openNowPlaying();
     await frames(t);
     final play = find.byKey(const ValueKey('np-phone-play'));
+    expect(play, findsOneWidget);
+    expect(find.byType(GlowingOverscrollIndicator), findsNothing);
     expect(
       find.descendant(of: play, matching: find.byType(GlassSurface)),
-      findsOneWidget,
+      findsNothing,
     );
     await shot(t, key, 'android-glass-player');
     final during = LiquidGlassDebug.lastCapture!.panes.length;
