@@ -45,7 +45,7 @@ final class SonaraWatchUITests: XCTestCase {
         for _ in 0..<3 where !about.isHittable { app.swipeUp() }
         XCTAssertTrue(about.waitForExistence(timeout: 5))
         XCTAssertTrue(about.label.contains("Sonara "))
-        XCTAssertTrue(about.label.contains("Sw1m813 & Rhinemor"))
+        XCTAssertTrue(about.label.contains("Sw1m813, Rhinemor & 9mb-Project"))
         attach("About")
     }
 

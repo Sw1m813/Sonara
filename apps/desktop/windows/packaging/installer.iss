@@ -14,7 +14,7 @@
 AppId={{B7A8E4D2-3C91-4F6E-9A25-8D41F2C6E901}
 AppName=Sonara
 AppVersion={#AppVersion}
-AppPublisher=Sw1m813 & Rhinemor
+AppPublisher=Sw1m813, Rhinemor & 9mb-Project
 AppPublisherURL=https://github.com/Sw1m813/Sonara
 AppSupportURL=https://github.com/Sw1m813/Sonara/issues
 AppUpdatesURL=https://github.com/Sw1m813/Sonara/releases

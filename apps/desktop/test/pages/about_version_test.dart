@@ -25,7 +25,7 @@ void main() {
     );
     await t.pump();
     expect(find.text(L.aboutVersion(appVersion)), findsOneWidget);
-    expect(find.text('Sw1m813 & Rhinemor'), findsOneWidget);
+    expect(find.text('Sw1m813, Rhinemor & 9mb-Project'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
   });
 }
