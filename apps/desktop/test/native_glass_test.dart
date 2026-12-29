@@ -66,6 +66,78 @@ void main() {
     }
   });
 
+  testWidgets('glass fades only where it crosses the settings viewport', (
+    tester,
+  ) async {
+    final fades = <Object?>[];
+    _mockGlass(tester, fades: fades);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    Future<void> show(bool enabled) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 300,
+              height: 200,
+              child: NativeGlassFade(
+                controller: scroll,
+                enabled: enabled,
+                child: SingleChildScrollView(
+                  controller: scroll,
+                  child: const Column(
+                    children: [
+                      SizedBox(height: 20),
+                      NativeGlass(
+                        tint: Color(0xff202020),
+                        dark: true,
+                        cornerRadius: 16,
+                        child: SizedBox(width: 250, height: 64),
+                      ),
+                      SizedBox(height: 600),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(true);
+    final blur = find.byWidgetPredicate(
+      (w) => w is AppKitView && w.viewType == 'sonara/scroll-blur',
+    );
+    expect(blur, findsNothing);
+    expect(fades, isEmpty);
+    scroll.jumpTo(12);
+    await tester.pumpAndSettle();
+    expect(fades.single, [8.0, .5]);
+    expect(tester.getSize(blur).height, 20);
+    scroll.jumpTo(48);
+    await tester.pumpAndSettle();
+    expect(fades.last, [-28.0, 1.0]);
+    expect(tester.getSize(blur).height, 40);
+    scroll.jumpTo(100);
+    await tester.pumpAndSettle();
+    expect(fades.last, isNull);
+    scroll.jumpTo(20);
+    await tester.pumpAndSettle();
+    expect(fades.last, isNotNull);
+    await show(false);
+    expect(blur, findsNothing);
+    expect(fades.last, isNull);
+    await show(true);
+    expect(fades.last, isNotNull);
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(fades.last, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'native glass retains layout, taps and view identity across themes',
     (tester) async {
@@ -589,6 +661,7 @@ void main() {
 void _mockGlass(
   WidgetTester tester, {
   List<MethodCall>? calls,
+  List<Object?>? fades,
   List<Map<Object?, Object?>>? configurations,
 }) {
   debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -601,10 +674,17 @@ void _mockGlass(
     calls?.add(call);
     if (call.method == 'create') {
       final args = call.arguments as Map<Object?, Object?>;
+      if (args['viewType'] == 'sonara/scroll-blur' && fades != null) {
+        return null;
+      }
       expect(args['viewType'], 'sonara/native-glass');
       final channel = MethodChannel('sonara/native-glass/${args['id']}');
       channels.add(channel);
       messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'fade' && fades != null) {
+          fades.add(call.arguments);
+          return null;
+        }
         expect(call.method, 'configure');
         configurations?.add(call.arguments as Map<Object?, Object?>);
         return null;

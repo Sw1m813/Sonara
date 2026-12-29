@@ -3,6 +3,7 @@
 // (dark/light theme, album cover color, frosted surfaces) without solid-color seams.
 
 import 'dart:math' as math;
+import 'dart:ui' as ui show ImageFilter;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -20,6 +21,7 @@ class ScrollEdgeFade extends StatefulWidget {
     this.fadeStart = true,
     this.fadeEnd = true,
     this.fadeSize = 24,
+    this.blurTop = false,
   });
 
   final Widget child;
@@ -35,6 +37,9 @@ class ScrollEdgeFade extends StatefulWidget {
 
   /// Maximum width/height of the fade gradient in logical pixels.
   final double fadeSize;
+
+  /// Also soften content passing under a fixed header. Off for ordinary lists.
+  final bool blurTop;
 
   static const _opaque = Color(0xFFFFFFFF);
 
@@ -199,11 +204,55 @@ class ScrollEdgeFadeState extends State<ScrollEdgeFade> {
                 start: start,
                 end: end,
               ).createShader(bounds),
-              child: keyedChild,
+              child: widget.blurTop && widget.axis == Axis.vertical
+                  ? Stack(
+                      fit: StackFit.passthrough,
+                      children: [
+                        keyedChild,
+                        if (start > 0)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            top: 0,
+                            child: _TopBlur(strength: start),
+                          ),
+                      ],
+                    )
+                  : keyedChild,
             );
           },
         ),
       ),
     );
   }
+}
+
+/// Keep the filters *inside* the fade layer so only scrolling content is
+/// sampled. The bands never overlap and together cover just the top 40 pt.
+class _TopBlur extends StatelessWidget {
+  const _TopBlur({required this.strength});
+
+  final double strength;
+  static const _sigmas = [5.5, 3.8, 2.35, 1.3, .6];
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final sigma in _sigmas)
+          ClipRect(
+            child: BackdropFilter(
+              blendMode: BlendMode.src,
+              filter: ui.ImageFilter.blur(
+                sigmaX: sigma * strength,
+                sigmaY: sigma * strength,
+              ),
+              child: const SizedBox(height: 8),
+            ),
+          ),
+      ],
+    ),
+  );
 }

@@ -156,6 +156,70 @@ void main() {
       ),
     );
 
+    testWidgets(
+      'the optional top blur follows scroll and keeps the same viewport',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        Future<void> show(bool enabled) async {
+          await tester.pumpWidget(
+            wrap(
+              SizedBox(
+                width: 300,
+                height: 200,
+                child: ScrollEdgeFade(
+                  blurTop: enabled,
+                  child: SingleChildScrollView(
+                    controller: controller,
+                    child: const SizedBox(height: 700),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+        }
+
+        await show(true);
+        final filters = find.byType(BackdropFilter);
+        expect(filters, findsNothing);
+        final position = controller.position;
+        controller.jumpTo(12);
+        await tester.pump();
+        expect(filters, findsWidgets);
+        final partial = tester.widget<BackdropFilter>(filters.first).filter;
+        final top = tester.getTopLeft(find.byType(ScrollEdgeFade)).dy;
+        expect(tester.getTopLeft(filters.first).dy, top);
+        expect(
+          tester.getBottomLeft(filters.last).dy,
+          lessThanOrEqualTo(top + 40),
+        );
+        controller.jumpTo(72);
+        await tester.pump();
+        expect(
+          tester.widget<BackdropFilter>(filters.first).filter,
+          isNot(equals(partial)),
+        );
+        expect(controller.position, same(position));
+        final scrollable = tester.state(find.byType(Scrollable));
+        await show(false);
+        expect(filters, findsNothing);
+        expect(tester.state(find.byType(Scrollable)), same(scrollable));
+        expect(controller.offset, 72);
+        await show(true);
+        expect(filters, findsWidgets);
+        await tester.dragFrom(
+          tester.getCenter(filters.first),
+          const Offset(0, -50),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.offset, greaterThan(72));
+        controller.jumpTo(0);
+        await tester.pump();
+        expect(filters, findsNothing);
+      },
+    );
+
     testWidgets('updates edge fades at top, partial, middle, and bottom', (
       tester,
     ) async {

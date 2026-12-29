@@ -219,6 +219,22 @@
   "settingsPlayback": "播放",
   "settingsStorage": "存储",
   "settingsAccentColor": "主题色",
+  "settingsCustomAccent": "自定义主题色",
+  "@settingsCustomAccent": {
+    "description": "Label for choosing a custom accent color in appearance settings"
+  },
+  "settingsAccentHue": "色相",
+  "@settingsAccentHue": {
+    "description": "Hue slider in the custom accent color picker"
+  },
+  "settingsAccentPlane": "饱和度与明度",
+  "@settingsAccentPlane": {
+    "description": "Two-dimensional control for saturation and brightness in the custom accent color picker"
+  },
+  "settingsAccentHex": "十六进制颜色",
+  "@settingsAccentHex": {
+    "description": "Hexadecimal color input in the custom accent color picker"
+  },
   "settingsLanguage": "语言",
   "settingsLibraryDefaultPage": "音乐库默认页面",
   "@settingsLibraryDefaultPage": {

@@ -28,11 +28,14 @@ import '../version.dart';
 import '../theme.dart';
 import '../ui.dart';
 import '../ui/liquid_glass.dart' show GlassSurface;
+import '../ui/native_glass.dart' show NativeGlass, NativeGlassFade;
+import 'accent_picker.dart';
 import 'common.dart';
 import 'plugin_diagnostics.dart';
 import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
 import '../extensions/ext_settings_widgets.dart';
+import '../extensions/theme_controller.dart' show GlassMode;
 import '../extensions/theme_ui.dart';
 import 'plugin_install.dart';
 import 'plugin_settings.dart';
@@ -164,7 +167,12 @@ class _SettingsPageState extends State<SettingsPage> {
       (SettingsTab.about, 'info', l.settingsAbout),
     ];
     final currentNav = _nav.value;
+    final blurTop =
+        !app.themeEngine.prefs.reducedBlurMode &&
+        !appRenderPaused &&
+        TickerMode.valuesOf(context).enabled;
     final glass = GlassSurface.enabled(context);
+    final native = glass && NativeGlass.supported;
     final hover = glass ? P.ink.withValues(alpha: .09) : P.surface;
     return Stack(
       children: [
@@ -253,51 +261,58 @@ class _SettingsPageState extends State<SettingsPage> {
           right: 0,
           top: 140,
           bottom: 0,
-          child: ScrollEdgeFade(
-            child: SingleChildScrollView(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(0, 8, 40, 180),
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                transitionBuilder: fadeOnly,
-                layoutBuilder: (cur, prev) => Stack(
-                  alignment: Alignment.topLeft,
-                  children: [...prev, ?cur],
+          child: NativeGlassFade(
+            controller: _scroll,
+            enabled: blurTop && native,
+            child: ScrollEdgeFade(
+              blurTop: blurTop && !native,
+              child: SingleChildScrollView(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(0, 8, 40, 180),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  transitionBuilder: fadeOnly,
+                  layoutBuilder: (cur, prev) => Stack(
+                    alignment: Alignment.topLeft,
+                    children: [...prev, ?cur],
+                  ),
+                  child: switch (currentNav) {
+                    SettingsTab.general => _GeneralTab(
+                      key: const ValueKey('general'),
+                      isWindows: widget.isWindows,
+                      pickCacheDirectory: widget.pickCacheDirectory,
+                    ),
+                    SettingsTab.appearance => _AppearanceTab(
+                      key: const ValueKey('appearance'),
+                      app: app,
+                    ),
+                    SettingsTab.audio => _AudioTab(
+                      key: const ValueKey('audio'),
+                      app: app,
+                    ),
+                    SettingsTab.lyrics => _LyricsTab(
+                      key: const ValueKey('lyrics'),
+                      app: app,
+                    ),
+                    SettingsTab.connect => ConnectSettingsSection(
+                      key: const ValueKey('connect'),
+                      connect: app.connect,
+                    ),
+                    SettingsTab.shortcuts => ShortcutsTab(
+                      key: const ValueKey('shortcuts'),
+                      supportsMediaKeys:
+                          widget._supportsMediaKeys ??
+                          MediaSession.supportsMediaKeys,
+                    ),
+                    SettingsTab.plugins => const _PluginsTab(
+                      key: ValueKey('plugins'),
+                    ),
+                    SettingsTab.mcp => const _McpTab(key: ValueKey('mcp')),
+                    SettingsTab.about => const _AboutTab(
+                      key: ValueKey('about'),
+                    ),
+                  },
                 ),
-                child: switch (currentNav) {
-                  SettingsTab.general => _GeneralTab(
-                    key: const ValueKey('general'),
-                    isWindows: widget.isWindows,
-                    pickCacheDirectory: widget.pickCacheDirectory,
-                  ),
-                  SettingsTab.appearance => _AppearanceTab(
-                    key: const ValueKey('appearance'),
-                    app: app,
-                  ),
-                  SettingsTab.audio => _AudioTab(
-                    key: const ValueKey('audio'),
-                    app: app,
-                  ),
-                  SettingsTab.lyrics => _LyricsTab(
-                    key: const ValueKey('lyrics'),
-                    app: app,
-                  ),
-                  SettingsTab.connect => ConnectSettingsSection(
-                    key: const ValueKey('connect'),
-                    connect: app.connect,
-                  ),
-                  SettingsTab.shortcuts => ShortcutsTab(
-                    key: const ValueKey('shortcuts'),
-                    supportsMediaKeys:
-                        widget._supportsMediaKeys ??
-                        MediaSession.supportsMediaKeys,
-                  ),
-                  SettingsTab.plugins => const _PluginsTab(
-                    key: ValueKey('plugins'),
-                  ),
-                  SettingsTab.mcp => const _McpTab(key: ValueKey('mcp')),
-                  SettingsTab.about => const _AboutTab(key: ValueKey('about')),
-                },
               ),
             ),
           ),
@@ -602,64 +617,94 @@ class _Appearance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
+    final controller = app.themeEngine;
     final l = context.l10n;
-    final swatchNames = swatchNamesOf(l);
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 10),
-          child: _row(
-            52,
-            l.settingsAccentColor,
-            Row(
-              children: [
-                for (final (i, col)
-                    in (app.isDark ? swatchesDark : swatchesLight).indexed) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  Tap(
-                    tip: swatchNames[i],
-                    onTap: () => app.setSwatch(i),
-                    builder: (_, h, _) => AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: buttonDecoration(
-                        context,
-                        10,
-                        side: BorderSide(
-                          width: 2,
-                          color: app.swatch == i
-                              ? P.ink
-                              : P.ink.withValues(alpha: 0),
-                        ),
-                      ),
-                      child: AnimatedScale(
-                        scale: h && app.swatch != i ? 1.12 : 1,
-                        duration: const Duration(milliseconds: 260),
-                        curve: bouncy,
-                        child: Container(
-                          width: 24,
-                          height: 24,
-                          decoration: buttonDecoration(context, 8, color: col),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+    final s = ExtStrings.of(l.localeName);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final prefs = controller.prefs;
+        final save = controller.updatePrefs;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ExtSettingRow(
+              minHeight: 72,
+              label: l.settingsAccentColor,
+              trailing: AccentSwatches(app: app),
             ),
-          ),
-        ),
-        if (Platform.isMacOS) ...[
-          _rule(),
-          _row(
-            64,
-            l.settingsDockArt,
-            Toggle(value: app.dockArt, onChanged: app.setDockArt),
-          ),
-        ],
-      ],
+            _rule(),
+            ExtSettingRow(
+              label: s.dynamicPaletteLabel,
+              hint: s.dynamicPaletteHint,
+              trailing: Toggle(
+                value: activeTheme.dynamicPaletteEnabled,
+                onChanged: (v) =>
+                    save(prefs.copyWith(dynamicPaletteOverride: v)),
+              ),
+            ),
+            if (Platform.isWindows ||
+                Platform.isMacOS ||
+                Platform.isAndroid) ...[
+              _rule(),
+              ExtSettingRow(
+                label: l.liquidGlass,
+                trailing: Platform.isMacOS
+                    ? Toggle(
+                        value: prefs.effectiveGlassMode != GlassMode.off,
+                        onChanged: (enabled) => save(
+                          prefs.copyWith(
+                            glassMode: enabled
+                                ? GlassMode.standard
+                                : GlassMode.off,
+                          ),
+                        ),
+                      )
+                    : Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final mode in GlassMode.values)
+                            ExtActionChip(
+                              label: switch (mode) {
+                                GlassMode.off => l.liquidGlassOff,
+                                GlassMode.standard => l.liquidGlassStandard,
+                                GlassMode.ultra => l.liquidGlassUltra,
+                              },
+                              active: mode == prefs.effectiveGlassMode,
+                              onTap: () => save(
+                                prefs.copyWith(
+                                  glassMode: mode,
+                                  reducedBlurMode:
+                                      mode == GlassMode.off &&
+                                      prefs.reducedBlurMode,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+            _rule(),
+            ExtSettingRow(
+              label: s.reducedBlurLabel,
+              hint: s.reducedBlurHint,
+              trailing: Toggle(
+                value: prefs.reducedBlurMode,
+                onChanged: (v) => save(prefs.copyWith(reducedBlurMode: v)),
+              ),
+            ),
+            if (Platform.isMacOS) ...[
+              _rule(),
+              ExtSettingRow(
+                minHeight: 64,
+                label: l.settingsDockArt,
+                trailing: Toggle(value: app.dockArt, onChanged: app.setDockArt),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
