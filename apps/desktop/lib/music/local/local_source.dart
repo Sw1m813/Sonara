@@ -15,6 +15,9 @@ import 'package:audio_metadata_reader/audio_metadata_reader.dart' as tags;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/music/local/folder_scan.dart';
+import 'package:ypm_extensions_core/music/local/local_entry.dart';
+import 'package:ypm_extensions_core/music/local/playlist_store.dart';
 
 import '../../l10n/l10n.dart';
 import '../../sort_order.dart';
@@ -23,59 +26,8 @@ import '../models.dart';
 import '../source.dart';
 import 'mp3_info.dart';
 
-/// Extensions the local source can play → Stream.type.
-const audioTypes = {
-  '.mp3': 'mp3',
-  '.flac': 'flac',
-  '.m4a': 'm4a',
-  '.mp4': 'm4a',
-  '.aac': 'aac',
-  '.ogg': 'ogg',
-  '.opus': 'opus',
-  '.wav': 'wav',
-  '.aif': 'aiff',
-  '.aiff': 'aiff',
-  '.aifc': 'aiff',
-  '.ape': 'ape',
-};
-
-/// Images in a folder treated as the album cover (case-insensitive).
-const _coverNames = ['cover', 'folder', 'front', 'album', 'albumart'];
-const _coverExts = ['.jpg', '.jpeg', '.png', '.webp'];
-
-/// Folding for search and grouping: lowercase, trim, collapse whitespace.
-String fold(String s) => s.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
-
-/// A song in the scan results. Only primitive types, so it can cross isolates.
-class LocalEntry {
-  LocalEntry({
-    required this.path,
-    required this.title,
-    required this.artists,
-    required this.album,
-    required this.albumArtist,
-    required this.year,
-    required this.disc,
-    required this.number,
-    required this.durationMs,
-    required this.cover,
-    required this.modified,
-    this.size = 0,
-    String? tagAlbumArtist,
-  }) : tagAlbumArtist = tagAlbumArtist ?? albumArtist;
-
-  final String path, title, album, cover;
-
-  /// Raw album artist from the file's tags (empty when absent). Kept separate from
-  /// [albumArtist] so [_fillAlbumArtists] can recompute fallbacks after incremental scans.
-  final String tagAlbumArtist;
-
-  /// Filled in by [_fillAlbumArtists] after the scan when the tags don't have it.
-  String albumArtist;
-  final List<String> artists;
-  final int year, disc, number, durationMs, size;
-  final DateTime modified;
-}
+export 'package:ypm_extensions_core/music/local/local_entry.dart'
+    show LocalEntry, albumDir, audioTypes, fnv1a, fold, splitArtists;
 
 class LocalSource extends Source {
   /// [folders]: folders to scan; [cacheDir]: where covers extracted from tags are stored;
@@ -90,85 +42,31 @@ class LocalSource extends Source {
   final String cacheDir;
   final String? playlistsPath;
 
-  String get _playlistsFile =>
-      playlistsPath ?? p.join(cacheDir, 'local_playlists.json');
-
-  List<_LocalPlaylistRecord>? _localPlaylists;
-  bool _playlistsLoadFailed = false;
-
-  List<_LocalPlaylistRecord> _ensurePlaylists() {
-    if (_localPlaylists != null && !_playlistsLoadFailed) {
-      return _localPlaylists!;
-    }
-    final f = File(_playlistsFile);
-    if (!f.existsSync()) {
-      _playlistsLoadFailed = false;
-      _localPlaylists = [];
-      return _localPlaylists!;
-    }
-    try {
-      final decoded = jsonDecode(f.readAsStringSync());
-      if (decoded is List) {
-        _localPlaylists = [
-          for (final item in decoded)
-            if (item is Map<String, Object?>)
-              _LocalPlaylistRecord.fromJson(item)
-            else if (item is Map)
-              _LocalPlaylistRecord.fromJson(item.cast<String, Object?>()),
-        ];
-        _playlistsLoadFailed = false;
-        return _localPlaylists!;
-      }
-      debugPrint(
-        'local playlists: unexpected root type ${decoded.runtimeType} in $_playlistsFile',
-      );
-    } catch (e) {
-      debugPrint('local playlists: failed to read $_playlistsFile: $e');
-    }
-    // Keep the unreadable file untouched on disk instead of caching an empty list.
-    _playlistsLoadFailed = true;
-    return const [];
-  }
-
-  List<_LocalPlaylistRecord> _ensurePlaylistsForWrite() {
-    final list = _ensurePlaylists();
-    if (_playlistsLoadFailed) {
-      throw const SourceError(
-        SourceErrorKind.failed,
-        'Failed to read local playlists file; refusing to overwrite',
-      );
-    }
-    return List.of(list);
-  }
-
-  void _savePlaylists(List<_LocalPlaylistRecord> list) {
-    final f = File(_playlistsFile);
-    f.parent.createSync(recursive: true);
-    final tmp = File('${f.path}.tmp');
-    tmp.writeAsStringSync(
-      jsonEncode([for (final x in list) x.toJson()]),
-      flush: true,
-    );
-    tmp.renameSync(f.path);
-    _localPlaylists = list;
-    _playlistsLoadFailed = false;
-  }
+  late final _playlists = LocalPlaylistStore(
+    playlistsPath ?? p.join(cacheDir, 'local_playlists.json'),
+    onReadError: debugPrint,
+  );
 
   Playlist _toPlaylistModel(
-    _LocalPlaylistRecord rec, {
+    LocalPlaylistRecord rec, {
     bool includeTracks = false,
   }) {
-    final resolved = <Track>[];
+    final resolved = includeTracks ? <Track>[] : const <Track>[];
     String cover = '';
     for (final path in rec.trackPaths) {
       final entry = _byPath[path];
+      if (!includeTracks) {
+        if (entry == null || entry.cover.isEmpty) continue;
+        cover = _uri(entry.cover);
+        break;
+      }
       if (entry != null) {
         final t = track(entry);
         if (cover.isEmpty && t.album.imageUrl.isNotEmpty) {
           cover = t.album.imageUrl;
         }
-        if (includeTracks) resolved.add(t);
-      } else if (includeTracks) {
+        resolved.add(t);
+      } else {
         resolved.add(
           Track(
             id: path,
@@ -185,7 +83,7 @@ class LocalSource extends Source {
       trackCount: rec.trackPaths.length,
       mine: true,
       fixed: false,
-      tracks: includeTracks ? resolved : const [],
+      tracks: resolved,
     );
   }
 
@@ -238,7 +136,7 @@ class LocalSource extends Source {
   /// directory or reading a file are synchronous, so on a stuck network drive they can block forever.
   static const stallTimeout = Duration(seconds: 30);
 
-  final _cancel = Completer<void>();
+  final _cancel = StreamController<void>.broadcast();
 
   /// Folders skipped by the last [scan] because they couldn't be read or stopped making progress.
   List<String> unreadable = const [];
@@ -248,7 +146,7 @@ class LocalSource extends Source {
 
   /// Stops a running [scan]: it throws [ScanCancelled] and the index stays as it was.
   void cancelScan() {
-    if (!_cancel.isCompleted) _cancel.complete();
+    unawaited(_cancel.close());
   }
 
   /// Populates the in-memory index from persisted entries belonging to [folders] without touching disk.
@@ -260,14 +158,24 @@ class LocalSource extends Source {
       final path = p.normalize(e.path);
       if (!roots.any((r) => path == r || p.isWithin(r, path))) continue;
       if (!seen.add(path)) continue;
-      list.add(_cloneEntry(e, path: path));
+      list.add(cloneEntry(e, path: path));
     }
-    _fillAlbumArtists(list);
+    fillAlbumArtists(list);
     _index(list);
   }
 
   /// Synchronous album list sorted by name, for fast shelf hydration.
   List<Album> get albums => sortedByPinyin(_albums(_entries), (a) => a.name);
+
+  int trackCountOfAlbum(String id) => _byAlbum[id]?.length ?? 0;
+
+  /// Same disc/track order as tracksOfAlbum, without building track models.
+  int firstTaggedYear(String id) {
+    for (final entry in _byAlbum[id] ?? const <LocalEntry>[]) {
+      if (entry.year > 0 && entry.year <= 9999) return entry.year;
+    }
+    return 0;
+  }
 
   /// Synchronous track list for an album id.
   List<Track> tracksOfAlbum(String id) => [
@@ -286,31 +194,27 @@ class LocalSource extends Source {
     bool forceFull = false,
   }) async {
     final folders = {for (final f in this.folders) p.normalize(f)};
-    final cachedList = cached.toList();
-    final folderCaches = <String, Map<String, LocalEntry>>{
-      for (final folder in folders)
-        folder: {
-          for (final e in cachedList)
-            if (p.normalize(e.path) == folder ||
-                p.isWithin(folder, p.normalize(e.path)))
-              p.normalize(e.path): _cloneEntry(e, path: p.normalize(e.path)),
-        },
-    };
+    if (_cancel.isClosed) throw ScanCancelled();
+    final folderCaches = folderCachesFor(folders, cached);
     var done = 0;
     final results = await Future.wait([
       for (final folder in folders)
-        _scanFolder(
-          folder,
-          cacheDir,
-          forceFull ? const {} : folderCaches[folder]!,
+        scanFolder(
+          _folderWorker,
+          (port) => (
+            port,
+            folder,
+            cacheDir,
+            forceFull ? const <String, LocalEntry>{} : folderCaches[folder]!,
+          ),
           stall,
-          _cancel.future,
+          _cancel.stream,
           () {
             onProgress?.call(++done);
           },
         ),
     ]);
-    if (_cancel.isCompleted) throw ScanCancelled();
+    if (_cancel.isClosed) throw ScanCancelled();
     final failed = <String>[];
     final seen = <String>{};
     final list = <LocalEntry>[];
@@ -323,7 +227,7 @@ class LocalSource extends Source {
         final retained = folderCaches[folder]!.values.toList()
           ..sort((a, b) => a.path.compareTo(b.path));
         for (final e in retained) {
-          if (seen.add(e.path)) list.add(_cloneEntry(e));
+          if (seen.add(e.path)) list.add(e);
         }
         continue;
       }
@@ -332,7 +236,7 @@ class LocalSource extends Source {
         if (seen.add(e.path)) list.add(e);
       }
     }
-    _fillAlbumArtists(list);
+    fillAlbumArtists(list);
     unreadable = failed;
     lastScanParsedCount = parsed;
     _index(list);
@@ -474,15 +378,15 @@ class LocalSource extends Source {
 
     switch (kind) {
       case SearchKind.tracks:
-        final all = [
-          for (final e in _entries)
-            if (hit(e.title) || e.artists.any(hit) || hit(e.album)) e,
-        ];
-        return SearchResult(
-          tracks: page(all).map(track).toList(),
-          more: more(all.length),
-          total: all.length,
-        );
+        RangeError.checkNotNegative(offset, 'offset');
+        final tracks = <Track>[];
+        var total = 0;
+        for (final e in _entries) {
+          if (!hit(e.title) && !e.artists.any(hit) && !hit(e.album)) continue;
+          if (total >= offset && tracks.length < pageSize) tracks.add(track(e));
+          total++;
+        }
+        return SearchResult(tracks: tracks, more: more(total), total: total);
       case SearchKind.albums:
         final all = _albums(
           _entries.where((e) => hit(e.album) || hit(e.albumArtist)),
@@ -515,7 +419,7 @@ class LocalSource extends Source {
       SearchKind.artists => SearchResult(artists: _artists()),
       SearchKind.playlists => SearchResult(
         playlists: [
-          for (final rec in _ensurePlaylists()) _toPlaylistModel(rec),
+          for (final rec in _playlists.records) _toPlaylistModel(rec),
         ],
       ),
       _ => const SearchResult(),
@@ -567,12 +471,12 @@ class LocalSource extends Source {
 
   @override
   Future<List<Playlist>> playlists() async => [
-    for (final rec in _ensurePlaylists()) _toPlaylistModel(rec),
+    for (final rec in _playlists.records) _toPlaylistModel(rec),
   ];
 
   @override
   Future<Playlist> playlist(String id) async {
-    final rec = _ensurePlaylists().where((x) => x.id == id).firstOrNull;
+    final rec = _playlists.records.where((x) => x.id == id).firstOrNull;
     if (rec == null) {
       throw SourceError(SourceErrorKind.failed, 'Playlist not found');
     }
@@ -580,102 +484,27 @@ class LocalSource extends Source {
   }
 
   @override
-  Future<Playlist> createPlaylist(String name) async {
-    final clean = name.trim();
-    if (clean.isEmpty) {
-      throw SourceError(SourceErrorKind.failed, 'Playlist name is empty');
-    }
-    final list = _ensurePlaylistsForWrite();
-    final now = DateTime.now().toUtc().toIso8601String();
-    final id = 'lpl_${DateTime.now().microsecondsSinceEpoch}_${list.length}';
-    final rec = _LocalPlaylistRecord(
-      id: id,
-      name: clean,
-      createdAt: now,
-      updatedAt: now,
-      trackPaths: const [],
-    );
-    list.insert(0, rec);
-    _savePlaylists(list);
-    return _toPlaylistModel(rec);
-  }
+  Future<Playlist> createPlaylist(String name) async =>
+      _toPlaylistModel(_playlists.createPlaylist(name));
 
   @override
-  Future<void> renamePlaylist(String id, String name) async {
-    final clean = name.trim();
-    if (clean.isEmpty) return;
-    final list = _ensurePlaylistsForWrite();
-    final idx = list.indexWhere((x) => x.id == id);
-    if (idx < 0) {
-      throw SourceError(SourceErrorKind.failed, 'Playlist not found');
-    }
-    list[idx] = list[idx].copyWith(
-      name: clean,
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
-    );
-    _savePlaylists(list);
-  }
+  Future<void> renamePlaylist(String id, String name) async =>
+      _playlists.renamePlaylist(id, name);
 
   @override
-  Future<void> deletePlaylist(String id) async {
-    final list = _ensurePlaylistsForWrite();
-    list.removeWhere((x) => x.id == id);
-    _savePlaylists(list);
-  }
+  Future<void> deletePlaylist(String id) async => _playlists.deletePlaylist(id);
 
   @override
-  Future<void> addToPlaylist(String id, List<String> trackIds) async {
-    final list = _ensurePlaylistsForWrite();
-    final idx = list.indexWhere((x) => x.id == id);
-    if (idx < 0) {
-      throw SourceError(SourceErrorKind.failed, 'Playlist not found');
-    }
-    final paths = [...list[idx].trackPaths, ...trackIds];
-    list[idx] = list[idx].copyWith(
-      trackPaths: paths,
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
-    );
-    _savePlaylists(list);
-  }
+  Future<void> addToPlaylist(String id, List<String> trackIds) async =>
+      _playlists.addToPlaylist(id, trackIds);
 
   @override
-  Future<void> removeFromPlaylist(String id, List<String> trackIds) async {
-    final list = _ensurePlaylistsForWrite();
-    final idx = list.indexWhere((x) => x.id == id);
-    if (idx < 0) {
-      throw SourceError(SourceErrorKind.failed, 'Playlist not found');
-    }
-    final paths = List.of(list[idx].trackPaths);
-    for (final target in trackIds) {
-      final pos = paths.indexOf(target);
-      if (pos >= 0) paths.removeAt(pos);
-    }
-    list[idx] = list[idx].copyWith(
-      trackPaths: paths,
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
-    );
-    _savePlaylists(list);
-  }
+  Future<void> removeFromPlaylist(String id, List<String> trackIds) async =>
+      _playlists.removeFromPlaylist(id, trackIds);
 
   @override
-  Future<void> movePlaylistTrack(String id, int from, int to) async {
-    final list = _ensurePlaylistsForWrite();
-    final idx = list.indexWhere((x) => x.id == id);
-    if (idx < 0) {
-      throw SourceError(SourceErrorKind.failed, 'Playlist not found');
-    }
-    final paths = List.of(list[idx].trackPaths);
-    if (from < 0 || from >= paths.length || to < 0 || to >= paths.length) {
-      return;
-    }
-    final moved = paths.removeAt(from);
-    paths.insert(to, moved);
-    list[idx] = list[idx].copyWith(
-      trackPaths: paths,
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
-    );
-    _savePlaylists(list);
-  }
+  Future<void> movePlaylistTrack(String id, int from, int to) async =>
+      _playlists.movePlaylistTrack(id, from, to);
 
   /// Looks for a .lrc with the same name (and a .trans.lrc translation) first, then lyrics embedded in the tags.
   @override
@@ -760,138 +589,28 @@ class LocalSource extends Source {
   }
 }
 
-class _LocalPlaylistRecord {
-  const _LocalPlaylistRecord({
-    required this.id,
-    required this.name,
-    required this.createdAt,
-    required this.updatedAt,
-    required this.trackPaths,
-  });
-
-  final String id;
-  final String name;
-  final String createdAt;
-  final String updatedAt;
-  final List<String> trackPaths;
-
-  _LocalPlaylistRecord copyWith({
-    String? name,
-    String? updatedAt,
-    List<String>? trackPaths,
-  }) => _LocalPlaylistRecord(
-    id: id,
-    name: name ?? this.name,
-    createdAt: createdAt,
-    updatedAt: updatedAt ?? this.updatedAt,
-    trackPaths: trackPaths ?? this.trackPaths,
-  );
-
-  Map<String, Object?> toJson() => {
-    'id': id,
-    'name': name,
-    'createdAt': createdAt,
-    'updatedAt': updatedAt,
-    'trackPaths': trackPaths,
-  };
-
-  static _LocalPlaylistRecord fromJson(Map<String, Object?> json) =>
-      _LocalPlaylistRecord(
-        id: '${json['id'] ?? ''}',
-        name: '${json['name'] ?? ''}',
-        createdAt: '${json['createdAt'] ?? ''}',
-        updatedAt: '${json['updatedAt'] ?? ''}',
-        trackPaths: [
-          for (final x in (json['trackPaths'] as List?) ?? const []) '$x',
-        ],
-      );
-}
-
 // ───────────── Scanning (runs in background isolates) ─────────────
 
 /// Thrown by [LocalSource.scan] after [LocalSource.cancelScan].
 class ScanCancelled implements Exception {}
 
-/// Worker → main isolate: the finished folder.
-class _Done {
-  const _Done(this.entries, this.parsedCount);
-  final List<LocalEntry> entries;
-  final int parsedCount;
-}
-
-/// Scans one folder in its own isolate. Returns null when it fails or makes no progress for [stall];
-/// the isolate is killed then, since a call blocked on IO can't be interrupted any other way.
-Future<_Done?> _scanFolder(
-  String folder,
-  String cacheDir,
-  Map<String, LocalEntry> cached,
-  Duration stall,
-  Future<void> cancel,
-  void Function() onFile,
-) async {
-  final port = ReceivePort();
-  final result = Completer<_Done?>();
-  Isolate? iso;
-  Timer? watchdog;
-  void finish(_Done? r) {
-    if (result.isCompleted) return;
-    watchdog?.cancel();
-    port.close();
-    iso?.kill(priority: Isolate.immediate);
-    result.complete(r);
-  }
-
-  void arm() {
-    watchdog?.cancel();
-    watchdog = Timer(stall, () => finish(null));
-  }
-
-  unawaited(cancel.then((_) => finish(null)));
-  arm();
-  port.listen((msg) {
-    switch (msg) {
-      case final _Done done:
-        finish(done);
-      case 1:
-        onFile();
-        arm();
-      case 0:
-        arm();
-      default:
-        finish(null); // uncaught error (a [message, stack] list) or exit without a result (null)
-    }
-  });
-  try {
-    iso = await Isolate.spawn(
-      _folderWorker,
-      (port.sendPort, folder, cacheDir, cached),
-      onError: port.sendPort,
-      onExit: port.sendPort,
-    );
-    if (result.isCompleted) iso.kill(priority: Isolate.immediate);
-  } catch (_) {
-    finish(null);
-  }
-  return result.future;
-}
-
 /// Runs in the worker isolate. Sends 0 for each directory listed and 1 for each file processed
-/// (both reset the watchdog), then [_Done] with every recognised audio file. Files whose tags
+/// (both reset the watchdog), then [FolderScan] with every recognised audio file. Files whose tags
 /// can't be read are included too, falling back to the file name.
 void _folderWorker((SendPort, String, String, Map<String, LocalEntry>) args) {
   final (out, folder, cacheDir, cached) = args;
+  final folderCovers = <String, String>{};
   final root = Directory(folder);
   // A missing folder (e.g. an unplugged drive or a default that doesn't exist) is just empty.
-  if (!root.existsSync()) return out.send(const _Done([], 0));
+  if (!root.existsSync()) return out.send(const FolderScan([], 0));
   final files = <File>[];
-  _walk(root, files, () => out.send(0), isRoot: true);
+  collectAudioFiles(root, files, folderCovers, () => out.send(0));
   files.sort((a, b) => a.path.compareTo(b.path));
-  final folderCovers = <String, String>{};
   final tagCovers = <String, String>{}; // album key → extracted cover
   final entries = <LocalEntry>[];
   var parsedCount = 0;
   for (final f in files) {
-    final path = p.normalize(f.absolute.path);
+    final path = f.path;
     final (entry, parsed) = _entry(
       f,
       path,
@@ -904,109 +623,14 @@ void _folderWorker((SendPort, String, String, Map<String, LocalEntry>) args) {
     entries.add(entry);
     out.send(1);
   }
-  out.send(_Done(entries, parsedCount));
+  // Transfer ownership of the completed library without copying its entries.
+  Isolate.exit(out, FolderScan(entries, parsedCount));
 }
 
-/// Collects audio files under [dir]. Hidden subdirectories and unreadable subfolders are skipped;
-/// an unreadable root throws.
-void _walk(
-  Directory dir,
-  List<File> out,
-  void Function() onDir, {
-  bool isRoot = false,
-}) {
-  final List<FileSystemEntity> items;
-  try {
-    items = dir.listSync(followLinks: false);
-  } on FileSystemException {
-    if (isRoot) rethrow;
-    return;
-  }
-  onDir();
-  for (final e in items) {
-    if (e is Directory) {
-      if (!p.basename(e.path).startsWith('.')) {
-        _walk(e, out, onDir);
-      }
-    } else if (e is File &&
-        audioTypes.containsKey(p.extension(e.path).toLowerCase()) &&
-        // macOS resource fork files
-        !p.basename(e.path).startsWith('._')) {
-      out.add(e);
-    }
-  }
-}
-
-final _discFolder = RegExp(r'^(?:cd|disc|disk)\s*(\d+)$', caseSensitive: false);
-
-({String folder, int? disc}) _albumLocation(String dir) {
-  final number = _discFolder.firstMatch(p.basename(dir))?.group(1);
-  return number == null
-      ? (folder: dir, disc: null)
-      : (folder: p.dirname(dir), disc: int.tryParse(number));
-}
-
-LocalEntry _cloneEntry(LocalEntry e, {String? path, String? cover}) =>
-    LocalEntry(
-      path: path ?? e.path,
-      title: e.title,
-      artists: List.of(e.artists),
-      album: e.album,
-      albumArtist: e.tagAlbumArtist,
-      tagAlbumArtist: e.tagAlbumArtist,
-      year: e.year,
-      disc: e.disc,
-      number: e.number,
-      durationMs: e.durationMs,
-      cover: cover ?? e.cover,
-      modified: e.modified,
-      size: e.size,
-    );
-
-/// The folder an album lives in. Per-disc subfolders like CD1 or Disc 2 count as the parent,
-/// so multi-disc albums aren't split.
-String albumDir(String path) => _albumLocation(p.dirname(path)).folder;
-
-/// Fill missing album artists from an unambiguous tag in the same folder and album.
-/// Otherwise, use the most frequent track artist among the untagged tracks so compilations stay together.
-void _fillAlbumArtists(List<LocalEntry> entries) {
-  final groups = <(String, String), List<LocalEntry>>{};
-  for (final e in entries) {
-    e.albumArtist = e.tagAlbumArtist;
-    if (e.album.isEmpty) continue;
-    (groups[(albumDir(e.path), fold(e.album))] ??= []).add(e);
-  }
-  for (final g in groups.values) {
-    final tagged = <String, String>{};
-    final untagged = <LocalEntry>[];
-    final counts = <String, int>{};
-    for (final e in g) {
-      if (e.albumArtist.isNotEmpty) {
-        tagged.putIfAbsent(fold(e.albumArtist), () => e.albumArtist);
-      } else {
-        untagged.add(e);
-        if (e.artists.isNotEmpty) {
-          counts[e.artists.first] = (counts[e.artists.first] ?? 0) + 1;
-        }
-      }
-    }
-    final artist = tagged.length == 1
-        ? tagged.values.single
-        : counts.isEmpty
-        ? ''
-        : counts.entries.reduce((a, b) => b.value > a.value ? b : a).key;
-    for (final e in untagged) {
-      e.albumArtist = artist;
-    }
-  }
-}
-
-tags.AudioMetadata _readScanMetadata(File file) {
+tags.AudioMetadata _readScanMetadata(File file, bool isMp3) {
   // The generic MP3 mapping treats TPE2 as the track artist. The public
   // format-specific metadata keeps TPE1 and TPE2 separate.
-  final mp3 = p.extension(file.path).toLowerCase() == '.mp3'
-      ? tags.readAllMetadata(file, getImage: true)
-      : null;
+  final mp3 = isMp3 ? tags.readAllMetadata(file, getImage: true) : null;
   if (mp3 is tags.Mp3Metadata) {
     return tags.AudioMetadata(
         file: file,
@@ -1035,9 +659,9 @@ tags.AudioMetadata _readScanMetadata(File file) {
 ) {
   final stat = f.statSync();
   final dir = p.dirname(path);
-  final (folder: albumFolder, disc: folderDisc) = _albumLocation(dir);
+  final (folder: albumFolder, disc: folderDisc) = albumLocation(dir);
   String coverIn(String folder) =>
-      folderCovers.putIfAbsent(folder, () => _folderCover(folder));
+      folderCovers.putIfAbsent(folder, () => findFolderCover(folder));
   var folderCover = coverIn(dir);
   if (folderCover.isEmpty && albumFolder != dir) {
     folderCover = coverIn(albumFolder);
@@ -1049,23 +673,24 @@ tags.AudioMetadata _readScanMetadata(File file) {
       cached.size == stat.size) {
     if (folderCover.isNotEmpty) {
       // Folder covers always take precedence over embedded art, so tags don't need re-reading.
-      return (_cloneEntry(cached, path: path, cover: folderCover), false);
+      return (cloneEntry(cached, path: path, cover: folderCover), false);
     }
     if (cached.cover.isEmpty ||
         (p.isWithin(cacheDir, cached.cover) &&
             File(cached.cover).existsSync())) {
-      return (_cloneEntry(cached, path: path), false);
+      return (cloneEntry(cached, path: path), false);
     }
   }
 
+  final isMp3 = p.extension(path).toLowerCase() == '.mp3';
   tags.AudioMetadata? m;
   try {
-    m = _readScanMetadata(f);
+    m = _readScanMetadata(f, isMp3);
   } catch (_) {
     m = null;
   }
 
-  final (fileArtist, fileTitle) = _fromFilename(
+  final (fileArtist, fileTitle) = artistAndTitle(
     p.basenameWithoutExtension(path),
   );
   final title = _clean(m?.title) ?? fileTitle;
@@ -1077,7 +702,6 @@ tags.AudioMetadata _readScanMetadata(File file) {
   final album = _clean(m?.album) ?? '';
   final albumArtist = _clean(m?.albumArtist) ?? '';
 
-  final isMp3 = p.extension(path).toLowerCase() == '.mp3';
   final duration = (isMp3 ? infoHeaderDuration(f) : null) ?? m?.duration;
 
   var cover = folderCover;
@@ -1113,33 +737,6 @@ String? _clean(String? s) {
   return t == null || t.isEmpty ? null : t;
 }
 
-/// Guesses from the file name when there are no tags: "01. Artist - Title" → (artist, title).
-(String, String) _fromFilename(String name) {
-  final n = name.replaceFirst(RegExp(r'^\d{1,3}[\s.\-_]+'), '');
-  final i = n.indexOf(' - ');
-  if (i <= 0) return ('', n.trim());
-  return (n.substring(0, i).trim(), n.substring(i + 3).trim());
-}
-
-/// Splits multiple artists. A slash only separates names when surrounded by whitespace.
-List<String> splitArtists(String s) => [
-  for (final part in s.split(RegExp(r'[;、\x00]|(?<=\s)/(?=\s)')))
-    if (part.trim().isNotEmpty) part.trim(),
-];
-
-String _folderCover(String dir) {
-  try {
-    for (final f in Directory(dir).listSync().whereType<File>()) {
-      final ext = p.extension(f.path).toLowerCase();
-      final base = p.basenameWithoutExtension(f.path).toLowerCase();
-      if (_coverExts.contains(ext) && _coverNames.contains(base)) return f.path;
-    }
-  } on FileSystemException {
-    // No permission or similar: treat as no cover
-  }
-  return '';
-}
-
 /// Writes the cover from the tags to the cache directory, once per album. Prefers images of the "cover" type.
 String _saveCover(List<tags.Picture> pics, String key, String cacheDir) {
   final pic = pics.firstWhere(
@@ -1162,16 +759,4 @@ String _saveCover(List<tags.Picture> pics, String key, String cacheDir) {
   } on FileSystemException {
     return '';
   }
-}
-
-/// 64-bit FNV-1a, used to give cache files stable names.
-String fnv1a(String s) {
-  var h = 0xcbf29ce484222325;
-  for (final c in s.codeUnits) {
-    h ^= c;
-    h *= 0x100000001b3; // wraps at 64 bits
-  }
-  // Dart ints are signed; output high and low 32 bits separately to avoid a minus sign.
-  String hex(int v) => v.toRadixString(16).padLeft(8, '0');
-  return hex((h >>> 32) & 0xFFFFFFFF) + hex(h & 0xFFFFFFFF);
 }

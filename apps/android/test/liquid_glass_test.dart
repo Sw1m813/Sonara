@@ -652,23 +652,55 @@ void main() {
     final ultra = find.byWidgetPredicate(
       (w) => w is ExtActionChip && w.label == 'Ultra',
     );
-    await Scrollable.ensureVisible(t.element(ultra), alignment: .35);
-    await frames(t);
-    await t.runAsync(() async {
-      final done = Completer<void>();
-      controller.addListener(done.complete);
-      try {
-        t.widget<ExtActionChip>(ultra).onTap();
-        await done.future.timeout(const Duration(seconds: 5));
-      } finally {
-        controller.removeListener(done.complete);
+    // Flutter tests use the host OS for dart:io Platform checks. macOS
+    // exposes a switch, while Android and Windows offer quality chips.
+    final hasChips = Platform.isAndroid || Platform.isWindows;
+    final toggle = find.descendant(
+      of: find.widgetWithText(Row, 'Liquid Glass'),
+      matching: find.byType(Toggle),
+    );
+    final control = Platform.isMacOS ? toggle : ultra;
+    if (Platform.isMacOS || hasChips) {
+      expect(control, findsOneWidget);
+      await Scrollable.ensureVisible(t.element(control), alignment: .35);
+      await frames(t);
+      await t.runAsync(() async {
+        final done = Completer<void>();
+        controller.addListener(done.complete);
+        try {
+          if (Platform.isMacOS) {
+            t.widget<Toggle>(control).onChanged!(true);
+          } else {
+            t.widget<ExtActionChip>(control).onTap();
+          }
+          await done.future.timeout(const Duration(seconds: 5));
+        } finally {
+          controller.removeListener(done.complete);
+        }
+      });
+      await frames(t);
+      if (Platform.isMacOS) {
+        expect(controller.prefs.effectiveGlassMode, GlassMode.standard);
+        expect(t.widget<Toggle>(control).value, isTrue);
+        expect(find.byType(GlassSurface), findsWidgets);
       }
-    });
-    await frames(t);
+    }
+    if (!hasChips) {
+      expect(ultra, findsNothing);
+      // Exercise the same Ultra rendering path even on hosts without a chip.
+      await t.runAsync(
+        () => controller.updatePrefs(
+          controller.prefs.copyWith(glassMode: GlassMode.ultra),
+        ),
+      );
+      await frames(t);
+    }
     expect(controller.prefs.effectiveGlassMode, GlassMode.ultra);
     expect(find.byType(GlassSurface), findsWidgets);
-    await Scrollable.ensureVisible(t.element(ultra), alignment: .35);
-    await frames(t);
+    if (Platform.isMacOS || hasChips) {
+      await Scrollable.ensureVisible(t.element(control), alignment: .35);
+      await frames(t);
+    }
     await shot(t, key, 'android-glass-settings');
     await t.pumpWidget(const SizedBox());
   });

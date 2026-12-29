@@ -22,14 +22,15 @@ import 'shortcuts.dart';
 import 'state.dart';
 import 'track_notification.dart';
 import 'ui/frame_clock.dart';
+import 'ui/hidden_window.dart';
 import 'updater.dart';
 import 'version.dart';
 import 'theme.dart';
 
 const _bgImageCacheMaxSize = 24;
-const _bgImageCacheMaxBytes = 16 << 20;
+final _bgImageCacheMaxBytes = (Platform.isMacOS ? 4 : 16) << 20;
 const _fgImageCacheMaxSize = 120;
-const _fgImageCacheMaxBytes = 120 << 20;
+final _fgImageCacheMaxBytes = (Platform.isMacOS ? 24 : 120) << 20;
 
 Future<void> main() async {
   AppBinding.init();
@@ -141,7 +142,7 @@ class _SonaraState extends State<Sonara> {
     if (effective) {
       // Shrink the LRU without invalidating references still held by mounted
       // images. Re-resolving those on a visibility change wastes GPU uploads.
-      if (!Platform.isWindows) cache.clearLiveImages();
+      if (!Platform.isWindows && !Platform.isMacOS) cache.clearLiveImages();
       cache
         ..maximumSize = _bgImageCacheMaxSize
         ..maximumSizeBytes = _bgImageCacheMaxBytes;
@@ -258,7 +259,7 @@ class _SonaraState extends State<Sonara> {
 
   @override
   Widget build(BuildContext context) {
-    return WidgetsApp(
+    final app = WidgetsApp(
       onGenerateTitle: (context) => context.l10n.appName,
       color: const Color(0xFF0B0B0D),
       debugShowCheckedModeBanner: false,
@@ -291,5 +292,8 @@ class _SonaraState extends State<Sonara> {
         );
       },
     );
+    return Platform.isMacOS
+        ? HiddenWindow(hidden: macWindowHidden, child: app)
+        : app;
   }
 }

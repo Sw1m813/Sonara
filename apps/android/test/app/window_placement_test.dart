@@ -1,6 +1,6 @@
-// The window geometry rules in native/window_placement.h, which every runner
+// The window geometry rules in packages/sonara_native/window_placement.h, which every runner
 // uses to restore the main window (issue #2526). Called through the test entry
-// points in native/window_placement.c, so this is the code that ships.
+// points in packages/sonara_native/window_placement.c, so this is the code that ships.
 
 import 'dart:convert';
 import 'dart:ffi';

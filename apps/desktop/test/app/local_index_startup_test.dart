@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:sonara/data.dart' show Track;
 import 'package:sonara/music/local/local_index.dart';
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/music/source.dart';
@@ -18,6 +19,23 @@ class _FakeRemote extends Source {
 
   @override
   final Set<String> ops = const {Op.home, Op.library};
+}
+
+// Exercise the real playAlbum lookup without opening a native audio device.
+class _AlbumPlaybackProbe extends AppState {
+  List<Track> requested = const [];
+
+  @override
+  void playList(
+    List<Track> ts, {
+    int start = 0,
+    String from = '',
+    String name = '',
+    bool? shuffled,
+    bool preserveOrder = false,
+  }) {
+    requested = ts;
+  }
 }
 
 void _writePrefs(Map<String, Object?> patch) {
@@ -78,6 +96,7 @@ void main() {
     second.hydrateLocalLibrary();
     expect(second.hasLibrary, isTrue);
     expect(second.libraryAlbums.map((a) => a.title), ['SOS']);
+    expect(second.cachedLocalAlbumCount, 0);
     expect(second.scanning, isFalse);
 
     // Background incremental scan reuses cache (0 files parsed).
@@ -89,6 +108,60 @@ void main() {
     expect(second.local!.lastScanParsedCount, 1);
     second.dispose();
   });
+
+  test(
+    'local album tracks load on demand and refresh after a changed scan',
+    () async {
+      void addSong(String file, String title, int number) {
+        wav(
+          p.join(music.path, file),
+          info: {'INAM': title, 'IART': 'A', 'IPRD': 'Set', 'ITRK': '$number'},
+        );
+      }
+
+      addSong('a.wav', 'Second', 2);
+      _writePrefs({
+        'source': 'local',
+        'musicFolders': [music.path],
+      });
+      final app = _AlbumPlaybackProbe();
+      addTearDown(app.dispose);
+      await app.initLocalLibrary();
+      final lib = app.library!;
+      await lib.tracksAndPlaylistsReady;
+      await pumpEventQueue();
+      expect(lib.trackCount, 1);
+      expect(lib.artists.single.name, 'A');
+      expect(lib.artists.single.weight, 1);
+      expect(lib.hasMaterializedTracks, isFalse);
+      final album = app.libraryAlbums.single;
+      expect(album.trackCount, 1);
+      expect(app.cachedLocalAlbumCount, 0);
+      expect(app.albumTracks('al:unknown'), isNull);
+      expect(app.cachedLocalAlbumCount, 0);
+
+      final original = app.albumTracks(album.id)!;
+      expect(original.single.title, 'Second');
+      expect(app.cachedLocalAlbumCount, 1);
+      expect(app.albumTracks(album.id), same(original));
+
+      expect(lib.hasMaterializedTracks, isFalse);
+      expect(lib.tracks.single.title, 'Second');
+      expect(lib.tracks.single.ref!.source, 'local');
+      expect(lib.hasMaterializedTracks, isTrue);
+      expect(lib.tracks, same(lib.tracks));
+
+      // The new file sorts last by path but first by track number.
+      addSong('z.wav', 'First', 1);
+      await app.loadLibrary();
+      expect(app.libraryAlbums.single.trackCount, 2);
+      expect(app.cachedLocalAlbumCount, 0);
+      app.playAlbum(album.id);
+      expect(app.requested.map((t) => t.title), ['First', 'Second']);
+      expect(app.cachedLocalAlbumCount, 1);
+      expect(app.albumTracks(album.id), same(app.requested));
+    },
+  );
 
   test('plugin mode startup hydrates cache without scanning disk, then syncs when switching to local', () async {
     wav(

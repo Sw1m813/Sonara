@@ -92,8 +92,12 @@ void main() {
               expect(alpha, closeTo(expectedAlpha, 1));
             }
             int top(int x) {
+              // Compare the same coverage on antialiased glyph edges even
+              // when the foreground and pending alpha values change.
+              final solid = bytes.getUint8(4 * (60 * image.width + x) + 3);
               for (var y = 0; y < image.height; y++) {
-                if (bytes.getUint8(4 * (y * image.width + x) + 3) > 48) {
+                if (bytes.getUint8(4 * (y * image.width + x) + 3) >
+                    solid * .5) {
                   return y;
                 }
               }

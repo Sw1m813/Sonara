@@ -15,8 +15,12 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:media_kit/media_kit.dart' as mk;
+import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/music/local/local_entry.dart'
+    show audioTypes;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../net/proxy.dart';
@@ -125,7 +129,7 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
   /// (SIGSEGV/SIGBUS, with the stack in mpv send_event / mp_client_send_property_changes).
   ///
   /// 1. Attach a NativeFinalizer: when the isolate is destroyed the Dart VM runs finalizers before freeing
-  ///    callback trampolines, and the C code (native/mpv_guard.c) synchronously clears the callbacks of every mpv instance,
+  ///    callback trampolines, and the C code (packages/sonara_native/mpv_guard.c) synchronously clears the callbacks of every mpv instance,
   ///    leaving no gap.
   /// 2. Clear again when the new isolate starts, covering cases where the finalizer didn't run.
   static void _detachStalePlayers() {
@@ -283,11 +287,21 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     onAdvanced?.call(key);
   }
 
-  /// Before each file loads (mpv's on_load hook, which mpv waits for): apply this
-  /// track's ReplayGain through file-local-options, which reset when it ends.
+  /// mpv waits for on_load and restores file-local-options at the end of each
+  /// entry. Read its actual path, even if a playlist change is in flight.
   Future<void> _onLoad() async {
     final n = _native;
     if (n == null) return;
+    if (Platform.isMacOS) {
+      try {
+        final options = await localBufferOptions(await n.getProperty('path'));
+        for (final option in options.entries) {
+          await n.setProperty(option.key, option.value);
+        }
+      } catch (_) {
+        // A missing file or unavailable option must not skip ReplayGain.
+      }
+    }
     try {
       final pos = int.tryParse(await n.getProperty('playlist-pos')) ?? -1;
       final ms = _p.state.playlist.medias;
@@ -306,6 +320,36 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
       // If it can't be found, play with the global settings
     }
   }
+
+  /// A short seekable packet cache suffices on the Mac's startup volume.
+  /// Keep media_kit's larger defaults for streams, other mounts and playlists.
+  @visibleForTesting
+  static Future<Map<String, String>> localBufferOptions(String path) async {
+    if (!Platform.isMacOS || !_localAudioPath(path)) return const {};
+    try {
+      final resolved = await File(path).resolveSymbolicLinks();
+      if (!_localAudioPath(resolved) || !_onStartupVolume(resolved)) {
+        return const {};
+      }
+    } on FileSystemException {
+      return const {};
+    }
+    return const {
+      'file-local-options/cache-on-disk': 'no',
+      'file-local-options/cache-secs': '4',
+      'file-local-options/demuxer-readahead-secs': '4',
+      'file-local-options/demuxer-max-bytes': '4194304',
+      'file-local-options/demuxer-max-back-bytes': '1048576',
+    };
+  }
+
+  static bool _localAudioPath(String path) =>
+      path.startsWith('/') &&
+      !path.startsWith('//') &&
+      !path.startsWith('/Volumes/') &&
+      !path.startsWith('/Network/') &&
+      !path.startsWith('/net/') &&
+      audioTypes.containsKey(p.extension(path).toLowerCase());
 
   /// Changes the ReplayGain of the playing track (when the setting changes); later tracks use what they were opened with.
   @override
@@ -697,6 +741,39 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
 }
 
 final class _MpvGuardToken implements Finalizable {}
+
+// Darwin's getattrlist returns the device and vnode type without opening the
+// audio file. Comparing with /private (the startup Data volume) also excludes
+// network and removable disks mounted outside /Volumes.
+final _getAttrList = DynamicLibrary.process()
+    .lookupFunction<
+      Int32 Function(
+        Pointer<Utf8>,
+        Pointer<Uint32>,
+        Pointer<Uint32>,
+        Size,
+        Uint32,
+      ),
+      int Function(Pointer<Utf8>, Pointer<Uint32>, Pointer<Uint32>, int, int)
+    >('getattrlist');
+
+bool _onStartupVolume(String path) => using((arena) {
+  // <sys/attr.h>: struct attrlist, zero-initialized by Arena.
+  final request = arena<Uint32>(6);
+  request.cast<Uint16>().value = 5; // ATTR_BIT_MAP_COUNT
+  request[1] = 0x02 | 0x08; // ATTR_CMN_DEVID | ATTR_CMN_OBJTYPE
+  final result = arena<Uint32>(3); // length, dev_t, enum vtype
+  int? device(String name, int type) {
+    final file = name.toNativeUtf8(allocator: arena);
+    final status = _getAttrList(file, request, result, 12, 0);
+    return status == 0 && result[0] == 12 && result[2] == type
+        ? result[1]
+        : null;
+  }
+
+  final disk = device('/private', 2); // VDIR
+  return disk != null && device(path, 1) == disk; // VREG
+});
 
 @Native<Void Function(Pointer<Void>)>(
   symbol: 'ypm_mpv_detach_all',

@@ -1,6 +1,7 @@
 import Carbon.HIToolbox
 import Cocoa
 import FlutterMacOS
+import ImageIO
 import MediaPlayer
 import UserNotifications
 import WebKit
@@ -35,6 +36,41 @@ class MainFlutterWindow: NSWindow {
   private let frameStore = WindowFrameStore()
   private var pendingSave: DispatchWorkItem?
   private var windowChannel: FlutterMethodChannel?
+  private var renderingSuspended = false
+  private var pendingTrim: DispatchWorkItem?
+
+  // A separate panel (e.g. the Dynamic Island) may keep the app active
+  // after the main window is closed. Never discard a visible window, a
+  // minimized Dock preview, or a window merely covered by another app.
+  @objc private func visibilityDidChange(_ note: Notification) {
+    let waking = note.name == NSApplication.willUnhideNotification
+    setRenderingSuspended(!waking && !isMiniaturized && (NSApp.isHidden || !isVisible))
+  }
+
+  override func makeKeyAndOrderFront(_ sender: Any?) {
+    setRenderingSuspended(false)
+    super.makeKeyAndOrderFront(sender)
+  }
+
+  override func orderOut(_ sender: Any?) {
+    super.orderOut(sender)
+    if !isVisible && !isMiniaturized { setRenderingSuspended(true) }
+  }
+
+  private func setRenderingSuspended(_ hidden: Bool) {
+    guard renderingSuspended != hidden else { return }
+    renderingSuspended = hidden
+    windowChannel?.invokeMethod("hidden", arguments: hidden)
+    pendingTrim?.cancel()
+    pendingTrim = nil
+    guard hidden else { return }
+    let trim = DispatchWorkItem {
+      // Return unused allocator pages after the compositor's idle eviction.
+      _ = malloc_zone_pressure_relief(nil, 0)
+    }
+    pendingTrim = trim
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2, execute: trim)
+  }
 
   // Keep the normal frame independent from the compact window, including when
   // quitting while pinned or moving the player to a different display.
@@ -172,6 +208,16 @@ class MainFlutterWindow: NSWindow {
     let channel = FlutterMethodChannel(
       name: "yesplaymusic/window", binaryMessenger: flutterViewController.engine.binaryMessenger)
     windowChannel = channel
+    for name in [NSApplication.didHideNotification, NSApplication.willUnhideNotification,
+                 NSApplication.didUnhideNotification] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(visibilityDidChange(_:)), name: name, object: NSApp)
+    }
+    for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification,
+                 NSWindow.didDeminiaturizeNotification] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(visibilityDidChange(_:)), name: name, object: self)
+    }
     for name in [NSWindow.didResizeNotification, NSWindow.didEnterFullScreenNotification,
                  NSWindow.didExitFullScreenNotification] {
       NotificationCenter.default.addObserver(
@@ -182,6 +228,8 @@ class MainFlutterWindow: NSWindow {
       switch call.method {
       case "titlebarHeight":
         result(titlebarHeight)
+      case "hidden":
+        result(renderingSuspended)
       case "setMiniMode":
         guard let args = call.arguments as? [String: Any],
               let enabled = args["enabled"] as? Bool,
@@ -477,9 +525,11 @@ final class MediaSession {
   private var commandTargets: [(MPRemoteCommand, Any)] = []
   private var artURL = ""
   private var artRevision = 0
+  private var artwork: NSImage?
   private var dockArtEnabled = true
   private var dockImage: NSImage?
   private var selectedAppIcon: NSImage?
+  private var appliedIcon: NSImage?
   private var playingNow = false
   private var position = 0.0
   private var duration = 0.0
@@ -493,7 +543,10 @@ final class MediaSession {
   /// A nil selection restores the system-rendered bundle icon.
   private func refreshDockIcon() {
     let artwork = playingNow && dockArtEnabled ? dockImage : nil
-    NSApp.applicationIconImage = artwork ?? selectedAppIcon
+    let next = artwork ?? selectedAppIcon
+    guard next !== appliedIcon else { return }
+    NSApp.applicationIconImage = next
+    appliedIcon = next
   }
 
   func attach(_ channel: FlutterMethodChannel) {
@@ -588,6 +641,7 @@ final class MediaSession {
   private func clear() {
     artRevision += 1
     artURL = ""
+    artwork = nil
     info.removeAll()
     playingNow = false
     position = 0
@@ -623,6 +677,7 @@ final class MediaSession {
       artRevision += 1
       artURL = art
       info.removeValue(forKey: MPMediaItemPropertyArtwork)
+      artwork = nil
       dockImage = nil
       DynamicIsland.shared.setArt(nil)
       loadArt(art, revision: artRevision)
@@ -637,7 +692,10 @@ final class MediaSession {
     }
     setCommandsEnabled(true)
     publish()
-    if let dockArt = arguments["dockArt"] as? Bool { dockArtEnabled = dockArt }
+    if let dockArt = arguments["dockArt"] as? Bool, dockArt != dockArtEnabled {
+      dockArtEnabled = dockArt
+      renderDockArt()
+    }
     refreshDockIcon()
     let island = DynamicIsland.shared
     if let on = arguments["island"] as? Bool { island.setEnabled(on) }
@@ -663,15 +721,30 @@ final class MediaSession {
     let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : URL(string: path)
     guard let url = url else { return }
     DispatchQueue.global(qos: .utility).async { [weak self] in
-      guard let image = NSImage(contentsOf: url) else { return }
-      let dockArt = DockArt.makeImage(artwork: image)
+      guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+            let image = DockArt.decodeArtwork(data) else { return }
       DispatchQueue.main.async {
         guard let self = self, self.artRevision == revision, !self.info.isEmpty else { return }
+        self.artwork = image
         self.info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         DynamicIsland.shared.setArt(image)
-        self.dockImage = dockArt
-        self.refreshDockIcon()
+        self.renderDockArt()
         self.publish()
+      }
+    }
+  }
+
+  // A preference change may arrive without a new URL. Reuse the system thumbnail.
+  private func renderDockArt() {
+    dockImage = nil
+    guard dockArtEnabled, let artwork else { return }
+    let revision = artRevision
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      let icon = DockArt.makeImage(artwork: artwork)
+      DispatchQueue.main.async {
+        guard let self, self.dockArtEnabled, self.artRevision == revision else { return }
+        self.dockImage = icon
+        self.refreshDockIcon()
       }
     }
   }
@@ -682,11 +755,26 @@ final class MediaSession {
 /// AppIcon.icns — so the artwork gets exactly the squircle silhouette,
 /// anti-aliased edge and canvas size of the real icon instead of an
 /// independently guessed rounded rectangle. The mask is loaded once and
-/// reused; the artwork render runs once per cover, on the same background
-/// queue that fetches it.
+/// reused; the artwork render runs off the main thread only when enabled.
 enum DockArt {
-  /// Matches the icon's largest representation; the Dock scales down.
-  static let canvasSize = 1024
+  // Supply a 2x Dock icon without requesting a 1024-point AppKit backing image.
+  static let iconPoints = 256
+  private static let canvasSize = iconPoints * 2
+
+  /// Decode at the largest size used by the system UI, including EXIF orientation.
+  static func decodeArtwork(_ data: Data) -> NSImage? {
+    let readOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: 1024,
+      kCGImageSourceShouldCacheImmediately: true,
+    ]
+    guard let source = CGImageSourceCreateWithData(data as CFData, readOptions),
+          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    else { return NSImage(data: data) }
+    return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+  }
 
   private static let maskLock = NSLock()
   private static var mask: CGImage?
@@ -747,7 +835,7 @@ enum DockArt {
     ctx.setBlendMode(.destinationIn)
     ctx.draw(mask, in: CGRect(x: 0, y: 0, width: size, height: size))
     guard let out = ctx.makeImage() else { return nil }
-    return NSImage(cgImage: out, size: NSSize(width: size, height: size))
+    return NSImage(cgImage: out, size: NSSize(width: iconPoints, height: iconPoints))
   }
 }
 

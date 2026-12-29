@@ -189,6 +189,38 @@ void main() {
     ]);
   });
 
+  test('the first and last translations reach 100 ms but not 101 ms', () {
+    final lines = lyricLines(
+      const Lyrics(
+        lrc:
+            '[00:00.899]a\n[00:00.900]b\n'
+            '[00:02.100]c\n[00:02.101]d',
+        translation: '[00:01.000]first\n[00:02.000]last',
+      ),
+    );
+    expect(lines.map((l) => l.translation), ['', 'first', 'last', '']);
+  });
+
+  test('overlapping plugin lines reuse cues in the supplied line order', () {
+    final lines = lyricLines(
+      const Lyrics(
+        lines: [
+          LyricLine(start: 1080, end: 1200, text: 'a'),
+          LyricLine(start: 1020, end: 1150, text: 'b'),
+          LyricLine(start: 1050, end: 1300, text: 'c'),
+        ],
+        translation:
+            '[00:01.100]later\n[00:01.000]draft\n'
+            '[00:01.000]earlier\n[00:01.000]',
+      ),
+    );
+    expect(lines.map((l) => (l.text, l.end, l.translation)), [
+      ('a', 1200, 'later'),
+      ('b', 1150, 'earlier'),
+      ('c', 1300, 'earlier'),
+    ]);
+  });
+
   test('same-stamp translations also supply the closest nearby cue', () {
     final ls = lyricLines(
       const Lyrics(

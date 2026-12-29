@@ -1,6 +1,5 @@
-// 把 QuickJS（native/quickjs，quickjs-ng 合并源码）和我们的 C 封装层
-// （native/qjs_shim.c）编译成一个动态库，作为本包的原生资源打进应用。
-// Dart 侧用 @Native 按资源 id 'package:sonara/qjs' 找到它。
+// Compile the shared runtime into each app under its existing asset ID.
+// Each platform keeps its own audio tap and build flags.
 
 import 'dart:io';
 
@@ -13,24 +12,25 @@ void main(List<String> args) async {
   await build(args, (input, output) async {
     if (!input.config.buildCodeAssets) return;
     final os = input.config.code.targetOS;
+    const shared = '../../packages/sonara_native';
     await CBuilder.library(
       name: 'ypm_qjs',
       assetName: 'qjs',
       sources: [
-        'native/qjs_shim.c',
-        'native/quickjs/quickjs-amalgam.c',
+        '$shared/qjs_shim.c',
+        '$shared/quickjs/quickjs-amalgam.c',
         // 热重启时清 mpv 回调，见文件头注释。
-        'native/mpv_guard.c',
+        '$shared/mpv_guard.c',
         // Windows and Android ship without the spectrum or audio capture.
         if (os == OS.macOS || os == OS.linux) ...[
           'native/audio_tap.c',
-          'native/spectrum.c',
+          '$shared/spectrum.c',
         ],
         // Main window geometry; the runners include the header, this only
         // exports test entry points (test/app/window_placement_test.dart).
-        'native/window_placement.c',
+        '$shared/window_placement.c',
       ],
-      includes: ['native'],
+      includes: ['native', shared],
       // MSVC 只认 c11/c17，没有 gnu11
       std: os == OS.windows ? 'c11' : 'gnu11',
       // 不定义 QJS_BUILD_LIBC：插件拿不到 std/os 模块，没有文件和进程能力。

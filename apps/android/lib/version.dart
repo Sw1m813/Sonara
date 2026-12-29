@@ -1,5 +1,5 @@
 /// App version, same as version in pubspec.yaml (checked by test/version_test.dart).
-const appVersion = '1.7.6';
+const appVersion = '1.7.7';
 const appAuthors = 'Sw1m813, Rhinemor & 9mb-Project';
 
 /// Plugin API level this app implements (YesPlayMusic plugin guide 3.2). A

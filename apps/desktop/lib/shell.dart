@@ -84,9 +84,18 @@ class DragWindow extends StatelessWidget {
   }
 }
 
-/// Window state the native side reports (Windows only).
+/// Only Windows draws the caption buttons. macOS also reports window hiding.
 final _maximized = ValueNotifier(false);
 final _active = ValueNotifier(true);
+
+/// A minimized or covered window still needs its preview. Only the native
+/// macOS hide/orderOut signal retires the full-size compositor surfaces.
+final macWindowHidden = ValueNotifier(false);
+
+void _setMacWindowHidden(bool hidden) {
+  macWindowHidden.value = hidden;
+  appRenderPause.setWindowHidden(hidden);
+}
 
 void _applyWindowState(Object? state) {
   if (state is! Map) return;
@@ -293,8 +302,16 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       _window.setMethodCallHandler((call) async {
         if (call.method == 'titlebarHeight') {
           _updateTitlebarHeight(call.arguments);
+        } else if (call.method == 'hidden') {
+          _setMacWindowHidden(call.arguments == true);
         }
       });
+      _window
+          .invokeMethod<bool>('hidden')
+          .then((hidden) {
+            if (mounted && hidden != null) _setMacWindowHidden(hidden);
+          })
+          .catchError((_) {});
       _window
           .invokeMethod<num>('titlebarHeight')
           // Hosts without the full-size title-bar bridge already reserve their
@@ -1688,6 +1705,7 @@ class _SmoothRRectMaskState extends State<_SmoothRRectMask> {
         _ph != ph ||
         _dpr != dpr ||
         _radius != widget.radius) {
+      _shader?.dispose();
       _mask?.dispose();
       final rec = ui.PictureRecorder();
       final canvas = Canvas(rec);
@@ -1724,6 +1742,7 @@ class _SmoothRRectMaskState extends State<_SmoothRRectMask> {
 
   @override
   void dispose() {
+    _shader?.dispose();
     _mask?.dispose();
     super.dispose();
   }

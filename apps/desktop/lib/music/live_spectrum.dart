@@ -2,7 +2,7 @@
 //
 // macOS uses the native audio tap (native/audio_tap.c: mpv's
 // CoreAudio unit), which also runs the analysis
-// (native/spectrum.c, the C twin of [SpectrumAnalyzer]) once per frame for
+// (packages/sonara_native/spectrum.c, the C twin of [SpectrumAnalyzer]) once per frame for
 // every consumer: the Dynamic Island and these bars. On
 // Linux the system ffmpeg is complete, so mpv's own filters measure the six
 // bands ([linuxFilter]) and the app polls the result. Where neither works
@@ -90,7 +90,7 @@ class LiveSpectrum {
 
   double _gain = 1;
 
-  final _pcm = Float32List(spectrumWindow);
+  late final _pcm = Float32List(spectrumWindow);
   final _analyzer = SpectrumAnalyzer();
   Duration? _frame;
   int _written = -1;

@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Sw1m813
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
-import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../data.dart';
 import '../l10n/l10n.dart';
+import '../music/local/local_source.dart' show LocalEntry;
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
@@ -27,8 +28,71 @@ class LocalFolderGroup {
 }
 
 String _normPath(String raw) {
-  final slash = raw.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
-  return slash;
+  final path = raw.contains('\\') ? raw.replaceAll('\\', '/') : raw;
+  var end = path.length;
+  while (end > 0 && path[end - 1] == '/') {
+    end--;
+  }
+  return end == path.length ? path : path.substring(0, end);
+}
+
+typedef _Root = ({String path, String lower, String prefix});
+
+List<_Root> _folderRoots(List<String> roots) {
+  final result = <_Root>[];
+  for (final raw in roots) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    final path = _normPath(trimmed);
+    final lower = path.toLowerCase();
+    result.add((path: path, lower: lower, prefix: '$lower/'));
+  }
+  return result..sort((a, b) => b.path.length.compareTo(a.path.length));
+}
+
+/// Match the deepest configured root. Keep the original spelling for display.
+String? _folderPath(String file, List<_Root> roots) {
+  final full = _normPath(file);
+  final slash = full.lastIndexOf('/');
+  if (slash <= 0) return null;
+  final dir = _normPath(full.substring(0, slash));
+  if (dir.isEmpty || dir == '.') return null;
+  final lower = dir.toLowerCase();
+  for (final root in roots) {
+    if (lower == root.lower) return root.path;
+    if (lower.startsWith(root.prefix)) {
+      final start = root.path.length + 1;
+      final end = dir.indexOf('/', start);
+      return '${root.path}/${dir.substring(start, end < 0 ? null : end)}';
+    }
+  }
+  return dir;
+}
+
+// A completed scan replaces the entries list. Retain only the count and a
+// snapshot of the configured roots for subsequent library header rebuilds.
+final _folderCounts = Expando<({int length, List<String> roots, int count})>();
+
+int countLocalFolders(List<LocalEntry> entries, List<String> roots) {
+  if (entries.isEmpty) return 0;
+  final cached = _folderCounts[entries];
+  if (cached != null &&
+      cached.length == entries.length &&
+      listEquals(cached.roots, roots)) {
+    return cached.count;
+  }
+  final normalized = _folderRoots(roots);
+  final keys = <String>{};
+  for (final entry in entries) {
+    final path = _folderPath(entry.path, normalized);
+    if (path != null) keys.add(path.toLowerCase());
+  }
+  _folderCounts[entries] = (
+    length: entries.length,
+    roots: List.of(roots, growable: false),
+    count: keys.length,
+  );
+  return keys.length;
 }
 
 /// Groups local tracks (`ref.source == 'local'`) by their top-level subfolder
@@ -37,42 +101,18 @@ List<LocalFolderGroup> groupTracksByTopLevelFolder(
   List<Track> tracks,
   List<String> roots,
 ) {
-  final normRoots = [
-    for (final r in roots)
-      if (r.trim().isNotEmpty) _normPath(r.trim()),
-  ]..sort((a, b) => b.length.compareTo(a.length));
-
+  final normalized = _folderRoots(roots);
   final buckets = <String, ({String name, List<Track> tracks})>{};
-
   for (final t in tracks) {
     final ref = t.ref;
-    if (ref == null || ref.source != 'local' || ref.id.isEmpty) continue;
-    final full = _normPath(ref.id);
-    final dir = _normPath(p.posix.dirname(full));
-    if (dir.isEmpty || dir == '.') continue;
-
-    String key = dir;
-    String name = p.posix.basename(dir);
-    final dirLower = dir.toLowerCase();
-
-    for (final root in normRoots) {
-      final rootLower = root.toLowerCase();
-      if (dirLower == rootLower) {
-        key = root;
-        name = p.posix.basename(root);
-        break;
-      }
-      if (dirLower.startsWith('$rootLower/')) {
-        final rel = dir.substring(root.length + 1);
-        final firstSeg = rel.split('/').first;
-        key = '$root/$firstSeg';
-        name = firstSeg;
-        break;
-      }
-    }
-    if (name.isEmpty) name = key;
+    if (ref == null || ref.source != 'local') continue;
+    final path = _folderPath(ref.id, normalized);
+    if (path == null) continue;
     buckets
-        .putIfAbsent(key.toLowerCase(), () => (name: name, tracks: <Track>[]))
+        .putIfAbsent(path.toLowerCase(), () {
+          final name = path.substring(path.lastIndexOf('/') + 1);
+          return (name: name.isEmpty ? path : name, tracks: <Track>[]);
+        })
         .tracks
         .add(t);
   }

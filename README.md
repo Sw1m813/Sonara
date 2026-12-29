@@ -96,7 +96,9 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 
 ```text
 ├── skills/sonara-theme-and-plugin/ # 主题与插件开发 Skill（SKILL.md）
-├── packages/ypm_extensions_core/   # 共享纯 Dart 核心（Connect / TLS / Theme Engine）
+├── packages/ypm_extensions_core/   # 共享纯 Dart 核心（曲库、插件、Connect、主题）
+├── packages/sonara_flutter/        # 共用 Flutter 组件、缓存、歌词与插件绑定
+├── packages/sonara_native/         # 共用 QuickJS、频谱分析与窗口布局源码
 ├── apps/desktop/                   # 桌面端（Windows / macOS 工程目录）
 ├── apps/android/                   # Android 端与移动端共享核心
 │   └── ios/                        # iOS 和 iPadOS 的 SwiftUI 界面及 Xcode 工程
@@ -114,13 +116,17 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 cd packages/ypm_extensions_core
 dart pub get && dart analyze && dart test
 
-# 2. Windows 桌面端
-cd apps/desktop
+# 2. 共用 Flutter 包
+cd ../sonara_flutter
+flutter pub get && flutter analyze
+
+# 3. Windows 桌面端
+cd ../../apps/desktop
 flutter pub get && flutter analyze
 flutter build windows --release
 
-# 3. Android 端
-cd apps/android
+# 4. Android 端
+cd ../android
 flutter pub get && flutter analyze
 flutter build apk --release --target-platform android-arm64
 ```
@@ -195,6 +201,7 @@ Requirements: **Flutter `3.50.1`**, **Dart `3.14.0`**, **JDK 17** & **Android SD
 
 ```bash
 cd packages/ypm_extensions_core && dart pub get && dart analyze && dart test
+cd ../sonara_flutter && flutter pub get && flutter analyze
 cd ../../apps/desktop && flutter pub get && flutter analyze && flutter build windows --release
 cd ../android && flutter pub get && flutter analyze && flutter build apk --release --target-platform android-arm64
 ```

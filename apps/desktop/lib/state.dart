@@ -365,8 +365,20 @@ class AppState extends ChangeNotifier {
   Album? albumOf(String id) =>
       _remoteAlbums[id] ?? libraryAlbums.where((a) => a.id == id).firstOrNull;
 
-  /// An album's tracks; null if never loaded.
-  List<Track>? albumTracks(String id) => _albumTracks[id];
+  // Local entries are already indexed. Materialize only recently opened albums.
+  final _localAlbums = <String, List<Track>>{};
+  @visibleForTesting
+  int get cachedLocalAlbumCount => _localAlbums.length;
+
+  List<Track>? albumTracks(String id) {
+    if (!id.startsWith('al:')) return _albumTracks[id];
+    final src = local;
+    if (src == null || src.trackCountOfAlbum(id) == 0) return null;
+    final tracks =
+        _localAlbums.remove(id) ?? src.tracksOfAlbum(id).map(Track.of).toList();
+    if (_localAlbums.length >= 8) _localAlbums.remove(_localAlbums.keys.first);
+    return _localAlbums[id] = tracks;
+  }
 
   /// Album page route. Real album ids may contain / and other characters and must be encoded. Plugin albums
   /// (id `@source/id`) go to the plugin album page, which opens even when tracks haven't loaded.
@@ -558,10 +570,9 @@ class AppState extends ChangeNotifier {
   List<Album> _buildLocalShelf(LocalSource src) {
     final found = src.albums;
     final out = <Album>[];
-    _albumTracks.clear();
+    _localAlbums.clear();
     for (final a in found) {
-      final tracks = src.tracksOfAlbum(a.id);
-      _albumTracks[a.id] = tracks.map(Track.of).toList();
+      final trackCount = src.trackCountOfAlbum(a.id);
       out.add(
         Album(
           id: a.id,
@@ -570,12 +581,12 @@ class AppState extends ChangeNotifier {
           artistImage: a.artists.firstOrNull?.imageUrl ?? '',
           cover: a.imageUrl,
           year: a.year ?? 0,
-          trackCount: tracks.length,
+          trackCount: trackCount,
           added: DateTime.tryParse(a.added)?.toLocal(),
           released: DateTime.tryParse(a.released),
           copyright: a.copyright,
           // Spine width varies with track count, within the design's 42–64 range
-          spine: 42 + tracks.length.clamp(0, 22).toDouble(),
+          spine: 42 + trackCount.clamp(0, 22).toDouble(),
         ),
       );
     }
@@ -623,9 +634,13 @@ class AppState extends ChangeNotifier {
 
     final entriesUnchanged =
         local != null && sameLocalEntries(local!.entries, src.entries);
+    // Hydrated libraries usually supply the scan cache, too.
+    bool indexUnchanged() => identical(prevEntries, local?.entries)
+        ? entriesUnchanged
+        : sameLocalEntries(prevEntries, src.entries);
     if (!customFolders &&
         (forceFull ||
-            !sameLocalEntries(prevEntries, src.entries) ||
+            !indexUnchanged() ||
             !File(_localIndexPath()).existsSync())) {
       try {
         saveLocalIndex(_localIndexPath(), src.entries);
@@ -2327,6 +2342,12 @@ class AppState extends ChangeNotifier {
     List<m.Artist> artists = const [];
     await Future.wait([
       part('tracks', () async {
+        // A provider derived from LocalSource can override library() with
+        // filtered or paginated results. Only the built-in index is complete.
+        if (s is LocalSource && s.runtimeType == LocalSource) {
+          lib._localSource = s;
+          return;
+        }
         if (!whole && !s.can(Op.liked)) return;
         await pages<Track>((offset) async {
           if (whole) {
@@ -2657,18 +2678,33 @@ class AppState extends ChangeNotifier {
     final count = <String, int>{}, cover = <String, String>{};
     final found = <String, m.Artist>{};
     String k(m.Artist a) => a.id.isNotEmpty ? a.id : a.name.toLowerCase();
-    for (final t in lib.tracks) {
-      for (final a in t.ref?.artists ?? const <m.Artist>[]) {
-        count[k(a)] = (count[k(a)] ?? 0) + 1;
-        found.putIfAbsent(k(a), () => a);
-        if (t.cover.isNotEmpty) cover.putIfAbsent(k(a), () => t.cover);
+    if (lib.localEntries case final entries?) {
+      for (final e in entries) {
+        for (final name in e.artists) {
+          final id = LocalSource.artistId(name);
+          count[id] = (count[id] ?? 0) + 1;
+          if (given.isEmpty) {
+            found.putIfAbsent(id, () => m.Artist(id: id, name: name));
+          }
+          if (e.album.isNotEmpty && e.cover.isNotEmpty) {
+            cover.putIfAbsent(id, () => Uri.file(e.cover).toString());
+          }
+        }
+      }
+    } else {
+      for (final t in lib.tracks) {
+        for (final a in t.ref?.artists ?? const <m.Artist>[]) {
+          count[k(a)] = (count[k(a)] ?? 0) + 1;
+          found.putIfAbsent(k(a), () => a);
+          if (t.cover.isNotEmpty) cover.putIfAbsent(k(a), () => t.cover);
+        }
       }
     }
     final byName = <String, String>{};
     for (final al in lib.albums) {
       for (final n in al.artist.split(', ')) {
         byName.putIfAbsent(n.toLowerCase(), () => al.cover);
-        if (lib.tracks.isEmpty) {
+        if (lib.trackCount == 0) {
           count[n.toLowerCase()] = (count[n.toLowerCase()] ?? 0) + 1;
           found.putIfAbsent(n.toLowerCase(), () => m.Artist(id: '', name: n));
         }
@@ -3399,21 +3435,17 @@ class AppState extends ChangeNotifier {
 
   /// Queue entries after the current one in play order; wraps with repeat-all,
   /// empty with repeat-one. The same song can appear more than once.
-  List<Track> _upcoming() {
-    final out = <Track>[];
-    if (queue.isEmpty || repeatMode == LoopMode.one) return out;
-    for (var step = 1; step < queue.length; step++) {
-      var i = index + step;
-      if (i >= queue.length) {
-        if (repeatMode != LoopMode.all) break;
-        i -= queue.length;
-      }
-      out.add(queue[i]);
-    }
-    return out;
+  Iterable<Track> _upcoming() {
+    if (queue.length < 2 || repeatMode == LoopMode.one) return const [];
+    final tail = queue.skip(index + 1);
+    return repeatMode == LoopMode.all
+        ? tail.followedBy(queue.take(index))
+        : tail;
   }
 
-  Track? get _nextTrack => _upcoming().firstOrNull;
+  // Checked on every position update. Gapless playback skips self-repeats.
+  Track? get _nextTrack =>
+      queue.length < 2 || repeatMode == LoopMode.one ? null : nextTrack;
 
   /// The lookahead targets right now: queue entries needing remote audio
   /// caching (up to 3, by audio cache key), lyrics-capable entries (up to 5)
@@ -3484,19 +3516,23 @@ class AppState extends ChangeNotifier {
   /// immediately on every queue mutation (a removed track's download stops
   /// right away, never waiting out the debounce).
   void _reconcilePrefetch() {
-    final wantedAudio = {for (final (_, key) in _prefetchTargets().audio) key};
     final preloading = _preloadingAudioKey;
     if (preloading != null &&
-        !wantedAudio.contains(preloading) &&
-        preloading != _cachingAudioKey) {
+        preloading != _cachingAudioKey &&
+        !_prefetchTargets().audio.any((t) => t.$2 == preloading)) {
       audioCache.cancel(preloading);
       _preloadingAudioKey = null;
     }
-    // Drop stream URLs for songs that fell out of the lookahead or expired
-    final upcomingKeys = {track.key, for (final t in _upcoming()) t.key};
+    // Track only the few preloaded keys and stop once all have been found.
+    if (_preloadedStreams.isEmpty) return;
+    final obsolete = _preloadedStreams.keys.toSet()..remove(track.key);
+    for (final t in _upcoming()) {
+      if (obsolete.isEmpty) break;
+      obsolete.remove(t.key);
+    }
     _preloadedStreams.removeWhere(
       (key, s) =>
-          !upcomingKeys.contains(key) ||
+          obsolete.contains(key) ||
           DateTime.now().difference(s.at) >= _preloadStreamTtl,
     );
   }
@@ -4356,7 +4392,7 @@ class AppState extends ChangeNotifier {
   /// Replaces the queue with a real album and plays from song [start].
   /// For [shuffled] see [playList].
   void playAlbum(String id, {int start = 0, bool? shuffled}) {
-    final ts = _albumTracks[id];
+    final ts = albumTracks(id);
     if (ts != null) {
       playList(
         ts,
@@ -6751,7 +6787,28 @@ class SourceLibrary {
   DateTime loadedAt = DateTime.now();
   bool refreshing = false;
 
-  List<Track> tracks = const [];
+  // The shelf, tab counts and artist cloud can read the existing index.
+  // Build a stable list of UI tracks only for consumers that need the songs.
+  LocalSource? _localSource;
+  List<LocalEntry>? get localEntries => _localSource?.entries;
+  List<Track>? _tracks;
+  int get trackCount => _tracks?.length ?? _localSource?.trackCount ?? 0;
+  @visibleForTesting
+  bool get hasMaterializedTracks => _tracks != null;
+
+  List<Track> get tracks {
+    final src = _localSource;
+    if (src == null) return _tracks ?? const [];
+    return _tracks ??= List<Track>.unmodifiable(
+      src.entries.map((entry) => Track.of(src.track(entry))),
+    );
+  }
+
+  set tracks(List<Track> value) {
+    _localSource = null;
+    _tracks = value;
+  }
+
   List<Album> albums = const [];
   List<m.Playlist> playlists = const [];
   List<LibraryArtist> artists = const [];

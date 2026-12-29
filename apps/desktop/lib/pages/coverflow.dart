@@ -222,7 +222,12 @@ class _CoverflowPageState extends State<CoverflowPage>
     final lib = app.library;
     final Object? src = lib == null
         ? null
-        : [lib.tracks, lib.albums, lib.playlists, lib.artists][_tab];
+        : switch (_tab) {
+            0 => lib.tracks,
+            1 => lib.albums,
+            2 => lib.playlists,
+            _ => lib.artists,
+          };
     if (_itemsTab == _tab &&
         identical(src, _itemsSrc) &&
         _itemsLocale == locale) {
@@ -277,7 +282,7 @@ class _CoverflowPageState extends State<CoverflowPage>
             title: a.name,
             sub: a.weight <= 0
                 ? ''
-                : lib.tracks.isEmpty
+                : lib.trackCount == 0
                 ? l.countAlbums(a.weight)
                 : l.countSongs(a.weight),
             cover: a.cover,
@@ -296,7 +301,7 @@ class _CoverflowPageState extends State<CoverflowPage>
               cover: a.cover,
               subtitle: a.weight <= 0
                   ? ''
-                  : lib.tracks.isEmpty
+                  : lib.trackCount == 0
                   ? l.countAlbums(a.weight)
                   : l.countSongs(a.weight),
               route: a.route,
@@ -401,7 +406,7 @@ class _CoverflowPageState extends State<CoverflowPage>
     String count(int i) {
       if (lib == null) return '0';
       final c = [
-        lib.tracks.length,
+        lib.trackCount,
         lib.albums.length,
         lib.playlists.length,
         lib.artists.length,
@@ -714,7 +719,11 @@ class _CoverflowPageState extends State<CoverflowPage>
     final cacheW = (((size * dpr) / 128).ceil() * 128).clamp(128, 4096);
     return Image(
       // Local / network covers can be large; decode at display size, and the reflection shares the cache
-      image: ResizeImage.resizeIfNeeded(cacheW, null, coverImage(cover)),
+      image: ResizeImage.resizeIfNeeded(
+        cacheW,
+        null,
+        coverImage(cover, px: cacheW),
+      ),
       width: size,
       height: size,
       fit: BoxFit.cover,

@@ -139,6 +139,18 @@ void _taggedMp3(String path, Map<String, String> frames) {
   ]);
 }
 
+class _CountingLocalSource extends LocalSource {
+  _CountingLocalSource({required super.folders, required super.cacheDir});
+
+  int tracksBuilt = 0;
+
+  @override
+  Track track(LocalEntry entry) {
+    tracksBuilt++;
+    return super.track(entry);
+  }
+}
+
 void main() {
   late Directory tmp;
   late LocalSource src;
@@ -192,6 +204,64 @@ void main() {
   test('scans audio files once', () {
     expect(src.trackCount, 3);
   });
+
+  test(
+    'playlist summaries find the first album cover without building tracks',
+    () async {
+      final source = _CountingLocalSource(
+        folders: [music],
+        cacheDir: src.cacheDir,
+      );
+      LocalEntry entry(String name, String album, String cover) => LocalEntry(
+        path: p.join(music, '$name.wav'),
+        title: name,
+        artists: const [],
+        album: album,
+        albumArtist: '',
+        year: 0,
+        disc: 1,
+        number: 1,
+        durationMs: 1000,
+        cover: cover.isEmpty ? '' : p.join(music, cover),
+        modified: DateTime.utc(2026),
+      );
+
+      final loose = entry('loose', '', 'ignored.jpg');
+      final bare = entry('bare', 'B', '');
+      final first = entry('first', 'A', 'first cover.jpg');
+      final last = entry('last', 'B', 'last.jpg');
+      source.hydrate([loose, bare, first, last]);
+      final list = await source.createPlaylist('Test');
+      final paths = [
+        p.join(music, 'missing.wav'),
+        loose.path,
+        bare.path,
+        first.path,
+        last.path,
+        first.path,
+      ];
+      await source.addToPlaylist(list.id, paths);
+      final expectedCover = Uri.file(first.cover).toString();
+      for (final summary in [
+        (await source.playlists()).single,
+        (await source.library(SearchKind.playlists)).playlists.single,
+      ]) {
+        expect(summary.imageUrl, expectedCover);
+        expect(summary.trackCount, paths.length);
+        expect(summary.tracks, isEmpty);
+      }
+      expect(source.tracksBuilt, 0);
+
+      final detail = await source.playlist(list.id);
+      expect(detail.imageUrl, expectedCover);
+      expect(detail.trackCount, paths.length);
+      expect(detail.tracks.map((t) => t.id), paths);
+      expect(detail.tracks.first.unavailable, isTrue);
+      expect(detail.tracks.first.name, 'missing');
+      expect(detail.tracks.skip(1).every((t) => !t.unavailable), isTrue);
+      expect(source.tracksBuilt, paths.length - 1);
+    },
+  );
 
   // Albums are sorted by track number, with the folder cover, year and duration.
   test('album groups tagged tracks in track order', () async {

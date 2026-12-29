@@ -8,6 +8,7 @@ import 'package:sonara/pages/settings.dart';
 import 'package:sonara/state.dart';
 
 import '../helpers/fakes.dart';
+import '../helpers/icon_previews.dart';
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
 void main() {
@@ -59,6 +60,12 @@ void main() {
     final app = createTestApp();
     openSettings(app, SettingsTab.appearance);
     final key = GlobalKey();
+    final originals = (await t.runAsync(
+      () => Future.wait([
+        for (var id = 1; id <= 12; id++)
+          iconPixels('assets/app_icons/$id.svg', 48),
+      ]),
+    ))!;
     await t.pumpWidget(
       appFor(
         app,
@@ -67,34 +74,16 @@ void main() {
     );
     await pumpFrames(t);
     final context = key.currentContext!;
-    final icons = [
-      for (var id = 1; id <= 12; id++)
-        ResizeImage(AssetImage('assets/app_icons/$id.png'), width: 48),
-    ];
-    await t.runAsync(
-      () =>
-          Future.wait([for (final icon in icons) precacheImage(icon, context)]),
-    );
-    await t.pump();
-
-    await t.tap(find.image(icons[9]));
-    await t.pump();
-    expect(app.appIcon, 10);
+    await selectIcon(t, app, 10);
     final boundary = context.findRenderObject()! as RenderRepaintBoundary;
     final snapshot = boundary.toImageSync();
     try {
       final pixels = (await t.runAsync(snapshot.toByteData))!;
-      for (final icon in icons) {
-        final option = find.image(icon);
-        final original = t
-            .widget<RawImage>(
-              find.descendant(of: option, matching: find.byType(RawImage)),
-            )
-            .image!;
-        expect(original.width, 48);
-        expect(original.height, 48);
+      for (var id = 1; id <= 12; id++) {
+        final option = iconPreview(id);
+        expect(t.getSize(option), const Size.square(48));
         final center = boundary.globalToLocal(t.getCenter(option));
-        final source = (await t.runAsync(original.toByteData))!;
+        final source = originals[id - 1];
         // Check the painted waveform and the coloured background. A selected
         // outline alone must not satisfy the test.
         for (final dy in [0, -17]) {
@@ -106,7 +95,7 @@ void main() {
             expect(
               pixels.getUint8(painted + channel),
               closeTo(source.getUint8(expected + channel), 8),
-              reason: '$icon, offset $dy, colour channel $channel',
+              reason: 'icon $id, offset $dy, colour channel $channel',
             );
           }
         }

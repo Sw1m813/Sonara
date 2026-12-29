@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -409,6 +410,26 @@ void main() {
     expect(app.position, 0);
     expect(engine.sought, Duration.zero);
     expect(engine.opened, [_key('a')]);
+  });
+
+  test('gapless checks read only the current and next queue entries', () async {
+    await start(['a', 'b']);
+    final original = app.queue;
+    final visited = <int>{};
+    app.queue = UnmodifiableListView(
+      Iterable<Track>.generate(10000, (i) {
+        visited.add(i);
+        return original[i % original.length];
+      }),
+    );
+    try {
+      engine.onPosition!(const Duration(seconds: 160));
+    } finally {
+      app.queue = original;
+    }
+    expect(visited, unorderedEquals([0, 1]));
+    await _tick();
+    expect(engine.queuedKey, _key('b'));
   });
 
   test('快放完时才排下一首，接上后不重新打开', () async {

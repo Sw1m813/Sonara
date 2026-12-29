@@ -138,6 +138,37 @@ void main() {
       expect(maxActive, 6);
     });
 
+    test('large preloads bound pending requests and missing covers', () async {
+      final gate = Completer<void>();
+      final cache = CoverColors.instance;
+      var calls = 0;
+      cache.debugExtractor = (id) async {
+        calls++;
+        await gate.future;
+        return null;
+      };
+      final ids = List.generate(3000, (i) => 'missing-$i');
+      final done = cache.preload([...ids, ...ids]);
+      expect(cache.pendingColorCount, 6);
+      gate.complete();
+      await done;
+      expect(cache.pendingColorCount, 0);
+      expect(calls, ids.length);
+      expect(cache.cachedPaletteCount, lessThanOrEqualTo(256));
+      expect(cache.peek(ids.last), CoverPalette.fallback);
+    });
+
+    test('cold colors remain synchronous after hot cache eviction', () async {
+      final cache = CoverColors.instance;
+      for (var i = 0; i < 400; i++) {
+        cache.debugPut('warm-$i', palette);
+      }
+      cache.debugExtractor = (_) => fail('should use the stored ARGB');
+      expect(cache.peek('warm-0'), palette);
+      expect(await cache.load('warm-1'), palette);
+      expect(cache.cachedPaletteCount, lessThanOrEqualTo(256));
+    });
+
     test('foreground load promotes a queued preload cover', () async {
       final ids = [for (var i = 0; i < 10; i++) 'cover-$i'];
       final completers = {for (final id in ids) id: Completer<CoverPalette?>()};

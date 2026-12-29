@@ -150,14 +150,16 @@ class _LibraryHeader extends StatelessWidget {
         ? '…'
         : formatCount(count, locale);
     final l = context.l10n;
-    final folderCount = app.sourceId == 'local'
-        ? groupTracksByTopLevelFolder(
-            lib?.tracks ?? const [],
-            app.musicFolders,
-          ).length
-        : 0;
+    final folderCount = switch (lib?.localEntries) {
+      final entries? => countLocalFolders(entries, app.musicFolders),
+      null when app.sourceId == 'local' => groupTracksByTopLevelFolder(
+        lib?.tracks ?? const [],
+        app.musicFolders,
+      ).length,
+      _ => 0,
+    };
     final tabs = [
-      (l.tabSongs, n('tracks', lib?.tracks.length ?? 0), 'songs'),
+      (l.tabSongs, n('tracks', lib?.trackCount ?? 0), 'songs'),
       (l.tabAlbums, n('albums', lib?.albums.length ?? 0), 'albums'),
       (l.tabPlaylists, n('playlists', lib?.playlists.length ?? 0), 'playlists'),
       (l.tabArtists, n('artists', lib?.artists.length ?? 0), 'artists'),
@@ -2873,7 +2875,7 @@ class _VisibleArtistBubbles extends StatelessWidget {
                     source: app.sourceId,
                     subtitle: a.weight <= 0
                         ? ''
-                        : (app.library?.tracks.isEmpty ?? true)
+                        : ((app.library?.trackCount ?? 0) == 0)
                         ? context.l10n.countAlbums(a.weight)
                         : context.l10n.countSongs(a.weight),
                     selected: a.name == app.track.artist,
@@ -2929,7 +2931,7 @@ Widget _art(String cover, double icon) {
         image: ResizeImage.resizeIfNeeded(
           w,
           w == null ? h : null,
-          coverImage(cover),
+          coverImage(cover, px: w ?? h),
         ),
         width: box.maxWidth.isFinite ? box.maxWidth : null,
         height: box.maxHeight.isFinite ? box.maxHeight : null,

@@ -37,7 +37,7 @@ class _NativeGlassState extends State<NativeGlass> {
   @override
   void didUpdateWidget(NativeGlass oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.tint != widget.tint ||
+    if (oldWidget.tint.toARGB32() != widget.tint.toARGB32() ||
         oldWidget.dark != widget.dark ||
         oldWidget.cornerRadius != widget.cornerRadius) {
       _configure();

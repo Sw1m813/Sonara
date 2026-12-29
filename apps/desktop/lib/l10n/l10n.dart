@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 
-import 'app_localizations.dart';
+import 'generated/app_localizations.dart';
 
-export 'app_localizations.dart';
+export 'generated/app_localizations.dart';
 
 /// App language options (including "follow system").
 class AppLanguage {

@@ -613,7 +613,7 @@ packages:
     source: hosted
     version: "7.3.0"
   pinyin:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: pinyin
       sha256: "240f271a3c71af20c8d2757756b5ee8e9d79a955d37abad4b3568fd406b22411"
@@ -712,6 +712,13 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  sonara_flutter:
+    dependency: "direct main"
+    description:
+      path: "../../packages/sonara_flutter"
+      relative: true
+    source: path
+    version: "1.0.0"
   source_span:
     dependency: transitive
     description:

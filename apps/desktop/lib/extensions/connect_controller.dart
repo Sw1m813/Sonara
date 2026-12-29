@@ -398,7 +398,7 @@ class ConnectController extends ChangeNotifier {
 
       _discovery = ConnectMdnsDiscovery(
         localDeviceId: config.deviceId,
-        onPeersChanged: _onDiscoveredPeersChanged,
+        onPeersChanged: updateDiscoveredPeers,
       );
 
       if (Platform.isAndroid) {
@@ -558,8 +558,29 @@ class ConnectController extends ChangeNotifier {
     _discovery?.sendProbeNow();
   }
 
-  void _onDiscoveredPeersChanged(List<DiscoveredPeer> peers) {
+  // Discovery refreshes lastSeenMs on every beacon. Keep that information for
+  // reconnects without waking the whole window for identical peer lists.
+  bool _samePeers(List<DiscoveredPeer> peers) {
+    if (peers.length != discoveredPeers.length) return false;
+    for (var i = 0; i < peers.length; i++) {
+      final a = peers[i], b = discoveredPeers[i];
+      if (a.deviceId != b.deviceId ||
+          a.deviceName != b.deviceName ||
+          a.host != b.host ||
+          !listEquals(a.hosts, b.hosts) ||
+          a.port != b.port ||
+          a.fingerprintSha256 != b.fingerprintSha256 ||
+          a.protocolVersion != b.protocolVersion) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @visibleForTesting
+  void updateDiscoveredPeers(List<DiscoveredPeer> peers) {
     if (_disposed) return;
+    final peersChanged = !_samePeers(peers);
     discoveredPeers = peers;
     var updatedAny = false;
     PairedDeviceRecord? autoReconnectTarget;
@@ -636,7 +657,7 @@ class ConnectController extends ChangeNotifier {
         },
       );
     }
-    _notify();
+    if (peersChanged || updatedAny) _notify();
   }
 
   /// Triggers an AirPlay-style PIN prompt on a discovered peer.

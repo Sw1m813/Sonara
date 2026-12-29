@@ -646,6 +646,26 @@ void main() {
     expect(engine.opened, [_key('a')]);
   });
 
+  test('gapless checks read only the current and next queue entries', () async {
+    await start(['a', 'b']);
+    final original = app.queue;
+    final visited = <int>{};
+    app.queue = UnmodifiableListView(
+      Iterable<Track>.generate(10000, (i) {
+        visited.add(i);
+        return original[i % original.length];
+      }),
+    );
+    try {
+      engine.onPosition!(const Duration(seconds: 160));
+    } finally {
+      app.queue = original;
+    }
+    expect(visited, unorderedEquals([0, 1]));
+    await _tick();
+    expect(engine.queuedKey, _key('b'));
+  });
+
   test('快放完时才排下一首，接上后不重新打开', () async {
     await start(['a', 'b', 'c']);
     engine.at(100);

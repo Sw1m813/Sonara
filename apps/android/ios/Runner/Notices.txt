@@ -10,9 +10,9 @@ listed below, which remain under their own licenses.
 
 | Component | Location | License |
 | --- | --- | --- |
-| [QuickJS-ng](https://github.com/quickjs-ng/quickjs) v0.18.0 | `native/quickjs/` | MIT — see [native/quickjs/LICENSE](native/quickjs/LICENSE) |
+| [QuickJS-ng](https://github.com/quickjs-ng/quickjs) v0.18.0 | `packages/sonara_native/quickjs/` | MIT — see [packages/sonara_native/quickjs/LICENSE](../../../../packages/sonara_native/quickjs/LICENSE) |
 | [Archivo](https://github.com/Omnibus-Type/Archivo) font family | `assets/fonts/` | SIL Open Font License 1.1 — see [assets/fonts/OFL.txt](assets/fonts/OFL.txt) |
-| [apple-like-waves](https://github.com/kmgcc/apple-like-waves) (Dart/Swift port & golden vector fixture) | `lib/music/spectrum.dart`, `macos/Runner/Spectrum.swift`, `test/music/fixtures/alwave_short_pulse_6bands.json` | MIT — see [below](#apple-like-waves-mit-license) |
+| [apple-like-waves](https://github.com/kmgcc/apple-like-waves) (Dart/Swift port & golden vector fixture) | `packages/ypm_extensions_core/lib/music/spectrum.dart`, `packages/sonara_native/spectrum.c`, `test/music/fixtures/alwave_short_pulse_6bands.json` | MIT — see [below](#apple-like-waves-mit-license) |
 
 ## Linked at build time
 

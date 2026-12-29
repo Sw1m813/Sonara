@@ -102,6 +102,9 @@ _Json _albumPage(
   int releaseYear(Album album) {
     final year = album.year > 0 ? album.year : album.released?.year ?? 0;
     if (year > 0 && year <= 9999) return year;
+    if (album.id.startsWith('al:')) {
+      return app.local?.firstTaggedYear(album.id) ?? 0;
+    }
     for (final t in app.albumTracks(album.id) ?? const <Track>[]) {
       final tagged = t.ref?.album.year ?? 0;
       if (tagged > 0 && tagged <= 9999) return tagged;

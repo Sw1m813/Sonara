@@ -4,6 +4,20 @@
 
 ## [未发布 / Unreleased]
 
+## [v1.7.7] — 2026-12-29
+
+### Sonara 1.7.7 (33) · Sw1m813, Rhinemor & 9mb-Project
+
+- macOS 隐藏主窗口后暂停绘制并释放闲置的图形缓冲，恢复时保留导航和播放状态。
+- 限制封面缓存与调色板的内存占用，减少重复的系统封面和 Dock 图标更新。
+- 优化本地曲库索引、歌单统计、歌词匹配与播放队列保存。桌面端和移动端复用公共组件与原生代码。
+
+### English · Sonara 1.7.7 (33)
+
+- Suspend rendering when the main macOS window is hidden and retire idle graphics buffers while preserving navigation and playback.
+- Bound artwork and palette caches and avoid redundant system artwork and Dock icon updates.
+- Improve local indexing, playlist summaries, lyric matching and queue persistence. Share common components and native code across desktop and mobile.
+
 ## [v1.7.6] — 2026-12-29
 
 ### Sonara 1.7.6 (32) · Sw1m813, Rhinemor & 9mb-Project

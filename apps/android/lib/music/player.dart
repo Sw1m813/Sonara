@@ -137,7 +137,7 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
   /// (SIGSEGV/SIGBUS, with the stack in mpv send_event / mp_client_send_property_changes).
   ///
   /// 1. Attach a NativeFinalizer: when the isolate is destroyed the Dart VM runs finalizers before freeing
-  ///    callback trampolines, and the C code (native/mpv_guard.c) synchronously clears the callbacks of every mpv instance,
+  ///    callback trampolines, and the C code (packages/sonara_native/mpv_guard.c) synchronously clears the callbacks of every mpv instance,
   ///    leaving no gap.
   /// 2. Clear again when the new isolate starts, covering cases where the finalizer didn't run.
   static void _detachStalePlayers() {

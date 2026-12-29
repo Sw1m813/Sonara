@@ -4,7 +4,7 @@
 // The analysis itself (a port of apple-like-waves,
 // https://github.com/kmgcc/apple-like-waves, MIT License,
 // Copyright (c) 2026 apple-like-waves contributors) runs in C next to the audio
-// tap (native/spectrum.c, ypm_tap_bands): once per frame for every consumer,
+// tap (packages/sonara_native/spectrum.c, ypm_tap_bands): once per frame for every consumer,
 // so all bars show the same wave. Here the view only runs its springs and
 // moves six CALayers from a display link: no SwiftUI frame per tick.
 

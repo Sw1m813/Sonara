@@ -64,7 +64,7 @@ void main() {
     return;
   }
 
-  test('the C analyzer (native/spectrum.c) matches SpectrumAnalyzer', () {
+  test('the C analyzer (packages/sonara_native/spectrum.c) matches SpectrumAnalyzer', () {
     final dart = SpectrumAnalyzer();
     final c = Float64List(spectrumBands);
     _reset();

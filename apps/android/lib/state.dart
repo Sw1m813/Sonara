@@ -677,9 +677,13 @@ class AppState extends ChangeNotifier {
 
     final entriesUnchanged =
         local != null && sameLocalEntries(local!.entries, src.entries);
+    // Hydrated libraries usually supply the scan cache, too.
+    bool indexUnchanged() => identical(prevEntries, local?.entries)
+        ? entriesUnchanged
+        : sameLocalEntries(prevEntries, src.entries);
     if (!customFolders &&
         (forceFull ||
-            !sameLocalEntries(prevEntries, src.entries) ||
+            !indexUnchanged() ||
             !File(_localIndexPath()).existsSync())) {
       try {
         saveLocalIndex(_localIndexPath(), src.entries);
@@ -3541,14 +3545,16 @@ class AppState extends ChangeNotifier {
   /// immediately on every queue mutation (a removed track's download stops
   /// right away, never waiting out the debounce).
   void _reconcilePrefetch([List<(Track, String)>? audio]) {
-    final targets = audio ?? _prefetchTargets(audioOnly: true).audio;
     final preloading = _preloadingAudioKey;
+    if (preloading == null && _preloadedStreams.isEmpty) return;
+    final targets = audio ?? _prefetchTargets(audioOnly: true).audio;
     if (preloading != null &&
         !targets.any((t) => t.$2 == preloading) &&
         preloading != _cachingAudioKey) {
       audioCache.cancel(preloading);
       _preloadingAudioKey = null;
     }
+    if (_preloadedStreams.isEmpty) return;
     // Drop stream URLs for songs that fell out of the lookahead or expired
     final upcomingKeys = {track.key, for (final (t, _) in targets) t.key};
     _preloadedStreams.removeWhere(
@@ -6301,8 +6307,7 @@ class AppState extends ChangeNotifier {
     final target = (_cacheLimitBytes * 0.9).floor();
     for (final e in entries) {
       if (total <= target) break;
-      await e.delete();
-      total -= e.bytes;
+      total -= await e.evict();
     }
   }
 

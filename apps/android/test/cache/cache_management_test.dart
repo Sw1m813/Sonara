@@ -66,6 +66,20 @@ void main() {
   tearDown(_resetEnv);
 
   group('Cache limit', () {
+    test('a stale eviction snapshot cannot remove a replaced image', () async {
+      final app = AppState();
+      addTearDown(app.dispose);
+      final image = _writeFile(
+        p.join(app.cacheRoot, 'images', 'aa', 'old.img'),
+        List.filled(512, 1),
+        modified: DateTime(2025, 1, 1),
+      );
+      final entry = (await ImageDiskCache.instance.evictableEntries()).single;
+      image.writeAsBytesSync(List.filled(1024, 2));
+      expect(await entry.evict(), 0);
+      expect(image.lengthSync(), 1024);
+    });
+
     test('defaults to 5 GB and persists across restarts', () async {
       final app1 = AppState();
       addTearDown(app1.dispose);

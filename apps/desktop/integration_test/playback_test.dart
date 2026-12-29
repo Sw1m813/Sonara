@@ -54,6 +54,58 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   AudioEngine.init();
 
+  test(
+    'local packet limits allow long seeks and reset on the next file',
+    () async {
+      final tmp = Directory.systemTemp.createTempSync('sonara_seek_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final path = p.join(tmp.path, '长 音频.wav');
+      sineWav(path, 90000);
+      final other = File(path).copySync(p.join(tmp.path, 'other.bin'));
+      final engine = AudioEngine();
+      addTearDown(engine.dispose);
+      final errors = <String>[];
+      engine.onError = errors.add;
+      await engine.setVolume(0);
+      Future<void> open(String file) async {
+        final ready = Completer<void>();
+        engine.onPosition = (position) {
+          if (position.inMilliseconds > 100 && !ready.isCompleted) {
+            ready.complete();
+          }
+        };
+        await engine.open(
+          AudioStream(url: Uri.file(file).toString(), type: 'wav'),
+          key: file,
+        );
+        await ready.future.timeout(const Duration(seconds: 8));
+      }
+
+      await open(other.path);
+      final original = await engine.mpvProperty('demuxer-max-bytes');
+      await open(path);
+      expect(await engine.mpvProperty('demuxer-max-bytes'), '${4 << 20}');
+      expect(await engine.mpvProperty('demuxer-max-back-bytes'), '${1 << 20}');
+      expect(double.parse(await engine.mpvProperty('cache-secs')), 4);
+      for (final second in [65, 12]) {
+        final advanced = Completer<void>();
+        engine.onPosition = (position) {
+          final delta = position.inMilliseconds - second * 1000;
+          if (delta > 150 && delta < 3000 && !advanced.isCompleted) {
+            advanced.complete();
+          }
+        };
+        await engine.seek(Duration(seconds: second));
+        await advanced.future.timeout(const Duration(seconds: 8));
+      }
+      await open(other.path);
+      expect(original, isNotEmpty);
+      expect(await engine.mpvProperty('demuxer-max-bytes'), original);
+      expect(errors, isEmpty);
+    },
+    skip: !Platform.isMacOS,
+  );
+
   // 从本地源取到 file:// 地址，交给引擎真的播放：进度会前进，播完会触发 completed。
   // 路径里带中文和空格，确认 file:// 转本地路径没问题。
   // 不用 testWidgets：本机开着辅助功能时，它会因为系统的 SemanticsHandle 报错。
