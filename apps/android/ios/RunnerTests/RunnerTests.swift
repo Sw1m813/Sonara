@@ -6,6 +6,27 @@ import Testing
 @testable import Runner
 
 struct AppleMusicLinkTests {
+    @Test func websiteRespectsPermissionsWithoutPluginSignIn() throws {
+        func plugin(_ id: String, enabled: Bool = true, allowNetwork: Bool = true,
+                    domain: String = "music.apple.com") throws -> SourcePlugin {
+            let manifest: [String: Any] = [
+                "id": id, "name": "", "version": "", "author": "", "detail": "",
+                "network": [domain], "programs": [], "ipc": [], "player": [], "ui": [], "theme": [],
+                "risk": "", "account": "", "update": "", "enabled": enabled, "settings": false,
+                "signingIn": false, "canUpdate": false, "ops": ["search"],
+                "policy": ["allowNetwork": allowNetwork]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: manifest)
+            return try JSONDecoder().decode(SourcePlugin.self, from: data)
+        }
+        let id = AppleMusicLink.portableID
+        #expect(try plugin(id).appleWebsite)
+        #expect(try !plugin(id, enabled: false).appleWebsite)
+        #expect(try !plugin(id, allowNetwork: false).appleWebsite)
+        #expect(try !plugin(id, domain: "example.com").appleWebsite)
+        #expect(try !plugin("example").appleWebsite)
+    }
+
     @Test func ordinaryCatalogLinksAreRebuiltWithoutTrackingOrRedirects() {
         let original = "https://music.apple.com/it/album/title/30?i=17&uo=4#share"
         #expect(AppleMusicLink.catalog(original)?.absoluteString == "https://music.apple.com/it/album/30?i=17")
@@ -467,41 +488,6 @@ struct NativePlaybackTests {
             #expect(result == state)
             #expect(refreshed.saved == state)
         }
-    }
-
-    @Test func musicKitServiceSetup() async throws {
-        let session = try await getSession()
-        let package = URL.documentsDirectory.appending(path: "Sonara QA/MusicKitPlugin.zip")
-        let id = AppleMusicLink.portableID
-        try #require(!session.plugins.items.contains { $0.id == id })
-        func configure(_ value: String, for source: String) async throws -> String {
-            try await session.fetch(String.self, "plugin.musicKitService", ["id": source, "value": value])
-        }
-        #expect(try await configure("", for: id) == "unavailable")
-        let review = try await session.fetch(PluginPackage.self, "plugin.stage", [
-            "local": true, "id": package.path(percentEncoded: false)
-        ])
-        try #require(review.item.id == id && review.blocked == nil && review.ops.contains("signIn"))
-        try await session.request("plugin.confirm", ["value": review.token])
-        do {
-            try await waitFor { session.plugins.items.contains { $0.id == id && $0.enabled && $0.musicKitVerified } }
-            // Exercise the production bridge, without contacting Apple or prompting for media access.
-            #expect(try await configure("", for: "local") == "unavailable")
-            #expect(try await configure("http://example.invalid/token", for: id) == "address")
-            #expect(try await configure("https://example.invalid/token?x=1", for: id) == "address")
-            #expect(try await configure("", for: id) == "ok")
-            try await session.request("plugin.policy", ["id": id, "permission": "allowNetwork", "value": false])
-            try await waitFor { session.plugins.items.contains { $0.id == id && $0.policy["allowNetwork"] == false } }
-            #expect(try await configure("", for: id) == "unavailable")
-            try await session.request("plugin.policy", ["id": id, "permission": "allowNetwork", "value": true])
-        } catch {
-            if session.collection.source == id { _ = try? await session.request("source", ["id": "local"]) }
-            _ = try? await session.request("plugin.uninstall", ["id": id])
-            throw error
-        }
-        if session.collection.source == id { try await session.request("source", ["id": "local"]) }
-        try await session.request("plugin.uninstall", ["id": id])
-        try await waitFor { !session.plugins.items.contains { $0.id == id } && session.collection.local }
     }
 
     @Test func offlinePlugin() async throws {

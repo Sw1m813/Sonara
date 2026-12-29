@@ -21,18 +21,10 @@ open apps/android/ios/Runner.xcworkspace
 
 需要分发给已注册设备时，在 `Sonara-Device` 方案中执行 **Product → Archive**，然后通过 Organizer 的 **Distribute App** 选择 **Release Testing** 或 **Debugging** 并导出。详见 [Apple 的注册设备分发指南](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices)。
 
-将下方路径替换为本机导出的已签名 IPA 或应用目录。脚本读取 [pubspec.yaml](../pubspec.yaml) 的版本号和构建号，检查默认 Bundle ID、签名、证书与描述文件。加上 `--ask-device` 可以在本机交互输入设备 UDID，核对它是否在描述文件中。
+将下方路径替换为本机导出的已签名 IPA 或应用目录。脚本读取 [pubspec.yaml](../pubspec.yaml) 的版本号和构建号，核对默认 Bundle ID、签名、证书和描述文件，并检查应用中是否还留有旧版音乐授权的权限声明、框架依赖、登录文案或插件通道。加上 `--ask-device` 可以在本机交互输入设备 UDID，核对它是否在描述文件中。
 
 ```bash
 python3 apps/android/ios/Tools/check_device_ipa.py "/path/to/Sonara.ipa"
 ```
 
-检查通过仅表示上述签名条件符合要求。安装、冷启动和音频输出需在目标设备上另外验证。
-
-## MusicKit
-
-本地音频和歌词测试无需 MusicKit。使用独立 Apple Music 插件时，选择与签名匹配的 App ID，按 [Apple 的 MusicKit 说明](https://developer.apple.com/help/account/services/musickit/) 启用服务并更新签名配置。使用自动签发时，将「开发者令牌服务」留空。
-
-从「设置 → 插件」启用通过宿主校验的兼容插件，允许其联网，再点「使用 MusicKit 登录」。成功授权后，宿主会把开发者令牌和用户令牌交给该插件，请先确认插件来源。系统授权、订阅状态和在线播放需要分别验证。
-
-若已有自管的 HTTPS 签发服务，可在插件详情的「开发者令牌服务」填写地址，或在运行构建脚本前设置 `SONARA_MUSICKIT_DEVELOPER_URL`。构建参数中的地址会写入客户端，请使用不含查询参数、片段或凭证的公开地址。私钥由服务端保管。
+通过检查后，仍需在目标设备上验证安装、冷启动和音频输出。

@@ -16,6 +16,33 @@ def check(valid, label):
         raise SystemExit(f"Invalid iOS product: {label}")
 
 
+def check_music_bridge(app, info):
+    check("NSAppleMusicUsageDescription" not in info, "unexpected Apple Music permission")
+    # Inspect the actual channel names, not generic plugin headers or web links.
+    flutter = app / "Frameworks/App.framework"
+    binaries = [app / info["CFBundleExecutable"], *app.glob("*.debug.dylib"), flutter / "App",
+                *flutter.glob("flutter_assets/kernel_blob.bin")]
+    for binary in binaries:
+        data = binary.read_bytes()
+        for marker in (b"musicKit.authorize", b"plugin.musicKitService", b"musicKitVerified"):
+            check(marker not in data, f"{binary.name}: obsolete channel {marker.decode()}")
+
+
+def checked_strings(path):
+    strings = plistlib.loads(subprocess.check_output(["plutil", "-convert", "xml1", "-o", "-", path]))
+    removed = {"Developer Token Service", "Verify and Save", "NSAppleMusicUsageDescription"}
+    check(removed.isdisjoint(strings) and not any("MusicKit" in s for s in (*strings, *strings.values())),
+          f"{path}: MusicKit authorization")
+    return strings
+
+
+def dependencies(binary):
+    links = output("xcrun", "otool", "-L", binary)
+    check(not re.search(r"(?m)^[ \t]+.*/(?:MusicKit\w*\.framework/|libswiftMusicKit\w*\.dylib)", links),
+          f"{binary.name}: MusicKit dependency")
+    return links
+
+
 def check_watch(app, parent, simulator):
     watch = app / "Watch" / "SonaraWatch.app"
     check(watch.is_dir(), "embedded Apple Watch app")
@@ -66,12 +93,12 @@ def main():
     platform = "iPhoneSimulator" if simulator else "iPhoneOS"
     check(info["CFBundleSupportedPlatforms"] == [platform], "SDK")
     check("audio" in info["UIBackgroundModes"], "background playback")
-    check(info.get("NSAppleMusicUsageDescription", "").strip(), "MusicKit permission")
+    check_music_bridge(app, info)
     expected = {f"Pulse{i}" for i in range(1, 13) if i != 3}
     for key in ["CFBundleIcons", "CFBundleIcons~ipad"]:
         check(set(info[key]["CFBundleAlternateIcons"]) == expected, key)
     check(not list(app.rglob("*.xctest")), "test bundle")
-    check(not list(app.rglob("OfflinePlugin.zip")), "test fixture")
+    check(not list(app.rglob("*Plugin.zip")), "test plugin fixture")
     check(not list(app.rglob("Aurora 01.flac")), "silent test album")
     for item in ["Assets.car", "Notices.txt", "GPL-3.txt", "LGPL-2.1.txt",
                  "QuickJS.txt", "OFL.txt", "PrivacyInfo.xcprivacy"]:
@@ -80,13 +107,10 @@ def main():
         baseline = None
         for locale in "en zh-Hans zh-Hant ja ko fr de es ru pt id it tr vi th pl nl".split():
             path = app / (locale + ".lproj") / (table + ".strings")
-            strings = plistlib.loads(subprocess.check_output(["plutil", "-convert", "xml1", "-o", "-", path]))
+            strings = checked_strings(path)
             check(strings and all(s.strip() for s in strings.values()), path)
             if baseline is None:
                 baseline = strings
-            required = ({"Developer Token Service", "Verify and Save", "Sign In with MusicKit"}
-                        if table == "Localizable" else {"NSAppleMusicUsageDescription"})
-            check(required <= strings.keys(), f"{locale}: MusicKit setup")
             check("Sonara Aurora" not in strings, "old wallpaper option")
             check(strings.keys() == baseline.keys(), f"{locale}: {table} key set")
             for key, text in strings.items():
@@ -119,7 +143,7 @@ def main():
         older_device = (not simulator and architectures == ["arm64"]
                         and "cmd LC_VERSION_MIN_IPHONEOS" in builds)
         check(older_device or re.search(rf"platform\s+{target}\s", builds), str(binary) + " SDK")
-        deps = output("xcrun", "otool", "-L", binary)
+        deps = dependencies(binary)
         for framework in re.findall(r"@rpath/([^/]+)\.framework/", deps):
             check(framework in libraries, f"{binary.name} needs {framework}")
     print("Validated", platform, info["CFBundleShortVersionString"], info["CFBundleVersion"],

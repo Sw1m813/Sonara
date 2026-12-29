@@ -49,7 +49,6 @@ class PluginRuntime {
     required this.manifest,
     required this.dir,
     required this.dataDir,
-    this.reviewedModules,
     Map<String, String> settings = const {},
     String language = 'zh-CN',
     this.onLog,
@@ -76,8 +75,6 @@ class PluginRuntime {
 
   final PluginManifest manifest;
   final String dir, dataDir;
-  final Map<String, String>? reviewedModules;
-  Map<String, Object?>? _signInArguments;
 
   /// App UI language (BCP-47); host.language() returns it and host.t() uses it to find locales/.
   String get language => _language;
@@ -195,19 +192,7 @@ class PluginRuntime {
           }
         : null;
     if (trial != null) _trials.add(trial);
-    if (op == 'signIn' &&
-        reviewedModules != null &&
-        params?['musicKit'] is Map) {
-      // Keep credentials out of script source, JS error locations and traces.
-      _signInArguments = params;
-      try {
-        _enter('__ypm.linkMusicKit($id)');
-      } finally {
-        _signInArguments = null;
-      }
-    } else {
-      _enter('__ypm.call($id, ${jsonEncode(op)}, ${jsonEncode(params)})');
-    }
+    _enter('__ypm.call($id, ${jsonEncode(op)}, ${jsonEncode(params)})');
     // Sign-in waits for the user to act in a web page; getting a playback URL may rely on an external program and be slower.
     final limit = switch (op) {
       'signIn' => const Duration(minutes: 10),
@@ -257,11 +242,6 @@ class PluginRuntime {
 
   String? _host(String op, String json) {
     if (op == 'module') return _module(json);
-    if (op == 'takeMusicKit') {
-      final grant = _signInArguments;
-      _signInArguments = null;
-      return grant == null ? null : jsonEncode(grant);
-    }
     final a = jsonDecode(json);
     final args = a is Map<String, Object?> ? a : const <String, Object?>{};
     final out = switch (op) {
@@ -453,11 +433,6 @@ class PluginRuntime {
 
   /// Module loading: can only read files in the plugin directory (also after resolving symlinks).
   String _module(String name) {
-    if (reviewedModules case final modules?) {
-      final key = p.posix.normalize(name);
-      return modules[key] ??
-          (throw HostError('Module is not in the reviewed plugin'));
-    }
     final root = Directory(dir).resolveSymbolicLinksSync();
     final path = p.normalize(p.join(root, name));
     if (!p.isWithin(root, path)) throw HostError('outside the plugin: $name');

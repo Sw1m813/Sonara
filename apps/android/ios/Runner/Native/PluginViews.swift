@@ -383,7 +383,6 @@ private struct PluginDetail: View {
     @State private var removing = false
     @State private var signingOut = false
     @State private var needsDesktop = false
-    @AppStorage("musicKitService") private var savedMusicKitService = ""
     @State private var updating = false
     @State private var status = ""
     private var plugin: SourcePlugin? { store.plugins.items.first { $0.id == id } }
@@ -464,7 +463,7 @@ private struct PluginDetail: View {
                         Button("Sign Out", role: .destructive) { signingOut = true }
                     }
                 } else {
-                    Button(item.musicKitVerified ? LocalizedStringKey("Sign In with MusicKit") : "Sign In") {
+                    Button("Sign In") {
                         Task {
                             do {
                                 needsDesktop = try await store.fetch(Bool.self, "plugin.signIn", ["id": id])
@@ -473,24 +472,6 @@ private struct PluginDetail: View {
                         }
                     }
                     .accessibilityIdentifier("plugin.login")
-                    .disabled(item.musicKitVerified && !item.appleWebsite)
-                    if item.musicKitVerified {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if savedMusicKitService.isEmpty {
-                                Text("If MusicKit is enabled for this app, sign in directly. No service URL is needed.")
-                                    .accessibilityIdentifier("musicKit.automatic")
-                            }
-                            Text("MusicKit shares a user token with this plugin to verify your storefront and read your Apple Music library.")
-                        }
-                            .font(.footnote).foregroundStyle(.secondary)
-                        NavigationLink {
-                            MusicKitServiceSettings()
-                        } label: {
-                            Label("Developer Token Service", systemImage: "key.horizontal")
-                        }
-                        .disabled(!item.appleWebsite)
-                        .accessibilityIdentifier("plugin.musicKitService")
-                    }
                     if needsDesktop {
                         Text("This plugin needs a desktop browser session to sign in.")
                             .font(.footnote).foregroundStyle(.secondary)
@@ -522,90 +503,6 @@ private struct PluginDetail: View {
                     try await store.stagePlugin(url, local: false)
                 } else { status = "Up to Date".localized }
             } catch { store.report(error) }
-        }
-    }
-}
-
-private struct MusicKitServiceSettings: View {
-    @Environment(SonaraStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @AppStorage("musicKitService") private var saved = ""
-    @State private var address = ""
-    @State private var checking = false
-    @State private var failure: String?
-    @FocusState private var editing: Bool
-
-    var body: some View {
-        Form {
-            Section {
-                TextField(text: $address) { Text(verbatim: "https://") }
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($editing)
-                    .privacySensitive()
-                    .accessibilityLabel("Developer Token Service")
-                    .accessibilityIdentifier("musicKit.serviceURL")
-                    .onChange(of: address) { _, _ in failure = nil }
-                    .disabled(checking)
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if saved.isEmpty {
-                        Text("If MusicKit is enabled for this app, sign in directly. No service URL is needed.")
-                    }
-                    Text("Enter your HTTPS service URL without parameters. Never paste a token or key. Sonara checks the developer token with Apple before saving the URL.")
-                }
-            }
-            Section {
-                Button { save(address.trimmed) } label: {
-                    HStack {
-                        Text("Verify and Save")
-                        if checking { Spacer(); ProgressView() }
-                    }
-                }
-                .disabled(checking || address.trimmed.isEmpty)
-                .accessibilityIdentifier("musicKit.verify")
-                if !saved.isEmpty {
-                    Button("Reset", role: .destructive) { save("") }
-                        .disabled(checking)
-                        .accessibilityIdentifier("musicKit.reset")
-                }
-            } footer: {
-                if let failure {
-                    Text(verbatim: failure).foregroundStyle(.red).accessibilityIdentifier("musicKit.error")
-                }
-            }
-        }
-        .navigationTitle("Developer Token Service")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { address = saved }
-    }
-
-    private func save(_ url: String) {
-        guard !checking else { return }
-        editing = false
-        failure = nil
-        checking = true
-        Task {
-            defer { checking = false }
-            let result = try? await store.fetch(String.self, "plugin.musicKitService", [
-                "id": AppleMusicLink.portableID, "value": url
-            ])
-            switch result {
-            case "ok":
-                saved = url
-                dismiss()
-            case "address":
-                failure = "Use an HTTPS URL without a username, password or query.".localized
-            case "restrictedOrigin":
-                failure = "This token is limited to websites. Use a developer token for native apps.".localized
-            case "expired", "malformed", "appleRejected":
-                failure = "Check the developer token format, signature and expiration date.".localized
-            default:
-                failure = "Could not verify the service. Check the URL and network connection.".localized
-            }
         }
     }
 }

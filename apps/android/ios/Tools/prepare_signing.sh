@@ -9,7 +9,6 @@ case "${1:-}" in
     ""|--prepare-only) ;;
     *) echo "Usage: bash $0 [--prepare-only]" >&2; exit 2 ;;
 esac
-unset SONARA_MUSICKIT_DEVELOPER_URL
 bash apps/android/ios/Tools/build.sh prepare
 echo "Sonara-Device · Release · com.Fclosesource.sonara"
 echo "请在 Runner 的 Signing & Capabilities 中选择已注册此标识的团队。"

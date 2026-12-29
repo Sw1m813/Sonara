@@ -19,7 +19,6 @@ extension _Extensions on _IOSHost {
     'policy': app.policyForPlugin(m.id).toJson(),
     'account': app.accounts[m.id]?.name ?? '',
     'signingIn': app.signingIn.contains(m.id),
-    'musicKitVerified': plugin?.musicKitVerified ?? false,
     'canUpdate': app.canCheckPluginUpdate(m.id),
     'update': app.pluginUpdates[m.id] ?? '',
     'settings': m.info.settings.isNotEmpty,
@@ -272,7 +271,11 @@ extension _Extensions on _IOSHost {
           'origin': staged.source,
           'blocked': staged.blocked,
           'conflict': app.pluginIdConflict(staged),
-          'ops': staged.ops.toList(),
+          'ops': PluginSource.supportedOps(
+            staged.ops,
+            source: staged.manifest.id,
+            isIOS: true,
+          ).toList(),
         };
       case 'plugin.confirm':
         final pkg = _staged;
@@ -335,26 +338,6 @@ extension _Extensions on _IOSHost {
         );
       case 'plugin.test':
         return plugin().testConnection((value as Map).cast<String, String>());
-      case 'plugin.musicKitService':
-        bool editable() =>
-            id == MusicKitSource.id &&
-            app.plugins.any((s) => s.id == id && s.musicKitVerified) &&
-            app.policyForPlugin(id).allowNetwork &&
-            !app.signingIn.contains(id) &&
-            app.accounts[id] == null;
-        if (!editable() || value is! String) return 'unavailable';
-        try {
-          if (value.isNotEmpty) {
-            await MusicKitDeveloperService(value).checkWithApple();
-          }
-          if (!editable()) return 'unavailable';
-          MusicKitSource.configureService(value);
-          return 'ok';
-        } on DeveloperServiceIssue catch (issue) {
-          return issue.name;
-        } catch (_) {
-          return 'unavailable';
-        }
       case 'plugin.signIn':
         var requiresDesktop = false;
         await app.signIn(

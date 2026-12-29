@@ -70,8 +70,6 @@
 	<true/>
 	<key>UIFileSharingEnabled</key>
 	<true/>
-	<key>NSAppleMusicUsageDescription</key>
-	<string>MusicKit shares a user token with this plugin to verify your storefront and read your Apple Music library.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sonara Connect uses your local network to pair players, control playback and transfer audio between your devices.</string>
 	<key>NSCameraUsageDescription</key>
