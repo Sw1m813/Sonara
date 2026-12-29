@@ -3,19 +3,30 @@ import 'dart:async';
 // Run with --dart-define=SONARA_TEST_PHONE=true to exercise the Android layout.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlassDebug;
+import 'package:sonara/cache/requests.dart' show DataReq;
+import 'package:sonara/extensions/theme_controller.dart' show GlassMode;
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/music/source.dart';
-import 'package:sonara/pages/home_sections.dart' show PlaysPill, Shelf;
-import 'package:sonara/shell.dart' show PageHost;
+import 'package:sonara/pages/home_sections.dart'
+    show CategoryCards, PlaysPill, Shelf;
+import 'package:sonara/shell.dart'
+    show MobileMiniPlayer, MobileNavBar, PageHost, Shell;
 import 'package:sonara/state.dart';
+import 'package:sonara/theme.dart' show ActiveThemeStyle, activeTheme;
+import 'package:sonara/ui/liquid_glass.dart' show GlassHost, GlassSurface;
 import 'package:sonara/ui/scroll_restoration.dart';
+import 'package:ypm_extensions_core/ypm_extensions_core.dart'
+    show ThemeMobileNavStyle;
 
-import '../helpers/fakes.dart' show pumpFrames, setTestViewport;
+import '../helpers/fakes.dart'
+    show createTestApp, fakeTrack, pumpFrames, setTestViewport;
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
 class _GridSource extends Source {
-  _GridSource({this.waitForOther});
+  _GridSource({this.waitForOther, this.extraTabs = 0});
   final Completer<void>? waitForOther;
+  final int extraTabs;
   int firstRequests = 0, otherRequests = 0;
 
   @override
@@ -50,6 +61,8 @@ class _GridSource extends Source {
       tabs: [
         m.Choice(title: 'First', page: '', selected: page != 'other'),
         m.Choice(title: 'Other', page: 'other', selected: page == 'other'),
+        for (var i = 0; i < extraTabs; i++)
+          m.Choice(title: 'Category $i', page: 'category-$i'),
       ],
       sections: [_grid(page == 'other' ? 'Genres' : 'Picks')],
     );
@@ -215,6 +228,130 @@ void main() {
     expect(find.text('Home artist'), findsOneWidget);
     expect(t.takeException(), isNull);
   }, skip: !mobileLayout);
+
+  testWidgets(
+    'docked indicator starts at the current position even when reversing',
+    (t) async {
+      setTestViewport(t, 390, 844);
+      final source = _GridSource();
+      final app = createTestApp(sources: [source])
+        ..setSource(source.id)
+        ..open('/home');
+      final original = activeTheme;
+      addTearDown(() => activeTheme = original);
+      await t.pumpWidget(
+        appFor(
+          app,
+          child: Builder(
+            builder: (context) {
+              // Reapply the docked style after appFor updates the theme.
+              context.app;
+              activeTheme = const ActiveThemeStyle(
+                isDefault: false,
+                mobileNavStyle: ThemeMobileNavStyle.docked,
+              );
+              return const Align(
+                alignment: Alignment.bottomCenter,
+                child: MobileNavBar(),
+              );
+            },
+          ),
+        ),
+      );
+      final indicator = find.byKey(const ValueKey('mnav-indicator'));
+      final discover = find.byKey(const ValueKey('mnav-compass'));
+      double x() => t.getCenter(indicator).dx;
+      final origin = x();
+      final destination = t.getCenter(discover).dx;
+      await t.tap(discover);
+      await t.pump();
+      expect(x(), closeTo(origin, .01));
+      await t.pump(const Duration(milliseconds: 100));
+      final mid = x();
+      expect(mid, greaterThan(origin));
+      expect(mid, lessThan(destination));
+      await t.tap(find.byKey(const ValueKey('mnav-home')));
+      await t.pump();
+      expect(x(), closeTo(mid, .01));
+      await t.pump(const Duration(milliseconds: 310));
+      expect(x(), closeTo(origin, .01));
+      expect(t.takeException(), isNull);
+    },
+    skip: !mobileLayout,
+  );
+
+  testWidgets(
+    'Home and Discover keep the category scroller and player glass during a slide and reversal',
+    (t) async {
+      setTestViewport(t, 390, 844);
+      final source = _GridSource(extraTabs: 8);
+      final app = createTestApp(sources: [source])
+        ..setSource(source.id)
+        ..open('/home')
+        ..queue = [fakeTrack('mini')];
+      // Mount a populated, overflowing row on the very first Discover frame.
+      await app.getData(DataReq.browse(source.id, ''));
+      await t.pumpWidget(
+        appFor(
+          app,
+          child: const GlassHost(mode: GlassMode.standard, child: Shell()),
+        ),
+      );
+      await pumpFrames(t);
+      expect(find.text('Home item 0'), findsOneWidget);
+      final player = find
+          .descendant(
+            of: find.byType(MobileMiniPlayer),
+            matching: find.byType(GlassSurface),
+          )
+          .first;
+      final playerElement = t.element(player);
+      final playerRect = t.getRect(player);
+      final categories = find.descendant(
+        of: find.byType(CategoryCards),
+        matching: find.byType(Scrollable),
+      );
+      void expectGlass(Finder control) {
+        final center = t.getCenter(control);
+        expect(
+          LiquidGlassDebug.lastCapture!.panes.any(
+            (p) => p.pane.contains(center),
+          ),
+          isTrue,
+        );
+      }
+
+      void expectPlayer() {
+        expect(t.element(player), same(playerElement));
+        expect(t.getRect(player), playerRect);
+        expectGlass(player);
+      }
+
+      await t.tap(find.byKey(const ValueKey('mnav-compass')));
+      await t.pump();
+      final row = t.state<ScrollableState>(categories);
+      expect(row.position.maxScrollExtent, greaterThan(0));
+      // The edge mask first appears after layout. It must not replace the row.
+      for (final ms in [16, 144]) {
+        await t.pump(Duration(milliseconds: ms));
+        expect(t.state<ScrollableState>(categories), same(row));
+        expectGlass(find.text('First'));
+        expectPlayer();
+      }
+      await t.tap(find.byKey(const ValueKey('mnav-home')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 48));
+      expect(t.state<ScrollableState>(categories), same(row));
+      expectGlass(find.text('First'));
+      expectPlayer();
+      await pumpFrames(t);
+      expect(find.byType(CategoryCards), findsNothing);
+      expect(find.text('Home item 0'), findsOneWidget);
+      expectPlayer();
+      expect(t.takeException(), isNull);
+    },
+    skip: !mobileLayout,
+  );
 
   testWidgets(
     'discover changes grids and restores its selected tab and offset',

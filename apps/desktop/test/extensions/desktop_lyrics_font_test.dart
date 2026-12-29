@@ -8,7 +8,6 @@ import 'package:sonara/extensions/desktop_lyrics_controller.dart';
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
-import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 class _Overlay extends DesktopLyricsController {
   _Overlay(super.app);
@@ -427,17 +426,14 @@ void main() {
     },
   );
 
-  test('an explicit lyric choice overrides a floating theme family', () {
+  test('an explicit lyric choice overrides a fallback lyric family', () {
     final originalTheme = activeTheme;
     addTearDown(() => activeTheme = originalTheme);
     final app = AppState();
     addTearDown(app.dispose);
     final engine = app.themeEngine;
-    activeTheme = const ActiveThemeStyle(
-      desktopLyricsTheme: DesktopLyricsThemeConfig(fontFamily: 'Georgia'),
-      lyricsFontFamily: 'Arial',
-    );
-    expect(engine.desktopLyricsFont(cjk: false).family, 'Georgia');
+    activeTheme = const ActiveThemeStyle(lyricsFontFamily: 'Arial');
+    expect(engine.desktopLyricsFont(cjk: false).family, 'Arial');
     engine.prefs = engine.prefs.copyWith(customLyricsFontFamily: 'SimSun');
     expect(engine.desktopLyricsFont(cjk: false).family, 'SimSun');
   });

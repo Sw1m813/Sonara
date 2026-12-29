@@ -77,10 +77,26 @@ void main() {
       picture.dispose();
       wallpaper.dispose();
       final bytes = png!.buffer.asUint8List();
+      final tempDir = await t.runAsync(
+        () => Directory.systemTemp.createTemp('sonara_underlay_'),
+      );
+      final wallpaperFile = File('${tempDir!.path}/wallpaper.png');
+      await t.runAsync(() => wallpaperFile.writeAsBytes(bytes));
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+      // Start file I/O in the real async zone before the shell requests
+      // the same image in the widget test's simulated clock.
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.runAsync(
+        () => precacheImage(
+          FileImage(wallpaperFile),
+          t.element(find.byType(SizedBox)),
+        ),
+      );
       activeTheme = ActiveThemeStyle(
         isDefault: false,
-        darkBackgroundImageBytes: bytes,
-        lightBackgroundImageBytes: bytes,
+        backgroundImagePath: wallpaperFile.path,
         backgroundDim: 0,
       );
       app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.off);
@@ -90,9 +106,6 @@ void main() {
           app,
           child: RepaintBoundary(key: key, child: const Shell()),
         ),
-      );
-      await t.runAsync(
-        () => precacheImage(MemoryImage(bytes), key.currentContext!),
       );
       await t.pumpAndSettle();
 

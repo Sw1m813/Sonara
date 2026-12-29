@@ -62,6 +62,26 @@ class _LyricTestApp extends AppState {
 void main() {
   setUpAll(prepareEnv);
 
+  void expectFlatControls(WidgetTester t, {required bool playing}) {
+    expect(
+      find.descendant(
+        of: find.byType(NowPlayingPage),
+        matching: find.byWidgetPredicate(
+          (w) => w is GlassSurface || w is LiquidGlass,
+        ),
+      ),
+      findsNothing,
+    );
+    final play = find.byKey(const ValueKey('np-phone-play'));
+    expect(t.getSize(play), const Size.square(60));
+    expect(
+      find.descendant(of: play, matching: find.byType(DecoratedBox)),
+      findsNothing,
+    );
+    final icon = find.descendant(of: play, matching: find.byType(Ico));
+    expect(t.widget<Ico>(icon).name, playing ? 'pause' : 'play');
+  }
+
   testWidgets(
     'mobile volume coalesces writes, flushes the last one and isolates devices',
     (t) async {
@@ -131,7 +151,7 @@ void main() {
       );
       await t.pumpWidget(appFor(app));
       await pumpFrames(t);
-      expect(find.byType(NowPlayingGlass, skipOffstage: false), findsNothing);
+      expect(find.byType(PhoneSliderTrack, skipOffstage: false), findsNothing);
 
       const peer = PairedDeviceRecord(
         deviceId: 'peer',
@@ -175,7 +195,7 @@ void main() {
       app.openNowPlaying();
       await pumpFrames(t);
       expect(c.shouldShowRemotePlayer, isTrue);
-      expect(find.byType(NowPlayingGlass), findsNWidgets(3));
+      expectFlatControls(t, playing: true);
       final page = find.byType(NowPlayingPage);
       final progress = find.descendant(
         of: page,
@@ -186,29 +206,64 @@ void main() {
           rect.centerLeft + Offset(f * rect.width, 0);
       Finder readout(String value) =>
           find.descendant(of: progress, matching: find.text(value));
+      showQueueSheet(t.element(page));
+      await pumpFrames(t);
+      await receive(
+        snapshot.copyWith(
+          revision: 2,
+          queueTotal: 1,
+          queue: const [
+            ConnectTrackRef(title: 'Queued remote', artist: 'Artist'),
+          ],
+        ),
+      );
+      await pumpFrames(t);
+      final row = find.text('Queued remote');
+      final play = find.byKey(const ValueKey('np-phone-play'));
+      final previousRow = t.widget(row);
+      final previousPlay = t.widget(play);
+      await receive(
+        snapshot.copyWith(
+          revision: 3,
+          positionMs: snapshot.durationMs,
+          queueTotal: 1,
+        ),
+      );
+      await t.pump();
+      expect(readout('3:30'), findsOneWidget);
+      expect(readout('-0:00'), findsOneWidget);
+      expect(t.widget(play), same(previousPlay));
+      expect(t.widget(row), same(previousRow));
+      expect(closeQueueSheet(), isTrue);
+      await pumpFrames(t);
       final originalMs = c.remoteSnapshot!.positionMs;
       final localPosition = app.position;
       final localVolume = app.volume;
       final seek = await t.startGesture(point(seekRect, .4));
       await t.pump();
       expect(readout('1:24'), findsOneWidget);
+      expect(readout('-2:06'), findsOneWidget);
       await seek.moveTo(point(seekRect, .8));
       await t.pump(const Duration(milliseconds: 600));
       expect(readout('2:48'), findsOneWidget);
+      expect(readout('-0:42'), findsOneWidget);
       expect(c.remoteSnapshot!.positionMs, originalMs);
       await seek.cancel();
       await t.pump();
       expect(readout('2:48'), findsNothing);
+      expect(readout('-0:42'), findsNothing);
       expect(c.remoteSnapshot!.positionMs, originalMs);
       final commit = await t.startGesture(point(seekRect, .2));
       await commit.moveTo(point(seekRect, .6));
       await t.pump();
       expect(readout('2:06'), findsOneWidget);
+      expect(readout('-1:24'), findsOneWidget);
       expect(c.remoteSnapshot!.positionMs, originalMs);
       await commit.up();
       await t.pump();
       expect(c.remoteSnapshot!.positionMs, 126000);
       expect(readout('2:06'), findsOneWidget);
+      expect(readout('-1:24'), findsOneWidget);
 
       final slider = find.byType(ConnectVolumeSlider);
       final pages = find.descendant(of: page, matching: find.byType(PageView));
@@ -218,18 +273,18 @@ void main() {
       expect(rect.height, greaterThanOrEqualTo(44));
       final rail = find.descendant(
         of: slider,
-        matching: find.byType(GlassSeekRail),
+        matching: find.byType(PhoneSliderTrack),
       );
       expect(t.getSize(rail).width, rect.width);
-      expect(t.widget<GlassSeekRail>(rail).fraction, .6);
+      expect(t.widget<PhoneSliderTrack>(rail).fraction, .6);
       c.remoteToggleMute();
       await t.pump();
-      expect(t.widget<GlassSeekRail>(rail).fraction, 0);
+      expect(t.widget<PhoneSliderTrack>(rail).fraction, 0);
       expect(find.text('0%'), findsOneWidget);
       expect(c.remoteVolume, .6);
       c.remoteToggleMute();
       await t.pump();
-      expect(t.widget<GlassSeekRail>(rail).fraction, .6);
+      expect(t.widget<PhoneSliderTrack>(rail).fraction, .6);
       await t.tapAt(point(rect, .33));
       await t.pump();
       expect(c.remoteVolume, closeTo(.33, .0001));
@@ -237,20 +292,20 @@ void main() {
       await drag.moveTo(point(rect, .76));
       await t.pump(const Duration(milliseconds: 80));
       expect(c.remoteVolume, closeTo(.76, .0001));
-      expect(t.widget<GlassSeekRail>(rail).dragging, isTrue);
+      expect(t.widget<PhoneSliderTrack>(rail).dragging, isTrue);
 
       // A delayed device update must not move the preview away from the finger.
-      await receive(snapshot.copyWith(revision: 2, volume: .33));
+      await receive(snapshot.copyWith(revision: 4, volume: .33));
       await t.pump();
       expect(c.remoteVolume, .33);
-      expect(t.widget<GlassSeekRail>(rail).fraction, closeTo(.76, .0001));
+      expect(t.widget<PhoneSliderTrack>(rail).fraction, closeTo(.76, .0001));
       expect(find.text('76%'), findsOneWidget);
       for (final f in [-.1, 1.1, .83, .42]) {
         await drag.moveTo(point(rect, f));
         await t.pump(const Duration(milliseconds: 4));
         final expected = f.clamp(0.0, 1.0);
         expect(
-          t.widget<GlassSeekRail>(rail).fraction,
+          t.widget<PhoneSliderTrack>(rail).fraction,
           closeTo(expected, .0001),
         );
         expect(find.text('${(expected * 100).round()}%'), findsOneWidget);
@@ -258,13 +313,13 @@ void main() {
       await drag.up();
       await t.pump(const Duration(milliseconds: 100));
       expect(c.remoteVolume, closeTo(.42, .0001));
-      expect(t.widget<GlassSeekRail>(rail).dragging, isFalse);
+      expect(t.widget<PhoneSliderTrack>(rail).dragging, isFalse);
       expect(t.widget<PageView>(pages), same(initialPages));
 
       final pager = t.state(pages);
       await receive(
         c.remoteSnapshot!.copyWith(
-          revision: 3,
+          revision: 5,
           currentTrack: const ConnectTrackRef(
             title: 'Next remote song',
             artist: 'Another artist',
@@ -290,7 +345,7 @@ void main() {
       expect(t.state(pages), same(pager));
       app.closeNowPlaying();
       await pumpFrames(t);
-      expect(find.byType(NowPlayingGlass, skipOffstage: false), findsNothing);
+      expect(find.byType(PhoneSliderTrack, skipOffstage: false), findsNothing);
       showConnectModal(t.element(find.byType(Shell)), app);
       await pumpFrames(t);
       expect(slider, findsNothing);
@@ -303,54 +358,44 @@ void main() {
     skip: !mobileLayout,
   );
 
-  testWidgets(
-    'the player shares its parent glass host across quality changes',
-    (t) async {
-      setTestViewport(t, 390, 844);
-      final app = createTestApp()..queue = [fakeTrack('Demo')];
-      app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.off);
-      final mode = ValueNotifier(GlassMode.ultra);
-      addTearDown(mode.dispose);
-      await t.pumpWidget(
-        appFor(
-          app,
-          child: ValueListenableBuilder<GlassMode>(
-            valueListenable: mode,
-            child: const NowPlayingPage(),
-            builder: (_, quality, child) =>
-                GlassHost(mode: quality, child: child!),
-          ),
+  testWidgets('phone controls stay flat across glass quality changes', (
+    t,
+  ) async {
+    setTestViewport(t, 390, 844);
+    final app = createTestApp()..queue = [fakeTrack('Demo')];
+    app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.off);
+    final mode = ValueNotifier(GlassMode.ultra);
+    addTearDown(mode.dispose);
+    await t.pumpWidget(
+      appFor(
+        app,
+        child: ValueListenableBuilder<GlassMode>(
+          valueListenable: mode,
+          child: const NowPlayingPage(),
+          builder: (_, quality, child) =>
+              GlassHost(mode: quality, child: child!),
         ),
-      );
+      ),
+    );
+    await pumpFrames(t);
+    final page = t.state(find.byType(PageView));
+    for (final quality in [
+      GlassMode.ultra,
+      GlassMode.off,
+      GlassMode.standard,
+    ]) {
+      mode.value = quality;
       await pumpFrames(t);
-      final page = t.state(find.byType(PageView));
-      for (final quality in [
-        GlassMode.ultra,
-        GlassMode.off,
-        GlassMode.standard,
-      ]) {
-        mode.value = quality;
-        await pumpFrames(t);
-        expect(find.byType(LiquidGlassHost), findsOneWidget);
-        expect(t.state(find.byType(PageView)), same(page));
-        expect(find.byType(GlassSeekRail), findsOneWidget);
-        expect(
-          find.byType(PhoneSeekLens),
-          quality == GlassMode.off ? findsNothing : findsOneWidget,
-        );
-        final play = find.byKey(const ValueKey('np-phone-play'));
-        expect(
-          find.descendant(of: play, matching: find.byType(GlassSurface)),
-          quality == GlassMode.off ? findsNothing : findsOneWidget,
-        );
-        expect(t.takeException(), isNull);
-      }
-    },
-    skip: !mobileLayout,
-  );
+      expect(find.byType(LiquidGlassHost), findsOneWidget);
+      expect(t.state(find.byType(PageView)), same(page));
+      expect(find.byType(PhoneSliderTrack), findsOneWidget);
+      expectFlatControls(t, playing: false);
+      expect(t.takeException(), isNull);
+    }
+  }, skip: !mobileLayout);
 
   for (final light in [false, true]) {
-    testWidgets('playback glass keeps the controls legible, light=$light', (
+    testWidgets('phone controls follow the backdrop contrast, light=$light', (
       t,
     ) async {
       setTestViewport(t, 390, 844);
@@ -363,9 +408,8 @@ void main() {
       );
       final previous = activeTheme;
       addTearDown(() => activeTheme = previous);
-      activeTheme = ActiveThemeStyle(
+      activeTheme = const ActiveThemeStyle(
         isDefault: false,
-        lyricsBackgroundColor: light ? white : const Color(0xff20171b),
         paletteMixStrength: 0,
       );
       await t.pumpWidget(
@@ -373,23 +417,18 @@ void main() {
       );
       await pumpFrames(t);
       expect(find.byType(LiquidGlassHost), findsOneWidget);
-      final play = find.byWidgetPredicate(
-        (w) => w is NowPlayingGlass && !w.isPanel,
-      );
-      final seek = find.byType(PhoneSeekLens);
-      final rail = find.byType(GlassSeekRail);
-      expect(find.byType(GlassSurface), findsNWidgets(2));
+      expectFlatControls(t, playing: false);
+      final rail = find.byType(PhoneSliderTrack);
+      expect(t.widget<PhoneSliderTrack>(rail).height, 4);
       expect(
-        t.widget<GlassSeekRail>(rail).fraction,
+        t.widget<PhoneSliderTrack>(rail).fraction,
         closeTo(171 / 276, .00001),
       );
-      expect(t.getSize(play), const Size.square(60));
-      expect(t.widget<NowPlayingGlass>(play).radius, 30);
-      LiquidGlass pane(Finder parent) => t.widget<LiquidGlass>(
-        find.descendant(of: parent, matching: find.byType(LiquidGlass)),
+      expect(t.getCenter(find.text('2:51')).dx, lessThan(t.getCenter(rail).dx));
+      expect(
+        t.getCenter(find.text('-1:45')).dx,
+        greaterThan(t.getCenter(rail).dx),
       );
-      expect(pane(seek).style.tint.a, lessThan(.1));
-      expect(pane(play).style.tint.a, 0);
       final ink = light ? darkInk : white;
       expect(t.widget<ConnectGlyph>(find.byType(ConnectGlyph)).color, ink);
       for (final label in [
@@ -415,9 +454,7 @@ void main() {
     }, skip: !mobileLayout);
   }
 
-  testWidgets('position and clock changes reuse the static glass backdrop', (
-    t,
-  ) async {
+  testWidgets('position and clock changes avoid new glass captures', (t) async {
     setTestViewport(t, 740, 1640);
     t.view.devicePixelRatio = 2;
     final app = createTestApp()
@@ -427,20 +464,24 @@ void main() {
     app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.ultra);
     await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
     await pumpFrames(t, count: 18);
-    final rail = find.byType(GlassSeekRail);
-    final old = t.widget<GlassSeekRail>(rail);
+    final rail = find.byType(PhoneSliderTrack);
+    final old = t.widget<PhoneSliderTrack>(rail);
     final captures = LiquidGlassDebug.atlasRecorders;
     for (var i = 1; i <= 30; i++) {
       app.position = 20 + i / 10;
       await t.pump();
     }
-    expect(t.widget<GlassSeekRail>(rail).fraction, greaterThan(old.fraction));
+    expect(
+      t.widget<PhoneSliderTrack>(rail).fraction,
+      greaterThan(old.fraction),
+    );
     expect(find.text('0:23'), findsOneWidget);
+    expect(find.text('-4:13'), findsOneWidget);
     expect(LiquidGlassDebug.atlasRecorders, captures);
   }, skip: !mobileLayout);
 
   testWidgets(
-    'glass seek uses the visible rail for previews, dragging and cancellation',
+    'phone seek previews both clocks and restores them on cancellation',
     (t) async {
       setTestViewport(t, 360, 800);
       final app = createTestApp()
@@ -452,8 +493,8 @@ void main() {
       );
       await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
       await pumpFrames(t);
-      final rail = find.byType(GlassSeekRail);
-      GlassSeekRail current() => t.widget<GlassSeekRail>(rail);
+      final rail = find.byType(PhoneSliderTrack);
+      PhoneSliderTrack current() => t.widget<PhoneSliderTrack>(rail);
       final target = t.getRect(find.byType(Scrubber));
       final bounds = t.getRect(rail);
       Offset point(double f) => bounds.centerLeft + Offset(bounds.width * f, 0);
@@ -461,10 +502,16 @@ void main() {
       expect(target.right, bounds.right);
       expect(target.height, greaterThanOrEqualTo(36));
       expect(find.text('9:59'), findsOneWidget);
-      expect(find.text('110:00'), findsOneWidget);
+      expect(find.text('-100:01'), findsOneWidget);
+      // Subtract displayed seconds so the two clocks still sum to 110:00.
+      app.position = 600.5;
+      await t.pump();
+      expect(find.text('10:01'), findsOneWidget);
+      expect(find.text('-99:59'), findsOneWidget);
       app.position = 600;
       await t.pump();
       expect(find.text('10:00'), findsOneWidget);
+      expect(find.text('-100:00'), findsOneWidget);
       expect(t.getRect(rail), bounds);
       final before = current();
       app.position = 600.00001;
@@ -476,19 +523,23 @@ void main() {
       expect(current().fraction, closeTo(.62, .00001));
       expect(app.position, closeTo(4092, .00001));
       expect(find.text('68:12'), findsOneWidget);
+      expect(find.text('-41:48'), findsOneWidget);
       await drag.moveTo(point(.37));
       await t.pump();
       expect(find.text('40:42'), findsOneWidget);
+      expect(find.text('-69:18'), findsOneWidget);
       for (final f in [-.1, 1.1]) {
         await drag.moveTo(point(f));
         await t.pump();
         expect(current().fraction, f.clamp(0.0, 1.0));
+        expect(find.text(f < 0 ? '-110:00' : '-0:00'), findsOneWidget);
       }
       await drag.cancel();
       await t.pump();
       expect(current().dragging, isFalse);
       expect(app.position, 600.00001);
       expect(find.text('10:00'), findsOneWidget);
+      expect(find.text('-100:00'), findsOneWidget);
       for (final f in [.0001, .9999]) {
         await t.tapAt(point(f));
         await t.pump();
@@ -501,7 +552,7 @@ void main() {
   );
 
   testWidgets(
-    'rail stays translucent and handle-free while hovering and dragging',
+    'phone slider uses flat, handle-free colors during hover and drag',
     (t) async {
       final key = GlobalKey();
       for (final light in [false, true]) {
@@ -521,7 +572,7 @@ void main() {
                     child: SizedBox(
                       width: 240,
                       height: 24,
-                      child: GlassSeekRail(
+                      child: PhoneSliderTrack(
                         fraction: .5,
                         height: 5,
                         hover: hover,
@@ -538,12 +589,24 @@ void main() {
               key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
           final image = boundary.toImageSync(pixelRatio: 2);
           final data = await t.runAsync(image.toByteData);
-          int alpha(int x, int y) =>
-              data!.getUint8((y * image.width + x) * 4 + 3);
+          int pixel(int x, int y) => data!.getUint32((y * image.width + x) * 4);
+          int alpha(int x, int y) => pixel(x, y) & 0xff;
           final played = alpha(64, 24);
           final remaining = alpha(414, 24);
-          expect(played, inInclusiveRange(105, 210));
-          expect(remaining, lessThan(60));
+          expect(played, greaterThan(remaining));
+          expect(remaining, closeTo((light ? .20 : .25) * 255, 1));
+          final preview = alpha(300, 24);
+          expect(
+            preview,
+            hover == null
+                ? equals(remaining)
+                : inExclusiveRange(remaining, played),
+          );
+          for (final y in [20, 24, 27]) {
+            expect(pixel(64, y), pixel(64, 24));
+            expect(pixel(220, y), pixel(64, 24));
+            expect(pixel(414, y), pixel(414, 24));
+          }
           final halfHeight =
               5 +
               (dragging
@@ -561,7 +624,7 @@ void main() {
     },
   );
 
-  testWidgets('disabled and reduced blur use the clear rail without a lens', (
+  testWidgets('disabled and reduced blur keep the same flat controls', (
     t,
   ) async {
     setTestViewport(t, 390, 844);
@@ -573,9 +636,9 @@ void main() {
       app.themeEngine.prefs = prefs;
       await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
       await pumpFrames(t);
-      expect(find.byType(NowPlayingGlass), findsNothing);
+      expectFlatControls(t, playing: false);
       expect(find.byType(Scrubber), findsOneWidget);
-      expect(find.byType(GlassSeekRail), findsOneWidget);
+      expect(find.byType(PhoneSliderTrack), findsOneWidget);
     }
   }, skip: !mobileLayout);
 

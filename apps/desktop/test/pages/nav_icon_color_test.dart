@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
+import 'package:sonara/ui/icons.dart';
 
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -32,6 +33,19 @@ void main() {
     app.clearQueue();
   });
   tearDown(() => app.dispose());
+
+  testWidgets('built-in icons use size-specific SVGs', (t) async {
+    for (final (size, path) in [
+      (16.0, 'assets/icons/16/play.svg'),
+      (20.0, 'assets/icons/20/play.svg'),
+      (24.0, 'assets/icons/play.svg'),
+    ]) {
+      await t.pumpWidget(Center(child: Ico('play', size: size)));
+      final icon = find.byType(SvgPicture);
+      expect(t.widget<SvgPicture>(icon).bytesLoader, SvgAssetLoader(path));
+      expect(t.getSize(icon), Size.square(size));
+    }
+  });
 
   testWidgets('nav icons use translucent tints in the dark theme', (t) async {
     t.view.physicalSize = const Size(1280, 800);

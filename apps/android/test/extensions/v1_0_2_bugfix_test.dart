@@ -1,10 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/data.dart';
 import 'package:sonara/state.dart';
-import 'package:sonara/theme.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
-
-import '../helpers/theme_fixtures.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -20,55 +17,27 @@ void main() {
     }
   });
 
-  test('Theme export/import round-trip works while Minimal Glass & Warm Paper are active', () async {
+  test('Quick override keeps Android light mode intact', () async {
     final app = AppState();
     try {
-      for (final id in [
-        BuiltinThemes.minimalGlassId,
-        BuiltinThemes.warmPaperId,
-      ]) {
-        final applied = await app.themeEngine.applyPackageBytes(
-          themeFixture(id, fonts: true),
-          saveToLibrary: false,
-          persist: false,
-        );
-        expect(applied, isTrue, reason: 'Failed to apply $id');
-        final bytes = await app.themeEngine.buildCurrentThemeBytes(
-          name: 'Roundtrip $id',
-        );
-        final decoded = YpmThemePackageLoader.loadFromBytes(bytes);
-        expect(decoded.manifest.name, 'Roundtrip $id');
-      }
+      await app.themeEngine.resetToDefault();
+      app.setThemeMode('light');
+      expect(app.isDark, isFalse);
+      await app.themeEngine.updatePrefs(
+        app.themeEngine.prefs.copyWith(
+          lyricsAlignOverride: ThemeLyricsAlign.center,
+          reducedBlurMode: true,
+        ),
+      );
+      expect(app.isDark, isFalse);
+      await app.themeEngine.updatePrefs(
+        app.themeEngine.prefs.copyWith(reducedBlurMode: false),
+      );
+      await app.themeEngine.resetToDefault();
     } finally {
       app.dispose();
     }
   });
-
-  test(
-    'Quick override without package keeps Android light mode intact',
-    () async {
-      final app = AppState();
-      try {
-        await app.themeEngine.resetToDefault();
-        app.setThemeMode('light');
-        expect(app.isDark, isFalse);
-        await app.themeEngine.updatePrefs(
-          app.themeEngine.prefs.copyWith(
-            lyricsAlignOverride: ThemeLyricsAlign.center,
-            reducedBlurMode: true,
-          ),
-        );
-        expect(activeTheme.hasPackage, isFalse);
-        expect(app.isDark, isFalse);
-        await app.themeEngine.updatePrefs(
-          app.themeEngine.prefs.copyWith(reducedBlurMode: false),
-        );
-        await app.themeEngine.resetToDefault();
-      } finally {
-        app.dispose();
-      }
-    },
-  );
 
   test(
     'Clock-skewed stateUpdate does not pause already-playing local playback',

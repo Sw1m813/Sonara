@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/extensions/desktop_lyrics_controller.dart';
@@ -13,10 +15,10 @@ import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 void main() {
   setUpAll(prepareEnv);
 
-  testWidgets(
-    'ExtActionChip danger button keeps translucent fill distinct from label',
-    (t) async {
-      for (final dark in [true, false]) {
+  for (final dark in [true, false]) {
+    testWidgets(
+      'ExtActionChip danger label stays readable in the ${dark ? 'dark' : 'light'} theme',
+      (t) async {
         final oldP = P;
         addTearDown(() => P = oldP);
         P = dark ? Palette.darkPalette : Palette.lightPalette;
@@ -30,26 +32,46 @@ void main() {
           ),
         );
 
-        final container = t.widget<Container>(find.byType(Container));
-        final decoration = container.decoration as ShapeDecoration;
-        final bg = decoration.color!;
-        final text = t.widget<Text>(find.text('移除背景图'));
-        final fg = text.style!.color!;
+        final backgrounds = <int>{};
+        Future<void> checkContrast(double lightAlpha) async {
+          await t.pumpAndSettle();
+          final container = t.widget<Container>(find.byType(Container));
+          final bg = (container.decoration! as ShapeDecoration).color!;
+          final text = t.widget<Text>(find.text('移除背景图'));
+          final fg = text.style!.color!;
+          expect(fg.a, 1);
+          if (dark) {
+            expect(bg.a, 1);
+            expect(fg, white);
+          } else {
+            expect(
+              bg.toARGB32(),
+              P.danger.withValues(alpha: lightAlpha).toARGB32(),
+            );
+          }
+          final fill = Color.alphaBlend(bg, P.surface);
+          expect(
+            contrastRatio(fg.toARGB32(), fill.toARGB32()),
+            greaterThanOrEqualTo(4.5),
+          );
+          backgrounds.add(bg.toARGB32());
+        }
 
-        expect(
-          bg.a,
-          lessThan(0.5),
-          reason: 'danger background must stay translucent',
-        );
-        expect(
-          fg.a,
-          closeTo(1.0, 0.01),
-          reason: 'danger label must stay opaque',
-        );
-        expect(bg.toARGB32(), isNot(equals(fg.toARGB32())));
-      }
-    },
-  );
+        await checkContrast(0.16);
+        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        final center = t.getCenter(find.byType(ExtActionChip));
+        await mouse.moveTo(center);
+        await checkContrast(0.22);
+        await mouse.down(center);
+        await t.pump(const Duration(milliseconds: 150));
+        await checkContrast(0.28);
+        await mouse.up();
+        expect(backgrounds, hasLength(3));
+      },
+    );
+  }
 
   testWidgets(
     'Cover keeps song covers as rounded squares even under pill/high scale',
@@ -58,8 +80,6 @@ void main() {
       addTearDown(() => activeTheme = oldTheme);
       activeTheme = const ActiveThemeStyle(
         isDefault: false,
-        shapeStyle: ThemeShapeStyle.pill,
-        hasShapeStyleOverride: true,
         radiusScale: 1.6,
         hasRadiusScaleOverride: true,
         coverRadius: 48.0,

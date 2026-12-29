@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/liquid_glass.dart';
 
@@ -111,7 +114,7 @@ class GlassSwitchTrack extends StatelessWidget {
   Widget build(BuildContext context) => GlassSurface(
     tint: tint,
     dark: P.dark,
-    cornerRadius: radius ?? height / 2,
+    cornerRadius: resolveRadius(radius ?? height / 2).clamp(0.0, height / 2),
     interactive: false,
     style: LiquidGlassStyle(
       tint: tint.withValues(alpha: .38 + .38 * amount),
@@ -152,14 +155,13 @@ class GlassButton extends StatelessWidget {
   final Widget child;
   final bool dark, enabled;
 
+  static bool enabledIn(BuildContext context) =>
+      GlassSurface.enabled(context) &&
+      context.findAncestorWidgetOfExactType<GlassSurface>() == null;
+
   @override
   Widget build(BuildContext context) {
-    final glass =
-        enabled &&
-        GlassSurface.enabled(context) &&
-        (context.findAncestorWidgetOfExactType<GlassSurface>() == null ||
-            context.findAncestorWidgetOfExactType<GlassCard>()?.glassButtons ==
-                true);
+    final glass = enabled && enabledIn(context);
     final body = AnimatedContainer(
       duration: duration,
       width: width,
@@ -296,7 +298,8 @@ class GlassCard extends StatelessWidget {
     this.clipBehavior = Clip.none,
     this.enabled = true,
     this.popup = false,
-    this.glassButtons = false,
+    this.coverTint = false,
+    this.minTintAlpha,
     this.interactive = false,
     this.dark,
   });
@@ -308,7 +311,8 @@ class GlassCard extends StatelessWidget {
   final EdgeInsetsGeometry? margin, padding;
   final Duration? duration;
   final Clip clipBehavior;
-  final bool enabled, interactive, popup, glassButtons;
+  final bool enabled, interactive, popup, coverTint;
+  final double? minTintAlpha;
   final bool? dark;
 
   @override
@@ -363,9 +367,15 @@ class GlassCard extends StatelessWidget {
     final opacity = activeTheme.isDefault
         ? 1.0
         : activeTheme.glassOpacity * activeTheme.surfaceOpacity;
-    final tintAlpha = popup
+    final baseTintAlpha = popup
         ? (shade ? .46 : .58)
+        : coverTint
+        ? ((shade ? .54 : .62) * opacity).clamp(shade ? .36 : .46, .72)
         : ((shade ? .38 : .46) * opacity).clamp(.1, .55);
+    final floor = minTintAlpha?.clamp(0.0, 1.0);
+    final tintAlpha = floor != null && floor > baseTintAlpha
+        ? floor
+        : baseTintAlpha;
     final inset = decoration.padding.add(padding ?? EdgeInsets.zero);
     // Keep a card's artwork and labels in a bounded picture. Otherwise the
     // following panes replay a page-sized picture for each preceding card.
@@ -424,9 +434,51 @@ class GlassCard extends StatelessWidget {
 
 class _GlassSurfaceState extends State<GlassSurface> {
   int? _pointer;
+  Offset? _touchStart;
+  Timer? _pressDelay;
+
+  void _down(PointerDownEvent event) {
+    if (_pointer != null) return;
+    // A raw listener keeps receiving moves after a list wins the drag. Give
+    // touch scrolling a chance to start before lighting up the whole card.
+    if (event.kind == PointerDeviceKind.touch &&
+        Scrollable.maybeOf(context) != null) {
+      _pointer = event.pointer;
+      _touchStart = event.position;
+      _pressDelay = Timer(kPressTimeout, () {
+        setState(() => _pressDelay = null);
+      });
+    } else {
+      setState(() => _pointer = event.pointer);
+    }
+  }
+
+  void _move(PointerMoveEvent event) {
+    final start = _touchStart;
+    if (_pointer != event.pointer || start == null) return;
+    final slop = computeHitSlop(
+      event.kind,
+      MediaQuery.maybeGestureSettingsOf(context),
+    );
+    if ((event.position - start).distance > slop) _release(event);
+  }
 
   void _release(PointerEvent event) {
-    if (event.pointer == _pointer) setState(() => _pointer = null);
+    if (event.pointer != _pointer) return;
+    _touchStart = null;
+    if (_pressDelay != null) {
+      _pressDelay!.cancel();
+      _pressDelay = null;
+      _pointer = null;
+    } else {
+      setState(() => _pointer = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pressDelay?.cancel();
+    super.dispose();
   }
 
   @override
@@ -436,6 +488,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
         LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
     final pressed =
         _pointer != null &&
+        _pressDelay == null &&
         !MediaQuery.disableAnimationsOf(context) &&
         (activeTheme.isDefault || activeTheme.motionSpeed > .01);
     final opacity = activeTheme.isDefault ? 1.0 : activeTheme.glassOpacity;
@@ -476,7 +529,8 @@ class _GlassSurfaceState extends State<GlassSurface> {
     if (!widget.interactive) return pane;
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (event) => setState(() => _pointer = event.pointer),
+      onPointerDown: _down,
+      onPointerMove: _move,
       onPointerUp: _release,
       onPointerCancel: _release,
       child: PressScale(pressed: pressed, down: .975, child: pane),

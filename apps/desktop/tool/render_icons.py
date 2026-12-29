@@ -1,7 +1,7 @@
-"""把 assets/icons 里三档 SVG（24、20/、16/）渲染成 1x/2x/3x 的 PNG，
-输出到 assets/icons/png/<档>/。Ico 显示的是这些 PNG（原因见 lib/ui.dart 的 Ico）。
+"""Export optional PNG copies of the 24, 20 and 16 px SVGs at 1x, 2x and 3x.
+The desktop UI loads the SVGs directly. These copies are not bundled.
 
-改了任何图标 SVG 后运行：
+Usage:
     pip install resvg-py pillow
     python3 tool/render_icons.py
 """

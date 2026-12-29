@@ -58,8 +58,7 @@ class _ThemeGlyphPainter extends CustomPainter {
 }
 
 /// Layered Appearance & Theme Engine panel matching upstream `squircle(24)` cards:
-/// - Tier 1 (Quick Appearance): background image, accent colors, fonts, lyrics/layout
-/// - Tier 2 (Advanced Theme Packages): imported `.ypmtheme` files, export and reset
+/// - Quick Appearance: background image, accent colors, fonts, lyrics/layout
 class ThemeSettingsSection extends StatefulWidget {
   const ThemeSettingsSection({super.key, required this.controller});
   final ThemeController controller;
@@ -125,82 +124,6 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
     trailing: Toggle(value: value, onChanged: onChanged),
   );
 
-  Widget _buildSlotSection({
-    required ThemeController controller,
-    required String title,
-    required String activeId,
-    required ThemeScope scope,
-    required String defaultLabel,
-    String? hint,
-    String? resetLabel,
-    VoidCallback? onReset,
-    bool allowRemove = false,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      if (hint != null && resetLabel != null) ...[
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  tx(title, 13, w: w700, c: P.ink),
-                  const SizedBox(height: 2),
-                  tx(hint, 12, w: w500, c: P.muted, lines: 2),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            ExtActionChip(
-              label: resetLabel,
-              danger: activeId.isNotEmpty,
-              onTap: onReset!,
-            ),
-          ],
-        ),
-      ] else
-        tx(title, 13, w: w700, c: P.ink),
-      const SizedBox(height: 10),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          ExtActionChip(
-            label: defaultLabel,
-            active: activeId.isEmpty,
-            onTap: () => controller.applyThemeById('', targetScope: scope),
-          ),
-          for (final id in controller.installedIds)
-            if (allowRemove)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ExtActionChip(
-                    label: id,
-                    active: activeId == id,
-                    onTap: () =>
-                        controller.applyThemeById(id, targetScope: scope),
-                  ),
-                  const SizedBox(width: 4),
-                  ExtActionChip(
-                    label: '×',
-                    danger: true,
-                    onTap: () => controller.removeInstalledTheme(id),
-                  ),
-                ],
-              )
-            else
-              ExtActionChip(
-                label: id,
-                active: activeId == id,
-                onTap: () => controller.applyThemeById(id, targetScope: scope),
-              ),
-        ],
-      ),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -212,26 +135,14 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
       builder: (context, _) {
         final app = controller.app;
         final prefs = controller.prefs;
-        final uiActiveId = prefs.activeUiThemeId;
-        final lyricsActiveId = prefs.activeLyricsThemeId;
-        final bothActiveId =
-            uiActiveId.isNotEmpty && uiActiveId == lyricsActiveId
-            ? uiActiveId
-            : '';
         final isDark = app.isDark;
         final bgPath = prefs.backgroundImagePath;
         final hasBg = bgPath != null && bgPath.isNotEmpty;
         final lyricsBgPath = prefs.lyricsBackgroundImagePath;
         final hasLyricsBg = lyricsBgPath != null && lyricsBgPath.isNotEmpty;
-        final currentAlign =
-            prefs.lyricsAlignOverride ??
-            controller.activeLyricsManifest?.nowPlaying.lyricsAlign ??
-            ThemeLyricsAlign.left;
+        final currentAlign = prefs.lyricsAlignOverride ?? ThemeLyricsAlign.left;
         final swatches = isDark ? swatchesDark : swatchesLight;
-        final hasThemeAccent =
-            activeTheme.customAccent != null && !activeTheme.isDefault;
-        final inactiveBlurDefault =
-            !activeTheme.hasLyricsPackage && Platform.isAndroid
+        final inactiveBlurDefault = Platform.isAndroid
             ? 3.5
             : activeTheme.inactiveLyricsBlur;
         final inactiveBlurVal =
@@ -291,22 +202,6 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
             tx(s.appearanceTitle, 22, w: w700, c: P.ink),
             const SizedBox(height: 6),
             tx(s.appearanceSubtitle, 13, w: w500, c: P.muted, lines: 3),
-            if (controller.safeModeTriggered) ...[
-              const SizedBox(height: 12),
-              _NoticeBanner(
-                text: s.safeModeBanner,
-                tint: const Color(0xFFF6C453),
-              ),
-            ],
-            if (controller.activeWarnings.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              _NoticeBanner(
-                text: s.contrastWarningPrefix(
-                  controller.activeWarnings.join(' · '),
-                ),
-                tint: const Color(0xFFFF9A5C),
-              ),
-            ],
             if (_toast.isNotEmpty) ...[
               const SizedBox(height: 12),
               _NoticeBanner(text: _toast, tint: accent),
@@ -384,17 +279,6 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _chipRow<ThemeShapeStyle>(
-                        s.shapeStyleLabel,
-                        [
-                          (ThemeShapeStyle.squircle, s.shapeSquircle),
-                          (ThemeShapeStyle.rounded, s.shapeRounded),
-                          (ThemeShapeStyle.pill, s.shapePill),
-                        ],
-                        activeTheme.shapeStyle,
-                        (v) => save(prefs.copyWith(shapeStyleOverride: v)),
-                      ),
-                      const ExtDivider(),
                       _stepper(
                         s.radiusScaleLabel,
                         radiusScaleVal,
@@ -402,26 +286,8 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                         '${radiusScaleVal.toStringAsFixed(1)}×',
                         (v) => save(prefs.copyWith(radiusScaleOverride: v)),
                       ),
-                      const ExtDivider(),
-                      if (_isDesktop)
-                        _chipRow<ThemeSidebarStyle>(
-                          s.sidebarStyleLabel,
-                          [
-                            (ThemeSidebarStyle.rail, s.sidebarRail),
-                            (ThemeSidebarStyle.floating, s.sidebarFloating),
-                            (ThemeSidebarStyle.compact, s.sidebarCompact),
-                            (ThemeSidebarStyle.hidden, s.sidebarHidden),
-                          ],
-                          activeTheme.sidebarStyle,
-                          (v) => save(
-                            prefs.copyWith(
-                              sidebarStyleOverride: v,
-                              showSidebarOverride:
-                                  v != ThemeSidebarStyle.hidden,
-                            ),
-                          ),
-                        )
-                      else
+                      if (!_isDesktop) ...[
+                        const ExtDivider(),
                         _chipRow<ThemeMobileNavStyle>(
                           s.mobileNavStyleLabel,
                           [
@@ -432,17 +298,7 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                           (v) =>
                               save(prefs.copyWith(mobileNavStyleOverride: v)),
                         ),
-                      const ExtDivider(),
-                      _chipRow<ThemeMiniPlayerStyle>(
-                        s.miniPlayerStyleLabel,
-                        [
-                          (ThemeMiniPlayerStyle.floating, s.miniPlayerFloating),
-                          (ThemeMiniPlayerStyle.docked, s.miniPlayerDocked),
-                          (ThemeMiniPlayerStyle.compact, s.miniPlayerCompact),
-                        ],
-                        activeTheme.miniPlayerStyle,
-                        (v) => save(prefs.copyWith(miniPlayerStyleOverride: v)),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -473,15 +329,6 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
               right: [
                 ExtSectionCard(
                   title: s.cardAccentTitle,
-                  trailing:
-                      hasThemeAccent &&
-                          (prefs.preferUserSwatch ||
-                              prefs.userAccentColorValue != null)
-                      ? ExtActionChip(
-                          label: s.followThemeAccent,
-                          onTap: controller.followThemeAccent,
-                        )
-                      : null,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -500,8 +347,7 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                               builder: (_, h, _) {
                                 final selected =
                                     prefs.userAccentColorValue == null &&
-                                    app.swatch == i &&
-                                    (!hasThemeAccent || prefs.preferUserSwatch);
+                                    app.swatch == i;
                                 return Container(
                                   width: 34,
                                   height: 34,
@@ -545,7 +391,7 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                   final argb = preset.argbFor(isDark);
                                   final selected =
                                       prefs.userAccentColorValue == argb;
-                                  final useGlass = GlassSurface.enabled(
+                                  final useGlass = GlassButton.enabledIn(
                                     context,
                                   );
                                   return PressScale(
@@ -801,131 +647,10 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                 ),
               ],
             ),
-
-            const SizedBox(height: 28),
-            ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: ExtConfig.settingsMaxWidth,
-              ),
-              child: ExtSectionCard(
-                title: s.appearanceAdvancedHeader,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 12),
-                    if (controller.installedIds.isNotEmpty) ...[
-                      _buildSlotSection(
-                        controller: controller,
-                        title: s.themeFullLabel,
-                        activeId: uiActiveId.isEmpty && lyricsActiveId.isEmpty
-                            ? ''
-                            : bothActiveId,
-                        scope: ThemeScope.full,
-                        defaultLabel: s.defaultThemeLabel,
-                        allowRemove: true,
-                      ),
-                      const SizedBox(height: 16),
-                      const ExtDivider(),
-                      const SizedBox(height: 14),
-                      _buildSlotSection(
-                        controller: controller,
-                        title: s.themeUiSlotLabel,
-                        hint: s.themeUiSlotHint,
-                        resetLabel: s.resetUiTheme,
-                        onReset: controller.resetUiTheme,
-                        activeId: uiActiveId,
-                        scope: ThemeScope.ui,
-                        defaultLabel: s.defaultThemeLabel,
-                      ),
-                      const SizedBox(height: 16),
-                      const ExtDivider(),
-                      const SizedBox(height: 14),
-                      _buildSlotSection(
-                        controller: controller,
-                        title: s.themeLyricsSlotLabel,
-                        hint: s.themeLyricsSlotHint,
-                        resetLabel: s.resetLyricsTheme,
-                        onReset: controller.resetLyricsTheme,
-                        activeId: lyricsActiveId,
-                        scope: ThemeScope.lyrics,
-                        defaultLabel: s.defaultThemeLabel,
-                      ),
-                      const SizedBox(height: 16),
-                      const ExtDivider(),
-                      const SizedBox(height: 14),
-                    ],
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        ExtActionChip(
-                          label: s.importThemePackage,
-                          active: true,
-                          onTap: () async {
-                            if (await controller.importFromPicker()) {
-                              _flash(
-                                s.themeImportSuccess(
-                                  controller.activeManifest?.name ?? '',
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                        ExtActionChip(
-                          label: s.exportFullTheme,
-                          onTap: () => _exportTheme(
-                            controller,
-                            s,
-                            scope: ThemeScope.full,
-                          ),
-                        ),
-                        ExtActionChip(
-                          label: s.exportUiTheme,
-                          onTap: () =>
-                              _exportTheme(controller, s, scope: ThemeScope.ui),
-                        ),
-                        ExtActionChip(
-                          label: s.exportLyricsTheme,
-                          onTap: () => _exportTheme(
-                            controller,
-                            s,
-                            scope: ThemeScope.lyrics,
-                          ),
-                        ),
-                        ExtActionChip(
-                          label: s.resetAllAppearance,
-                          danger: true,
-                          onTap: controller.resetToDefault,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              ),
-            ),
           ],
         );
       },
     );
-  }
-
-  Future<void> _exportTheme(
-    ThemeController controller,
-    ExtStrings s, {
-    required ThemeScope scope,
-  }) async {
-    try {
-      final out = await controller.exportCurrentTheme(
-        name: s.exportThemeDefaultName,
-        scope: scope,
-      );
-      if (out != null) {
-        _flash(s.themeExportSuccess(out));
-      }
-    } catch (e) {
-      _flash(s.themeExportFailed('$e'));
-    }
   }
 }
 

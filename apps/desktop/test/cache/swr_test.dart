@@ -386,6 +386,24 @@ void main() {
     },
   );
 
+  test(
+    'disposing during disk and network reads retires late UI updates',
+    () async {
+      final s = store();
+      await s.fetch('disk', pol, () async => 'saved');
+      await s.flush();
+      s.dropMemory();
+      final read = s.read('disk', pol);
+      final gate = Completer<String>();
+      final refresh = s.fetch('network', memOnly, () => gate.future);
+      s.dispose();
+      gate.complete('late');
+      expect(await read, isNull);
+      expect(await refresh, 'late');
+      expect(s.peek('network', memOnly), isNull);
+    },
+  );
+
   test('hydration does not overwrite newer memory data', () async {
     final s = store();
     await s.fetch('a@1/x', pol, () async => 'old');

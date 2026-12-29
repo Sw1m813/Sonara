@@ -13,6 +13,7 @@ import 'dart:typed_data';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart' as tags;
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
 
 import '../../l10n/l10n.dart';
@@ -93,38 +94,64 @@ class LocalSource extends Source {
       playlistsPath ?? p.join(cacheDir, 'local_playlists.json');
 
   List<_LocalPlaylistRecord>? _localPlaylists;
+  bool _playlistsLoadFailed = false;
 
   List<_LocalPlaylistRecord> _ensurePlaylists() {
-    if (_localPlaylists != null) return _localPlaylists!;
-    final f = File(_playlistsFile);
-    try {
-      if (f.existsSync()) {
-        final decoded = jsonDecode(f.readAsStringSync());
-        if (decoded is List) {
-          _localPlaylists = [
-            for (final item in decoded)
-              if (item is Map<String, Object?>)
-                _LocalPlaylistRecord.fromJson(item)
-              else if (item is Map)
-                _LocalPlaylistRecord.fromJson(item.cast<String, Object?>()),
-          ];
-          return _localPlaylists!;
-        }
-      }
-    } catch (_) {
-      // Corrupt or unreadable file: start with empty list without crashing.
+    if (_localPlaylists != null && !_playlistsLoadFailed) {
+      return _localPlaylists!;
     }
-    _localPlaylists = [];
-    return _localPlaylists!;
+    final f = File(_playlistsFile);
+    if (!f.existsSync()) {
+      _playlistsLoadFailed = false;
+      _localPlaylists = [];
+      return _localPlaylists!;
+    }
+    try {
+      final decoded = jsonDecode(f.readAsStringSync());
+      if (decoded is List) {
+        _localPlaylists = [
+          for (final item in decoded)
+            if (item is Map<String, Object?>)
+              _LocalPlaylistRecord.fromJson(item)
+            else if (item is Map)
+              _LocalPlaylistRecord.fromJson(item.cast<String, Object?>()),
+        ];
+        _playlistsLoadFailed = false;
+        return _localPlaylists!;
+      }
+      debugPrint(
+        'local playlists: unexpected root type ${decoded.runtimeType} in $_playlistsFile',
+      );
+    } catch (e) {
+      debugPrint('local playlists: failed to read $_playlistsFile: $e');
+    }
+    // Keep the unreadable file untouched on disk instead of caching an empty list.
+    _playlistsLoadFailed = true;
+    return const [];
+  }
+
+  List<_LocalPlaylistRecord> _ensurePlaylistsForWrite() {
+    final list = _ensurePlaylists();
+    if (_playlistsLoadFailed) {
+      throw const SourceError(
+        SourceErrorKind.failed,
+        'Failed to read local playlists file; refusing to overwrite',
+      );
+    }
+    return List.of(list);
   }
 
   void _savePlaylists(List<_LocalPlaylistRecord> list) {
-    _localPlaylists = list;
     final f = File(_playlistsFile);
     f.parent.createSync(recursive: true);
     final tmp = File('${f.path}.tmp');
-    tmp.writeAsStringSync(jsonEncode([for (final x in list) x.toJson()]));
+    tmp.writeAsStringSync(
+      jsonEncode([for (final x in list) x.toJson()]),
+      flush: true,
+    );
     tmp.renameSync(f.path);
+    _localPlaylists = list;
+    _playlistsLoadFailed = false;
   }
 
   Playlist _toPlaylistModel(
@@ -558,7 +585,7 @@ class LocalSource extends Source {
     if (clean.isEmpty) {
       throw SourceError(SourceErrorKind.failed, 'Playlist name is empty');
     }
-    final list = List.of(_ensurePlaylists());
+    final list = _ensurePlaylistsForWrite();
     final now = DateTime.now().toUtc().toIso8601String();
     final id = 'lpl_${DateTime.now().microsecondsSinceEpoch}_${list.length}';
     final rec = _LocalPlaylistRecord(
@@ -577,7 +604,7 @@ class LocalSource extends Source {
   Future<void> renamePlaylist(String id, String name) async {
     final clean = name.trim();
     if (clean.isEmpty) return;
-    final list = List.of(_ensurePlaylists());
+    final list = _ensurePlaylistsForWrite();
     final idx = list.indexWhere((x) => x.id == id);
     if (idx < 0) {
       throw SourceError(SourceErrorKind.failed, 'Playlist not found');
@@ -591,14 +618,14 @@ class LocalSource extends Source {
 
   @override
   Future<void> deletePlaylist(String id) async {
-    final list = List.of(_ensurePlaylists());
+    final list = _ensurePlaylistsForWrite();
     list.removeWhere((x) => x.id == id);
     _savePlaylists(list);
   }
 
   @override
   Future<void> addToPlaylist(String id, List<String> trackIds) async {
-    final list = List.of(_ensurePlaylists());
+    final list = _ensurePlaylistsForWrite();
     final idx = list.indexWhere((x) => x.id == id);
     if (idx < 0) {
       throw SourceError(SourceErrorKind.failed, 'Playlist not found');
@@ -613,7 +640,7 @@ class LocalSource extends Source {
 
   @override
   Future<void> removeFromPlaylist(String id, List<String> trackIds) async {
-    final list = List.of(_ensurePlaylists());
+    final list = _ensurePlaylistsForWrite();
     final idx = list.indexWhere((x) => x.id == id);
     if (idx < 0) {
       throw SourceError(SourceErrorKind.failed, 'Playlist not found');
@@ -632,7 +659,7 @@ class LocalSource extends Source {
 
   @override
   Future<void> movePlaylistTrack(String id, int from, int to) async {
-    final list = List.of(_ensurePlaylists());
+    final list = _ensurePlaylistsForWrite();
     final idx = list.indexWhere((x) => x.id == id);
     if (idx < 0) {
       throw SourceError(SourceErrorKind.failed, 'Playlist not found');

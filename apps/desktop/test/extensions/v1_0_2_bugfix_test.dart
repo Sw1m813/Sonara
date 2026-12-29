@@ -5,8 +5,6 @@ import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
-import '../helpers/theme_fixtures.dart';
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -21,31 +19,7 @@ void main() {
     }
   });
 
-  test('Theme export/import round-trip works while Minimal Glass & Warm Paper are active', () async {
-    final app = AppState();
-    try {
-      for (final id in [
-        BuiltinThemes.minimalGlassId,
-        BuiltinThemes.warmPaperId,
-      ]) {
-        final applied = await app.themeEngine.applyPackageBytes(
-          themeFixture(id, fonts: true),
-          saveToLibrary: false,
-          persist: false,
-        );
-        expect(applied, isTrue, reason: 'Failed to apply $id');
-        final bytes = await app.themeEngine.buildCurrentThemeBytes(
-          name: 'Roundtrip $id',
-        );
-        final decoded = YpmThemePackageLoader.loadFromBytes(bytes);
-        expect(decoded.manifest.name, 'Roundtrip $id');
-      }
-    } finally {
-      app.dispose();
-    }
-  });
-
-  test('Quick override without package keeps hasPackage=false and preserves default theme semantics', () async {
+  test('Quick override toggles default theme semantics cleanly', () async {
     final app = AppState();
     try {
       await app.themeEngine.resetToDefault();
@@ -55,7 +29,6 @@ void main() {
           reducedBlurMode: true,
         ),
       );
-      expect(activeTheme.hasPackage, isFalse);
       expect(activeTheme.hasLyricsAlignOverride, isTrue);
       expect(activeTheme.isDefault, isFalse);
       expect(activeTheme.lyricsAlign, TextAlign.center);
@@ -64,7 +37,6 @@ void main() {
         app.themeEngine.prefs.copyWith(reducedBlurMode: false),
       );
       await app.themeEngine.resetToDefault();
-      expect(activeTheme.hasPackage, isFalse);
       expect(activeTheme.isDefault, isTrue);
     } finally {
       app.dispose();

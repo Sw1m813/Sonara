@@ -83,21 +83,44 @@ Future<void> main() async {
     await Future<void>.delayed(const Duration(milliseconds: 650));
   }
   await Future<void>.delayed(const Duration(seconds: 2));
-  final frames = timings
-      .map((f) => f.timestampInMicroseconds(FramePhase.rasterFinishWallTime))
-      .toList();
+  int finish(FrameTiming f) =>
+      f.timestampInMicroseconds(FramePhase.rasterFinishWallTime);
+  final view = binding.platformDispatcher.views.first;
   final file = File('np-results.txt');
+  file.writeAsStringSync(
+    '${mode.name} ${view.physicalSize.width}x${view.physicalSize.height} '
+    '@${view.display.refreshRate}Hz\n',
+    mode: FileMode.append,
+  );
   for (final start in starts) {
-    final timestamps = frames
-        .where((t) => t >= start && t < start + 560000)
+    // Count the actual slide only, excluding the idle tail of the page.
+    final frames = timings
+        .where((f) => finish(f) >= start && finish(f) < start + 380000)
         .toList();
+    final timestamps = frames.map(finish).toList();
     final gaps = [
       for (int i = 1; i < timestamps.length; i++)
         timestamps[i] - timestamps[i - 1],
     ]..sort();
     if (gaps.isEmpty) throw StateError('No frame timings');
+    int p95(Duration Function(FrameTiming) select) {
+      final samples = frames.map((f) => select(f).inMicroseconds).toList()
+        ..sort();
+      return samples[(samples.length * .95).floor()];
+    }
+
+    final overBudget = frames
+        .where(
+          (f) =>
+              f.buildDuration.inMicroseconds > 8333 ||
+              f.rasterDuration.inMicroseconds > 8333,
+        )
+        .length;
     file.writeAsStringSync(
-      '${mode.name} frames=${timestamps.length} first_us=${timestamps.first - start} p95_us=${gaps[(gaps.length * .95).floor()]} max_us=${gaps.last}\n',
+      '${mode.name} frames=${timestamps.length} first_us=${timestamps.first - start} '
+      'p95_us=${gaps[(gaps.length * .95).floor()]} max_us=${gaps.last} '
+      'build_p95_us=${p95((f) => f.buildDuration)} '
+      'raster_p95_us=${p95((f) => f.rasterDuration)} over8333=$overBudget\n',
       mode: FileMode.append,
     );
   }

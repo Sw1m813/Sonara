@@ -33,15 +33,23 @@ String mpvReplayGain(GainMode mode, {required bool albumOrder}) =>
       GainMode.smart => albumOrder ? 'album' : 'track',
     };
 
+const double maxReplayGainDb = 24.0;
+
 /// The plugin's gain (dB), used when there are no tags; 0 when there's no usable data.
 /// [rg] is the result of [mpvReplayGain]. Limited by the peak so the gain can't push it into clipping.
 double streamGainDb(AudioStream s, String rg) {
   if (rg == 'no') return 0;
-  final album = rg == 'album' && s.albumGain != 0;
-  final gain = album ? s.albumGain : s.gain;
-  if (gain == 0) return 0;
+  final album = rg == 'album' && s.albumGain.isFinite && s.albumGain != 0;
+  final rawGain = album ? s.albumGain : s.gain;
+  if (!rawGain.isFinite || rawGain == 0) return 0;
+  final gain = rawGain.clamp(-maxReplayGainDb, maxReplayGainDb).toDouble();
   final peak = album ? s.albumPeak : s.peak;
-  if (peak <= 0) return gain;
+  if (!peak.isFinite || peak <= 0) return gain;
   // Keep the peak after gain at most 1 (0 dBFS)
-  return math.min(gain, -20 * math.log(peak) / math.ln10);
+  final peakCap = -20 * math.log(peak) / math.ln10;
+  if (!peakCap.isFinite) return gain;
+  return math
+      .min(gain, peakCap)
+      .clamp(-maxReplayGainDb, maxReplayGainDb)
+      .toDouble();
 }

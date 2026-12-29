@@ -138,17 +138,6 @@ class _IOSHost {
         if (call.method == 'watchLibrary') {
           return jsonEncode(await watchLibrary(app, a));
         }
-        if (call.method == 'theme.image') {
-          return switch (a['id']) {
-            'lyrics' => activeTheme.lyricsBackgroundImageBytes,
-            'light' =>
-              activeTheme.lightBackgroundImageBytes ??
-                  activeTheme.darkBackgroundImageBytes,
-            _ =>
-              activeTheme.darkBackgroundImageBytes ??
-                  activeTheme.lightBackgroundImageBytes,
-          };
-        }
         if (call.method == 'artwork') {
           final url = ImageVariants.resolve(
             a['url'] as String,

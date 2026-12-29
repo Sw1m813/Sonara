@@ -332,4 +332,31 @@ void main() {
     expect(await c.get('k'), isNotNull);
     expect(hits, 2);
   });
+
+  test('get evicts truncated audio cache file and returns null', () async {
+    final c = makeCache();
+    addTearDown(c.dispose);
+    await c.cache('trunc', AudioStream(url: '$baseUrl/full.mp3', type: 'mp3'));
+    final hit = await c.get('trunc');
+    expect(hit, isNotNull);
+    final audioFile = File.fromUri(Uri.parse(hit!.url));
+    final original = await audioFile.readAsBytes();
+    expect(original.length, greaterThan(1));
+    await audioFile.writeAsBytes(original.sublist(0, 1), flush: true);
+
+    expect(await c.get('trunc'), isNull);
+    expect(audioFile.existsSync(), isFalse);
+  });
+
+  test('remove deletes both meta and audio files', () async {
+    final c = makeCache();
+    addTearDown(c.dispose);
+    await c.cache('rem', AudioStream(url: '$baseUrl/rem.mp3', type: 'mp3'));
+    final hit = await c.get('rem');
+    expect(hit, isNotNull);
+    final audioFile = File.fromUri(Uri.parse(hit!.url));
+    await c.remove('rem');
+    expect(await c.get('rem'), isNull);
+    expect(audioFile.existsSync(), isFalse);
+  });
 }

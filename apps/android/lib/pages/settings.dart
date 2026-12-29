@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -433,7 +434,6 @@ class _AppIconPicker extends StatelessWidget {
     final app = context.app;
     final l = context.l10n;
     const size = 48.0;
-    final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Wrap(
@@ -445,19 +445,10 @@ class _AppIconPicker extends StatelessWidget {
             Builder(
               builder: (context) {
                 final selected = app.appIcon == id;
-                final asset = 'assets/app_icons/$id.png';
-                // Paint the preview with its selection ring. A separate cached
-                // layer per icon can leave a stale empty tile after a repaint.
-                final preview = Image.asset(
-                  asset,
-                  width: size,
-                  height: size,
-                  cacheWidth: pixels,
-                  gaplessPlayback: true,
-                  excludeFromSemantics: true,
-                  // Retry the original PNG without the thumbnail decoder.
-                  errorBuilder: (_, _, _) => Image.asset(
-                    asset,
+                final preview = ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(resolveRadius(11)),
+                  child: SvgPicture.asset(
+                    'assets/app_icons/$id.svg',
                     width: size,
                     height: size,
                     excludeFromSemantics: true,
@@ -482,9 +473,9 @@ class _AppIconPicker extends StatelessWidget {
                       children: [
                         Container(
                           padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(17),
-                            border: Border.all(
+                          decoration: squircle(
+                            15,
+                            side: BorderSide(
                               width: 2,
                               color: selected
                                   ? accent
@@ -671,7 +662,6 @@ class _Section extends StatelessWidget {
           const SizedBox(height: 10),
           GlassCard(
             width: double.infinity,
-            glassButtons: true,
             padding: const EdgeInsets.symmetric(horizontal: 24),
             decoration: squircle(24, color: P.surface),
             child: child,
@@ -930,8 +920,6 @@ class _Appearance extends StatelessWidget {
             listenable: app.themeEngine,
             builder: (context, _) {
               final prefs = app.themeEngine.prefs;
-              final hasThemeAccent =
-                  activeTheme.customAccent != null && !activeTheme.isDefault;
               return _row(
                 52,
                 l.settingsAccentColor,
@@ -945,8 +933,7 @@ class _Appearance extends StatelessWidget {
                         builder: (_) {
                           final selected =
                               prefs.userAccentColorValue == null &&
-                              app.swatch == i &&
-                              (!hasThemeAccent || prefs.preferUserSwatch);
+                              app.swatch == i;
                           return Tap(
                             tip: swatchNames[i],
                             onTap: () => app.setSwatch(i),

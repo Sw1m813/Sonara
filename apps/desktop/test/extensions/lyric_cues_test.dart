@@ -80,6 +80,7 @@ void main() {
     }) async {
       final text = line.text;
       app.position = time;
+      late double rowHeight;
       Future<ByteData> frame(Widget child) async {
         final key = GlobalKey();
         await t.pumpWidget(
@@ -104,6 +105,7 @@ void main() {
           boxHeightStyle: ui.BoxHeightStyle.max,
         );
         expect(rows.first.top, lessThan(rows.last.top));
+        rowHeight = rows.first.bottom - rows.first.top;
         final boundary =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         final image = boundary.toImageSync(pixelRatio: 2);
@@ -114,15 +116,6 @@ void main() {
         return data;
       }
 
-      final swept = await frame(
-        KaraokeLyricText(
-          line: line,
-          text: text,
-          style: style,
-          activeColor: active,
-          inactiveColor: pending,
-        ),
-      );
       // Compare with independent foreground and pending glyph coverage.
       // Coloring the pending row directly would double its alpha wherever
       // neighboring glyphs overlap.
@@ -141,18 +134,43 @@ void main() {
         ),
         style: style,
       );
-      final sung = await frame(ink(true));
       final future = await frame(ink(false));
-      var extra = 0;
-      var missing = 0;
-      for (var i = 3; i < swept.lengthInBytes; i += 4) {
-        final lit = sung.getUint8(i);
-        final expected = lit + future.getUint8(i) * pending.a * (1 - lit / 255);
-        final difference = swept.getUint8(i) - expected;
-        if (difference > 2) extra++;
-        if (difference < -2) missing++;
+      for (final floating in [false, true]) {
+        final swept = await frame(
+          KaraokeLyricText(
+            line: line,
+            text: text,
+            style: style,
+            activeColor: active,
+            inactiveColor: pending,
+            // Compare glyph coverage independently of the completed-word halo.
+            overrideGlowEnabled: false,
+            overrideWordFloat: floating,
+          ),
+        );
+        // The finished first row stays raised. The next row must not move.
+        final sung = await frame(
+          Transform.translate(
+            offset: Offset(0, floating ? -rowHeight * .065 : 0),
+            child: ink(true),
+          ),
+        );
+        var extra = 0;
+        var missing = 0;
+        for (var i = 3; i < swept.lengthInBytes; i += 4) {
+          final lit = sung.getUint8(i);
+          final expected =
+              lit + future.getUint8(i) * pending.a * (1 - lit / 255);
+          final difference = swept.getUint8(i) - expected;
+          if (difference > 2) extra++;
+          if (difference < -2) missing++;
+        }
+        expect(
+          (extra, missing),
+          (0, 0),
+          reason: '$text at $time s, floating=$floating',
+        );
       }
-      expect((extra, missing), (0, 0), reason: '$text at $time s');
     }
 
     const square = TextStyle(fontFamily: 'Ahem', fontSize: 40, height: 1);
@@ -336,6 +354,7 @@ void main() {
     Future<({int peak, int ink})> sample(
       double seconds,
       bool glow, {
+      bool bloom = false,
       double width = 460,
     }) async {
       app.position = seconds;
@@ -371,6 +390,7 @@ void main() {
                       ),
                       activeColor: const Color(0xffffffff),
                       inactiveColor: const Color(0x6bffffff),
+                      overrideGlowEnabled: bloom,
                     ),
                   ),
                 ),
@@ -405,6 +425,8 @@ void main() {
     final lit = await sample(2.8, false);
     expect(lit.peak, 255);
     expect((await sample(2.8, true)).ink, greaterThan(lit.ink));
+    expect(await sample(0.5, false, bloom: true), pending);
+    expect((await sample(2.8, false, bloom: true)).ink, greaterThan(lit.ink));
   });
 
   test(

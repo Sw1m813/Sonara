@@ -5,8 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/liquid_glass.dart'
-    show LiquidGlass, LiquidGlassFallback, LiquidGlassPage;
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlass, LiquidGlassPage;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'data.dart';
@@ -229,7 +229,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     super.didChangeDependencies();
     if (!mobileLayout) return;
     final app = context.app;
-    // Prepare the player effect after startup, outside the first opening frame.
+    // Warm up rounded glass controls after startup.
     if (!_phoneGlassRequested &&
         !appRenderPaused &&
         app.themeEngine.prefs.effectiveGlassMode != GlassMode.off) {
@@ -785,9 +785,8 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
           opacity: _unit(opacity),
           child: Transform.translate(
             offset: Offset(x, 0),
-            child: mobileLayout
-                ? LiquidGlassFallback(enabled: moving, child: content)
-                : LiquidGlassPage(moving: moving, child: content),
+            // Keep both pages sampling their own backdrop throughout the slide.
+            child: LiquidGlassPage(moving: moving, child: content),
           ),
         ),
       ),
@@ -965,16 +964,16 @@ class Rail extends StatelessWidget {
                         ? const Color(0xFFFFFFFF)
                         : const Color(0xFF000000),
                   ),
-                  child: Image.asset(
-                    'assets/app_icons/monochrome.png',
+                  child: SvgPicture.asset(
+                    'assets/app_icons/monochrome.svg',
                     width: 40,
                     height: 40,
-                    color: app.isDark
-                        ? const Color(0xFF000000)
-                        : const Color(0xFFFFFFFF),
-                    colorBlendMode: BlendMode.srcIn,
-                    filterQuality: FilterQuality.medium,
-                    gaplessPlayback: true,
+                    colorFilter: ColorFilter.mode(
+                      app.isDark
+                          ? const Color(0xFF000000)
+                          : const Color(0xFFFFFFFF),
+                      BlendMode.srcIn,
+                    ),
                     excludeFromSemantics: true,
                   ),
                 ),
@@ -2184,8 +2183,7 @@ class _MobileNavBarState extends State<MobileNavBar>
   static const _colH = _pillH + 4 + _labelH;
   static const _pillTop = (MobileNavBar.height - _colH) / 2;
 
-  /// One shot per tab change: the pill slides to the new tab, then shakes a
-  /// little as it brakes into place.
+  /// One shot per tab change, starting at the current on-screen position.
   late final AnimationController _c =
       AnimationController(
         vsync: this,
@@ -2194,22 +2192,16 @@ class _MobileNavBarState extends State<MobileNavBar>
         if (s == AnimationStatus.completed && mounted) setState(() {});
       });
 
-  int _from = 0;
-  int _to = 0;
-  bool _placed = false;
+  double _from = 0;
+  int _to = -1;
+
+  double get _slot =>
+      _from + (_to - _from) * Curves.easeOutCubic.transform(_c.value);
 
   @override
   void dispose() {
     _c.dispose();
     super.dispose();
-  }
-
-  void _slideTo(int i) {
-    _from = _to;
-    _to = i;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _c.forward(from: 0);
-    });
   }
 
   @override
@@ -2359,12 +2351,16 @@ class _MobileNavBarState extends State<MobileNavBar>
       );
     }
     if (selected >= 0 && selected != _to) {
-      // First paint just puts the pill in place; later changes slide it over
-      if (_placed) {
-        _slideTo(selected);
+      if (_to < 0 || MediaQuery.disableAnimationsOf(context)) {
+        _c.stop();
+        _from = selected.toDouble();
+        _to = selected;
       } else {
-        _from = _to = selected;
-        _placed = true;
+        // Reset before this frame paints. A post-frame reset would show the
+        // destination for one frame before jumping back to the old tab.
+        _from = _slot;
+        _to = selected;
+        _c.forward(from: 0);
       }
     }
     // The icon only turns light once the pill has arrived under it
@@ -2392,27 +2388,25 @@ class _MobileNavBarState extends State<MobileNavBar>
       child: LayoutBuilder(
         builder: (context, c) {
           final slot = c.maxWidth / tabs.length;
-          double centre(int i) => slot * (i + 0.5);
           return Stack(
             children: [
               if (selected >= 0)
-                AnimatedBuilder(
-                  animation: _c,
-                  builder: (context, _) {
-                    final t = _c.value;
-                    final slide = Curves.easeOutCubic.transform(t);
-                    final x =
-                        centre(_from) + (centre(_to) - centre(_from)) * slide;
-                    return Positioned(
-                      left: x - _pillW / 2,
-                      top: _pillTop,
-                      child: Container(
-                        width: _pillW,
-                        height: _pillH,
-                        decoration: squircle(_pillH / 2, color: accent),
-                      ),
-                    );
-                  },
+                Positioned(
+                  left: (slot - _pillW) / 2,
+                  top: _pillTop,
+                  child: AnimatedBuilder(
+                    animation: _c,
+                    builder: (_, child) => Transform.translate(
+                      offset: Offset(slot * _slot, 0),
+                      child: child,
+                    ),
+                    child: Container(
+                      key: const ValueKey('mnav-indicator'),
+                      width: _pillW,
+                      height: _pillH,
+                      decoration: squircle(_pillH / 2, color: accent),
+                    ),
+                  ),
                 ),
               Row(
                 children: [
@@ -2626,14 +2620,9 @@ class _MiniTrackSwipeState extends State<_MiniTrackSwipe> {
 
 class MobileMiniPlayer extends StatelessWidget {
   const MobileMiniPlayer({super.key});
-  static const height = 64.0;
   static const floatingHeight = 58.0;
   static const gap = 8.0;
-  static double get extent => switch (activeTheme.miniPlayerStyle) {
-    ThemeMiniPlayerStyle.floating => floatingHeight + gap,
-    ThemeMiniPlayerStyle.compact => 52.0,
-    ThemeMiniPlayerStyle.docked => height,
-  };
+  static double get extent => floatingHeight + gap;
 
   Widget _ctl(String keyId, String tip, Widget icon, VoidCallback onTap) => Tap(
     key: ValueKey(keyId),
@@ -2675,22 +2664,14 @@ class MobileMiniPlayer extends StatelessWidget {
         final (now, target, connectColor) = selection;
         final VoidCallback previous = now.isRemote ? c.remotePrev : app.prev;
         final VoidCallback next = now.isRemote ? c.remoteNext : app.next;
-        final useBlur =
-            !activeTheme.isDefault &&
-            !activeTheme.reducedBlurMode &&
-            !appRenderPaused &&
-            activeTheme.glassBlur > .1;
-        final isMiniFloating =
-            activeTheme.miniPlayerStyle == ThemeMiniPlayerStyle.floating;
-        final barH = isMiniFloating ? floatingHeight : extent;
+        const barH = floatingHeight;
         final narrow = MediaQuery.sizeOf(context).width < 360;
-        final coverSize = narrow ? 32.0 : (isMiniFloating ? 36.0 : 44.0);
+        final coverSize = narrow ? 32.0 : 36.0;
         // Pass un-resolved base radius; Cover resolves and clamps it once so
         // the artwork always stays a crisp rounded square, never a circle.
         final coverR = activeTheme.isDefault
             ? 8.0
             : (activeTheme.radiusMd * 0.65).clamp(4.0, 9.0);
-        final glass = GlassSurface.enabled(context);
         final bar = GestureDetector(
           behavior: HitTestBehavior.translucent,
           onVerticalDragStart: (_) {},
@@ -2698,21 +2679,8 @@ class MobileMiniPlayer extends StatelessWidget {
           onVerticalDragEnd: (d) {
             if ((d.primaryVelocity ?? 0) < -280) app.openNowPlaying();
           },
-          child: Container(
+          child: SizedBox(
             height: barH,
-            decoration: glass || isMiniFloating
-                ? null
-                : BoxDecoration(
-                    color:
-                        useBlur ||
-                            (!activeTheme.isDefault &&
-                                activeTheme.glassOpacity < .999)
-                        ? P.floating.withValues(
-                            alpha: activeTheme.glassOpacity.clamp(.35, 1.0),
-                          )
-                        : P.floating,
-                    border: Border(top: BorderSide(color: P.border ?? P.line)),
-                  ),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -2738,7 +2706,6 @@ class MobileMiniPlayer extends StatelessWidget {
                                       _progressFill(app.progress, fill: fill),
                                 ),
                               );
-                        if (!isMiniFloating) return body;
                         return ClipRRect(
                           borderRadius: BorderRadius.circular(barH / 2),
                           child: body,
@@ -2749,9 +2716,7 @@ class MobileMiniPlayer extends StatelessWidget {
                 ),
                 Positioned.fill(
                   child: Padding(
-                    padding: isMiniFloating
-                        ? const EdgeInsets.only(left: 13, right: 12)
-                        : const EdgeInsets.only(left: 4, right: 4),
+                    padding: const EdgeInsets.only(left: 13, right: 12),
                     child: Row(
                       children: [
                         Expanded(
@@ -2771,19 +2736,14 @@ class MobileMiniPlayer extends StatelessWidget {
                               child: Row(
                                 children: [
                                   if (!narrow || now.coverId.isNotEmpty) ...[
-                                    if (isMiniFloating)
-                                      const SizedBox(width: 6),
+                                    const SizedBox(width: 6),
                                     Cover(
                                       now.coverId,
                                       w: coverSize,
                                       h: coverSize,
                                       r: coverR,
                                     ),
-                                    SizedBox(
-                                      width: narrow
-                                          ? 6
-                                          : (isMiniFloating ? 12 : 10),
-                                    ),
+                                    SizedBox(width: narrow ? 6 : 12),
                                   ],
                                   Expanded(
                                     child: Column(
@@ -2808,13 +2768,6 @@ class MobileMiniPlayer extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (!isMiniFloating)
-                          _ctl(
-                            'mmini-previous',
-                            l.actionPrev,
-                            Ico('previous', size: 22, color: P.ink),
-                            previous,
-                          ),
                         _ctl(
                           'mmini-${now.isPlaying ? 'pause' : 'play'}',
                           now.isPlaying ? l.actionPause : l.actionPlay,
@@ -2825,13 +2778,6 @@ class MobileMiniPlayer extends StatelessWidget {
                           ),
                           now.isRemote ? c.remoteTogglePlay : app.togglePlay,
                         ),
-                        if (!isMiniFloating)
-                          _ctl(
-                            'mmini-next',
-                            l.actionNext,
-                            Ico('next', size: 22, color: P.ink),
-                            next,
-                          ),
                         _ctl(
                           'mmini-connect',
                           ExtStrings.of(l.localeName).connectButtonTooltip,
@@ -2846,37 +2792,16 @@ class MobileMiniPlayer extends StatelessWidget {
             ),
           ),
         );
-        if (isMiniFloating) {
-          return _PhoneBarFrame(
-            bottom: gap,
-            child: _PhoneCapsule(
-              height: barH,
-              child: _MiniTrackSwipe(
-                target: target,
-                previous: previous,
-                next: next,
-                child: bar,
-              ),
+        return _PhoneBarFrame(
+          bottom: gap,
+          child: _PhoneCapsule(
+            height: barH,
+            child: _MiniTrackSwipe(
+              target: target,
+              previous: previous,
+              next: next,
+              child: bar,
             ),
-          );
-        }
-        if (glass) {
-          return GlassSurface(
-            tint: P.floating,
-            dark: P.dark,
-            cornerRadius: 0,
-            interactive: false,
-            child: bar,
-          );
-        }
-        if (!useBlur) return bar;
-        return ClipRect(
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(
-              sigmaX: activeTheme.glassBlur,
-              sigmaY: activeTheme.glassBlur,
-            ),
-            child: bar,
           ),
         );
       },
@@ -2892,12 +2817,37 @@ class _PhoneUnderlay extends StatusTransitionWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Visibility(
-    key: const ValueKey('phone-underlay'),
-    visible: !animation.isCompleted,
-    maintainState: true,
-    child: child,
+  Widget build(BuildContext context) {
+    final opaque = P.ground.a == 1;
+    return Visibility(
+      key: const ValueKey('phone-underlay'),
+      visible: !opaque || !animation.isCompleted,
+      maintainState: true,
+      child: ClipRect(
+        clipper: opaque ? _PhoneUnderlayClip(animation) : null,
+        clipBehavior: opaque ? Clip.hardEdge : Clip.none,
+        child: child,
+      ),
+    );
+  }
+}
+
+// During an interactive drag the controller can be stopped between 0 and 1.
+// Use its actual position to skip covered glass without rebuilding the page.
+class _PhoneUnderlayClip extends CustomClipper<Rect> {
+  _PhoneUnderlayClip(this.animation) : super(reclip: animation);
+  final Animation<double> animation;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(
+    0,
+    0,
+    size.width,
+    (size.height * (1 - animation.value) + 1).clamp(0, size.height),
   );
+
+  @override
+  bool shouldReclip(_PhoneUnderlayClip old) => old.animation != animation;
 }
 
 class NowPlayingHost extends StatefulWidget {
@@ -2940,12 +2890,7 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
             : const SpringCurve(bounce: 0.04).transform(_c.value);
         return FractionalTranslation(
           translation: Offset(0, 1 - t),
-          child: mobileLayout
-              ? LiquidGlassFallback(
-                  enabled: _c.isAnimating && GlassSurface.enabled(context),
-                  child: child!,
-                )
-              : child,
+          child: child,
         );
       },
       child: Shortcuts(

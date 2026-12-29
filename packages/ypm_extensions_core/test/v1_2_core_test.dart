@@ -86,14 +86,17 @@ void main() {
       expect(audit.findings, isEmpty);
     });
 
-    test('PluginPermissionPolicy serializes and defaults allowProcess false', () {
+    test('PluginPermissionPolicy serializes and defaults allowProcess and allowPlayerControl false', () {
       const def = PluginPermissionPolicy();
       expect(def.allowProcess, isFalse);
+      expect(def.allowPlayerControl, isFalse);
       expect(def.allowNetwork, isTrue);
-      final custom = def.copyWith(allowNetwork: false, allowPlayerControl: false);
+      final emptyDecoded = PluginPermissionPolicy.fromJson(const {});
+      expect(emptyDecoded.allowPlayerControl, isFalse);
+      final custom = def.copyWith(allowNetwork: false, allowPlayerControl: true);
       final decoded = PluginPermissionPolicy.fromJson(custom.toJson());
       expect(decoded.allowNetwork, isFalse);
-      expect(decoded.allowPlayerControl, isFalse);
+      expect(decoded.allowPlayerControl, isTrue);
       expect(decoded.allowUi, isTrue);
     });
   });
@@ -124,34 +127,6 @@ void main() {
       });
       expect(banner?.text, 'Now streaming lossless');
       expect(banner?.badge, 'FLAC');
-    });
-  });
-
-  group('YpmThemePackageBuilder export round-trip', () {
-    test('builds valid archive readable by YpmThemePackageLoader', () {
-      final manifest = YpmThemeManifest(
-        id: 'exported_demo',
-        name: 'Exported Demo',
-        author: 'Sw1m813',
-        version: '1.0.0',
-        description: 'Round-trip test',
-        darkTokens: const ThemePaletteTokens(
-          dark: true,
-          accent: 0xFFD6B0FA,
-          background: 0xFF0B0B0D,
-          surface: 0xFF18181B,
-          raised: 0xFF242428,
-          hover: 0xFF303036,
-          line: 0x0FFFFFFF,
-          textPrimary: 0xFFF7F7F8,
-          textSecondary: 0xFFA1A1AA,
-          textFaint: 0xFF85858F,
-        ),
-      );
-      final bytes = YpmThemePackageBuilder.build(manifest: manifest);
-      final loaded = YpmThemePackageLoader.loadFromBytes(bytes);
-      expect(loaded.manifest.id, 'exported_demo');
-      expect(loaded.manifest.darkTokens?.accent, 0xFFD6B0FA);
     });
   });
 }

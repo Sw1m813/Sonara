@@ -795,6 +795,7 @@ class SwrStore {
   }
 
   void dispose() {
+    // A pending read or refresh must not publish to the closed UI stream.
     _trimTimer?.cancel();
     _dirEpoch++;
     _retireHydrations();

@@ -89,25 +89,11 @@ class Palette {
   );
 }
 
-/// Active Theme Engine overrides resolved from the selected `.ypmtheme` package.
+/// Active Quick Appearance overrides.
 /// Defaults match upstream behavior identically when [isDefault] is true.
 class ActiveThemeStyle {
   const ActiveThemeStyle({
     this.isDefault = true,
-    this.hasPackage = false,
-    this.hasUiPackage = false,
-    this.hasLyricsPackage = false,
-    this.hasBothThemeModes = false,
-    this.isLight = false,
-    this.themeId = '',
-    this.uiThemeId = '',
-    this.lyricsThemeId = '',
-    this.customPalette,
-    this.customDarkPalette,
-    this.customLightPalette,
-    this.customAccent,
-    this.customDarkAccent,
-    this.customLightAccent,
     this.userAccentColor,
     this.preferUserSwatch = false,
     this.backgroundImagePath,
@@ -134,32 +120,17 @@ class ActiveThemeStyle {
     this.hasLyricsLineHeightOverride = false,
     this.hasInactiveLyricsBlurOverride = false,
     this.hasCoverRadiusOverride = false,
-    this.hasShapeStyleOverride = false,
     this.hasRadiusScaleOverride = false,
-    // v3 full-app theme fields
     this.surfaceOpacity = 1.0,
     this.borderWidth = 0.0,
     this.shadowStrength = 1.0,
-    this.shapeStyle = ThemeShapeStyle.squircle,
     this.radiusScale = 1.0,
     this.cardRadius,
     this.buttonRadius,
-    this.darkBackgroundImageBytes,
-    this.lightBackgroundImageBytes,
-    this.backgroundGradient,
-    this.lightBackgroundGradient,
-    this.gradientAngleDeg = 135.0,
-    this.noiseOpacity = 0.0,
     this.fontScale = 1.0,
     this.letterSpacingOffset = 0.0,
     this.weightOffset = 0,
-    this.iconTintMode = ThemeIconTintMode.tint,
-    this.iconScale = 1.0,
-    this.iconOverrides = const {},
-    this.iconOverrideIsSvg = const {},
-    this.sidebarStyle = ThemeSidebarStyle.rail,
     this.sidebarWidth = 72.0,
-    this.miniPlayerStyle = ThemeMiniPlayerStyle.floating,
     this.mobileNavStyle = ThemeMobileNavStyle.docked,
     this.contentPaddingScale = 1.0,
     this.nowPlayingLayout = ThemeNowPlayingLayout.classic,
@@ -172,35 +143,10 @@ class ActiveThemeStyle {
     this.uiFontFallback = const [],
     this.lyricsCjkFontFamily,
     this.lyricsFontFallback = const [],
-    this.lyricsBackgroundColor,
-    this.lyricsBackgroundImageBytes,
     this.lyricsBackgroundImagePath,
-    this.lyricsBackgroundGradient,
-    this.lyricsBackgroundGradientAngleDeg = 135.0,
-    this.lyricsBackgroundBlur = 0.0,
-    this.lyricsBackgroundDim = 0.45,
-    this.lyricsBackgroundNoiseOpacity = 0.0,
-    this.lyricsTextColor,
-    this.lyricsSecondaryTextColor,
-    this.lyricsAccentColor,
-    this.desktopLyricsTheme,
   });
 
   final bool isDefault;
-  final bool hasPackage;
-  final bool hasUiPackage;
-  final bool hasLyricsPackage;
-  final bool hasBothThemeModes;
-  final bool isLight;
-  final String themeId;
-  final String uiThemeId;
-  final String lyricsThemeId;
-  final Palette? customPalette;
-  final Palette? customDarkPalette;
-  final Palette? customLightPalette;
-  final Color? customAccent;
-  final Color? customDarkAccent;
-  final Color? customLightAccent;
   final Color? userAccentColor;
   final bool preferUserSwatch;
   final String? backgroundImagePath;
@@ -227,33 +173,18 @@ class ActiveThemeStyle {
   final bool hasLyricsLineHeightOverride;
   final bool hasInactiveLyricsBlurOverride;
   final bool hasCoverRadiusOverride;
-  final bool hasShapeStyleOverride;
   final bool hasRadiusScaleOverride;
 
-  // v3 full-app theme fields
   final double surfaceOpacity;
   final double borderWidth;
   final double shadowStrength;
-  final ThemeShapeStyle shapeStyle;
   final double radiusScale;
   final double? cardRadius;
   final double? buttonRadius;
-  final Uint8List? darkBackgroundImageBytes;
-  final Uint8List? lightBackgroundImageBytes;
-  final List<Color>? backgroundGradient;
-  final List<Color>? lightBackgroundGradient;
-  final double gradientAngleDeg;
-  final double noiseOpacity;
   final double fontScale;
   final double letterSpacingOffset;
   final int weightOffset;
-  final ThemeIconTintMode iconTintMode;
-  final double iconScale;
-  final Map<String, Uint8List> iconOverrides;
-  final Map<String, bool> iconOverrideIsSvg;
-  final ThemeSidebarStyle sidebarStyle;
   final double sidebarWidth;
-  final ThemeMiniPlayerStyle miniPlayerStyle;
   final ThemeMobileNavStyle mobileNavStyle;
   final double contentPaddingScale;
   final ThemeNowPlayingLayout nowPlayingLayout;
@@ -266,18 +197,7 @@ class ActiveThemeStyle {
   final List<String> uiFontFallback;
   final String? lyricsCjkFontFamily;
   final List<String> lyricsFontFallback;
-  final Color? lyricsBackgroundColor;
-  final Uint8List? lyricsBackgroundImageBytes;
   final String? lyricsBackgroundImagePath;
-  final List<Color>? lyricsBackgroundGradient;
-  final double lyricsBackgroundGradientAngleDeg;
-  final double lyricsBackgroundBlur;
-  final double lyricsBackgroundDim;
-  final double lyricsBackgroundNoiseOpacity;
-  final Color? lyricsTextColor;
-  final Color? lyricsSecondaryTextColor;
-  final Color? lyricsAccentColor;
-  final DesktopLyricsThemeConfig? desktopLyricsTheme;
 
   List<String> _mergeFallback(
     String? cjkFamily,
@@ -312,32 +232,13 @@ class ActiveThemeStyle {
   );
 
   bool get hasLyricsBackdrop =>
-      (lyricsBackgroundImagePath != null &&
-          lyricsBackgroundImagePath!.isNotEmpty) ||
-      (lyricsBackgroundImageBytes != null &&
-          lyricsBackgroundImageBytes!.isNotEmpty) ||
-      (lyricsBackgroundGradient != null &&
-          lyricsBackgroundGradient!.length >= 2) ||
-      lyricsBackgroundNoiseOpacity > 0.005;
+      lyricsBackgroundImagePath != null &&
+      lyricsBackgroundImagePath!.isNotEmpty;
 
   bool get hasBackgroundImage =>
       backgroundImagePath != null && backgroundImagePath!.isNotEmpty;
 
-  bool get hasPackageBackgroundImage =>
-      (darkBackgroundImageBytes != null &&
-          darkBackgroundImageBytes!.isNotEmpty) ||
-      (lightBackgroundImageBytes != null &&
-          lightBackgroundImageBytes!.isNotEmpty);
-
-  bool get hasBackgroundGradient =>
-      (backgroundGradient != null && backgroundGradient!.length >= 2) ||
-      (lightBackgroundGradient != null && lightBackgroundGradient!.length >= 2);
-
-  bool get hasBackdrop =>
-      hasBackgroundImage ||
-      hasPackageBackgroundImage ||
-      hasBackgroundGradient ||
-      noiseOpacity > 0.005;
+  bool get hasBackdrop => hasBackgroundImage;
 }
 
 /// Global resolved theme extension style (rebuilt in place when changed).
@@ -423,13 +324,7 @@ double resolveRadius(
       ? activeTheme.buttonRadius
       : (isCard ? activeTheme.cardRadius : null);
   var r = explicit ?? base;
-  if (explicit == null ||
-      activeTheme.hasShapeStyleOverride ||
-      activeTheme.hasRadiusScaleOverride) {
-    r = switch (activeTheme.shapeStyle) {
-      ThemeShapeStyle.pill => r * 1.35,
-      _ => r,
-    };
+  if (explicit == null || activeTheme.hasRadiusScaleOverride) {
     r = (r * activeTheme.radiusScale).clamp(0.0, 64.0);
   }
   return r;
@@ -535,23 +430,15 @@ ShapeDecoration squircle(
       ];
     }
   }
-  final useRect =
-      !activeTheme.isDefault &&
-      activeTheme.shapeStyle == ThemeShapeStyle.rounded;
   return ShapeDecoration(
     color: effColor,
     gradient: gradient,
     image: image,
     shadows: effShadows,
-    shape: useRect
-        ? RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(effR),
-            side: effSide,
-          )
-        : RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(effR),
-            side: effSide,
-          ),
+    shape: RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.circular(effR),
+      side: effSide,
+    ),
   );
 }
 
@@ -570,6 +457,7 @@ const _fallback = [
   'Hiragino Sans',
   'Apple SD Gothic Neo',
   'Heiti SC',
+  'Noto Sans SC',
   'Microsoft YaHei',
   'Noto Sans CJK SC',
 ];
@@ -689,6 +577,15 @@ InlineSpan cjkify(InlineSpan span, TextStyle inherited) {
   final eff = inherited.merge(span.style);
   final w = eff.fontWeight ?? FontWeight.w400;
   final cw = cjkWeight(w, eff.fontSize ?? 14);
+  // ts and tsLyrics put the selected CJK face first in their own fallback
+  // list. Prefer it for CJK runs even when the Latin face also has Han glyphs.
+  final fallback = eff.fontFamilyFallback;
+  final first = fallback?.firstOrNull;
+  final useCjkFont =
+      first != null &&
+      first != eff.fontFamily &&
+      (first == activeTheme.uiCjkFontFamily ||
+          first == activeTheme.lyricsCjkFontFamily);
   final kids = span.children;
   final newKids = kids?.map((k) => cjkify(k, eff)).toList();
   final kidsChanged =
@@ -697,7 +594,14 @@ InlineSpan cjkify(InlineSpan span, TextStyle inherited) {
           .any((i) => !identical(kids[i], newKids[i]));
   final text = span.text;
   final runs = <InlineSpan>[];
-  if (text != null && cw != w && text.runes.any(_isCjk)) {
+  if (text != null && (cw != w || useCjkFont) && text.runes.any(_isCjk)) {
+    final cjkStyle = TextStyle(
+      fontWeight: cw,
+      fontFamily: useCjkFont ? first : null,
+      fontFamilyFallback: useCjkFont
+          ? [?eff.fontFamily, ...fallback!.skip(1)]
+          : null,
+    );
     final buf = StringBuffer();
     bool? cur;
     void flush() {
@@ -705,7 +609,7 @@ InlineSpan cjkify(InlineSpan span, TextStyle inherited) {
       runs.add(
         TextSpan(
           text: buf.toString(),
-          style: cur! ? TextStyle(fontWeight: cw) : null,
+          style: cur! ? cjkStyle : null,
           recognizer: span.recognizer,
           mouseCursor: span.mouseCursor,
           onEnter: span.onEnter,

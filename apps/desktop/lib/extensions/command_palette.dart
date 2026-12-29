@@ -341,11 +341,7 @@ Future<void> showCommandPalette(
                                       controller: queryController,
                                       focusNode: inputFocus,
                                       autofocus: true,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: P.ink,
-                                      ),
+                                      style: ts(14, w: w600, c: P.ink),
                                       cursorColor: accent,
                                       backgroundCursorColor: P.muted,
                                       onChanged: (_) =>

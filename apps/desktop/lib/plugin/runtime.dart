@@ -950,7 +950,13 @@ class PluginRuntime {
         }
         final res = await req.close().timeout(const Duration(seconds: 60));
         final loc = res.headers.value(HttpHeaders.locationHeader);
-        if (res.isRedirect && loc != null && redirect != 'manual') {
+        final isRedirectStatus =
+            res.statusCode == HttpStatus.movedPermanently ||
+            res.statusCode == HttpStatus.found ||
+            res.statusCode == HttpStatus.seeOther ||
+            res.statusCode == HttpStatus.temporaryRedirect ||
+            res.statusCode == HttpStatus.permanentRedirect;
+        if (isRedirectStatus && loc != null && redirect != 'manual') {
           await res.drain<void>();
           if (redirect == 'error') throw HostError('fetch: redirected');
           if (++redirects > 10) throw HostError('fetch: too many redirects');
@@ -969,11 +975,18 @@ class PluginRuntime {
               'fetch: redirected to ${uri.host}, which is not in the plugin\'s network permission',
             );
           }
-          if (res.statusCode == 303 ||
-              ((res.statusCode == 301 || res.statusCode == 302) &&
+          if (res.statusCode == HttpStatus.seeOther ||
+              ((res.statusCode == HttpStatus.movedPermanently ||
+                      res.statusCode == HttpStatus.found) &&
                   method == 'POST')) {
             method = 'GET';
             body = null;
+            headers = [
+              for (final h in headers)
+                if (h.$1.toLowerCase() != 'content-type' &&
+                    h.$1.toLowerCase() != 'content-length')
+                  h,
+            ];
           }
           continue;
         }

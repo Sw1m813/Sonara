@@ -920,10 +920,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
   /// bar, so the card is padded up to this point.
   static const _cardTop = 64.0;
 
-  /// Height of the page's cover-colored wash, measured from the top of the page
-  /// (under the status bar). The pinned strip paints the same wash over the same
-  /// pixels, so both use this one value: the strip's copy then lines up with the
-  /// background instead of showing its own, differently scaled gradient.
+  /// The cover wash remains visible behind the pinned controls.
   static const _washH = 640.0;
 
   /// Size of the shrunken cover in the bar, and the font size the title ends at.
@@ -939,16 +936,14 @@ class _PlaylistPageState extends State<PlaylistPage> {
   final _titleKey = GlobalKey();
   final _descKey = GlobalKey();
   final _pageKey = GlobalKey();
-  final _toolsKey = GlobalKey();
 
-  /// Cover, title and description as laid out in the card, in scroll-content
-  /// coordinates. Cached because the card is unmounted once it scrolls far
-  /// away, while the morph still needs to know where it started.
+  /// The morph starts from these positions in scroll-content coordinates.
   Rect? _coverRect, _titleRect, _descRect;
 
-  /// Height of the pinned search box and sort tabs strip, measured so its
-  /// sliver is exactly as tall as it lays out.
-  double _toolsH = 0;
+  // The cover, description, tags and play controls all scroll away before
+  // the search field pins. Their combined height depends on the playlist.
+  double _collapseOffset = 0;
+  double? _dragOrigin;
 
   /// Reads [key]'s box in this page's coordinates (page position plus the
   /// current scroll offset), so it stays valid at any scroll offset.
@@ -972,8 +967,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
   }
 
   /// Re-measures the morph start once layout settles; only rebuilds when the
-  /// card geometry actually changed. Also tracks the tools strip's height, so
-  /// the pinned header can be exactly as tall as the strip.
+  /// card geometry actually changed.
   void _measureHeader() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -984,29 +978,59 @@ class _PlaylistPageState extends State<PlaylistPage> {
       final c = _measure(_coverKey, off);
       final t = _measure(_titleKey, off);
       final s = _measure(_descKey, off);
-      final tools = _measureTools();
       final moved =
           c != null &&
           t != null &&
           !(_sameRect(c, cover) && _sameRect(t, title) && _sameRect(s, desc));
-      final sized = tools != null && (tools - _toolsH).abs() >= 0.5;
-      if (!moved && !sized) return;
+      if (!moved) return;
       setState(() {
-        if (c != null && t != null) {
-          _coverRect = c;
-          _titleRect = t;
-          _descRect = s;
-        }
-        if (tools != null) _toolsH = tools;
+        _coverRect = c;
+        _titleRect = t;
+        _descRect = s;
       });
     });
   }
 
-  /// Height the tools strip lays out at, whatever the locale's tab labels are.
-  double? _measureTools() {
-    final box = _toolsKey.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    return box.size.height;
+  // Only settle a user drag that ended partway through the header. Leave
+  // ordinary list flings, horizontal tab swipes and restored offsets alone.
+  bool _onPhoneScroll(ScrollNotification event) {
+    if (event.depth != 0 || event.metrics.axis != Axis.vertical) return false;
+    final pixels = event.metrics.pixels;
+    if (event is ScrollStartNotification) _dragOrigin = null;
+    if (event is ScrollUpdateNotification && event.dragDetails != null) {
+      _dragOrigin ??= pixels - (event.scrollDelta ?? 0);
+    }
+    if (event is! ScrollEndNotification) return false;
+    final origin = _dragOrigin;
+    _dragOrigin = null;
+    if (origin == null || pixels <= 0 || pixels >= _collapseOffset) {
+      return false;
+    }
+    final collapse = pixels > origin;
+    // Wait for the scroll activity to finish before starting another one.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_tracksScroll.hasClients) return;
+      final position = _tracksScroll.position;
+      if (position.isScrollingNotifier.value || position.pixels != pixels) {
+        return;
+      }
+      final target = collapse
+          ? math.min(_collapseOffset, position.maxScrollExtent)
+          : 0.0;
+      if ((target - pixels).abs() < 0.5) return;
+      final duration = themeDuration(const Duration(milliseconds: 240));
+      if (MediaQuery.disableAnimationsOf(context) ||
+          duration == Duration.zero) {
+        position.jumpTo(target);
+      } else {
+        position.animateTo(
+          target,
+          duration: duration,
+          curve: themeCurve(Curves.easeOutCubic),
+        );
+      }
+    });
+    return false;
   }
 
   static bool _sameRect(Rect? a, Rect? b) {
@@ -1022,6 +1046,18 @@ class _PlaylistPageState extends State<PlaylistPage> {
     _sort == 1 && _sortDescending ? l.sortTitleZA : l.sortTitleAZ,
     _sort == 2 && _sortDescending ? l.sortAlbumZA : l.sortAlbumAZ,
   ];
+
+  // Measure the whole header together so wrapped tags and descriptions
+  // contribute their exact height to the snap offset even on short screens.
+  Widget _phoneHeader({required List<Widget> children}) => SliverPadding(
+    padding: const EdgeInsets.fromLTRB(20, _cardTop - _barH, 20, 0),
+    sliver: SliverToBoxAdapter(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    ),
+  );
 
   Widget _phone(BuildContext context, List<_PlEntry> rows) {
     final app = context.app;
@@ -1040,6 +1076,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
     final width = MediaQuery.sizeOf(context).width - 40;
     final meta = d.owner.isNotEmpty ? d.owner : l.countTracks(d.total);
     final minutes = (rows.fold(0, (a, r) => a + r.track.seconds) / 60).round();
+    final tools = PinnedHeaderSliver(child: _phoneTools(context, l));
     return Stack(
       key: _pageKey,
       clipBehavior: Clip.none,
@@ -1051,21 +1088,19 @@ class _PlaylistPageState extends State<PlaylistPage> {
           bottom: 0,
           child: CoverWash(coverId: d.cover, height: _washH),
         ),
-        // The list starts under the bar: the strip then pins right below it, and
-        // everything that scrolls up is cut off at the bar's edge instead of
-        // sliding up behind the strip
+        // The tools pin directly below the compact cover and title.
         Positioned(
           top: _barH,
           left: 0,
           right: 0,
           bottom: 0,
-          child: CustomScrollView(
-            controller: _tracksScroll,
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, _cardTop - _barH, 20, 0),
-                sliver: SliverList(
-                  delegate: SliverChildListDelegate([
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onPhoneScroll,
+            child: CustomScrollView(
+              controller: _tracksScroll,
+              slivers: [
+                _phoneHeader(
+                  children: [
                     Center(
                       child: FractionallySizedBox(
                         widthFactor: 0.62,
@@ -1215,44 +1250,56 @@ class _PlaylistPageState extends State<PlaylistPage> {
                     ),
                     const SizedBox(height: 10),
                     Container(height: 1, color: P.line),
-                  ]),
+                  ],
                 ),
-              ),
-              // Search box and sort tabs: pinned right under the bar, so they
-              // stay reachable while the cover and buttons scroll away
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _PhoneToolsHeader(
-                  tools: _toolsH,
-                  toolsKey: _toolsKey,
-                  child: _phoneTools(context, l),
+                SliverLayoutBuilder(
+                  builder: (_, constraints) {
+                    _collapseOffset = constraints.precedingScrollExtent;
+                    return tools;
+                  },
                 ),
-              ),
-              if (rows.isEmpty)
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 160),
-                  sliver: SliverToBoxAdapter(
-                    child: tx(
-                      _filter.text.isEmpty
-                          ? l.playlistEmpty
-                          : l.playlistNoMatch(_filter.text),
-                      14,
-                      w: w600,
-                      c: P.faint,
-                    ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 160),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (_, i) => _row(rows, i, reorderable: false),
-                      childCount: rows.length,
-                    ),
+                // Clip at the measured pin edge so no track can show through
+                // the search field, sort tabs or their spacing.
+                SliverClipRect(
+                  sliver: SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    sliver: rows.isEmpty
+                        ? SliverToBoxAdapter(
+                            child: tx(
+                              _filter.text.isEmpty
+                                  ? l.playlistEmpty
+                                  : l.playlistNoMatch(_filter.text),
+                              14,
+                              w: w600,
+                              c: P.faint,
+                            ),
+                          )
+                        : SliverList(
+                            delegate: SliverChildBuilderDelegate(
+                              (_, i) => _row(rows, i, reorderable: false),
+                              childCount: rows.length,
+                            ),
+                          ),
                   ),
                 ),
-            ],
+                // Short lists and filtered results need enough scroll range to
+                // keep the controls pinned even when only one track remains.
+                SliverLayoutBuilder(
+                  builder: (_, constraints) {
+                    final used =
+                        constraints.precedingScrollExtent - _collapseOffset;
+                    return SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: math.max(
+                          160.0,
+                          constraints.viewportMainAxisExtent - used,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         ),
         // Pinned bar: the back button always stays, and the header's cover,
@@ -1276,6 +1323,14 @@ class _PlaylistPageState extends State<PlaylistPage> {
   /// scale, no fading.
   Widget _phoneMorph(PlaylistData d, double width) {
     final titleSize = _phoneTitleSizeFor(d.name);
+    final barName = d.name.replaceAll(RegExp(r'[\r\n]+'), ' ');
+    final line = d.description.split('\n').first.trim();
+    final scaler = MediaQuery.textScalerOf(context);
+    final titleH = scaler.scale(ts(_barTitle).fontSize!) * 1.05;
+    final descH = line.isEmpty
+        ? 0.0
+        : scaler.scale(ts(14).fontSize!) * (22 / 14) * (_barDesc / 14) + 2;
+    final top = (_barH - titleH - descH) / 2;
     return ListenableBuilder(
       listenable: _tracksScroll,
       builder: (context, _) {
@@ -1313,29 +1368,13 @@ class _PlaylistPageState extends State<PlaylistPage> {
           p,
         )!;
         final artScale = art.width / artW;
-        final titleScale = lerpDouble(1, _barTitle / titleSize, p)!;
-        // Without a measurement, count the bar's lines so they still centre
-        final titleH = title != null
-            ? title.height * (_barTitle / titleSize)
-            : _barTitle *
-                  1.05 *
-                  _lines(
-                    d.name,
-                    ts(_barTitle, w: w900, f: F.wide, h: 1.05),
-                    width * _barTitle / titleSize,
-                    2,
-                  );
-        // Second line in the bar: the playlist's description, which travels up
-        // with the title instead of fading in
-        final line = d.description.split('\n').first.trim();
-        final descH = line.isEmpty ? 0.0 : _barDesc * (22 / 14) + 2;
-        final top = (_barH - titleH - descH) / 2;
         final titleTo = Offset(_barTitleLeft, top);
         final titlePos = Offset.lerp(
           title == null ? titleTo : Offset(title.left, title.top - off),
           titleTo,
           p,
         )!;
+        final inBar = titlePos.dy <= _barH;
         final descTo = Offset(_barTitleLeft, top + titleH + 2);
         final descPos = Offset.lerp(
           desc == null ? descTo : Offset(desc.left, desc.top - off),
@@ -1374,21 +1413,19 @@ class _PlaylistPageState extends State<PlaylistPage> {
                 ),
               ),
             ),
+            // Lay out at the displayed font size so the title can use the
+            // entire width up to the page's right padding as it shrinks.
             Positioned(
               left: titlePos.dx,
+              right: 20,
               top: titlePos.dy,
-              child: Transform.scale(
-                scale: titleScale,
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: title?.width ?? width,
-                  child: CjkText(
-                    d.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: ts(titleSize, w: w900, f: F.wide, h: 1.05),
-                  ),
-                ),
+              child: tx(
+                inBar ? barName : d.name,
+                lerpDouble(titleSize, _barTitle, p)!,
+                w: w900,
+                f: F.wide,
+                lines: inBar ? 1 : 2,
+                h: 1.05,
               ),
             ),
             if (line.isNotEmpty)
@@ -1415,10 +1452,9 @@ class _PlaylistPageState extends State<PlaylistPage> {
     );
   }
 
-  /// Search box and sort tabs above the track list; they live in a pinned
-  /// sliver so they stay under the bar while the rows scroll behind them.
+  /// The pinned strip sizes itself to the search field and the sort labels.
   Widget _phoneTools(BuildContext context, AppLocalizations l) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 12, 20, _stripFade),
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1458,7 +1494,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -1468,13 +1504,14 @@ class _PlaylistPageState extends State<PlaylistPage> {
                 selected: _sort,
                 onChanged: _chooseSort,
                 gap: 24,
+                unselectedColor: P.muted,
               ),
               const SizedBox(width: 20),
               Tap(
                 onTap: _toggleSelectMode,
                 builder: (_, h, p) {
                   final es = ExtStrings.of(currentLocale.languageCode);
-                  final useGlass = GlassSurface.enabled(context);
+                  final useGlass = GlassButton.enabledIn(context);
                   final fg = _selecting
                       ? (accent.computeLuminance() > 0.45 ? darkInk : white)
                       : P.ink;
@@ -1518,88 +1555,6 @@ class _PlaylistPageState extends State<PlaylistPage> {
   );
 }
 
-/// Fade at the bottom of the pinned tools strip, so rows about to slide under
-/// it dissolve instead of being cut off.
-const _stripFade = 10.0;
-
-/// Pins the search box and sort tabs under the phone's floating bar.
-class _PhoneToolsHeader extends SliverPersistentHeaderDelegate {
-  const _PhoneToolsHeader({
-    required this.tools,
-    required this.toolsKey,
-    required this.child,
-  });
-
-  /// Height of the strip: the tools plus [_stripFade].
-  final double tools;
-
-  /// Reads the strip's laid-out height, which sets [minExtent] and [maxExtent].
-  final GlobalKey toolsKey;
-
-  final Widget child;
-
-  @override
-  double get minExtent => tools;
-
-  @override
-  double get maxExtent => tools;
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
-    final useGlass = GlassSurface.enabled(context);
-    final hasBackdrop = activeTheme.hasBackdrop;
-    final topAlpha = hasBackdrop
-        ? (useGlass ? (overlapsContent ? 0.24 : 0.0) : 0.42)
-        : (overlapsContent ? 0.92 : 0.0);
-    final midAlpha = hasBackdrop
-        ? (useGlass ? (overlapsContent ? 0.14 : 0.0) : 0.28)
-        : (overlapsContent ? 0.80 : 0.0);
-    return Stack(
-      children: [
-        // Subtle fade only when rows scroll underneath; avoid an opaque dark slab over wallpaper.
-        if (topAlpha > 0)
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    P.ground.withValues(alpha: topAlpha),
-                    P.ground.withValues(alpha: midAlpha),
-                    P.ground.withValues(alpha: 0.0),
-                  ],
-                  stops: [
-                    0.0,
-                    ((tools - _stripFade) / math.max(1.0, tools)).clamp(
-                      0.0,
-                      1.0,
-                    ),
-                    1.0,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          child: KeyedSubtree(key: toolsKey, child: child),
-        ),
-      ],
-    );
-  }
-
-  @override
-  bool shouldRebuild(_PhoneToolsHeader old) =>
-      old.tools != tools || old.child != child;
-}
-
 class _Panel extends StatelessWidget {
   const _Panel({
     required this.data,
@@ -1639,7 +1594,6 @@ class _Panel extends StatelessWidget {
     // Card height floats slightly with the content: the button is 24 from the bottom, same as from the left
     return GlassCard(
       dark: true,
-      glassButtons: true,
       width: cardW,
       constraints: const BoxConstraints(minHeight: 600),
       padding: const EdgeInsets.all(pad),
@@ -1805,7 +1759,7 @@ class _Panel extends StatelessWidget {
   }
 }
 
-final _titleStyle = ts(34, w: w900, f: F.wide, c: white, h: 1.1);
+TextStyle get _titleStyle => ts(34, w: w900, f: F.wide, c: white, h: 1.1);
 
 /// Title size in the phone header; longer names step down so they still fit in
 /// two lines, as the album page's phone header does.
@@ -2074,11 +2028,11 @@ class _PlRowView extends StatelessWidget {
               width: 228,
               child: LinkText(
                 albumLinks(app, track),
-                style: ts(13, w: w500, c: P.muted),
+                style: ts(13, w: w600, c: P.muted),
               ),
             ),
             const SizedBox(width: 12),
-            tx(added, 13, w: w500, c: P.faint),
+            tx(added, 13, w: w600, c: P.faint),
             const Spacer(),
             // Liked songs always show a red heart; others show an outlined heart only on hover
             if (h || liked) ...[

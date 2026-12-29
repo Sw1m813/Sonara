@@ -825,14 +825,6 @@ class DesktopLyricsTypographyCard extends StatelessWidget {
             ),
             const ExtDivider(),
             ExtSettingRow(
-              label: s.desktopLyricsGlow,
-              trailing: _ProSwitch(
-                value: lyrics.effectiveGlow,
-                onChanged: (v) => lyrics.setGlow(v),
-              ),
-            ),
-            const ExtDivider(),
-            ExtSettingRow(
               label: s.desktopLyricsColorMode,
               trailing: LiquidGlassSiblings(
                 child: Wrap(

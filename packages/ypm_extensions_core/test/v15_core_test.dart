@@ -2,56 +2,6 @@ import 'package:test/test.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 void main() {
-  group(
-    'DesktopLyricsThemeConfig & YpmThemeManifest backward compatibility',
-    () {
-      test('round-trips desktopLyrics block in JSON', () {
-        const manifest = YpmThemeManifest(
-          id: 'test.overlay',
-          name: 'Overlay Test',
-          version: '1.0.0',
-          desktopLyrics: DesktopLyricsThemeConfig(
-            style: ThemeDesktopLyricsStyle.card,
-            backgroundColor: 0xFF151923,
-            backgroundOpacity: 0.85,
-            borderColor: 0x33FFFFFF,
-            textColor: 0xFFF5F5F5,
-            secondaryTextColor: 0xFFA1A1AA,
-            accentColor: 0xFF4F8CFF,
-            progressColor: 0xFF34C759,
-            cornerRadius: 20,
-            coverRadius: 14,
-            fontFamily: 'Inter',
-            glow: true,
-          ),
-        );
-        final json = manifest.toJson();
-        final decoded = YpmThemeManifest.fromJson(json);
-        final dl = decoded.desktopLyrics;
-        expect(dl, isNotNull);
-        expect(dl!.style, ThemeDesktopLyricsStyle.card);
-        expect(dl.backgroundColor, 0xFF151923);
-        expect(dl.backgroundOpacity, closeTo(0.85, 0.001));
-        expect(dl.accentColor, 0xFF4F8CFF);
-        expect(dl.progressColor, 0xFF34C759);
-        expect(dl.cornerRadius, 20);
-        expect(dl.coverRadius, 14);
-        expect(dl.fontFamily, 'Inter');
-        expect(dl.glow, isTrue);
-      });
-
-      test('parses legacy manifest without desktopLyrics cleanly', () {
-        final decoded = YpmThemeManifest.fromJson({
-          'schemaVersion': 3,
-          'id': 'legacy.theme',
-          'name': 'Legacy',
-          'version': '1.0.0',
-        });
-        expect(decoded.desktopLyrics, isNull);
-      });
-    },
-  );
-
   group('karaoke_progress', () {
     test('returns -1 for standard LRC when simulation is disabled', () {
       expect(

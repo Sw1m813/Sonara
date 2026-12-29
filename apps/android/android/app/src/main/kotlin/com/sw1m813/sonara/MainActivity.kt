@@ -11,8 +11,11 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.MotionEvent
 import android.window.OnBackInvokedDispatcher
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -55,11 +58,84 @@ class MainActivity : FlutterActivity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            // Let adaptive displays boost touches even without discrete rate options.
+            window.setFrameRateBoostOnTouchEnabled(true)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
             ) { onBackPressed() }
         }
+    }
+
+    // Cover the fling or page animation after a gesture. One pending callback
+    // also bounds the request if a gesture never delivers UP or CANCEL.
+    private val touchBoostMs = 900L
+    private var boostUntil = 0L
+    private var requestedHz = 0f
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    private val expireBoost = object : Runnable {
+        override fun run() {
+            val remaining = boostUntil - SystemClock.uptimeMillis()
+            if (remaining > 0 && power?.isPowerSaveMode == false) {
+                window.decorView.postDelayed(this, remaining)
+            } else {
+                releaseTouchBoost()
+            }
+        }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isActivityForeground) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> releaseTouchBoost()
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                    // MOVE only extends the deadline while the current boost is active.
+                    val start = event.actionMasked == MotionEvent.ACTION_DOWN || event.eventTime >= boostUntil
+                    boostUntil = event.eventTime + touchBoostMs
+                    if (start && requestedHz == 0f) requestTouchBoost()
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun requestTouchBoost() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            !hasWindowFocus() || power?.isPowerSaveMode != false
+        ) return
+        val params = window.attributes
+        if (params.preferredDisplayModeId != 0 || params.preferredRefreshRate != 0f) return
+        val display = window.decorView.display ?: return
+        val mode = display.mode
+        val current = maxOf(display.refreshRate, mode.refreshRate)
+        // Only switch within the active mode's seamless set. Leave higher rates
+        // alone, and keep Android in charge of resolution and the final choice.
+        val target = mode.alternativeRefreshRates
+            .filter { it > current + 0.5f && it <= 120.5f }
+            .maxOrNull() ?: return
+        requestedHz = target
+        params.preferredRefreshRate = target
+        window.attributes = params
+        window.decorView.postDelayed(expireBoost, touchBoostMs)
+    }
+
+    private fun releaseTouchBoost() {
+        boostUntil = 0L
+        if (requestedHz == 0f) return
+        window.decorView.removeCallbacks(expireBoost)
+        val params = window.attributes
+        if (params.preferredRefreshRate == requestedHz) {
+            params.preferredRefreshRate = 0f
+            window.attributes = params
+        }
+        requestedHz = 0f
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) releaseTouchBoost()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -456,6 +532,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        releaseTouchBoost()
         pendingInstall?.second?.success("failed")
         pendingInstall = null
         pendingOverlayPermission?.success(false)
@@ -516,6 +593,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         isActivityForeground = false
+        releaseTouchBoost()
         if (PlaybackService.onVolumeRouteChanged === updateVolumeRoute) {
             PlaybackService.onVolumeRouteChanged = null
         }

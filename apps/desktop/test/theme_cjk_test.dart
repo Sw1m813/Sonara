@@ -23,6 +23,45 @@ List<(String, FontWeight?)> runs(InlineSpan span, [FontWeight? parent]) {
 void main() {
   tearDown(() => debugDefaultTargetPlatformOverride = null);
 
+  test(
+    'mixed UI and lyrics prefer their own CJK face and retain link taps',
+    () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final original = activeTheme;
+      addTearDown(() => activeTheme = original);
+      activeTheme = const ActiveThemeStyle(
+        uiFontFamily: 'Latin',
+        uiCjkFontFamily: 'Han',
+        lyricsFontFamily: 'LyricLatin',
+        lyricsCjkFontFamily: 'LyricHan',
+      );
+      final tap = TapGestureRecognizer();
+      addTearDown(tap.dispose);
+      for (final (style, latin, han) in [
+        (ts(13), 'Latin', 'Han'),
+        (tsLyrics(13), 'LyricLatin', 'LyricHan'),
+      ]) {
+        final span =
+            cjkify(TextSpan(text: '12月3日', recognizer: tap), style) as TextSpan;
+        final parts = span.children!.cast<TextSpan>();
+        expect(parts.map((part) => part.text), ['12', '月', '3', '日']);
+        expect(parts.map((part) => style.merge(part.style).fontFamily), [
+          latin,
+          han,
+          latin,
+          han,
+        ]);
+        expect(parts[1].style!.fontWeight, FontWeight.w600);
+        expect(
+          parts[1].style!.fontFamilyFallback,
+          containsAllInOrder([latin, 'Noto Sans SC', 'Microsoft YaHei']),
+        );
+        expect(parts.every((part) => part.recognizer == tap), isTrue);
+        expect(cjkSpan('12月3日', style).toPlainText(), '12月3日');
+      }
+    },
+  );
+
   group('cjkWeight on macOS', () {
     setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.macOS);
 

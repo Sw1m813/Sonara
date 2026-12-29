@@ -3,9 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/state.dart';
 import 'package:sonara/theme.dart';
 import 'package:sonara/ui/icons.dart';
-import 'package:ypm_extensions_core/ypm_extensions_core.dart';
-
-import '../helpers/theme_fixtures.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -15,41 +12,24 @@ void main() {
     P = Palette.darkPalette;
   });
 
-  test('resolveRadius applies user shapeStyle and radiusScale overrides over cardRadius/buttonRadius', () {
+  test('resolveRadius applies user radiusScale override over cardRadius/buttonRadius', () {
     // Without user overrides, explicit cardRadius/buttonRadius pass through.
     activeTheme = const ActiveThemeStyle(
       isDefault: false,
       cardRadius: 20.0,
       buttonRadius: 10.0,
-      shapeStyle: ThemeShapeStyle.squircle,
       radiusScale: 1.0,
-      hasShapeStyleOverride: false,
       hasRadiusScaleOverride: false,
     );
     expect(resolveRadius(12, isCard: true), 20.0);
     expect(resolveRadius(12, isButton: true), 10.0);
-
-    // The pill override scales explicit radii too.
-    activeTheme = const ActiveThemeStyle(
-      isDefault: false,
-      cardRadius: 20.0,
-      buttonRadius: 10.0,
-      shapeStyle: ThemeShapeStyle.pill,
-      radiusScale: 1.0,
-      hasShapeStyleOverride: true,
-      hasRadiusScaleOverride: false,
-    );
-    expect(resolveRadius(12, isCard: true), closeTo(27, 0.01));
-    expect(resolveRadius(12, isButton: true), closeTo(13.5, 0.01));
 
     // With radiusScale override -> scales explicit cardRadius/buttonRadius.
     activeTheme = const ActiveThemeStyle(
       isDefault: false,
       cardRadius: 20.0,
       buttonRadius: 10.0,
-      shapeStyle: ThemeShapeStyle.squircle,
       radiusScale: 1.5,
-      hasShapeStyleOverride: false,
       hasRadiusScaleOverride: true,
     );
     expect(resolveRadius(12, isCard: true), 30.0);
@@ -108,16 +88,9 @@ void main() {
     },
   );
 
-  test('ThemeController backgroundBlur and backgroundDim overrides take precedence over imported theme', () async {
+  test('ThemeController persists backgroundBlur and backgroundDim overrides', () async {
     final app = AppState();
     try {
-      final ok = await app.themeEngine.applyPackageBytes(
-        themeFixture(BuiltinThemes.minimalGlassId),
-        saveToLibrary: false,
-        persist: false,
-      );
-      expect(ok, isTrue);
-
       await app.themeEngine.updatePrefs(
         app.themeEngine.prefs.copyWith(
           backgroundBlur: 12.0,

@@ -12,6 +12,144 @@ import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 void main() {
   setUpAll(prepareEnv);
 
+  for (final simulated in [false, true]) {
+    testWidgets(
+      'sung words hold their lift until the line changes (simulated: $simulated)',
+      (t) async {
+        final app = AppState()..clearQueue();
+        addTearDown(app.dispose);
+        final key = GlobalKey();
+        LyricLine lineAt(int start) =>
+            LyricLine('A B', '', start, null, start + 2000, [
+              if (!simulated) ...[
+                LyricWordSpan('A', start, start + 700),
+                LyricWordSpan('B', start + 1200, start + 1900),
+              ],
+            ]);
+        final original = lineAt(1000);
+        Future<void> mount({
+          bool floating = true,
+          bool reduced = false,
+          int start = 1000,
+          Color active = const Color(0xffffffff),
+          Color inactive = const Color(0x66ffffff),
+        }) async {
+          final line = start == 1000 ? original : lineAt(start);
+          await t.pumpWidget(
+            AppScope(
+              state: app,
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: MediaQuery(
+                  data: MediaQueryData(disableAnimations: reduced),
+                  child: Center(
+                    child: RepaintBoundary(
+                      key: key,
+                      child: SizedBox(
+                        width: 240,
+                        height: 120,
+                        child: Center(
+                          child: KaraokeLyricText(
+                            line: line,
+                            text: line.text,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              inherit: false,
+                              fontFamily: 'Ahem',
+                              fontWeight: FontWeight.w400,
+                              fontSize: 56,
+                              height: 1.2,
+                            ),
+                            activeColor: active,
+                            inactiveColor: inactive,
+                            overrideSimulateKaraoke: simulated,
+                            overrideWordFloat: floating,
+                            overrideGlowEnabled: false,
+                            overridePlaying: false,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        // Sample the top of each solid Ahem glyph, not the paragraph's
+        // unchanged layout bounds. The gap between words is one em wide.
+        Future<(int, int)> tops([int? ms, int? expectedAlpha]) async {
+          if (ms != null) app.position = ms / 1000;
+          await t.pump();
+          final boundary =
+              key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+          final image = boundary.toImageSync();
+          try {
+            final bytes = (await t.runAsync(image.toByteData))!;
+            if (expectedAlpha != null) {
+              final alpha = bytes.getUint8(4 * (60 * image.width + 64) + 3);
+              expect(alpha, closeTo(expectedAlpha, 1));
+            }
+            int top(int x) {
+              for (var y = 0; y < image.height; y++) {
+                if (bytes.getUint8(4 * (y * image.width + x) + 3) > 48) {
+                  return y;
+                }
+              }
+              fail('No glyph at x=$x');
+            }
+
+            return (top(120 - 56), top(120 + 56));
+          } finally {
+            image.dispose();
+          }
+        }
+
+        await mount();
+        final baseline = await tops(900);
+        final rising = await tops(1350);
+        final gap = await tops(1900);
+        expect(rising.$1, lessThan(baseline.$1));
+        expect(gap.$1, lessThanOrEqualTo(rising.$1));
+        expect(gap.$2, baseline.$2);
+        final second = await tops(2550);
+        expect(second.$1, gap.$1);
+        expect(second.$2, lessThan(baseline.$2));
+        await t.pump(const Duration(milliseconds: 500));
+        expect(await tops(), second, reason: 'Paused text must stay still');
+        final done = await tops(2980);
+        expect(done.$1, gap.$1);
+        expect(done.$2, gap.$1);
+        expect(await tops(1900), gap, reason: 'Rewind resets pending words');
+        expect(await tops(900), baseline);
+
+        await mount(floating: false);
+        expect(await tops(2550), baseline);
+        expect(await tops(2980), baseline);
+        await mount(reduced: true);
+        expect(await tops(2550), baseline);
+        await mount();
+        expect(await tops(2980), done);
+        await mount(start: 3100);
+        expect(await tops(), baseline);
+
+        // Match srcIn when the source is translucent and only the pending
+        // color changes without a new line, a layout or a playback tick.
+        await mount(
+          active: const Color(0x80ffffff),
+          inactive: const Color(0x80ffffff),
+        );
+        expect(await tops(900, 64), baseline);
+        await mount(
+          active: const Color(0x80ffffff),
+          inactive: const Color(0xc0ffffff),
+        );
+        expect(await tops(null, 96), baseline);
+      },
+    );
+  }
+
   for (final fallback in [false, true]) {
     testWidgets('sung glow has no rectangular edge (simulated: $fallback)', (
       t,

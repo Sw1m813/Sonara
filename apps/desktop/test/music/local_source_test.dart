@@ -1138,4 +1138,42 @@ void main() {
     // 爱情万岁 (ai...) < Bravo (bravo) < 黑白灰 (hei...) < 叶惠美 (ye...)
     expect(albums.map((a) => a.name).toList(), ['爱情万岁', 'Bravo', '黑白灰', '叶惠美']);
   });
+
+  test(
+    'corrupt local_playlists.json refuses writes without overwriting and recovers once repaired',
+    () async {
+      final tmp = Directory.systemTemp.createTempSync('ypm_lpl_corrupt_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+
+      final playlistsFile = File(p.join(tmp.path, 'local_playlists.json'));
+      const corruptJson = '{broken json';
+      playlistsFile.writeAsStringSync(corruptJson);
+
+      final src = LocalSource(
+        folders: const [],
+        cacheDir: tmp.path,
+        playlistsPath: playlistsFile.path,
+      );
+
+      // Reading does not crash and returns empty.
+      expect(await src.playlists(), isEmpty);
+
+      // Writing refuses to overwrite the unreadable file.
+      await expectLater(src.createPlaylist('New'), throwsA(isA<SourceError>()));
+      expect(playlistsFile.readAsStringSync(), corruptJson);
+
+      // Non-list JSON root is also protected.
+      const nonListJson = '{"not":"a list"}';
+      playlistsFile.writeAsStringSync(nonListJson);
+      expect(await src.playlists(), isEmpty);
+      await expectLater(src.createPlaylist('New2'), throwsA(isA<SourceError>()));
+      expect(playlistsFile.readAsStringSync(), nonListJson);
+
+      // Repairing the file allows subsequent reads and writes to succeed.
+      playlistsFile.writeAsStringSync('[]');
+      final created = await src.createPlaylist('Recovered');
+      expect(created.name, 'Recovered');
+      expect((await src.playlists()).map((pl) => pl.name), ['Recovered']);
+    },
+  );
 }

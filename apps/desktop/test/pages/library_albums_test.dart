@@ -56,14 +56,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Album 0'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(GlassCard),
-          matching: find.byType(GlassSurface),
-        ),
-        findsOneWidget,
-      );
+      // The expanded album and each collapsed spine draw their own glass.
+      expect(find.byType(GlassCard), findsNWidgets(count));
+      for (var i = 0; i < count; i++) {
+        final title = find.text('Album $i');
+        expect(title, findsOneWidget);
+        final card = find.ancestor(of: title, matching: find.byType(GlassCard));
+        expect(card, findsOneWidget);
+        expect(
+          find.descendant(of: card, matching: find.byType(GlassSurface)),
+          findsOneWidget,
+        );
+      }
       final boundary =
           key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       final image = boundary.toImageSync();

@@ -3,54 +3,11 @@
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:test/test.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 void main() {
-  group('Theme security & parsing regressions', () {
-    test('YpmThemeManifest rejects path traversal and invalid IDs', () {
-      for (final badId in ['../../evil', 'a/b', r'a\b', 'a:b', '.hidden']) {
-        expect(
-          () => YpmThemeManifest.fromJson({
-            'schemaVersion': 2,
-            'id': badId,
-            'name': 'Bad',
-          }),
-          throwsFormatException,
-          reason: 'Should reject id: $badId',
-        );
-      }
-      final good = YpmThemeManifest.fromJson({
-        'schemaVersion': 2,
-        'id': 'com.example.theme_1-ok',
-        'name': 'Good',
-      });
-      expect(good.id, 'com.example.theme_1-ok');
-    });
-
-    test('YpmThemePackageLoader wraps wrong JSON field types as ThemePackageException', () {
-      final themeJsonBytes = utf8.encode(
-        jsonEncode({
-          'schemaVersion': 'not-a-number',
-          'id': 'bad-types',
-          'name': 123,
-        }),
-      );
-      final archive = Archive()
-        ..addFile(
-          ArchiveFile('theme.json', themeJsonBytes.length, themeJsonBytes),
-        );
-      final zip = Uint8List.fromList(ZipEncoder().encode(archive));
-      expect(
-        () => YpmThemePackageLoader.loadFromBytes(zip),
-        throwsA(isA<ThemePackageException>()),
-      );
-    });
-  });
-
   group('Connect protocol & arbitration regressions', () {
     test('HandoffRequestPayload.fromJson throws FormatException on missing snapshot', () {
       expect(

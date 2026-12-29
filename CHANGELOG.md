@@ -4,6 +4,58 @@
 
 ## [未发布 / Unreleased]
 
+## [v1.7.6] — 2026-12-29
+
+### Sonara 1.7.6 (32) · Sw1m813, Rhinemor & 9mb-Project
+
+- **界面与外观**
+  - 移除所有卡片内按钮的液态玻璃效果，视觉层次更清爽。
+  - 精简外观设置：移除「迷你播放条样式」「侧边栏样式」与「圆角轮廓风格」，仅保留悬浮迷你播放条与标准侧边栏（侧边栏圆角与全局设置统一）。
+  - 移除进阶 `.ypmtheme` 主题包引擎（完整保留外观与个性化自定义以及 QuickJS 插件体系）。
+  - 全局统一圆角设置：迷你播放条、音量条、播放页播控与进度条（含播放进度白条）、开关、首页推荐歌单翻页按钮、发现页顶栏、歌单页右上角按钮、插件菜单按钮及 Connect 输入框与日志区均严格跟随圆角设置。
+  - 恢复专辑页未展开专辑的液态玻璃质感（调整透明度避免过透）与封面取色，以及展开卡片内的主题色。
+  - 设置 → 外观与主题 → 应用图标预览改为 SVG 矢量渲染（保留 PNG 供系统窗口/Dock 图标切换）。
+- **歌词体验**
+  - 移除桌面悬浮歌词「字体与描边 → 逐字柔光效果」开关。
+  - 修复页内歌词逐字柔光效果（高斯模糊光晕、低动效兼容与已唱完余晕），设置预览与播放页均正常生效。
+- **稳定性与安全修复（Windows）**
+  - **P0-01**：自定义缓存目录隔离至 `SonaraCache` 子目录并写入 `.sonara_cache_marker` 归属标记，拒绝接管非空无标记目录，防止误删用户文件。
+  - **P1-15**：`PluginPermissionPolicy.allowPlayerControl` 默认改为关闭，需用户显式授权。
+  - **P1-01 / P2-20**：`prefs.json` 改用防御式类型解析，单字段类型异常不再导致启动崩溃；保存改为临时文件 + 原子替换。
+  - **P1-02**：本地歌单读盘或解析失败时不再缓存空列表，写操作拒绝覆盖原文件，文件恢复后可自动恢复读写。
+  - **P1-03**：修复桌面端加载流中途暂停再恢复播放时因 `_loadedKey` 提前写入导致引擎永不打开的问题。
+  - **P1-05**：音频缓存命中与清理阶段校验文件长度，自动淘汰截断缓存并在恢复重试时先行移除坏文件。
+  - **P1-07 / P1-08**：预取流与可编辑歌单缓存按账号空间隔离，登出或切换账号时立即清理。
+  - **P1-13**：修复 QuickJS 插件 `fetch` 的 POST 301/302/307/308 重定向处理（301/302/303 转 GET 时移除请求体头，307/308 保留方法与请求体）。
+  - **P1-14**：个人页缓存改用 `Policies.profile`（5 分钟新鲜期），避免 `Loaded` 重建时持续循环刷新。
+  - **P2-18 / P2-19**：为 `Lyrics.fromJson` 与 YRC/QRC/TTML 解析统一补齐体积/行数/词数上限；为 ReplayGain 补齐 `isFinite` 检查与 `±24 dB` 限幅。
+
+### English · Sonara 1.7.6 (32)
+
+- **UI & Appearance**
+  - Removed Liquid Glass styling from buttons inside cards for cleaner contrast.
+  - Simplified appearance settings by removing mini-player style, sidebar style, and shape style selectors; standard sidebar and floating mini-player now follow the global corner radius setting.
+  - Removed the `.ypmtheme` theme package engine while keeping Quick Appearance customization and QuickJS plugins.
+  - Unified global corner radius across the mini-player, volume slider, Now Playing controls and seek bar fill, switches, home carousel paging buttons, Explore header, playlist actions, plugin menu button, and Connect inputs/logs.
+  - Restored album shelf Liquid Glass on collapsed spines (with tuned opacity) and theme tinting inside expanded album cards.
+  - Switched App Icon picker previews in Settings to vector SVG assets (keeping PNGs for native window/Dock icon switching).
+- **Lyrics**
+  - Removed the desktop overlay word-glow toggle.
+  - Fixed in-app karaoke soft glow rendering (Gaussian halo, reduce-motion visibility, and lingering halo after completion) in both preview and Now Playing.
+- **Stability & Security Fixes (Windows)**
+  - **P0-01**: Isolated custom cache roots into a `SonaraCache` subfolder guarded by `.sonara_cache_marker`, refusing to adopt unmarked non-empty directories.
+  - **P1-15**: Changed `PluginPermissionPolicy.allowPlayerControl` default to `false` so plugins require explicit user permission.
+  - **P1-01 / P2-20**: Hardened `prefs.json` parsing against wrong-typed fields and switched saves to atomic temp-file replacement.
+  - **P1-02**: Protected local playlists from being overwritten after read/parse failures, with automatic recovery once fixed.
+  - **P1-03**: Fixed desktop playback failing to open the engine when paused mid-load and resumed.
+  - **P1-05**: Evicted truncated audio cache files during lookup, trim, and stream recovery.
+  - **P1-07 / P1-08**: Scoped prefetched streams and editable playlists per account and cleared them on sign-out / account switch.
+  - **P1-13**: Fixed QuickJS plugin `fetch` POST redirects for 301/302/307/308 (stripping body headers on POST-to-GET downgrade, preserving method/body on 307/308).
+  - **P1-14**: Gave `DataReq.profile` a 5-minute freshness policy (`Policies.profile`) to prevent continuous refresh loops.
+  - **P2-18 / P2-19**: Enforced lyric byte/line/word caps across `Lyrics.fromJson` and YRC/QRC/TTML parsers, and added `isFinite` + `±24 dB` clamping in ReplayGain.
+
+## [v1.7.5] — 2026-12-28
+
 ### Sonara 1.7.5 (31) · Sw1m813 & Rhinemor
 
 - Apple Watch 可通过局域网直接遥控已配对的 Mac，浏览歌单和专辑。初次同步后，iPhone 锁屏时仍可直连。 / Apple Watch can browse playlists and albums and control a paired Mac over the local network after initial setup, including when iPhone is locked.

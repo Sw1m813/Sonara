@@ -1122,8 +1122,7 @@ class _ShelfCard extends StatelessWidget {
 // Final "发现 · 顶部分类与更多分类": top row of colored-dot category cards (horizontal scroll + expand),
 // below them sub-category pills, with "More categories" expanding in place below the pills.
 
-/// Top category cards: a horizontally scrolling row with an expand button at the far right; expanded, all cards wrap.
-/// Cards are a colored dot + name; selected is inverted (like pills), hover white 8%, normally 5%.
+/// Discover category pills scroll horizontally and wrap when expanded.
 class CategoryCards extends StatefulWidget {
   const CategoryCards({
     super.key,
@@ -1149,12 +1148,10 @@ class CategoryCards extends StatefulWidget {
 class _CategoryCardsState extends State<CategoryCards> {
   final _c = ScrollController();
   final _on = GlobalKey();
-  bool _prev = false, _next = false;
 
   @override
   void initState() {
     super.initState();
-    _c.addListener(_edges);
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(false));
   }
 
@@ -1172,22 +1169,9 @@ class _CategoryCardsState extends State<CategoryCards> {
     super.dispose();
   }
 
-  void _edges() {
-    if (!mounted || !_c.hasClients) return;
-    final p = _c.position;
-    final prev = p.pixels > 1, next = p.pixels < p.maxScrollExtent - 1;
-    if (prev != _prev || next != _next) {
-      setState(() {
-        _prev = prev;
-        _next = next;
-      });
-    }
-  }
-
   /// Scrolls the selected card into view (e.g. after picking a later channel from the expanded panel).
   void _reveal(bool animate) {
     if (!mounted) return;
-    _edges();
     final c = _on.currentContext;
     if (c == null || widget.expanded) return;
     final target = c.findRenderObject();
@@ -1239,7 +1223,6 @@ class _CategoryCardsState extends State<CategoryCards> {
         ],
       );
     }
-    final fade = mobileLayout ? 16.0 : 48.0;
     final scroller = SingleChildScrollView(
       controller: _c,
       scrollDirection: Axis.horizontal,
@@ -1259,25 +1242,11 @@ class _CategoryCardsState extends State<CategoryCards> {
       child: Row(
         children: [
           Expanded(
-            child: _prev || _next
-                ? ShaderMask(
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (r) => LinearGradient(
-                      colors: [
-                        _prev
-                            ? const Color(0x00FFFFFF)
-                            : const Color(0xFFFFFFFF),
-                        const Color(0xFFFFFFFF),
-                        const Color(0xFFFFFFFF),
-                        _next
-                            ? const Color(0x00FFFFFF)
-                            : const Color(0xFFFFFFFF),
-                      ],
-                      stops: [0, fade / r.width, 1 - fade / r.width, 1],
-                    ).createShader(r),
-                    child: scroller,
-                  )
-                : scroller,
+            child: ScrollEdgeFade(
+              axis: Axis.horizontal,
+              fadeSize: mobileLayout ? 16 : 48,
+              child: scroller,
+            ),
           ),
           SizedBox(width: g),
           button,
@@ -1313,7 +1282,7 @@ Color categoryDot(String name, {bool onInk = false}) {
   return dots[h % dots.length];
 }
 
-/// A category card: colored dot and label.
+/// A Discover category pill with a colored dot and a label.
 class _GroupCard extends StatelessWidget {
   const _GroupCard({
     super.key,
@@ -1338,11 +1307,8 @@ class _GroupCard extends StatelessWidget {
         padding: mobileLayout
             ? const EdgeInsets.symmetric(horizontal: 12)
             : const EdgeInsets.only(left: 16, right: 18),
-        decoration: squircle(
-          14,
-          color: on
-              ? P.ink
-              : (P.dark ? wa(h ? 0.08 : 0.05) : ba(h ? 0.06 : 0.04)),
+        decoration: DiscoverLayout.tabDecoration(
+          on ? P.ink : (P.dark ? wa(h ? 0.08 : 0.05) : ba(h ? 0.06 : 0.04)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1565,7 +1531,9 @@ class CardGrid extends StatelessWidget {
             ];
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Wrap(spacing: gap, runSpacing: 32, children: cards),
+              child: LiquidGlassSiblings(
+                child: Wrap(spacing: gap, runSpacing: 32, children: cards),
+              ),
             );
           },
         ),

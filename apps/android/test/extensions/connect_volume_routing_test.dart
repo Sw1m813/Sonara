@@ -13,6 +13,9 @@ class _VolumeApp extends AppState {
   late final _controller = _RecordingConnect(this);
 
   @override
+  bool get usesSystemVolume => true;
+
+  @override
   _RecordingConnect get connect => _controller;
 }
 
@@ -128,6 +131,34 @@ void main() {
         ),
         fromPeer: desktop,
       );
+
+  test('returning to the phone leaves peer volume alone', () async {
+    await snapshot(desktop, volume: .35);
+    app.setVolume(.5);
+    expect(connect.remoteEffectiveVolume, .5);
+    expect(connect.commands, [(ConnectCommandAction.setVolume, .5)]);
+    await receive(ConnectCommandAction.setVolume, .42);
+    expect(app.effectiveVolume, .42);
+    connect.switchOutputToThisDevice();
+    expect(app.effectiveVolume, 1);
+    expect(connect.remoteEffectiveVolume, .5);
+    expect(connect.commands.last.$1, ConnectCommandAction.requestHandoff);
+    app.setVolume(.25);
+    app.toggleMute();
+    expect(app.effectiveVolume, 1);
+    expect(connect.remoteEffectiveVolume, .5);
+  });
+
+  test('losing the controller does not boost the playing receiver', () async {
+    app.playing = true;
+    await receive(ConnectCommandAction.setVolume, .2);
+    connect.debugSetClientConnection(false, null);
+    expect(app.effectiveVolume, .2);
+    app.pause();
+    app.play();
+    expect(app.effectiveVolume, 1);
+    await pumpEventQueue();
+  });
 
   test(
     'shortcut repeats stay relative despite a delayed volume echo',

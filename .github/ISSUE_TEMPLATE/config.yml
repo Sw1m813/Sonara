@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全问题 / Security vulnerability
+    url: https://github.com/Sw1m813/Sonara/security/advisories/new
+    about: 请私下报告安全问题，不要公开提交 Issue
+  - name: 插件和主题开发Skill / Plugin-Theme Skill
+    url: https://github.com/Sw1m813/Sonara/blob/main/skills/sonara-theme-and-plugin/SKILL.md
+    about: 使用AI写插件之前请先把这份skill安装
+  - name: 插件和主题开发文档 / Plugin-Theme Docs
+    url: https://github.com/Sw1m813/Sonara/blob/main/skills/sonara-theme-and-plugin/sonara_dev_guide.md
+    about: 编写插件和主题时请务必以这一份文档作为标准

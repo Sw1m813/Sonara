@@ -108,13 +108,10 @@ class DesktopLyricsController extends ChangeNotifier {
   bool get supportsTrackBanner => Platform.isWindows;
 
   ThemeDesktopLyricsStyle get effectiveStyle =>
-      userStyleOverride ??
-      activeTheme.desktopLyricsTheme?.style ??
-      ThemeDesktopLyricsStyle.card;
+      userStyleOverride ?? ThemeDesktopLyricsStyle.card;
 
   double get effectiveOpacity =>
       (userOpacityOverride ??
-              activeTheme.desktopLyricsTheme?.backgroundOpacity ??
               (activeTheme.isDefault ? 0.88 : activeTheme.glassOpacity))
           .clamp(0.0, 1.0);
 
@@ -617,22 +614,11 @@ class DesktopLyricsController extends ChangeNotifier {
 
   Future<void> _syncBannerConfig() async {
     if (!supportsTrackBanner || _disposed) return;
-    final dl = activeTheme.desktopLyricsTheme;
-    final themeBg = dl?.backgroundColor != null
-        ? Color(dl!.backgroundColor!)
-        : P.floating;
-    final themeBorder = dl?.borderColor != null
-        ? Color(dl!.borderColor!)
-        : (P.border ?? P.line);
-    final themeText = dl?.textColor != null
-        ? Color(dl!.textColor!)
-        : (activeTheme.lyricsTextColor ?? P.ink);
-    final themeSecondary = dl?.secondaryTextColor != null
-        ? Color(dl!.secondaryTextColor!)
-        : (activeTheme.lyricsSecondaryTextColor ?? P.muted);
-    final themeAccent = dl?.accentColor != null
-        ? Color(dl!.accentColor!)
-        : (activeTheme.lyricsAccentColor ?? accent);
+    final themeBg = P.floating;
+    final themeBorder = P.border ?? P.line;
+    final themeText = P.ink;
+    final themeSecondary = P.muted;
+    final themeAccent = accent;
     final baseBg = customColorsEnabled && customBgColor != null
         ? Color(customBgColor!)
         : themeBg;
@@ -944,25 +930,12 @@ class DesktopLyricsController extends ChangeNotifier {
     _lastAppWordFloat = app.karaokeWordFloat;
     _lastLocale = currentLocale;
     final strings = ExtStrings.of(currentLocale.languageCode);
-    final dl = activeTheme.desktopLyricsTheme;
-    final themeBg = dl?.backgroundColor != null
-        ? Color(dl!.backgroundColor!)
-        : P.floating;
-    final themeBorder = dl?.borderColor != null
-        ? Color(dl!.borderColor!)
-        : (P.border ?? P.line);
-    final themeText = dl?.textColor != null
-        ? Color(dl!.textColor!)
-        : (activeTheme.lyricsTextColor ?? P.ink);
-    final themeSecondary = dl?.secondaryTextColor != null
-        ? Color(dl!.secondaryTextColor!)
-        : (activeTheme.lyricsSecondaryTextColor ?? P.muted);
-    final themeAccent = dl?.accentColor != null
-        ? Color(dl!.accentColor!)
-        : (activeTheme.lyricsAccentColor ?? accent);
-    final themeProgress = dl?.progressColor != null
-        ? Color(dl!.progressColor!)
-        : themeAccent;
+    final themeBg = P.floating;
+    final themeBorder = P.border ?? P.line;
+    final themeText = P.ink;
+    final themeSecondary = P.muted;
+    final themeAccent = accent;
+    final themeProgress = themeAccent;
 
     final baseBg = customColorsEnabled && customBgColor != null
         ? Color(customBgColor!)
@@ -977,14 +950,12 @@ class DesktopLyricsController extends ChangeNotifier {
         ? customInactiveColor!
         : 0;
 
-    final cornerR =
-        (dl?.cornerRadius ??
-                (activeTheme.isDefault ? 18.0 : activeTheme.radiusMd))
-            .clamp(0.0, 36.0);
-    final coverR =
-        (dl?.coverRadius ??
-                (activeTheme.isDefault ? 12.0 : activeTheme.coverRadius))
-            .clamp(0.0, 28.0);
+    final cornerR = (activeTheme.isDefault ? 18.0 : activeTheme.radiusMd).clamp(
+      0.0,
+      36.0,
+    );
+    final coverR = (activeTheme.isDefault ? 12.0 : activeTheme.coverRadius)
+        .clamp(0.0, 28.0);
     final font = selected == null
         ? app.themeEngine.desktopLyricsFont(cjk: false)
         : (family: selected.family, path: selected.path);
@@ -1014,7 +985,6 @@ class DesktopLyricsController extends ChangeNotifier {
         if (Platform.isMacOS)
           'activeArgb':
               (customColorsEnabled && customActiveColor != null ||
-                          dl?.accentColor != null ||
                           activeTheme.lyricHighlightStyle ==
                               ThemeLyricHighlight.accent
                       ? baseAccent

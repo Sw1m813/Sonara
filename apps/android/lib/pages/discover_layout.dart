@@ -25,6 +25,18 @@ class DiscoverLayout extends InheritedWidget {
   static DiscoverLayout? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<DiscoverLayout>();
 
+  static ShapeDecoration tabDecoration(Color color) {
+    // Keep theme borders and tints while preserving semicircular ends.
+    final base = squircle(tabHeight / 2, color: color);
+    final shape = base.shape;
+    return ShapeDecoration(
+      color: base.color,
+      shape: StadiumBorder(
+        side: shape is OutlinedBorder ? shape.side : BorderSide.none,
+      ),
+    );
+  }
+
   static Widget wrap(Widget child) => LayoutBuilder(
     builder: (context, box) {
       final scaler = MediaQuery.textScalerOf(context);

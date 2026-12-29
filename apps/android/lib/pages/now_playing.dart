@@ -37,7 +37,10 @@ class NowPlayingPage extends StatelessWidget {
   Widget build(BuildContext context) {
     if (mobileLayout) {
       return PhonePlaybackGlassHost(
-        child: _PhoneNowPlaying(controller: phoneController),
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+          child: _PhoneNowPlaying(controller: phoneController),
+        ),
       );
     }
     final app = context.app;
@@ -140,14 +143,8 @@ class NowPlayingPage extends StatelessWidget {
       duration: const Duration(milliseconds: 1200),
       curve: Curves.easeInOut,
       builder: (context, pal) {
-        final baseBg =
-            activeTheme.lyricsBackgroundColor ??
-            (activeTheme.hasUiPackage ? P.ground : null);
         return ColoredBox(
-          color: baseBg == null
-              ? pal.deep
-              : (Color.lerp(baseBg, pal.deep, activeTheme.paletteMixStrength) ??
-                    pal.deep),
+          color: pal.deep,
           child: ClipRect(
             child: LayoutBuilder(
               builder: (context, box) => Stack(
@@ -241,8 +238,7 @@ class _Art extends StatelessWidget {
       right = -(artW * bleedRatio);
     }
     final top = centerY - artH / 2;
-    final radius =
-        activeTheme.hasLyricsPackage || activeTheme.hasCoverRadiusOverride
+    final radius = activeTheme.hasCoverRadiusOverride
         ? activeTheme.coverRadius.clamp(0.0, 48.0)
         : (artH * (28.0 / 580.0)).clamp(20.0, 44.0);
 
@@ -880,12 +876,8 @@ class _LyricsState extends State<_Lyrics> with SingleTickerProviderStateMixin {
       builder: (context, box) {
         final maxW = math.min(760.0, box.maxWidth);
         final fontScale = mobileLayout ? 0.72 : 1.0;
-        final useCustomFontSize =
-            activeTheme.hasLyricsPackage ||
-            activeTheme.hasLyricsFontSizeOverride;
-        final useCustomLineHeight =
-            activeTheme.hasLyricsPackage ||
-            activeTheme.hasLyricsLineHeightOverride;
+        final useCustomFontSize = activeTheme.hasLyricsFontSizeOverride;
+        final useCustomLineHeight = activeTheme.hasLyricsLineHeightOverride;
         final effBig = useCustomFontSize
             ? (activeTheme.lyricsFontSize * fontScale).clamp(18.0, 56.0)
             : widget.big;
@@ -1243,13 +1235,8 @@ class _LyricMask extends StatelessWidget {
   );
 }
 
-TextAlign? get _lyricAlignment {
-  if (activeTheme.hasLyricsAlignOverride) return activeTheme.lyricsAlign;
-  if (!activeTheme.hasLyricsPackage) return null;
-  return activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
-      ? TextAlign.center
-      : activeTheme.lyricsAlign;
-}
+TextAlign? get _lyricAlignment =>
+    activeTheme.hasLyricsAlignOverride ? activeTheme.lyricsAlign : null;
 
 class _LyricRow extends StatelessWidget {
   const _LyricRow({
@@ -1302,8 +1289,7 @@ class _LyricRow extends StatelessWidget {
             _ => 0.18,
           };
     final align = _lyricAlignment;
-    final lineHeight =
-        activeTheme.hasLyricsPackage || activeTheme.hasLyricsLineHeightOverride
+    final lineHeight = activeTheme.hasLyricsLineHeightOverride
         ? activeTheme.lyricsLineHeight
         : 1.1;
     final scaleOrigin = switch (align) {
@@ -1312,10 +1298,8 @@ class _LyricRow extends StatelessWidget {
       _ => Alignment.topLeft,
     };
     final ink = TransportBackdrop.foreground(context);
-    final effLyricsAccent =
-        activeTheme.lyricsAccentColor ??
-        TransportBackdrop.accentForeground(context);
-    final baseLyricText = activeTheme.lyricsTextColor ?? ink;
+    final effLyricsAccent = TransportBackdrop.accentForeground(context);
+    final baseLyricText = ink;
     final hl = activeTheme.lyricHighlightStyle;
     final lyricColor = (current && hl == ThemeLyricHighlight.accent)
         ? effLyricsAccent
@@ -1355,15 +1339,11 @@ class _LyricRow extends StatelessWidget {
             style: tsLyrics(
               subSize,
               w: w700,
-              c:
-                  activeTheme.lyricsSecondaryTextColor ??
-                  ink.withValues(alpha: .85),
+              c: ink.withValues(alpha: .85),
               h: 1.3,
             ),
           );
-    final maxBlur =
-        activeTheme.hasLyricsPackage ||
-            activeTheme.hasInactiveLyricsBlurOverride
+    final maxBlur = activeTheme.hasInactiveLyricsBlurOverride
         ? activeTheme.inactiveLyricsBlur
         : (mobileLayout ? 3.5 : 0.0);
     final rawBlurSigma =
@@ -1668,9 +1648,15 @@ class _BottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    return ListenableBuilder(
-      listenable: app.connect,
-      builder: (context, _) {
+    return connectSelection(
+      app.connect,
+      select: (c) => (
+        c.isControllingRemote,
+        c.shouldShowRemotePlayer,
+        c.remoteShuffle,
+        c.remoteRepeatMode,
+      ),
+      builder: (_) {
         final c = app.connect;
         final isRemote = c.shouldShowRemotePlayer;
         final effShuffle = isRemote ? c.remoteShuffle : app.shuffle;
@@ -1724,7 +1710,7 @@ class _BottomBar extends StatelessWidget {
             VolumeSeg(
               width: 58,
               base: 72,
-              radius: 24,
+              radius: resolveRadius(24, isCard: true).clamp(0.0, 29.0),
               bg: ba(0.22),
               fill: white,
               onCover: true,
@@ -2287,9 +2273,19 @@ class _PhonePagerState extends State<_PhonePager> {
             ),
           ),
         ),
-        ListenableBuilder(
-          listenable: app.connect,
-          builder: (_, _) => _PhoneControls(isRemote: widget.remote),
+        connectSelection(
+          app.connect,
+          select: (c) => c.isControllingRemote
+              ? (
+                  peer: c.connectedPeerId,
+                  device: c.remoteDeviceLabel,
+                  playing: c.remotePlaying,
+                  shuffle: c.remoteShuffle,
+                  repeat: c.remoteRepeatMode,
+                  volume: c.remoteEffectiveVolume,
+                )
+              : null,
+          builder: (_) => _PhoneControls(isRemote: widget.remote),
         ),
       ],
     );
@@ -2523,8 +2519,7 @@ class _PhoneBigInfo extends StatelessWidget {
             math
                 .min(box.maxWidth - 80, math.max(120.0, box.maxHeight - 170))
                 .clamp(120.0, 300.0);
-        final radius =
-            activeTheme.hasLyricsPackage || activeTheme.hasCoverRadiusOverride
+        final radius = activeTheme.hasCoverRadiusOverride
             ? activeTheme.coverRadius.clamp(0.0, 48.0)
             : art * 0.055;
         final isVinyl =
@@ -2628,9 +2623,7 @@ TextAlign _effLyricsAlign() => activeTheme.hasLyricsAlignOverride
     ? activeTheme.lyricsAlign
     : (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.centered
           ? TextAlign.center
-          : (activeTheme.hasLyricsPackage
-                ? activeTheme.lyricsAlign
-                : TextAlign.left));
+          : TextAlign.left);
 
 class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     with SingleTickerProviderStateMixin {
@@ -2701,9 +2694,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     final dist = (k - scroll).abs();
     final near = (1 - dist).clamp(0.0, 1.0);
     final e = near * near * (3 - 2 * near);
-    final maxBlur =
-        activeTheme.hasLyricsPackage ||
-            activeTheme.hasInactiveLyricsBlurOverride
+    final maxBlur = activeTheme.hasInactiveLyricsBlurOverride
         ? activeTheme.inactiveLyricsBlur
         : 2.8;
     final rawBlurSigma =
@@ -2744,7 +2735,7 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
                 overflow: TextOverflow.ellipsis,
                 textAlign: effAlign,
                 style: tsLyrics(13.5, w: w700, c: ink, h: 1.15),
-                activeColor: activeTheme.lyricsAccentColor ?? ink,
+                activeColor: ink,
                 inactiveColor: ink.withValues(alpha: .45),
               )
             else
@@ -2836,14 +2827,8 @@ class _PhoneControls extends StatelessWidget {
     final effShuffle = isRemote ? c.remoteShuffle : app.shuffle;
     final effRepeat = isRemote ? c.remoteRepeatMode : app.repeatMode;
     final effPlaying = isRemote ? c.remotePlaying : app.playing;
-    final glass = NowPlayingGlass.enabled(context);
     final ink = TransportBackdrop.foreground(context);
     final activeInk = TransportBackdrop.accentForeground(context);
-    final playIcon = Ico(
-      effPlaying ? 'pause' : 'play',
-      size: 30,
-      color: glass ? ink : darkInk,
-    );
     final mode = effShuffle
         ? (icon: 'shuffle', tip: l.miniShuffleOn)
         : switch (effRepeat) {
@@ -2855,7 +2840,14 @@ class _PhoneControls extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: Column(
         children: [
-          _PhoneProgress(remote: isRemote),
+          if (isRemote)
+            connectSelection(
+              c,
+              select: (c) => (c.remotePositionSec, c.remoteDurationSec),
+              builder: (_) => _PhoneProgress(remote: isRemote),
+            )
+          else
+            const _PhoneProgress(remote: false),
           const SizedBox(height: 2),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2881,29 +2873,19 @@ class _PhoneControls extends StatelessWidget {
                 tip: effPlaying ? l.actionPause : l.actionPlay,
                 tipOnCover: true,
                 onTap: isRemote ? c.remoteTogglePlay : app.togglePlay,
-                builder: (_, h, p) => PressScale(
-                  pressed: !glass && p,
-                  down: 0.9,
-                  child: glass
-                      ? SizedBox.square(
-                          dimension: 60,
-                          child: NowPlayingGlass(
-                            radius: 30,
-                            child: Center(child: playIcon),
-                          ),
-                        )
-                      : GlassButton(
-                          dark: false,
-                          duration: Duration.zero,
-                          width: 60,
-                          height: 60,
-                          alignment: Alignment.center,
-                          decoration: const BoxDecoration(
-                            color: white,
-                            shape: BoxShape.circle,
-                          ),
-                          child: playIcon,
-                        ),
+                builder: (_, _, pressed) => SizedBox.square(
+                  dimension: 60,
+                  child: Center(
+                    child: PressScale(
+                      pressed: pressed,
+                      down: .9,
+                      child: Ico(
+                        effPlaying ? 'pause' : 'play',
+                        size: 30,
+                        color: ink,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               _PhoneIcon(
@@ -2986,12 +2968,8 @@ class _PhoneControls extends StatelessWidget {
                   child: MobileConnectVolume(
                     key: ValueKey(c.connectedPeerId),
                     connect: c,
-                    coverReadout: (text) => _PhoneReadoutInk.label(
-                      context,
-                      text,
-                      .78,
-                      align: TextAlign.right,
-                    ),
+                    coverReadout: (text) =>
+                        _phoneReadout(context, text, align: TextAlign.right),
                   ),
                 ),
               ],
@@ -3124,9 +3102,18 @@ class _QueueSheetState extends State<_QueueSheet> {
                   top: Radius.circular(24),
                 ),
               ),
-              child: ListenableBuilder(
-                listenable: app.connect,
-                builder: (context, _) {
+              child: connectSelection(
+                app.connect,
+                select: (c) => c.isControllingRemote
+                    ? (
+                        peer: c.connectedPeerId,
+                        device: c.remoteDeviceLabel,
+                        queue: c.remoteQueue,
+                        index: c.remoteQueueIndex,
+                        hasTrack: c.remoteTrack != null,
+                      )
+                    : null,
+                builder: (_) {
                   final c = app.connect;
                   final isRemote = c.isControllingRemote;
                   final items = isRemote
@@ -3352,81 +3339,23 @@ class _QueueRow extends StatelessWidget {
   }
 }
 
-/// Only the seek times and the remote volume readout use this ink.
-class _PhoneReadoutInk extends InheritedWidget {
-  const _PhoneReadoutInk({required this.color, required super.child});
-  final Color? color;
-
-  static Widget label(
-    BuildContext context,
-    String text,
-    double opacity, {
-    TextAlign? align,
-  }) {
-    final ink = context
-        .dependOnInheritedWidgetOfExactType<_PhoneReadoutInk>()
-        ?.color;
-    if (ink == null) {
-      return tx(text, 11, c: wa(opacity), tnum: true, align: align);
-    }
-    final textured =
-        activeTheme.hasLyricsBackdrop ||
-        activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.immersive;
-    return CjkText(
-      text,
-      textAlign: align,
-      maxLines: 1,
-      softWrap: false,
-      overflow: TextOverflow.ellipsis,
-      style: ts(11, c: ink, tnum: true).copyWith(
-        shadows: textured
-            ? [Shadow(color: ink == white ? darkInk : white, blurRadius: 3)]
-            : null,
-      ),
-    );
-  }
-
-  @override
-  bool updateShouldNotify(_PhoneReadoutInk oldWidget) =>
-      oldWidget.color != color;
-}
-
-class _GlassSeekTarget extends StatelessWidget {
-  const _GlassSeekTarget({required this.height, this.tint});
-  final double height;
-  final Color? tint;
-  static const phoneTrackArea = 24.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final app = context.app;
-    return RepaintBoundary(
-      child: LayoutBuilder(
-        builder: (_, box) => PlaybackProgressBuilder(
-          width: box.maxWidth,
-          showTime: false,
-          builder: (_) => Scrubber(
-            retainHoverOnRelease: false,
-            onChanged: app.scrub,
-            onCancel: app.cancelScrub,
-            onCommit: app.seek,
-            builder: (_, at, dragging) => Align(
-              alignment: Alignment.topCenter,
-              child: SizedBox(
-                height: phoneTrackArea,
-                child: GlassSeekRail(
-                  fraction: dragging && at != null ? at : app.progress,
-                  height: height,
-                  tint: tint,
-                  dragging: dragging,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+Widget _phoneReadout(BuildContext context, String text, {TextAlign? align}) {
+  final ink = TransportBackdrop.foreground(context);
+  final textured =
+      activeTheme.hasLyricsBackdrop ||
+      activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.immersive;
+  return CjkText(
+    text,
+    textAlign: align,
+    maxLines: 1,
+    softWrap: false,
+    overflow: TextOverflow.ellipsis,
+    style: ts(11, w: w600, c: ink.withValues(alpha: .72), tnum: true).copyWith(
+      shadows: textured
+          ? [Shadow(color: ink == white ? darkInk : white, blurRadius: 3)]
+          : null,
+    ),
+  );
 }
 
 class _PhoneProgress extends StatelessWidget {
@@ -3437,105 +3366,76 @@ class _PhoneProgress extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     final c = app.connect;
+    final duration = remote ? c.remoteDurationSec : app.playbackDuration;
     final style = remote ? ThemeScrubberStyle.bar : activeTheme.scrubberStyle;
     final height = switch (style) {
       ThemeScrubberStyle.thin => 2.0,
       ThemeScrubberStyle.pill => 6.0,
-      ThemeScrubberStyle.bar => 5.0,
+      ThemeScrubberStyle.bar => 4.0,
     };
-    final glass = NowPlayingGlass.enabled(context);
-    if (remote) {
-      final duration = c.remoteDurationSec;
-      return RepaintBoundary(
-        child: Scrubber(
-          retainHoverOnRelease: false,
-          onChanged: (_) {},
-          onCommit: (at) {
-            if (duration > 0) c.remoteSeek(at * duration);
-          },
-          builder: (context, at, dragging) {
-            final preview = dragging && at != null;
-            return Column(
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  height: _GlassSeekTarget.phoneTrackArea,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (glass) PhoneSeekLens(height: height),
-                      GlassSeekRail(
-                        fraction: preview ? at : c.remoteProgress,
-                        height: height,
-                        dragging: dragging,
-                      ),
-                    ],
-                  ),
-                ),
-                Row(
-                  children: [
-                    _PhoneReadoutInk.label(
-                      context,
-                      fmtTime(preview ? at * duration : c.remotePositionSec),
-                      .7,
-                    ),
-                    const Spacer(),
-                    _PhoneReadoutInk.label(context, fmtTime(duration), .5),
-                  ],
-                ),
-              ],
-            );
-          },
-        ),
+
+    Widget times(double position) {
+      // Both labels use the same rounded second, including during a drag.
+      final remaining = math.max(0, duration.round() - position.round());
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          _phoneReadout(context, fmtTime(position)),
+          _phoneReadout(context, '-${fmtTime(remaining.toDouble())}'),
+        ],
       );
     }
-    const area = _GlassSeekTarget.phoneTrackArea;
-    return Stack(
-      children: [
-        if (glass)
-          SizedBox(
-            height: area,
-            child: PhoneSeekLens(height: height),
-          ),
-        // The duration sizes the row for the current font and text scale.
-        Padding(
-          padding: const EdgeInsets.only(top: area),
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: _PhoneReadoutInk.label(
-              context,
-              fmtTime(app.playbackDuration),
-              .5,
+
+    // Local clocks update once a second, independently of the track's pixels.
+    final localTimes = remote
+        ? null
+        : RepaintBoundary(
+            child: PlaybackProgressBuilder(
+              width: 0,
+              builder: (_) => times(app.position),
             ),
-          ),
-        ),
-        Positioned.fill(
-          top: area,
-          child: RepaintBoundary(
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              // Limit the changing picture to the digits, outside the
-              // neighboring play button's backdrop sample.
-              child: RepaintBoundary(
-                child: PlaybackProgressBuilder(
-                  width: 0,
-                  builder: (context) => _PhoneReadoutInk.label(
-                    context,
-                    fmtTime(app.position),
-                    .7,
-                  ),
-                ),
+          );
+
+    Widget control() => Scrubber(
+      retainHoverOnRelease: false,
+      onChanged: remote ? (_) {} : app.scrub,
+      onCancel: remote ? null : app.cancelScrub,
+      onCommit: remote
+          ? (at) {
+              if (duration > 0) c.remoteSeek(at * duration);
+            }
+          : app.seek,
+      builder: (_, at, dragging) {
+        final preview = dragging && at != null;
+        return Column(
+          children: [
+            SizedBox(
+              height: 24,
+              child: PhoneSliderTrack(
+                fraction: preview
+                    ? at
+                    : (remote ? c.remoteProgress : app.progress),
+                height: height,
+                tint: style == ThemeScrubberStyle.pill ? accent : null,
+                dragging: dragging,
               ),
             ),
-          ),
-        ),
-        Positioned.fill(
-          child: _GlassSeekTarget(
-            height: height,
-            tint: style == ThemeScrubberStyle.pill ? accent : null,
-          ),
-        ),
-      ],
+            localTimes ?? times(preview ? at * duration : c.remotePositionSec),
+          ],
+        );
+      },
+    );
+
+    return RepaintBoundary(
+      child: remote
+          ? control()
+          : LayoutBuilder(
+              builder: (_, box) => PlaybackProgressBuilder(
+                width: box.maxWidth,
+                showTime: false,
+                builder: (_) => control(),
+              ),
+            ),
     );
   }
 }
@@ -3561,7 +3461,6 @@ class _PhoneIcon extends StatelessWidget {
       tip: tip,
       tipOnCover: true,
       onTap: onTap,
-      // Reserve refraction for the central transport and progress rails.
       builder: (_, h, p) => SizedBox(
         width: 44,
         height: 44,
@@ -3588,13 +3487,7 @@ class _NpBackdrop extends StatelessWidget {
     duration: const Duration(milliseconds: 1200),
     curve: Curves.easeInOut,
     builder: (context, pal) {
-      final baseBg =
-          activeTheme.lyricsBackgroundColor ??
-          (activeTheme.hasUiPackage ? P.ground : null);
-      final bg = baseBg == null
-          ? pal.deep
-          : (Color.lerp(baseBg, pal.deep, activeTheme.paletteMixStrength) ??
-                pal.deep);
+      final bg = pal.deep;
       final light = bg.computeLuminance() > .18;
       final layers = <Widget>[
         if (activeTheme.hasLyricsBackdrop)
@@ -3604,9 +3497,7 @@ class _NpBackdrop extends StatelessWidget {
           Positioned.fill(
             child: IgnorePointer(child: _ImmersiveBackdrop(coverId: coverId)),
           ),
-        SafeArea(
-          child: _PhoneReadoutInk(color: light ? black : white, child: child),
-        ),
+        SafeArea(child: child),
       ];
       return TransportBackdrop(
         // Phone controls sit directly on the artwork and follow its contrast.

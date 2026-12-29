@@ -453,9 +453,17 @@ void main() {
         final app = AppState();
         addTearDown(app.dispose);
 
-        // First move to dirA and seed both managed caches and unrelated user files
+        // First move to dirA (isolated inside SonaraCache) and seed both managed caches and unrelated user files
+        final managedA = p.join(
+          p.normalize(dirA.path),
+          AppState.customCacheFolderName,
+        );
+        final managedB = p.join(
+          p.normalize(dirB.path),
+          AppState.customCacheFolderName,
+        );
         expect(await app.setCacheDir(dirA.path), isTrue);
-        expect(app.cacheRoot, p.normalize(dirA.path));
+        expect(app.cacheRoot, managedA);
         expect(app.hasCustomCacheDir, isTrue);
 
         const pol = CachePolicy(
@@ -465,11 +473,11 @@ void main() {
         app.cache.put('src@u1/test', pol, {'v': 1});
         await app.cache.flush();
         final oldImg = _writeFile(
-          p.join(dirA.path, 'images', 'aa', 'a.img'),
+          p.join(managedA, 'images', 'aa', 'a.img'),
           List.filled(256, 1),
         );
         final oldAudio = _writeAudioEntry(
-          p.join(dirA.path, 'audio'),
+          p.join(managedA, 'audio'),
           'track',
           List.filled(512, 2),
           modified: DateTime(2025, 5, 1),
@@ -480,7 +488,7 @@ void main() {
         );
         await CoverColors.instance.flush();
 
-        // Unrelated user files in dirA MUST survive switching away
+        // Unrelated user files in dirA (including same-named cache folders) MUST survive
         final userFile = _writeFile(
           p.join(dirA.path, 'important.txt'),
           utf8.encode('do not delete'),
@@ -489,16 +497,40 @@ void main() {
           p.join(dirA.path, 'my_docs', 'keep.md'),
           utf8.encode('precious'),
         );
+        final userAudio = _writeFile(
+          p.join(dirA.path, 'audio', 'keep.mp3'),
+          utf8.encode('song'),
+        );
+        final userImg = _writeFile(
+          p.join(dirA.path, 'images', 'keep.png'),
+          utf8.encode('pic'),
+        );
+        final userApi = _writeFile(
+          p.join(dirA.path, 'api', 'keep.json'),
+          utf8.encode('{}'),
+        );
+        final userColors = _writeFile(
+          p.join(dirA.path, 'cover_colors.json'),
+          utf8.encode('{"user":true}'),
+        );
+
+        // Trim/clear operations must not touch user folders outside SonaraCache
+        await app.audioCache.trim(force: true);
+        await app.clearCache();
 
         // Switch from dirA -> dirB
         expect(await app.setCacheDir(dirB.path), isTrue);
 
-        // Managed caches in dirA were deleted
-        expect(Directory(p.join(dirA.path, 'api')).existsSync(), isFalse);
+        // Managed caches in managedA were deleted
+        expect(Directory(p.join(managedA, 'api')).existsSync(), isFalse);
         expect(oldImg.existsSync(), isFalse);
         expect(oldAudio.existsSync(), isFalse);
         expect(
-          File(p.join(dirA.path, 'cover_colors.json')).existsSync(),
+          File(p.join(managedA, 'cover_colors.json')).existsSync(),
+          isFalse,
+        );
+        expect(
+          File(p.join(managedA, AppState.cacheMarkerFileName)).existsSync(),
           isFalse,
         );
 
@@ -507,35 +539,98 @@ void main() {
         expect(userFile.readAsStringSync(), 'do not delete');
         expect(userSubFile.existsSync(), isTrue);
         expect(userSubFile.readAsStringSync(), 'precious');
+        expect(userAudio.existsSync(), isTrue);
+        expect(userImg.existsSync(), isTrue);
+        expect(userApi.existsSync(), isTrue);
+        expect(userColors.readAsStringSync(), '{"user":true}');
 
-        // All cache writers now point to dirB
-        expect(app.cache.dir, p.join(p.normalize(dirB.path), 'api'));
-        expect(
-          ImageDiskCache.instance.dir,
-          p.join(p.normalize(dirB.path), 'images'),
-        );
-        expect(app.audioCache.dir, p.join(p.normalize(dirB.path), 'audio'));
+        // All cache writers now point to managedB
+        expect(app.cache.dir, p.join(managedB, 'api'));
+        expect(ImageDiskCache.instance.dir, p.join(managedB, 'images'));
+        expect(app.audioCache.dir, p.join(managedB, 'audio'));
         expect(
           CoverColors.instance.diskPath,
-          p.join(p.normalize(dirB.path), 'cover_colors.json'),
+          p.join(managedB, 'cover_colors.json'),
         );
 
-        // New writes go into dirB
+        // New writes go into managedB
         app.cache.put('src@u1/new', pol, {'v': 2});
         await app.cache.flush();
-        expect(Directory(p.join(dirB.path, 'api')).existsSync(), isTrue);
+        expect(Directory(p.join(managedB, 'api')).existsSync(), isTrue);
 
-        // Restart preserves dirB
+        // Restart preserves managedB
         final app2 = AppState();
         addTearDown(app2.dispose);
-        expect(app2.cacheRoot, p.normalize(dirB.path));
+        expect(app2.cacheRoot, managedB);
         expect(app2.hasCustomCacheDir, isTrue);
 
-        // Reset restores defaultCacheRoot and clears dirB's managed cache
+        // Reset restores defaultCacheRoot and clears managedB's managed cache
         expect(await app2.resetCacheDir(), isTrue);
         expect(app2.cacheRoot, AppState.defaultCacheRoot());
         expect(app2.hasCustomCacheDir, isFalse);
-        expect(Directory(p.join(dirB.path, 'api')).existsSync(), isFalse);
+        expect(Directory(p.join(managedB, 'api')).existsSync(), isFalse);
+        expect(userAudio.existsSync(), isTrue);
+        expect(userImg.existsSync(), isTrue);
+        expect(userApi.existsSync(), isTrue);
+        expect(userColors.existsSync(), isTrue);
+      },
+    );
+
+    test(
+      'clearManagedCacheDir refuses to delete unmarked user directories',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('ypm_cache_unmarked_');
+        addTearDown(() {
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+        });
+
+        final userAudio = _writeFile(
+          p.join(dir.path, 'audio', 'keep.mp3'),
+          utf8.encode('song'),
+        );
+        final userImg = _writeFile(
+          p.join(dir.path, 'images', 'keep.png'),
+          utf8.encode('pic'),
+        );
+        final userApi = _writeFile(
+          p.join(dir.path, 'api', 'keep.json'),
+          utf8.encode('{}'),
+        );
+        final userColors = _writeFile(
+          p.join(dir.path, 'cover_colors.json'),
+          utf8.encode('{}'),
+        );
+
+        await AppState.clearManagedCacheDir(dir.path);
+
+        expect(userAudio.existsSync(), isTrue);
+        expect(userImg.existsSync(), isTrue);
+        expect(userApi.existsSync(), isTrue);
+        expect(userColors.existsSync(), isTrue);
+      },
+    );
+
+    test(
+      'setCacheDir refuses to adopt non-empty unmarked SonaraCache folder',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('ypm_cache_conflict_');
+        addTearDown(() {
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+        });
+
+        final preExisting = _writeFile(
+          p.join(dir.path, AppState.customCacheFolderName, 'audio', 'keep.mp3'),
+          utf8.encode('user file'),
+        );
+
+        final app = AppState();
+        addTearDown(app.dispose);
+        final prevRoot = app.cacheRoot;
+
+        expect(await app.setCacheDir(dir.path), isFalse);
+        expect(app.cacheRoot, prevRoot);
+        expect(preExisting.existsSync(), isTrue);
+        expect(preExisting.readAsStringSync(), 'user file');
       },
     );
 
@@ -550,9 +645,13 @@ void main() {
         final app = AppState();
         addTearDown(app.dispose);
 
+        final managed = p.join(
+          p.normalize(dir.path),
+          AppState.customCacheFolderName,
+        );
         expect(await app.setCacheDir(dir.path), isTrue);
         final img = _writeFile(
-          p.join(dir.path, 'images', 'ff', 'stay.img'),
+          p.join(managed, 'images', 'ff', 'stay.img'),
           List.filled(256, 5),
         );
 

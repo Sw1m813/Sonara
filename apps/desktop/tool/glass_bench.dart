@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' show FrameTiming, FramePhase;
 
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
 import 'package:sonara/extensions/theme_controller.dart' show GlassMode;
 import 'package:sonara/theme.dart';
 import 'package:sonara/ui/liquid_glass.dart';
@@ -62,12 +63,15 @@ class _BenchState extends State<_Bench> with SingleTickerProviderStateMixin {
 
     final view = View.of(context);
     final result =
-        '${mode.name} ${view.physicalSize.width}x${view.physicalSize.height} DPR=${view.devicePixelRatio} fps=${(359e6 / elapsed).toStringAsFixed(1)} build_us ${stats((f) => f.buildDuration.inMicroseconds)} raster_us ${stats((f) => f.rasterDuration.inMicroseconds)}';
+        '${mode.name} grouped=$grouped ${view.physicalSize.width}x${view.physicalSize.height} DPR=${view.devicePixelRatio} fps=${(359e6 / elapsed).toStringAsFixed(1)} build_us ${stats((f) => f.buildDuration.inMicroseconds)} raster_us ${stats((f) => f.rasterDuration.inMicroseconds)}';
     File('glass-bench.txt')
         .writeAsStringSync('$result\n', mode: FileMode.append, flush: true);
     exit(0);
   }
 
+  // The library grid identifies its non-overlapping panes. Keep the original
+  // ungrouped workload available for side-by-side runs.
+  final grouped = Platform.environment['SONARA_BENCH_GROUPED'] == '1';
   final mode = GlassMode.values.firstWhere(
     (m) => m.name == Platform.environment['SONARA_BENCH_MODE'],
     orElse: () => GlassMode.ultra,
@@ -96,48 +100,56 @@ class _BenchState extends State<_Bench> with SingleTickerProviderStateMixin {
         Positioned.fill(
           left: 90,
           top: 80,
-          child: ClipRect(
-            child: AnimatedBuilder(
-              animation: motion,
-              builder: (_, child) => Transform.translate(
-                offset: Offset(
-                  0,
-                  -180 + 170 * math.cos(motion.value * math.pi * 2),
-                ),
-                child: child,
-              ),
-              child: OverflowBox(
-                alignment: Alignment.topLeft,
-                maxHeight: 1800,
-                child: Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: [
-                    for (int i = 0; i < 45; i++)
-                      GlassCard(
-                        width: 210,
-                        height: 233,
-                        decoration: squircle(
-                          22,
-                          color: const Color(0xff292633),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Column(
-                            children: [
-                              ColoredBox(
-                                color: Color(0xff356688 + i * 52643),
-                                child: const SizedBox(width: 190, height: 180),
+          child: Builder(
+            builder: (_) {
+              final grid = ClipRect(
+                child: AnimatedBuilder(
+                  animation: motion,
+                  builder: (_, child) => Transform.translate(
+                    offset: Offset(
+                      0,
+                      -180 + 170 * math.cos(motion.value * math.pi * 2),
+                    ),
+                    child: child,
+                  ),
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    maxHeight: 1800,
+                    child: Wrap(
+                      spacing: 16,
+                      runSpacing: 16,
+                      children: [
+                        for (int i = 0; i < 45; i++)
+                          GlassCard(
+                            width: 210,
+                            height: 233,
+                            decoration: squircle(
+                              22,
+                              color: const Color(0xff292633),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Column(
+                                children: [
+                                  ColoredBox(
+                                    color: Color(0xff356688 + i * 52643),
+                                    child: const SizedBox(
+                                      width: 190,
+                                      height: 180,
+                                    ),
+                                  ),
+                                  Text('Album $i'),
+                                ],
                               ),
-                              Text('Album $i'),
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              );
+              return grouped ? LiquidGlassSiblings(child: grid) : grid;
+            },
           ),
         ),
         const Positioned(left: 6, top: 8, bottom: 8, width: 70, child: _Pane()),

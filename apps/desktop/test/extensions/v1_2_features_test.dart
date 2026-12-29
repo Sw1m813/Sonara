@@ -49,41 +49,25 @@ void main() {
     expect(out['backgroundImagePath'], '/tmp/bg.png');
   });
 
-  test('User swatch and custom accent override active .ypmtheme accent', () async {
+  test('User swatch and custom accent update resolved accent', () async {
     final app = AppState();
     addTearDown(app.dispose);
 
-    // Simulate active .ypmtheme with custom accent 0xFF123456
-    activeTheme = const ActiveThemeStyle(
-      isDefault: false,
-      themeId: 'custom_test',
-      customAccent: Color(0xFF123456),
-      preferUserSwatch: false,
-    );
-    app.applyTheme();
-    expect(accent, const Color(0xFF123456));
-
-    // User clicks swatch 1 -> overrides theme accent immediately
+    // User clicks swatch 1 -> updates active swatch accent immediately
     app.setSwatch(1);
     await Future<void>.delayed(const Duration(milliseconds: 20));
     app.applyTheme();
     expect(accent, P.dark ? swatchesDark[1] : swatchesLight[1]);
 
-    // User selects custom accent preset -> overrides swatch & theme accent
+    // User selects custom accent preset -> overrides swatch
     await app.themeEngine.setCustomAccent(0xFF67E8F9);
     app.applyTheme();
     expect(accent, const Color(0xFF67E8F9));
 
-    // Follow theme default restores .ypmtheme accent
-    await app.themeEngine.followThemeAccent();
-    activeTheme = const ActiveThemeStyle(
-      isDefault: false,
-      themeId: 'custom_test',
-      customAccent: Color(0xFF123456),
-      preferUserSwatch: false,
-    );
+    // Clearing custom accent restores swatch accent
+    await app.themeEngine.setCustomAccent(null);
     app.applyTheme();
-    expect(accent, const Color(0xFF123456));
+    expect(accent, P.dark ? swatchesDark[1] : swatchesLight[1]);
   });
 
   test('PluginManifest supports additive player/ui/theme permissions and keeps v3.1 compat', () {
@@ -133,17 +117,19 @@ void main() {
     expect(app.pluginSafeMode, isTrue);
     expect(app.plugins, isEmpty);
 
+    expect(app.policyForPlugin('unconfigured-plugin').allowPlayerControl, isFalse);
+
     await app.setPluginPermissionPolicy(
       'demo-plugin',
       const PluginPermissionPolicy(
         allowNetwork: false,
-        allowPlayerControl: false,
+        allowPlayerControl: true,
         allowUi: false,
       ),
     );
     final policy = app.policyForPlugin('demo-plugin');
     expect(policy.allowNetwork, isFalse);
-    expect(policy.allowPlayerControl, isFalse);
+    expect(policy.allowPlayerControl, isTrue);
     expect(policy.allowUi, isFalse);
   });
 }
