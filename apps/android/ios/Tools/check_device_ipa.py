@@ -13,6 +13,8 @@ import subprocess
 import tempfile
 from zipfile import BadZipFile, ZipFile
 
+import check_product
+
 
 BUNDLE = "com.Fclosesource.sonara"
 
@@ -72,13 +74,20 @@ def check(app, directory, udid):
             f"请确认版本为 {version}（{build}）")
     require({1, 2} <= set(info.get("UIDeviceFamily", [])) and info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"],
             "需要支持 iPhone 和 iPad 的真机构建")
-    require(info.get("NSAppleMusicUsageDescription", "").strip(), "缺少 Apple Music 授权说明")
     profile = app / "embedded.mobileprovision"
     require(profile.is_file(), "缺少真机描述文件，请导出 Release Testing 或 Debugging 包")
     run("应用签名或嵌入的组件校验失败", "/usr/bin/codesign", "--verify", "--deep",
         "--strict", "-R=anchor apple generic", app)
     signing = plistlib.loads(run("未找到签名权限", "/usr/bin/codesign", "-d", "--entitlements",
                                  "-", "--xml", app))
+    require(not any("musickit" in key.lower() for key in signing), "仍有 MusicKit 签名权限")
+    check_product.check_music_bridge(app, info)
+    for table in ("Localizable", "InfoPlist"):
+        for path in app.glob(f"*.lproj/{table}.strings"):
+            check_product.checked_strings(path)
+    frameworks = (app / "Frameworks").glob("*.framework")
+    for binary in [app / info["CFBundleExecutable"], *app.glob("*.dylib"), *(f / f.stem for f in frameworks)]:
+        check_product.dependencies(binary)
     data = plistlib.loads(run("无法解码描述文件", "/usr/bin/security", "cms", "-D", "-i", profile))
     require("iOS" in data["Platform"], "描述文件与 iOS 平台不匹配")
     require(data["CreationDate"] <= datetime.utcnow() < data["ExpirationDate"], "描述文件尚未生效或已过期")
@@ -116,7 +125,8 @@ def main():
                 require(path.is_dir() and path.suffix == ".app", "请指定 .ipa 文件或 .app 目录")
                 app = path
             check(app, directory, udid.strip())
-    except (OSError, EOFError, BadZipFile, ValueError, KeyError, RuntimeError, TypeError, plistlib.InvalidFileException):
+    except (OSError, EOFError, BadZipFile, ValueError, KeyError, RuntimeError, TypeError,
+            subprocess.CalledProcessError, plistlib.InvalidFileException):
         raise SystemExit("无法读取应用、签名信息或描述文件，请检查导出包。") from None
 
 

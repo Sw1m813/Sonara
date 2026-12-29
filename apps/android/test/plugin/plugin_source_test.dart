@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:sonara/cache/requests.dart';
 import 'package:sonara/comments.dart';
 import 'package:sonara/music/lrc.dart';
 import 'package:sonara/music/models.dart';
@@ -64,6 +65,46 @@ void main() {
       again.close().then((_) => again.home()),
       sourceError(SourceErrorKind.failed),
     );
+  });
+
+  test('iOS only omits the portable catalog login', () {
+    const ops = {Op.signIn, Op.signOut, Op.account, Op.search, Op.stream};
+    Set<String> supported(String source, {bool ios = true}) =>
+        PluginSource.supportedOps(
+          [...ops, 'unknown'],
+          source: source,
+          isIOS: ios,
+        );
+
+    expect(supported(portableAppleMusicId), ops.difference({Op.signIn}));
+    expect(supported(portableAppleMusicId, ios: false), ops);
+    expect(supported('other'), ops);
+    expect(
+      DataReq.browse(portableAppleMusicId, 'apple-library').policy.persist,
+      isFalse,
+    );
+    expect(DataReq.browse(portableAppleMusicId, '').policy.persist, isTrue);
+  });
+
+  test('ordinary plugin accounts use only their own session', () async {
+    final path = writeFixture(plugins);
+    File(p.join(path, 'index.js')).writeAsStringSync(r'''
+let current = null;
+export function account() { return current; }
+export function signIn(args) {
+  if (Object.keys(args).length) throw new Error("unexpected host arguments");
+  current = { id: "local", name: "Fixture" };
+  return current;
+}
+export function signOut() { current = null; }
+''');
+    final plugin = await PluginSource.start(path, dataRoot: data);
+    addTearDown(plugin.close);
+    expect(await plugin.account(), isNull);
+    expect((await plugin.signIn())?.name, 'Fixture');
+    expect((await plugin.account())?.id, 'local');
+    await plugin.signOut();
+    expect(await plugin.account(), isNull);
   });
 
   test('enhanced plugin lyrics and translation keep their prefixes', () async {

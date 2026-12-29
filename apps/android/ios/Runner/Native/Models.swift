@@ -220,7 +220,7 @@ struct SourcePlugin: Decodable, Identifiable {
     let id, name, version, author, detail: String
     let network, programs, ipc, player, ui, theme: [String]
     let risk, account, update: String
-    let enabled, settings, signingIn, canUpdate, musicKitVerified: Bool
+    let enabled, settings, signingIn, canUpdate: Bool
     let ops: Set<String>
     let policy: [String: Bool]
 }

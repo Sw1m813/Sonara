@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:path/path.dart' as p;
-import 'package:ypm_extensions_core/music_kit.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../cache/image_cache.dart';
@@ -64,12 +63,6 @@ Future<void> startIOS() async {
   try {
     final config = await _channel.invokeMapMethod<String, String>('configure');
     final docs = config!['documents']!;
-    try {
-      MusicKitSource.configureService(config['musicKitService'] ?? '');
-    } on DeveloperServiceIssue {
-      // An obsolete preference must never block app startup.
-      MusicKitSource.configureService('');
-    }
     AppState.iosDocumentsDir = docs;
     AppState.activateIOSAudio = () =>
         _channel.invokeMethod<void>('activateAudio');

@@ -6,6 +6,9 @@
 import '../l10n/l10n.dart';
 import 'models.dart';
 
+/// The portable catalog plugin also works without a linked account.
+const portableAppleMusicId = 'rhinemor.apple-music';
+
 /// Kinds of errors plugins or sources can throw, matching `throw {code: 'signIn', ...}` in plugins.
 enum SourceErrorKind {
   /// Sign-in required.

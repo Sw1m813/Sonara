@@ -16,7 +16,8 @@ package_app() {
         config=Release
         platform=iphoneos
         destination='generic/platform=iOS'
-        args=(ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
+        # The embedded watch target also needs arm64_32. Use each SDK's default architectures.
+        args=(ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
     else
         config=Debug
         platform=iphonesimulator

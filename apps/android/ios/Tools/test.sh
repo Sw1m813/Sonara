@@ -46,10 +46,6 @@ if [[ ! -e "$data/Documents/Sonara QA" ]]; then
 fi
 [[ -f "$data/Documents/Sonara QA/OfflinePlugin.zip" ]]
 [[ -f "$data/Documents/Sonara QA/Aurora/Aurora 01.flac" ]]
-# The optional plugin ships separately. Keep host trust pins unchanged during tests.
-if [[ -n "${SONARA_MUSICKIT_TEST_ZIP:-}" ]]; then
-    cp "$SONARA_MUSICKIT_TEST_ZIP" "$data/Documents/Sonara QA/MusicKitPlugin.zip"
-fi
 results="$(mktemp -d "$build_dir/results.XXXXXXXX")"
 echo "Test results at $results"
 # Duo uses native side bars and XCUIHinge. Only the test runner needs to

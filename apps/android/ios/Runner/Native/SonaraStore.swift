@@ -111,10 +111,6 @@ final class SonaraStore {
         }
         links = FlutterMethodChannel(name: "yesplaymusic/window", binaryMessenger: engine.binaryMessenger)
         links?.setMethodCallHandler { [weak self] call, reply in
-            if call.method == "musicKit.authorize" {
-                SonaraMusicKit.authorize(call.arguments, reply: reply)
-                return
-            }
             guard call.method == "openUrl", let raw = call.arguments as? String,
                   let url = URL(string: raw), let host = url.host,
                   ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
@@ -136,7 +132,6 @@ final class SonaraStore {
     private func handle(_ call: FlutterMethodCall, _ reply: @escaping FlutterResult) {
         if call.method == "configure" {
             var config = ["documents": URL.documentsDirectory.path(percentEncoded: false),
-                          "musicKitService": UserDefaults.standard.string(forKey: "musicKitService") ?? "",
                           "language": UserDefaults.standard.string(forKey: "language") ?? "system"]
             #if DEBUG && targetEnvironment(simulator)
             let process = ProcessInfo.processInfo

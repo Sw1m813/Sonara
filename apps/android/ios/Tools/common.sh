@@ -39,13 +39,7 @@ prepare_ios() {
     else
         flutter pub get --enforce-lockfile
     fi
-    # Flutter writes the URL into the client. Never supply a token or key.
-    if [[ -n "${SONARA_MUSICKIT_DEVELOPER_URL:-}" ]]; then
-        flutter build ios --config-only --release --no-pub --no-codesign \
-            --dart-define="SONARA_MUSICKIT_DEVELOPER_URL=$SONARA_MUSICKIT_DEVELOPER_URL"
-    else
-        flutter build ios --config-only --release --no-pub --no-codesign
-    fi
+    flutter build ios --config-only --release --no-pub --no-codesign
     cd "$ios_dir"
     pod install --deployment
 }
