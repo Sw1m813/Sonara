@@ -40,7 +40,7 @@ class MediaSession {
   final bool _isLinux;
   final bool _isAndroid;
   bool get _supported => _isMacOS || _isWindows || _isLinux || _isAndroid;
-  bool get _followsConnect => _isAndroid || _isWindows;
+  bool get _followsConnect => _supported;
   bool get _remoteOutput =>
       _followsConnect && !app.playing && app.connect.isControllingRemote;
   bool _sentRemote = false;

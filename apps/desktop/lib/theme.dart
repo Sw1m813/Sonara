@@ -6,7 +6,6 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'l10n/l10n.dart';
 import 'ui/frame_clock.dart';
-import 'ui/native_glass.dart' show NativeGlassFade;
 
 /// True while hidden/backgrounded to suppress expensive GPU blur passes.
 final appRenderPause = RenderPause();
@@ -372,16 +371,13 @@ FontWeight _shiftFontWeight(FontWeight w, int offset) {
 /// Continuous-corner (superellipse) or theme-resolved decoration used across the app.
 ShapeDecoration squircle(
   double radius, {
-  bool fixedRadius = false,
   Color? color,
   Gradient? gradient,
   DecorationImage? image,
   BorderSide? side,
   List<BoxShadow>? shadows,
 }) {
-  final effR = fixedRadius
-      ? radius
-      : resolveRadius(radius, isCard: radius >= 14);
+  final effR = resolveRadius(radius, isCard: radius >= 14);
   Color? effColor = color;
   if (!activeTheme.isDefault &&
       effColor != null &&
@@ -683,7 +679,7 @@ class CjkText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final eff = DefaultTextStyle.of(context).style.merge(style);
-    final text = Text.rich(
+    return Text.rich(
       cjkify(span ?? TextSpan(text: data), eff),
       style: style,
       textAlign: textAlign,
@@ -692,7 +688,6 @@ class CjkText extends StatelessWidget {
       softWrap: softWrap,
       strutStyle: strutStyle,
     );
-    return NativeGlassFade.maskText(context, text);
   }
 }
 

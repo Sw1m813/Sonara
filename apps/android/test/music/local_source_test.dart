@@ -226,7 +226,7 @@ void main() {
         modified: DateTime.utc(2026),
       );
 
-      final loose = entry('loose', '', 'ignored.jpg');
+      final loose = entry('loose', '', '');
       final bare = entry('bare', 'B', '');
       final first = entry('first', 'A', 'first cover.jpg');
       final last = entry('last', 'B', 'last.jpg');

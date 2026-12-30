@@ -67,6 +67,8 @@ class _LibraryPlayer extends AppState {
     String name = '',
     bool? shuffled,
     bool preserveOrder = false,
+    bool play = true,
+    double startPosition = 0,
   }) {
     localPlayback = connect.suppressRemoteIntercept;
     playedFrom = from;

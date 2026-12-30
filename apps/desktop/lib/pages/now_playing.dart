@@ -22,7 +22,6 @@ import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
 import '../ui/liquid_glass.dart' show CoverGlass, GlassSurface;
-import '../ui/native_glass.dart';
 import '../ui/now_playing_glass.dart';
 import 'comments.dart';
 import 'common.dart' show askName;
@@ -163,11 +162,10 @@ class NowPlayingPage extends StatelessWidget {
                   : Tap(
                       onTap: () => _saveQueueFlow(context, app, es),
                       builder: (_, h, _) => CoverGlass(
-                        capsule: capsuleControlsOf(context),
-                        radius: 8,
+                        radius: 14,
                         hover: h,
-                        height: 26,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        height: 28,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                         color: h ? wa(0.2) : wa(0.1),
                         child: Center(
                           widthFactor: 1,
@@ -247,7 +245,7 @@ class NowPlayingPage extends StatelessWidget {
                   Positioned(
                     left: _BottomBar.inset(box.maxWidth),
                     right: _BottomBar.inset(box.maxWidth),
-                    bottom: NativeGlass.supported ? 32 : 28,
+                    bottom: 28,
                     height: 240,
                     child: _TransportPopTransition(
                       animation: transition,
@@ -363,17 +361,16 @@ class _Art extends StatelessWidget {
                             hover: hh,
                             up: 1.06,
                             child: Container(
-                              width: PlayerBarMetrics.height,
-                              height: PlayerBarMetrics.height,
-                              decoration: buttonDecoration(
-                                context,
-                                PlayerBarMetrics.radius,
+                              width: 72,
+                              height: 72,
+                              decoration: BoxDecoration(
                                 color: ba(0.35),
+                                shape: BoxShape.circle,
                               ),
                               alignment: Alignment.center,
                               child: Ico(
                                 playing ? 'pause' : 'play',
-                                size: 28,
+                                size: 30,
                                 color: white,
                               ),
                             ),
@@ -542,10 +539,8 @@ class _TopBar extends StatelessWidget {
     final l = context.l10n;
     final t = app.track;
     final sp = app.audioPro.signalPath;
-    final compact = NativeGlass.supported;
     final pills = <Widget>[
       CoverPill(
-        compact: compact,
         label: l.npTitle,
         active: app.npTab == NpTab.lyrics && !t.mv,
         enabled: !t.mv,
@@ -553,13 +548,11 @@ class _TopBar extends StatelessWidget {
       ),
       if (app.canComments)
         CoverPill(
-          compact: compact,
           label: l.npComments,
           active: app.npTab == NpTab.comments,
           onTap: () => app.setNpTab(NpTab.comments),
         ),
       CoverPill(
-        compact: compact,
         label: l.miniQueue,
         active:
             t.mv ||
@@ -570,13 +563,11 @@ class _TopBar extends StatelessWidget {
       ),
       if (app.canSimilar)
         CoverPill(
-          compact: compact,
           label: l.npSimilar,
           active: app.npTab == NpTab.similar && !t.mv,
           onTap: () => app.setNpTab(NpTab.similar),
         ),
       CoverPill(
-        compact: compact,
         label: sp.isBitPerfect
             ? 'Bit-Perfect'
             : (sp.isLosslessCodec ? 'Lossless' : 'Signal'),
@@ -593,7 +584,7 @@ class _TopBar extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (i, p) in pills.indexed) ...[
-              if (i > 0) SizedBox(width: compact ? PlayerBarMetrics.gap : 8),
+              if (i > 0) const SizedBox(width: 8),
               p,
             ],
           ],
@@ -1555,13 +1546,9 @@ class _NpRow extends StatelessWidget {
                           child: Container(
                             width: t.mv ? 80 : 45,
                             height: 45,
-                            decoration: buttonDecoration(
-                              context,
-                              8,
-                              color: ba(0.4),
-                            ),
+                            decoration: squircle(8, color: ba(0.4)),
                             alignment: Alignment.center,
-                            child: const Ico('play', size: 18, color: white),
+                            child: const Ico('play', size: 20, color: white),
                           ),
                         ),
                       ),
@@ -1609,22 +1596,15 @@ class _BottomBar extends StatelessWidget {
   const _BottomBar({required this.remoteTrack});
   final ConnectTrackRef? remoteTrack;
 
-  static double get height =>
-      NativeGlass.supported ? PlayerBarMetrics.height : 50.0;
-  static double buttonWidth(BuildContext context) =>
-      NativeGlass.supported ? PlayerBarMetrics.buttonWidth(context) : height;
-  static double radius(BuildContext context) => NativeGlass.supported
-      ? PlayerBarMetrics.radius
-      : resolveRadius(
-          capsuleControlsOf(context) ? height / 2 : 16,
-          isCard: true,
-        ).clamp(0.0, height / 2);
+  static const height = 50.0;
+  static const radius = height / 2;
+  static double effectiveRadius() =>
+      resolveRadius(radius, isCard: true).clamp(0.0, radius);
 
   // Match the player stage, including when the desktop window is resized.
   // Preserve room for the time labels at narrow widths and cap the reach
   // between the outermost controls on wide monitors.
   static double inset(double width) {
-    if (NativeGlass.supported) return 40;
     final span = (width * .78).clamp(760.0, 1360.0);
     return math.max(40, (width - span) / 2);
   }
@@ -1652,31 +1632,27 @@ class _BottomBar extends StatelessWidget {
           );
     return LayoutBuilder(
       builder: (context, box) {
-        final native = NativeGlass.supported;
-        final width = buttonWidth(context);
-        final spacing = native
-            ? PlayerBarMetrics.gap
-            : box.maxWidth < 940
-            ? 6.0
-            : 8.0;
+        final spacing = box.maxWidth < 940 ? 6.0 : 8.0;
         final slot = (box.maxWidth / 23).clamp(36.0, 46.0);
         final gap = SizedBox(width: spacing);
-        Widget panel(String name, Widget child) => SizedBox(
-          width: width,
-          height: height,
+        Widget circle(String name, Widget child) => SizedBox.square(
+          dimension: height,
           child: _BarPanel(key: ValueKey('np-$name-panel'), child: child),
         );
         return Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            panel(
-              'collapse',
-              _BarButton(
-                icon: 'chevron-down',
-                width: width,
-                tip: context.l10n.actionCollapse,
-                color: ink,
-                onTap: app.closeNowPlaying,
+            SizedBox.square(
+              dimension: height,
+              child: _BarPanel(
+                key: const ValueKey('np-collapse-panel'),
+                child: _BarButton(
+                  icon: 'chevron-down',
+                  width: height,
+                  tip: context.l10n.actionCollapse,
+                  color: ink,
+                  onTap: app.closeNowPlaying,
+                ),
               ),
             ),
             gap,
@@ -1695,11 +1671,11 @@ class _BottomBar extends StatelessWidget {
               ),
             ),
             gap,
-            panel(
+            circle(
               'heart',
               _BarButton(
                 icon: app.isLiked ? 'heart-filled' : 'heart',
-                width: width,
+                width: height,
                 tip: app.isLiked ? l.actionUnlike : l.actionLike,
                 color: app.isLiked ? heart : ink,
                 onTap: app.toggleLike,
@@ -1708,21 +1684,21 @@ class _BottomBar extends StatelessWidget {
             ),
             gap,
             VolumeSeg(
-              width: width,
+              width: height,
               base: height,
-              radius: radius(context),
-              bg: native ? ba(.22) : ba(.64),
-              fill: native ? white : wa(.16),
+              radius: _BottomBar.effectiveRadius(),
+              bg: ba(.64),
+              fill: wa(.16),
               onCover: true,
             ),
             gap,
             ConnectPanelAnchor(
               connect: app.connect,
-              builder: (open) => panel(
+              builder: (open) => circle(
                 'connect',
                 _BarButton(
                   icon: 'connect',
-                  width: width,
+                  width: height,
                   tip: ExtStrings.of(l.localeName).connectButtonTooltip,
                   color: app.connect.isControllingRemote ? accent : ink,
                   onTap: open,
@@ -1730,12 +1706,12 @@ class _BottomBar extends StatelessWidget {
               ),
             ),
             gap,
-            panel(
+            circle(
               'more',
               Builder(
                 builder: (ctx) => _BarButton(
                   icon: 'more',
-                  width: width,
+                  width: height,
                   tip: l.actionMore,
                   color: ink,
                   onTap: () {
@@ -1763,17 +1739,7 @@ class _BarPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = _BottomBar.radius(context);
-    if (NativeGlass.supported) {
-      return CoverGlass(
-        capsule: capsuleControlsOf(context),
-        height: _BottomBar.height,
-        width: _BottomBar.buttonWidth(context),
-        radius: radius,
-        color: ba(.22),
-        child: child,
-      );
-    }
+    final radius = _BottomBar.effectiveRadius();
     if (NowPlayingGlass.enabled(context)) {
       return NowPlayingGlass(radius: radius, isPanel: true, child: child);
     }
@@ -1823,12 +1789,7 @@ class _BarButton extends StatelessWidget {
     final ink = TransportBackdrop.iconColor(context);
     Widget glyph = icon == 'connect'
         ? ConnectGlyph(size: size, color: color)
-        : Ico(
-            icon,
-            key: ValueKey(icon),
-            size: NativeGlass.supported ? 24 : size,
-            color: color,
-          );
+        : Ico(icon, key: ValueKey(icon), size: size, color: color);
     if (pop != null) {
       glyph = TweenAnimationBuilder<double>(
         key: ValueKey(pop),
@@ -1848,7 +1809,7 @@ class _BarButton extends StatelessWidget {
         child: glyph,
       );
     }
-    final diameter = math.min(width - 4, NativeGlass.supported ? 48.0 : 40.0);
+    final diameter = math.min(width - 4, 40.0);
     final name = switch (icon) {
       'pause' => 'play',
       'heart-filled' => 'heart',
@@ -1869,21 +1830,19 @@ class _BarButton extends StatelessWidget {
               : 0,
         );
         final btnR =
-            (_BottomBar.radius(context) - (_BottomBar.height - diameter) / 2)
+            (_BottomBar.effectiveRadius() - (_BottomBar.height - diameter) / 2)
                 .clamp(0.0, diameter / 2);
         final button = AnimatedContainer(
           duration: fast,
           width: diameter,
           height: diameter,
           alignment: Alignment.center,
-          decoration: NativeGlass.supported
-              ? buttonDecoration(context, diameter * .32, color: fillColor)
-              : ShapeDecoration(
-                  color: fillColor,
-                  shape: RoundedSuperellipseBorder(
-                    borderRadius: BorderRadius.circular(btnR),
-                  ),
-                ),
+          decoration: ShapeDecoration(
+            color: fillColor,
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(btnR),
+            ),
+          ),
           child: PressScale(pressed: pressed, down: .86, child: glyph),
         );
         return SizedBox(
@@ -1894,7 +1853,7 @@ class _BarButton extends StatelessWidget {
             children: [
               button,
               Positioned(
-                bottom: NativeGlass.supported ? 14 : 6,
+                bottom: 6,
                 child: AnimatedScale(
                   scale: dot ? 1 : 0,
                   duration: const Duration(milliseconds: 260),
@@ -1978,19 +1937,17 @@ class _TransportControls extends StatelessWidget {
     final ink = TransportBackdrop.iconColor(context);
     final muted = ink.withValues(alpha: .65);
     final l = context.l10n;
-    final h = _BottomBar.height;
-    final w = _BottomBar.buttonWidth(context);
+    const h = _BottomBar.height;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          width: w,
-          height: h,
+        SizedBox.square(
+          dimension: h,
           child: _BarPanel(
             key: const ValueKey('np-shuffle-panel'),
             child: _BarButton(
               icon: 'shuffle',
-              width: w,
+              width: h,
               tip: shuffle ? l.miniShuffleOn : l.actionShuffle,
               color: shuffle ? accent : muted,
               dot: shuffle,
@@ -1999,58 +1956,54 @@ class _TransportControls extends StatelessWidget {
           ),
         ),
         SizedBox(width: spacing),
-        if (NativeGlass.supported)
-          const PlayerTransport(onCover: true)
-        else
-          SizedBox(
-            height: h,
-            width: slot * 2 + _playWidth + _padding * 2,
-            child: _BarPanel(
-              key: const ValueKey('np-control-panel'),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: _padding),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _BarButton(
-                      icon: 'previous',
-                      width: slot,
-                      tip: l.actionPrev,
-                      color: ink,
-                      size: 24,
-                      onTap: remote ? c.remotePrev : app.prev,
-                    ),
-                    _BarButton(
-                      icon: playing ? 'pause' : 'play',
-                      width: _playWidth,
-                      tip: playing ? l.actionPause : l.actionPlay,
-                      size: 28,
-                      primary: true,
-                      color: ink,
-                      onTap: remote ? c.remoteTogglePlay : app.togglePlay,
-                    ),
-                    _BarButton(
-                      icon: 'next',
-                      width: slot,
-                      tip: l.actionNext,
-                      color: ink,
-                      size: 24,
-                      onTap: remote ? c.remoteNext : app.next,
-                    ),
-                  ],
-                ),
+        SizedBox(
+          height: h,
+          width: slot * 2 + _playWidth + _padding * 2,
+          child: _BarPanel(
+            key: const ValueKey('np-control-panel'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: _padding),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _BarButton(
+                    icon: 'previous',
+                    width: slot,
+                    tip: l.actionPrev,
+                    color: ink,
+                    size: 24,
+                    onTap: remote ? c.remotePrev : app.prev,
+                  ),
+                  _BarButton(
+                    icon: playing ? 'pause' : 'play',
+                    width: _playWidth,
+                    tip: playing ? l.actionPause : l.actionPlay,
+                    size: 28,
+                    primary: true,
+                    color: ink,
+                    onTap: remote ? c.remoteTogglePlay : app.togglePlay,
+                  ),
+                  _BarButton(
+                    icon: 'next',
+                    width: slot,
+                    tip: l.actionNext,
+                    color: ink,
+                    size: 24,
+                    onTap: remote ? c.remoteNext : app.next,
+                  ),
+                ],
               ),
             ),
           ),
+        ),
         SizedBox(width: spacing),
-        SizedBox(
-          width: w,
-          height: h,
+        SizedBox.square(
+          dimension: h,
           child: _BarPanel(
             key: const ValueKey('np-repeat-panel'),
             child: _BarButton(
               icon: repeat == LoopMode.one ? 'repeat-one' : 'repeat',
-              width: w,
+              width: h,
               tip: switch (repeat) {
                 LoopMode.all => l.miniRepeatOn,
                 LoopMode.one => l.miniRepeatOne,
@@ -2093,33 +2046,18 @@ class _GlassSeekTarget extends StatelessWidget {
           : app.seek,
       builder: (_, at, dragging) {
         final progress = remote ? c.remoteProgress : app.progress;
-        final fraction = dragging && at != null ? at : progress;
-        final style = remote
-            ? ThemeScrubberStyle.bar
-            : activeTheme.scrubberStyle;
         return TipAnchor(
           text: fmtTime((at ?? 0) * duration),
           show: at != null && (!dragging || remote),
           onCover: true,
           dx: (at ?? 0) * width,
-          child: NativeGlass.supported
-              ? _FullWidthRail(
-                  fraction: fraction,
-                  hover: at,
-                  dragging: dragging,
-                  elapsed: remote
-                      ? remotePreview.value?.toDouble() ?? c.remotePositionSec
-                      : app.position,
-                  duration: duration,
-                  style: style,
-                )
-              : GlassSeekFill(
-                  fraction: fraction,
-                  style: style,
-                  hover: dragging ? null : at,
-                  dragging: dragging,
-                  radius: _BottomBar.radius(context),
-                ),
+          child: GlassSeekFill(
+            fraction: dragging && at != null ? at : progress,
+            style: remote ? ThemeScrubberStyle.bar : activeTheme.scrubberStyle,
+            hover: dragging ? null : at,
+            dragging: dragging,
+            radius: _BottomBar.effectiveRadius(),
+          ),
         );
       },
     );
@@ -2129,128 +2067,9 @@ class _GlassSeekTarget extends StatelessWidget {
             ? control(box.maxWidth)
             : PlaybackProgressBuilder(
                 width: box.maxWidth,
-                showTime: NativeGlass.supported,
+                showTime: false,
                 builder: (_) => control(box.maxWidth),
               ),
-      ),
-    );
-  }
-}
-
-/// On macOS, the entire glass pane is the seek target. Both clocks are
-/// painted twice so the moving edge can cut through a digit without losing
-/// contrast against the filled portion of the track.
-class _FullWidthRail extends StatelessWidget {
-  const _FullWidthRail({
-    required this.fraction,
-    required this.hover,
-    required this.dragging,
-    required this.elapsed,
-    required this.duration,
-    required this.style,
-  });
-  final double fraction, elapsed, duration;
-  final double? hover;
-  final bool dragging;
-  final ThemeScrubberStyle style;
-
-  @override
-  Widget build(BuildContext context) {
-    final at = hover;
-    final fill = GlassSurface.enabled(context) ? wa(.7) : white;
-    Widget clocks(Color color) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          for (final time in [elapsed, duration])
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: tx(fmtTime(time), 12, w: w600, c: color, tnum: true),
-              ),
-            ),
-        ],
-      ),
-    );
-    return CoverGlass(
-      radius: PlayerBarMetrics.radius,
-      capsule: capsuleControlsOf(context),
-      height: PlayerBarMetrics.height,
-      track: true,
-      color: ba(.22),
-      child: LayoutBuilder(
-        builder: (_, box) {
-          final width = box.maxWidth;
-          final edge = width * fraction;
-          return Stack(
-            children: [
-              if (style == ThemeScrubberStyle.thin)
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 10,
-                  height: 2,
-                  child: ColoredBox(
-                    color: wa(.22),
-                    child: FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: fraction,
-                      child: ColoredBox(color: accent),
-                    ),
-                  ),
-                )
-              else
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: edge,
-                  child: style == ThemeScrubberStyle.pill
-                      ? DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [accent.withValues(alpha: .78), accent],
-                            ),
-                          ),
-                        )
-                      : ColoredBox(color: fill),
-                ),
-              if (at != null && !dragging && at > fraction)
-                Positioned(
-                  left: edge,
-                  top: 0,
-                  bottom: 0,
-                  width: width * (at - fraction),
-                  child: ColoredBox(color: wa(.25)),
-                ),
-              if (at != null)
-                Positioned(
-                  left: width * at - 1,
-                  top: dragging ? 14 : 0,
-                  bottom: dragging ? 14 : 0,
-                  width: 2,
-                  child: ColoredBox(color: dragging ? accent : white),
-                ),
-              Positioned.fill(child: clocks(white)),
-              if (style == ThemeScrubberStyle.bar)
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: edge,
-                  child: ClipRect(
-                    child: OverflowBox(
-                      alignment: Alignment.centerLeft,
-                      minWidth: width,
-                      maxWidth: width,
-                      child: clocks(darkInk),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
       ),
     );
   }
@@ -2274,7 +2093,9 @@ class _ProgressState extends State<_Progress> {
   }
 
   BoxDecoration get _clockShade => BoxDecoration(
-    borderRadius: BorderRadius.all(Radius.circular(_BottomBar.radius(context))),
+    borderRadius: BorderRadius.all(
+      Radius.circular(_BottomBar.effectiveRadius()),
+    ),
     gradient: const LinearGradient(
       colors: [
         Color(0x1e060811),
@@ -2291,13 +2112,6 @@ class _ProgressState extends State<_Progress> {
     final app = context.app;
     final c = app.connect;
     final remote = c.shouldShowRemotePlayer;
-    if (NativeGlass.supported) {
-      return SizedBox(
-        key: const ValueKey('np-seek-panel'),
-        height: _BottomBar.height,
-        child: _GlassSeekTarget(remotePreview: _remotePreview),
-      );
-    }
     final total = fmtTime(remote ? c.remoteDurationSec : app.playbackDuration);
     final ink = TransportBackdrop.iconColor(context);
     final style = ts(14, w: w600, c: ink, tnum: true).copyWith(

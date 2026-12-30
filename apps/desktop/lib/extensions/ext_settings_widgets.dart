@@ -281,7 +281,7 @@ class ExtSettingRow extends StatelessWidget {
   }
 }
 
-/// Compact button shared by the settings cards.
+/// Compact pill button used consistently across extension settings cards.
 class ExtActionChip extends StatelessWidget {
   const ExtActionChip({
     super.key,
@@ -289,7 +289,6 @@ class ExtActionChip extends StatelessWidget {
     required this.onTap,
     this.active = false,
     this.danger = false,
-    this.iconOnly = false,
     this.width,
   });
 
@@ -297,7 +296,6 @@ class ExtActionChip extends StatelessWidget {
   final VoidCallback onTap;
   final bool active;
   final bool danger;
-  final bool iconOnly;
   final double? width;
 
   @override
@@ -309,8 +307,7 @@ class ExtActionChip extends StatelessWidget {
     final fg = active
         ? (accent.computeLuminance() > 0.45 ? darkInk : white)
         : (destructive ? white : P.ink);
-    final circle = iconOnly && capsuleControlsOf(context);
-    final buttonWidth = circle ? 34.0 : width;
+    final radius = useGlass ? 15.0 : 10.0;
     return Tap(
       onTap: onTap,
       builder: (_, h, p) {
@@ -328,7 +325,7 @@ class ExtActionChip extends StatelessWidget {
                         : ba(p ? 0.10 : (h ? 0.12 : 0.06))))
             : bg.withValues(alpha: p ? 0.78 : (h ? 0.92 : 1.0));
         final content = Center(
-          widthFactor: buttonWidth == null ? 1 : null,
+          widthFactor: width == null ? 1 : null,
           child: tx(label, 12, w: w600, c: fg),
         );
         return PressScale(
@@ -338,16 +335,20 @@ class ExtActionChip extends StatelessWidget {
             enabled: useGlass,
             dark: active ? fg.computeLuminance() > 0.5 : P.dark,
             duration: fast,
-            height: circle ? 34 : 30,
-            width: buttonWidth,
-            padding: buttonWidth == null
+            height: 30,
+            width: width,
+            padding: width == null
                 ? const EdgeInsets.symmetric(horizontal: 12)
                 : EdgeInsets.zero,
-            radius: 10,
-            color: color,
-            side: active || useGlass
-                ? BorderSide.none
-                : BorderSide(color: danger ? const Color(0x55FF5C7A) : P.line),
+            decoration: squircle(
+              radius,
+              color: color,
+              side: active || useGlass
+                  ? BorderSide.none
+                  : BorderSide(
+                      color: danger ? const Color(0x55FF5C7A) : P.line,
+                    ),
+            ),
             child: content,
           ),
         );
@@ -385,7 +386,6 @@ class ExtRangeStepper extends StatelessWidget {
           children: [
             ExtActionChip(
               label: '−',
-              iconOnly: true,
               width: 32,
               onTap: () => onChanged(spec.clamp(clamped - spec.step)),
             ),
@@ -404,7 +404,6 @@ class ExtRangeStepper extends StatelessWidget {
             const SizedBox(width: 8),
             ExtActionChip(
               label: '+',
-              iconOnly: true,
               width: 32,
               onTap: () => onChanged(spec.clamp(clamped + spec.step)),
             ),
@@ -625,9 +624,8 @@ class PluginNowPlayingBannerStrip extends StatelessWidget {
             ),
       builder: (_, h, _) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: buttonDecoration(
-          context,
-          9,
+        decoration: squircle(
+          14,
           color: h ? wa(0.18) : wa(0.11),
           side: BorderSide(color: wa(0.2)),
         ),

@@ -436,13 +436,14 @@ String buildMpvPeqFilterChain(
     'lowpass',
     'highpass',
   },
+  String labelPrefix = 'ypmpeq',
 }) {
   if (!s.active) return '';
   final parts = <String>[];
   for (var i = 0; i < s.bands.length; i++) {
     final b = s.bands[i];
     if (!b.isEffective) continue;
-    final label = peqLabel(i);
+    final label = '$labelPrefix$i';
     final f = clampPeqFreq(b.freqHz).toStringAsFixed(1);
     final q = clampPeqQ(b.q).toStringAsFixed(3);
     final g = clampPeqGainDb(b.gainDb).toStringAsFixed(2);
@@ -637,6 +638,9 @@ class SignalPathInfo {
     this.replayGainActive = false,
     this.eqActive = false,
     this.peqActive = false,
+    this.roomProfileName = '',
+    this.roomCalibrationActive = false,
+    this.adaptiveLoudnessActive = false,
     this.volumeCeilingActive = false,
     this.volumePercent = 100,
   });
@@ -656,21 +660,29 @@ class SignalPathInfo {
   final bool replayGainActive;
   final bool eqActive;
   final bool peqActive;
+  final String roomProfileName;
+  final bool roomCalibrationActive;
+  final bool adaptiveLoudnessActive;
   final bool volumeCeilingActive;
   final int volumePercent;
 
+  bool get hasVerifiedSampleRates =>
+      inputSampleRate > 0 && outputSampleRate > 0;
+
   bool get isResampled =>
-      inputSampleRate > 0 &&
-      outputSampleRate > 0 &&
-      inputSampleRate != outputSampleRate;
+      hasVerifiedSampleRates && inputSampleRate != outputSampleRate;
 
   bool get isBitPerfect =>
       bitPerfectRequested &&
       exclusiveActive &&
+      hasVerifiedSampleRates &&
+      !isResampled &&
+      volumePercent == 100 &&
       !replayGainActive &&
       !eqActive &&
       !peqActive &&
-      !isResampled;
+      !roomCalibrationActive &&
+      !adaptiveLoudnessActive;
 
   bool get isLosslessCodec {
     final c = codec.toLowerCase();
@@ -687,7 +699,11 @@ class SignalPathInfo {
   SignalPathQuality get overallQuality {
     if (isBitPerfect) return SignalPathQuality.bitPerfect;
     if (isLosslessCodec && !isResampled) return SignalPathQuality.lossless;
-    if (eqActive || peqActive || replayGainActive) {
+    if (eqActive ||
+        peqActive ||
+        roomCalibrationActive ||
+        adaptiveLoudnessActive ||
+        replayGainActive) {
       return SignalPathQuality.enhanced;
     }
     return SignalPathQuality.standard;
@@ -744,6 +760,11 @@ class SignalPathInfo {
     final dspParts = <String>[
       if (peqActive) 'PEQ',
       if (eqActive && !peqActive) '10-Band EQ',
+      if (roomCalibrationActive)
+        roomProfileName.isNotEmpty
+            ? 'Room Acoustics ($roomProfileName)'
+            : 'Room Acoustics',
+      if (adaptiveLoudnessActive) 'Adaptive Loudness',
       if (replayGainActive) 'ReplayGain',
       if (volumeCeilingActive) 'Volume Cap',
     ];
@@ -786,7 +807,7 @@ class SignalPathInfo {
       SignalPathStage(
         kind: SignalPathStageKind.resample,
         detail: resampleDetail,
-        quality: isResampled
+        quality: !hasVerifiedSampleRates || isResampled
             ? SignalPathQuality.standard
             : SignalPathQuality.bitPerfect,
       ),

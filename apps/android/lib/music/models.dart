@@ -564,6 +564,9 @@ class Comment {
     replyTo: replyTo,
   );
 
+  static const int maxTimeMs = 8640000000000000;
+  static int _validTime(int ms) => ms > 0 && ms <= maxTimeMs ? ms : 0;
+
   factory Comment.fromJson(Json j) {
     final u = _map(j['user']);
     final r = j['replyTo'];
@@ -573,7 +576,7 @@ class Comment {
       userId: _s(u['id']),
       userName: _s(u['name']),
       userImageUrl: parseImage(u).url,
-      time: _i(j['time']),
+      time: _validTime(_i(j['time'])),
       likes: _i(j['likes']),
       liked: _b(j['liked']),
       replyTo: r is Map ? CommentQuote.fromJson(r.cast()) : null,

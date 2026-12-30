@@ -23,6 +23,7 @@ import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
 import '../extensions/desktop_lyrics_ui.dart';
 import '../extensions/ext_settings_widgets.dart';
+import '../extensions/room_acoustics_ui.dart';
 import '../extensions/theme_ui.dart';
 import 'shortcuts_tab.dart';
 import '../state.dart';
@@ -47,6 +48,7 @@ enum SettingsTab {
   shortcuts,
   plugins,
   mcp,
+  experimental,
   about,
 }
 
@@ -162,6 +164,7 @@ class _SettingsPageState extends State<SettingsPage> {
         (SettingsTab.shortcuts, 'keyboard', l.settingsShortcuts),
       (SettingsTab.plugins, 'plugin', l.settingsPlugins),
       if (!mobileLayout) (SettingsTab.mcp, 'mcp', 'MCP'),
+      (SettingsTab.experimental, 'experimental', es.settingsTabExperimental),
       (SettingsTab.about, 'info', l.settingsAbout),
     ];
     final currentNav = _nav.value;
@@ -190,6 +193,10 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         SettingsTab.plugins => const _PluginsTab(key: ValueKey('plugins')),
         SettingsTab.mcp => const _McpTab(key: ValueKey('mcp')),
+        SettingsTab.experimental => ExperimentalSettingsSection(
+          key: const ValueKey('experimental'),
+          app: app,
+        ),
         SettingsTab.about => const _AboutTab(key: ValueKey('about')),
       },
     );
@@ -247,6 +254,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                       size: 16,
                                       color: fg,
                                     ),
+                                    SettingsTab.experimental =>
+                                      ExperimentalGlyph(size: 16, color: fg),
                                     SettingsTab.about => withUpdateBadge(
                                       Ico(icon, size: 16, color: fg),
                                     ),
@@ -339,6 +348,10 @@ class _SettingsPageState extends State<SettingsPage> {
                                     color: fg,
                                   ),
                                   SettingsTab.appearance => ThemeGlyph(
+                                    size: 18,
+                                    color: fg,
+                                  ),
+                                  SettingsTab.experimental => ExperimentalGlyph(
                                     size: 18,
                                     color: fg,
                                   ),

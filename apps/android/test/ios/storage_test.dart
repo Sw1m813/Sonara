@@ -99,4 +99,30 @@ void main() {
     expect(restored.recent, isNot(contains('local:4')));
     expect(storage.file('ios-library.json.tmp').existsSync(), isFalse);
   });
+
+  test('invalid UTF-8 file does not abort container migration (P1-16)', () {
+    storage.file('container.path').writeAsStringSync('/old-container');
+    storage.file('prefs.json').writeAsBytesSync(const [0xff, 0xfe, 0xfd]);
+    storage.file('player.json').writeAsStringSync(
+      jsonEncode({'id': 'local:/old-container/Documents/Keep.flac'}),
+    );
+    expect(() => storage.prepare(), returnsNormally);
+    final player = jsonDecode(storage.file('player.json').readAsStringSync()) as Map;
+    expect(player['id'], 'local:${root.path}/Documents/Keep.flac');
+    expect(storage.file('container.path').readAsStringSync(), root.path);
+  });
+
+  test('corrupt recent field does not wipe favorites or albums (P1-17)', () {
+    storage.file('ios-library.json').writeAsStringSync(
+      jsonEncode({
+        'favorites': ['local:fav1'],
+        'albums': ['@local/alb1'],
+        'recent': ['local:r1', 123, null],
+      }),
+    );
+    final restored = IOSStorage(root.path, storage.support)..read();
+    expect(restored.favorites, ['local:fav1']);
+    expect(restored.albums, ['@local/alb1']);
+    expect(restored.recent, ['local:r1']);
+  });
 }

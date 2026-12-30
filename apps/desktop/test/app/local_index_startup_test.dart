@@ -33,6 +33,8 @@ class _AlbumPlaybackProbe extends AppState {
     String name = '',
     bool? shuffled,
     bool preserveOrder = false,
+    bool play = true,
+    double startPosition = 0,
   }) {
     requested = ts;
   }

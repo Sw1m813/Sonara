@@ -1240,12 +1240,16 @@ class ConnectController extends ChangeNotifier {
 
   Future<List<HandoffL3Track>> _prepareQueueL3Tracks(
     List<Track> queue, {
+    int startIndex = 0,
     int limit = 200,
   }) async {
     mediaWhitelist.clear();
+    if (queue.isEmpty) return const [];
     final out = <HandoffL3Track>[];
-    final cap = queue.length < limit ? queue.length : limit;
-    for (var i = 0; i < cap; i++) {
+    final anchor = startIndex.clamp(0, queue.length - 1);
+    final total = queue.length;
+    for (var step = 0; step < total && out.length < limit; step++) {
+      final i = (anchor + step) % total;
       final l3 = await _prepareLocalL3Payload(queue[i]);
       if (l3.token.isEmpty || l3.streamPath.isEmpty) continue;
       out.add(
@@ -1390,7 +1394,7 @@ class ConnectController extends ChangeNotifier {
     unawaited(_syncAndroidRemoteVolume());
     _notify();
 
-    final l3Tracks = await _prepareQueueL3Tracks(ordered);
+    final l3Tracks = await _prepareQueueL3Tracks(ordered, startIndex: idx);
     final activeL3 = l3Tracks.where((e) => e.queueIndex == idx).firstOrNull;
 
     final req = HandoffRequestPayload(
@@ -1436,7 +1440,10 @@ class ConnectController extends ChangeNotifier {
     final handoffId = _randomId('ho');
     handoffGuard.registerOutgoing(handoffId);
 
-    final l3Tracks = await _prepareQueueL3Tracks(app.queue);
+    final l3Tracks = await _prepareQueueL3Tracks(
+      app.queue,
+      startIndex: snapshot.queueIndex,
+    );
     final activeL3 = l3Tracks
         .where((e) => e.queueIndex == snapshot.queueIndex)
         .firstOrNull;
@@ -2178,6 +2185,14 @@ class ConnectController extends ChangeNotifier {
       );
     }
 
+    // Calibrate target seek after accounting for elapsed time and peer clock skew.
+    final now = DateTime.now().millisecondsSinceEpoch + clockOffsetMs;
+    final expectedMs = PeerStateArbiter.interpolatePositionMs(
+      req.snapshot,
+      now,
+    );
+    final startSec = expectedMs > 500 ? expectedMs / 1000.0 : 0.0;
+
     _suppressLocalEmit = true;
     _suppressRemoteIntercept = true;
     try {
@@ -2197,38 +2212,48 @@ class ConnectController extends ChangeNotifier {
           start: targetIdx,
           shuffled: req.snapshot.shuffle,
           preserveOrder: true,
+          play: req.snapshot.playing,
+          startPosition: startSec,
         );
       } else {
-        app.playTrack(resolvedTrack);
+        app.playTrack(
+          resolvedTrack,
+          play: req.snapshot.playing,
+          startPosition: startSec,
+        );
       }
       app.setLoopMode(switch (req.snapshot.repeatMode) {
         ConnectRepeatMode.all => LoopMode.all,
         ConnectRepeatMode.one => LoopMode.one,
         ConnectRepeatMode.off => LoopMode.off,
       });
-      // Calibrate target seek after accounting for elapsed time and peer clock skew.
-      final now = DateTime.now().millisecondsSinceEpoch + clockOffsetMs;
-      final expectedMs = PeerStateArbiter.interpolatePositionMs(
-        req.snapshot,
-        now,
-      );
-      if (expectedMs > 500) {
-        final targetSec = expectedMs / 1000.0;
-        if (app.playbackDuration > 0) {
-          app.seekTo(targetSec);
-        } else {
-          app.position = targetSec;
-        }
-      }
-      if (!req.snapshot.playing) {
-        app.pause();
-      }
-      _activeOutputPeerId = null;
-      _wasLocalPlaying = req.snapshot.playing;
     } finally {
       _suppressRemoteIntercept = false;
       _suppressLocalEmit = false;
     }
+
+    // Wait for stream resolution and engine open before confirming handoff.
+    final opened = await app.waitForTrackOpened(resolvedTrack.key);
+    if (!opened) {
+      sendAck(
+        HandoffAckPayload(
+          handoffId: req.handoffId,
+          accepted: false,
+          error: 'playback_open_failed',
+        ),
+      );
+      _statusMessage = 'Handoff failed: unable to open ${target.title}';
+      diagnostics.add(
+        'W',
+        'handoff',
+        'Rejected ${usedTier.label} for ${target.title}: engine did not open',
+      );
+      _notify();
+      return;
+    }
+
+    _activeOutputPeerId = null;
+    _wasLocalPlaying = req.snapshot.playing;
     _arbiter.syncRevision(req.snapshot.revision);
     _syncInterpTimer();
     unawaited(_syncAndroidRemoteVolume());
@@ -2250,6 +2275,24 @@ class ConnectController extends ChangeNotifier {
       'Accepted ${usedTier.label} for ${target.title}',
     );
     _notify();
+  }
+
+  /// Lazily resolves a cross-source handoff queue track whose original plugin
+  /// source is unavailable on this device (P1-11).
+  Future<Track?> resolveCrossSourceTrack(Track t) async {
+    final r = t.ref;
+    if (r == null || r.source == 'local' || r.source == l3SourceId) return null;
+    return _attemptL2Match(
+      ConnectTrackRef(
+        sourceId: r.source,
+        trackId: r.id,
+        title: t.title,
+        artist: t.artist,
+        album: t.album,
+        durationMs: t.seconds * 1000,
+        coverUrl: t.cover,
+      ),
+    );
   }
 
   Track _buildTrackFromRef(ConnectTrackRef ref) => Track(

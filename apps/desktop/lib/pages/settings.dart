@@ -28,14 +28,12 @@ import '../version.dart';
 import '../theme.dart';
 import '../ui.dart';
 import '../ui/liquid_glass.dart' show GlassSurface;
-import '../ui/native_glass.dart' show NativeGlass, NativeGlassFade;
-import 'accent_picker.dart';
 import 'common.dart';
 import 'plugin_diagnostics.dart';
 import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
 import '../extensions/ext_settings_widgets.dart';
-import '../extensions/theme_controller.dart' show GlassMode;
+import '../extensions/room_acoustics_ui.dart';
 import '../extensions/theme_ui.dart';
 import 'plugin_install.dart';
 import 'plugin_settings.dart';
@@ -51,6 +49,7 @@ enum SettingsTab {
   shortcuts,
   plugins,
   mcp,
+  experimental,
   about,
 }
 
@@ -164,15 +163,11 @@ class _SettingsPageState extends State<SettingsPage> {
       (SettingsTab.shortcuts, 'keyboard', l.settingsShortcuts),
       (SettingsTab.plugins, 'plugin', l.settingsPlugins),
       (SettingsTab.mcp, 'mcp', 'MCP'),
+      (SettingsTab.experimental, 'experimental', es.settingsTabExperimental),
       (SettingsTab.about, 'info', l.settingsAbout),
     ];
     final currentNav = _nav.value;
-    final blurTop =
-        !app.themeEngine.prefs.reducedBlurMode &&
-        !appRenderPaused &&
-        TickerMode.valuesOf(context).enabled;
     final glass = GlassSurface.enabled(context);
-    final native = glass && NativeGlass.supported;
     final hover = glass ? P.ink.withValues(alpha: .09) : P.surface;
     return Stack(
       children: [
@@ -217,9 +212,12 @@ class _SettingsPageState extends State<SettingsPage> {
                         duration: fast,
                         height: 40,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
-                        color: sel
-                            ? P.raised
-                            : (h ? hover : hover.withValues(alpha: 0)),
+                        decoration: squircle(
+                          20,
+                          color: sel
+                              ? P.raised
+                              : (h ? hover : hover.withValues(alpha: 0)),
+                        ),
                         child: Row(
                           children: [
                             SizedBox(
@@ -232,6 +230,10 @@ class _SettingsPageState extends State<SettingsPage> {
                                     color: fg,
                                   ),
                                   SettingsTab.appearance => ThemeGlyph(
+                                    size: 18,
+                                    color: fg,
+                                  ),
+                                  SettingsTab.experimental => ExperimentalGlyph(
                                     size: 18,
                                     color: fg,
                                   ),
@@ -261,58 +263,55 @@ class _SettingsPageState extends State<SettingsPage> {
           right: 0,
           top: 140,
           bottom: 0,
-          child: NativeGlassFade(
-            controller: _scroll,
-            enabled: blurTop && native,
-            child: ScrollEdgeFade(
-              blurTop: blurTop && !native,
-              child: SingleChildScrollView(
-                controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(0, 8, 40, 180),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  transitionBuilder: fadeOnly,
-                  layoutBuilder: (cur, prev) => Stack(
-                    alignment: Alignment.topLeft,
-                    children: [...prev, ?cur],
-                  ),
-                  child: switch (currentNav) {
-                    SettingsTab.general => _GeneralTab(
-                      key: const ValueKey('general'),
-                      isWindows: widget.isWindows,
-                      pickCacheDirectory: widget.pickCacheDirectory,
-                    ),
-                    SettingsTab.appearance => _AppearanceTab(
-                      key: const ValueKey('appearance'),
-                      app: app,
-                    ),
-                    SettingsTab.audio => _AudioTab(
-                      key: const ValueKey('audio'),
-                      app: app,
-                    ),
-                    SettingsTab.lyrics => _LyricsTab(
-                      key: const ValueKey('lyrics'),
-                      app: app,
-                    ),
-                    SettingsTab.connect => ConnectSettingsSection(
-                      key: const ValueKey('connect'),
-                      connect: app.connect,
-                    ),
-                    SettingsTab.shortcuts => ShortcutsTab(
-                      key: const ValueKey('shortcuts'),
-                      supportsMediaKeys:
-                          widget._supportsMediaKeys ??
-                          MediaSession.supportsMediaKeys,
-                    ),
-                    SettingsTab.plugins => const _PluginsTab(
-                      key: ValueKey('plugins'),
-                    ),
-                    SettingsTab.mcp => const _McpTab(key: ValueKey('mcp')),
-                    SettingsTab.about => const _AboutTab(
-                      key: ValueKey('about'),
-                    ),
-                  },
+          child: ScrollEdgeFade(
+            child: SingleChildScrollView(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(0, 8, 40, 180),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                transitionBuilder: fadeOnly,
+                layoutBuilder: (cur, prev) => Stack(
+                  alignment: Alignment.topLeft,
+                  children: [...prev, ?cur],
                 ),
+                child: switch (currentNav) {
+                  SettingsTab.general => _GeneralTab(
+                    key: const ValueKey('general'),
+                    isWindows: widget.isWindows,
+                    pickCacheDirectory: widget.pickCacheDirectory,
+                  ),
+                  SettingsTab.appearance => _AppearanceTab(
+                    key: const ValueKey('appearance'),
+                    app: app,
+                  ),
+                  SettingsTab.audio => _AudioTab(
+                    key: const ValueKey('audio'),
+                    app: app,
+                  ),
+                  SettingsTab.lyrics => _LyricsTab(
+                    key: const ValueKey('lyrics'),
+                    app: app,
+                  ),
+                  SettingsTab.connect => ConnectSettingsSection(
+                    key: const ValueKey('connect'),
+                    connect: app.connect,
+                  ),
+                  SettingsTab.shortcuts => ShortcutsTab(
+                    key: const ValueKey('shortcuts'),
+                    supportsMediaKeys:
+                        widget._supportsMediaKeys ??
+                        MediaSession.supportsMediaKeys,
+                  ),
+                  SettingsTab.plugins => const _PluginsTab(
+                    key: ValueKey('plugins'),
+                  ),
+                  SettingsTab.mcp => const _McpTab(key: ValueKey('mcp')),
+                  SettingsTab.experimental => ExperimentalSettingsSection(
+                    key: const ValueKey('experimental'),
+                    app: app,
+                  ),
+                  SettingsTab.about => const _AboutTab(key: ValueKey('about')),
+                },
               ),
             ),
           ),
@@ -369,11 +368,14 @@ class _AppIconPicker extends StatelessWidget {
             Builder(
               builder: (context) {
                 final selected = app.appIcon == id;
-                final preview = SvgPicture.asset(
-                  AppState.appIconAsset(id),
-                  width: size,
-                  height: size,
-                  excludeFromSemantics: true,
+                final preview = ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(resolveRadius(11)),
+                  child: SvgPicture.asset(
+                    AppState.appIconAsset(id),
+                    width: size,
+                    height: size,
+                    excludeFromSemantics: true,
+                  ),
                 );
                 final number = id.toString().padLeft(2, '0');
                 final label =
@@ -509,7 +511,7 @@ class _Section extends StatelessWidget {
           const SizedBox(height: 10),
           GlassCard(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
             decoration: squircle(24, color: P.surface),
             child: child,
           ),
@@ -617,94 +619,66 @@ class _Appearance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    final controller = app.themeEngine;
     final l = context.l10n;
-    final s = ExtStrings.of(l.localeName);
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final prefs = controller.prefs;
-        final save = controller.updatePrefs;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ExtSettingRow(
-              minHeight: 72,
-              label: l.settingsAccentColor,
-              trailing: AccentSwatches(app: app),
-            ),
-            _rule(),
-            ExtSettingRow(
-              label: s.dynamicPaletteLabel,
-              hint: s.dynamicPaletteHint,
-              trailing: Toggle(
-                value: activeTheme.dynamicPaletteEnabled,
-                onChanged: (v) =>
-                    save(prefs.copyWith(dynamicPaletteOverride: v)),
-              ),
-            ),
-            if (Platform.isWindows ||
-                Platform.isMacOS ||
-                Platform.isAndroid) ...[
-              _rule(),
-              ExtSettingRow(
-                label: l.liquidGlass,
-                trailing: Platform.isMacOS
-                    ? Toggle(
-                        value: prefs.effectiveGlassMode != GlassMode.off,
-                        onChanged: (enabled) => save(
-                          prefs.copyWith(
-                            glassMode: enabled
-                                ? GlassMode.standard
-                                : GlassMode.off,
+    final swatchNames = swatchNamesOf(l);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 10),
+          child: _row(
+            52,
+            l.settingsAccentColor,
+            Row(
+              children: [
+                for (final (i, col)
+                    in (app.isDark ? swatchesDark : swatchesLight).indexed) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  Tap(
+                    tip: swatchNames[i],
+                    onTap: () => app.setSwatch(i),
+                    builder: (_, h, _) => AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          width: 2,
+                          color: app.swatch == i
+                              ? P.ink
+                              : P.ink.withValues(alpha: 0),
+                        ),
+                      ),
+                      child: AnimatedScale(
+                        scale: h && app.swatch != i ? 1.12 : 1,
+                        duration: const Duration(milliseconds: 260),
+                        curve: bouncy,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: col,
+                            shape: BoxShape.circle,
                           ),
                         ),
-                      )
-                    : Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final mode in GlassMode.values)
-                            ExtActionChip(
-                              label: switch (mode) {
-                                GlassMode.off => l.liquidGlassOff,
-                                GlassMode.standard => l.liquidGlassStandard,
-                                GlassMode.ultra => l.liquidGlassUltra,
-                              },
-                              active: mode == prefs.effectiveGlassMode,
-                              onTap: () => save(
-                                prefs.copyWith(
-                                  glassMode: mode,
-                                  reducedBlurMode:
-                                      mode == GlassMode.off &&
-                                      prefs.reducedBlurMode,
-                                ),
-                              ),
-                            ),
-                        ],
                       ),
-              ),
-            ],
-            _rule(),
-            ExtSettingRow(
-              label: s.reducedBlurLabel,
-              hint: s.reducedBlurHint,
-              trailing: Toggle(
-                value: prefs.reducedBlurMode,
-                onChanged: (v) => save(prefs.copyWith(reducedBlurMode: v)),
-              ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            if (Platform.isMacOS) ...[
-              _rule(),
-              ExtSettingRow(
-                minHeight: 64,
-                label: l.settingsDockArt,
-                trailing: Toggle(value: app.dockArt, onChanged: app.setDockArt),
-              ),
-            ],
-          ],
-        );
-      },
+          ),
+        ),
+        if (Platform.isMacOS) ...[
+          _rule(),
+          _row(
+            64,
+            l.settingsDockArt,
+            Toggle(value: app.dockArt, onChanged: app.setDockArt),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -745,9 +719,8 @@ class _GeneralPrefs extends StatelessWidget {
                 width: 172,
                 height: 40,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: buttonDecoration(
-                  context,
-                  13,
+                decoration: squircle(
+                  20,
                   color: P.dark
                       ? (h ? wa(0.12) : wa(0.08))
                       : (h ? ba(0.10) : ba(0.06)),
@@ -986,7 +959,7 @@ String _eqPresetName(AppLocalizations l, EqPreset p) => switch (p) {
   EqPreset.custom => l.eqPresetCustom,
 };
 
-/// Dropdown styled like the language picker that opens the [items] menu.
+/// Pill dropdown (styled like the language picker) that opens the [items] menu.
 /// Long names (German, Russian) are truncated.
 class _Pick extends StatelessWidget {
   const _Pick({required this.label, required this.items});
@@ -1003,9 +976,8 @@ class _Pick extends StatelessWidget {
           width: 172,
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: buttonDecoration(
-            context,
-            13,
+          decoration: squircle(
+            20,
             color: P.dark
                 ? (h ? wa(0.12) : wa(0.08))
                 : (h ? ba(0.10) : ba(0.06)),
@@ -1232,7 +1204,10 @@ class _Equalizer extends StatelessWidget {
                           duration: fast,
                           height: 30,
                           padding: const EdgeInsets.symmetric(horizontal: 10),
-                          color: h ? P.hover : P.raised,
+                          decoration: squircle(
+                            15,
+                            color: h ? P.hover : P.raised,
+                          ),
                           child: Center(
                             widthFactor: 1,
                             child: tx(es.eqSavePreset, 11, w: w700, c: P.ink),
@@ -1264,7 +1239,10 @@ class _Equalizer extends StatelessWidget {
                             duration: fast,
                             height: 30,
                             padding: const EdgeInsets.symmetric(horizontal: 9),
-                            color: h ? P.hover : P.raised,
+                            decoration: squircle(
+                              15,
+                              color: h ? P.hover : P.raised,
+                            ),
                             child: Center(
                               widthFactor: 1,
                               child: tx(
@@ -1297,9 +1275,8 @@ class _Equalizer extends StatelessWidget {
                           height: 32,
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           alignment: Alignment.center,
-                          decoration: buttonDecoration(
-                            context,
-                            10,
+                          decoration: squircle(
+                            16,
                             color: h ? P.hover : const Color(0x00000000),
                           ),
                           child: tx(l.actionReset, 13, w: w700, c: P.muted),
@@ -1407,7 +1384,10 @@ class _Equalizer extends StatelessWidget {
                           duration: fast,
                           width: 28,
                           height: 28,
-                          color: h ? P.hover : P.raised,
+                          decoration: squircle(
+                            14,
+                            color: h ? P.hover : P.raised,
+                          ),
                           child: Center(
                             child: tx('−', 12, w: w700, c: P.ink),
                           ),
@@ -1446,7 +1426,10 @@ class _Equalizer extends StatelessWidget {
                           duration: fast,
                           width: 28,
                           height: 28,
-                          color: h ? P.hover : P.raised,
+                          decoration: squircle(
+                            14,
+                            color: h ? P.hover : P.raised,
+                          ),
                           child: Center(
                             child: tx('+', 12, w: w700, c: P.ink),
                           ),
@@ -1704,10 +1687,14 @@ class _AboutTab extends StatelessWidget {
       child: FadeIn(
         child: Column(
           children: [
-            SvgPicture.asset(
-              AppState.appIconAsset(context.app.appIcon),
-              width: 96,
-              height: 96,
+            ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(22),
+              child: SvgPicture.asset(
+                AppState.appIconAsset(context.app.appIcon),
+                width: 96,
+                height: 96,
+                excludeFromSemantics: true,
+              ),
             ),
             const SizedBox(height: 12),
             tx(context.l10n.appName, 24, w: w800, f: F.wide),
@@ -1998,8 +1985,6 @@ class _StorageState extends State<_Storage> {
     final total = sizes?.total ?? 0;
     final cap = limit > 0 ? limit : AppState.defaultCacheLimitBytes;
     final barCap = total > cap ? total : cap;
-    // Animate cumulative endpoints so a category appearing during a refresh
-    // or a window resize cannot make the bar overflow its current width.
     final endpoints = [
       (a + m + i, _cacheImg),
       (a + m, _cacheAudio),
@@ -2724,7 +2709,7 @@ class _LinkInstallCard extends StatelessWidget {
   }
 }
 
-/// Music source options with a checkmark on the selected source.
+/// Music source: a row of radio pills after "Music source"; the selected one has a white round background with a check.
 class _SourcePicker extends StatelessWidget {
   const _SourcePicker();
 
@@ -2784,9 +2769,8 @@ class _SourcePill extends StatelessWidget {
           duration: fast,
           height: 44,
           padding: const EdgeInsets.only(left: 13, right: 18),
-          decoration: buttonDecoration(
-            context,
-            14,
+          decoration: squircle(
+            22,
             color: selected || h
                 ? (P.dark ? wa(0.12) : ba(0.08))
                 : (P.dark ? wa(0.06) : ba(0.04)),

@@ -131,9 +131,8 @@ class ConnectActiveBanner extends StatelessWidget {
           height: floating ? 30 : 32,
           padding: EdgeInsets.symmetric(horizontal: floating ? 12 : 14),
           decoration: floating
-              ? buttonDecoration(
-                  context,
-                  10,
+              ? squircle(
+                  15,
                   color: accent,
                   shadows: [
                     BoxShadow(
@@ -166,9 +165,8 @@ class ConnectActiveBanner extends StatelessWidget {
                     horizontal: 8,
                     vertical: 3,
                   ),
-                  decoration: buttonDecoration(
-                    context,
-                    7,
+                  decoration: squircle(
+                    8,
                     color: onAccent.withValues(alpha: h || p ? 0.24 : 0.14),
                   ),
                   child: tx(s.connectSwitchBackShort, 11, w: w700, c: onAccent),

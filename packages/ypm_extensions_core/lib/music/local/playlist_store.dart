@@ -19,11 +19,26 @@ class LocalPlaylistStore {
     try {
       final decoded = jsonDecode(f.readAsStringSync());
       if (decoded is List) {
-        return _localPlaylists = [
-          for (final item in decoded)
-            if (item is Map)
-              LocalPlaylistRecord.fromJson(item.cast<String, Object?>()),
-        ];
+        final parsed = <LocalPlaylistRecord>[];
+        for (final item in decoded) {
+          if (item is! Map) {
+            onReadError?.call(
+              'local playlists: skipping non-map entry in $path',
+            );
+            continue;
+          }
+          final rec = LocalPlaylistRecord.tryFromJson(
+            item.cast<String, Object?>(),
+          );
+          if (rec == null) {
+            onReadError?.call(
+              'local playlists: skipping malformed entry in $path',
+            );
+            continue;
+          }
+          parsed.add(rec);
+        }
+        return _localPlaylists = parsed;
       }
       onReadError?.call(
         'local playlists: unexpected root type ${decoded.runtimeType} in $path',
@@ -195,14 +210,36 @@ class LocalPlaylistRecord {
     'trackPaths': trackPaths,
   };
 
-  static LocalPlaylistRecord fromJson(Map<String, Object?> json) =>
-      LocalPlaylistRecord(
-        id: '${json['id'] ?? ''}',
-        name: '${json['name'] ?? ''}',
-        createdAt: '${json['createdAt'] ?? ''}',
-        updatedAt: '${json['updatedAt'] ?? ''}',
-        trackPaths: [
-          for (final x in (json['trackPaths'] as List?) ?? const []) '$x',
-        ],
-      );
+  static LocalPlaylistRecord? tryFromJson(Map<String, Object?> json) {
+    final rawPaths = json['trackPaths'];
+    if (rawPaths != null && rawPaths is! List) return null;
+    final id = json['id'];
+    final name = json['name'];
+    if (id != null && id is! String) return null;
+    if (name != null && name is! String) return null;
+    return LocalPlaylistRecord(
+      id: '${id ?? ''}',
+      name: '${name ?? ''}',
+      createdAt: '${json['createdAt'] ?? ''}',
+      updatedAt: '${json['updatedAt'] ?? ''}',
+      trackPaths: [
+        for (final x in (rawPaths as List?) ?? const [])
+          if (x is String) x,
+      ],
+    );
+  }
+
+  static LocalPlaylistRecord fromJson(Map<String, Object?> json) {
+    final rawPaths = json['trackPaths'];
+    return LocalPlaylistRecord(
+      id: '${json['id'] ?? ''}',
+      name: '${json['name'] ?? ''}',
+      createdAt: '${json['createdAt'] ?? ''}',
+      updatedAt: '${json['updatedAt'] ?? ''}',
+      trackPaths: [
+        if (rawPaths is List)
+          for (final x in rawPaths) '$x',
+      ],
+    );
+  }
 }

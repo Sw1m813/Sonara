@@ -85,15 +85,6 @@ void main() {
       addTearDown(() async {
         if (await tempDir.exists()) await tempDir.delete(recursive: true);
       });
-      // Start file I/O in the real async zone before the shell requests
-      // the same image in the widget test's simulated clock.
-      await t.pumpWidget(const SizedBox.shrink());
-      await t.runAsync(
-        () => precacheImage(
-          FileImage(wallpaperFile),
-          t.element(find.byType(SizedBox)),
-        ),
-      );
       activeTheme = ActiveThemeStyle(
         isDefault: false,
         backgroundImagePath: wallpaperFile.path,
@@ -106,6 +97,9 @@ void main() {
           app,
           child: RepaintBoundary(key: key, child: const Shell()),
         ),
+      );
+      await t.runAsync(
+        () => precacheImage(FileImage(wallpaperFile), key.currentContext!),
       );
       await t.pumpAndSettle();
 

@@ -9,9 +9,27 @@ build/
 # Android / Gradle
 .gradle/
 **/local.properties
+
+# Signing, Certificates & Secrets
 **/key.properties
 *.keystore
 *.jks
+*.bks
+*.pkcs12
+*.p12
+*.pfx
+*.p8
+*.pem
+*.key
+*.cer
+*.crt
+*.der
+*.csr
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+!.env.example
 
 # IDE / OS
 .idea/

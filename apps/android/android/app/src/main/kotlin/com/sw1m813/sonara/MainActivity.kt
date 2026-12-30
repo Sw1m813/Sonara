@@ -35,6 +35,7 @@ class MainActivity : FlutterActivity() {
     private var handlingBack = false
     private var pendingAllFiles: MethodChannel.Result? = null
     private var pendingOverlayPermission: MethodChannel.Result? = null
+    private var pendingMicPermission: MethodChannel.Result? = null
     private var desktopLyricsChannel: MethodChannel? = null
     private var multicastLock: WifiManager.MulticastLock? = null
 
@@ -360,6 +361,51 @@ class MainActivity : FlutterActivity() {
                     val args = call.arguments as? Map<*, *>
                     if (args != null) DesktopLyricsOverlay.updateLyric(this, args)
                     result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "sonara/room_capture",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "probe" -> result.success(RawAudioCapture.probe(this))
+                "hasPermission" -> result.success(
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                )
+                "requestPermission" -> {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        result.success(true)
+                    } else {
+                        pendingMicPermission?.success(false)
+                        pendingMicPermission = result
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7305)
+                    }
+                }
+                "isHeadphoneConnected" -> result.success(
+                    RawAudioCapture.isHeadphoneConnected(this)
+                )
+                "cancel" -> {
+                    RawAudioCapture.cancel()
+                    result.success(null)
+                }
+                "recordRawPcm" -> {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        result.success(mapOf("ok" to false, "error" to "permission_denied"))
+                        return@setMethodCallHandler
+                    }
+                    val durationMs = ((call.arguments as? Map<*, *>)?.get("durationMs") as? Number)
+                        ?.toInt() ?: 6800
+                    RawAudioCapture.recordRawPcm(this, durationMs) { payload ->
+                        result.success(payload)
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -693,6 +739,14 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7305) {
+            pendingMicPermission?.success(
+                grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+            )
+            pendingMicPermission = null
+            return
+        }
         if (requestCode == 7302) {
             pendingNotification?.success(
                 grantResults.isNotEmpty() &&

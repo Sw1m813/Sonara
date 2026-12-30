@@ -5,6 +5,8 @@
 library ypm_extensions_core;
 
 export 'audio/pro_audio.dart';
+export 'audio/room_acoustics.dart';
+export 'audio/room_calibration_dsp.dart';
 export 'config/ext_config.dart';
 export 'connect/connect.dart';
 export 'l10n/ext_strings.dart';
