@@ -161,6 +161,26 @@ Invalid line here
       );
       expect(resampled.isResampled, isTrue);
       expect(resampled.isBitPerfect, isFalse);
+
+      // P2-25: unknown sample rate or attenuated software volume cannot claim bit-perfect.
+      const unknownOut = SignalPathInfo(
+        codec: 'flac',
+        inputSampleRate: 44100,
+        outputSampleRate: 0,
+        exclusiveActive: true,
+        bitPerfectRequested: true,
+      );
+      expect(unknownOut.isBitPerfect, isFalse);
+
+      const attenuated = SignalPathInfo(
+        codec: 'flac',
+        inputSampleRate: 96000,
+        outputSampleRate: 96000,
+        exclusiveActive: true,
+        bitPerfectRequested: true,
+        volumePercent: 50,
+      );
+      expect(attenuated.isBitPerfect, isFalse);
     });
   });
 

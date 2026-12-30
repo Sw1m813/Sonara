@@ -29,7 +29,13 @@ class IOSStorage {
       ]) {
         final target = file(name);
         if (!target.existsSync()) continue;
-        final input = target.readAsStringSync();
+        final String input;
+        try {
+          input = target.readAsStringSync();
+        } catch (_) {
+          // Leave unreadable or non-UTF-8 files intact for the owning store.
+          continue;
+        }
         if (!input.contains('$previous/')) continue;
         // Restrict changes to path prefixes. Keys may also be local track IDs.
         String relocate(String value) {
@@ -71,13 +77,30 @@ class IOSStorage {
   List<String> albums = [];
   List<String> recent = [];
 
+  static List<String> _stringList(Object? raw) {
+    if (raw is! List) return [];
+    return [for (final x in raw) if (x is String) x];
+  }
+
   void read() {
+    final f = file('ios-library.json');
+    if (!f.existsSync()) {
+      favorites = [];
+      albums = [];
+      recent = [];
+      return;
+    }
     try {
-      final data =
-          jsonDecode(file('ios-library.json').readAsStringSync()) as Map;
-      favorites = List<String>.from(data['favorites'] as List);
-      albums = List<String>.from(data['albums'] as List? ?? const []);
-      recent = List<String>.from(data['recent'] as List);
+      final decoded = jsonDecode(f.readAsStringSync());
+      if (decoded is! Map) {
+        favorites = [];
+        albums = [];
+        recent = [];
+        return;
+      }
+      favorites = _stringList(decoded['favorites']);
+      albums = _stringList(decoded['albums']);
+      recent = _stringList(decoded['recent']);
     } catch (_) {
       favorites = [];
       albums = [];

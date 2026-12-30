@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../l10n/l10n.dart';
@@ -55,7 +56,8 @@ class _ThemeGlyphPainter extends CustomPainter {
   bool shouldRepaint(_ThemeGlyphPainter old) => old.color != color;
 }
 
-/// Appearance settings for desktop controls, colors, fonts and lyrics.
+/// Layered Appearance & Theme Engine panel matching upstream `squircle(24)` cards:
+/// - Quick Appearance: background image, accent colors, fonts, lyrics/layout
 class ThemeSettingsSection extends StatefulWidget {
   const ThemeSettingsSection({super.key, required this.controller});
   final ThemeController controller;
@@ -130,12 +132,15 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
     return ListenableBuilder(
       listenable: Listenable.merge([controller, controller.app]),
       builder: (context, _) {
+        final app = controller.app;
         final prefs = controller.prefs;
+        final isDark = app.isDark;
         final bgPath = prefs.backgroundImagePath;
         final hasBg = bgPath != null && bgPath.isNotEmpty;
         final lyricsBgPath = prefs.lyricsBackgroundImagePath;
         final hasLyricsBg = lyricsBgPath != null && lyricsBgPath.isNotEmpty;
         final currentAlign = prefs.lyricsAlignOverride ?? ThemeLyricsAlign.left;
+        final swatches = isDark ? swatchesDark : swatchesLight;
         final inactiveBlurDefault = Platform.isAndroid
             ? 3.5
             : activeTheme.inactiveLyricsBlur;
@@ -280,31 +285,8 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                         '${radiusScaleVal.toStringAsFixed(1)}×',
                         (v) => save(prefs.copyWith(radiusScaleOverride: v)),
                       ),
-                      const ExtDivider(),
-                      if (_isDesktop)
-                        ExtSettingRow(
-                          label: context.l10n.controlShape,
-                          hint: context.l10n.controlShapeHint,
-                          trailing: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              for (final shape in ControlShape.values)
-                                ExtActionChip(
-                                  label: switch (shape) {
-                                    ControlShape.capsule =>
-                                      context.l10n.controlShapeCapsule,
-                                    ControlShape.roundedRectangle =>
-                                      context.l10n.controlShapeRoundedRectangle,
-                                  },
-                                  active: shape == prefs.controlShape,
-                                  onTap: () =>
-                                      save(prefs.copyWith(controlShape: shape)),
-                                ),
-                            ],
-                          ),
-                        )
-                      else
+                      if (!_isDesktop) ...[
+                        const ExtDivider(),
                         _chipRow<ThemeMobileNavStyle>(
                           s.mobileNavStyleLabel,
                           [
@@ -315,6 +297,7 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                           (v) =>
                               save(prefs.copyWith(mobileNavStyleOverride: v)),
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -343,6 +326,216 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                 ),
               ],
               right: [
+                ExtSectionCard(
+                  title: s.cardAccentTitle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 12),
+                      tx(s.accentSwatchesLabel, 14, w: w700, c: P.ink),
+                      const SizedBox(height: 4),
+                      tx(s.accentOverrideHint, 12, w: w500, c: P.muted),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final (i, col) in swatches.indexed)
+                            Tap(
+                              onTap: () => app.setSwatch(i),
+                              builder: (_, h, _) {
+                                final selected =
+                                    prefs.userAccentColorValue == null &&
+                                    app.swatch == i;
+                                return Container(
+                                  width: 34,
+                                  height: 34,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      width: 2,
+                                      color: selected
+                                          ? P.ink
+                                          : const Color(0x00000000),
+                                    ),
+                                  ),
+                                  child: Container(
+                                    width: h ? 26 : 24,
+                                    height: h ? 26 : 24,
+                                    decoration: BoxDecoration(
+                                      color: col,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      tx(s.accentCustomLabel, 13, w: w600, c: P.muted),
+                      const SizedBox(height: 10),
+                      LiquidGlassSiblings(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final preset in ExtConfig.accentPresets)
+                              Tap(
+                                onTap: () => controller.setCustomAccent(
+                                  preset.argbFor(isDark),
+                                ),
+                                builder: (_, h, p) {
+                                  final argb = preset.argbFor(isDark);
+                                  final selected =
+                                      prefs.userAccentColorValue == argb;
+                                  final useGlass = GlassButton.enabledIn(
+                                    context,
+                                  );
+                                  return PressScale(
+                                    pressed: p,
+                                    down: 0.95,
+                                    child: GlassButton(
+                                      enabled: useGlass,
+                                      dark: P.dark,
+                                      duration: fast,
+                                      height: 30,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      decoration: squircle(
+                                        useGlass ? 15 : 10,
+                                        color: selected
+                                            ? accent.withValues(alpha: 0.28)
+                                            : (useGlass
+                                                  ? (P.dark
+                                                        ? wa(h ? 0.16 : 0.10)
+                                                        : ba(h ? 0.12 : 0.06))
+                                                  : (h ? P.hover : P.raised)),
+                                        side: useGlass
+                                            ? BorderSide.none
+                                            : BorderSide(
+                                                color: selected
+                                                    ? accent
+                                                    : P.line,
+                                              ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 12,
+                                            height: 12,
+                                            decoration: BoxDecoration(
+                                              color: Color(argb),
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          tx(
+                                            preset.label(lang),
+                                            12,
+                                            w: selected ? w700 : w600,
+                                            c: selected ? accent : P.ink,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const ExtDivider(),
+                      _toggleRow(
+                        s.dynamicPaletteLabel,
+                        activeTheme.dynamicPaletteEnabled,
+                        (v) => save(prefs.copyWith(dynamicPaletteOverride: v)),
+                        hint: s.dynamicPaletteHint,
+                      ),
+                      const ExtDivider(),
+                      if (Platform.isWindows ||
+                          Platform.isMacOS ||
+                          Platform.isAndroid) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: tx(
+                                      context.l10n.liquidGlass,
+                                      15,
+                                      w: w600,
+                                      c: P.ink,
+                                    ),
+                                  ),
+                                  if (Platform.isMacOS)
+                                    Toggle(
+                                      value:
+                                          prefs.effectiveGlassMode !=
+                                          GlassMode.off,
+                                      onChanged: (enabled) => save(
+                                        prefs.copyWith(
+                                          glassMode: enabled
+                                              ? GlassMode.standard
+                                              : GlassMode.off,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if (prefs.reducedBlurMode)
+                                tx(s.reducedBlurLabel, 12, c: P.muted),
+                              if (!Platform.isMacOS) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final mode in GlassMode.values)
+                                      ExtActionChip(
+                                        label: switch (mode) {
+                                          GlassMode.off =>
+                                            context.l10n.liquidGlassOff,
+                                          GlassMode.standard =>
+                                            context.l10n.liquidGlassStandard,
+                                          GlassMode.ultra =>
+                                            context.l10n.liquidGlassUltra,
+                                        },
+                                        active:
+                                            mode == prefs.effectiveGlassMode,
+                                        onTap: () => save(
+                                          prefs.copyWith(
+                                            glassMode: mode,
+                                            reducedBlurMode:
+                                                mode == GlassMode.off &&
+                                                prefs.reducedBlurMode,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const ExtDivider(),
+                      ],
+                      _toggleRow(
+                        s.reducedBlurLabel,
+                        prefs.reducedBlurMode,
+                        (v) => save(prefs.copyWith(reducedBlurMode: v)),
+                        hint: s.reducedBlurHint,
+                      ),
+                    ],
+                  ),
+                ),
                 ExtSectionCard(
                   title: s.cardLyricsTitle,
                   child: Column(
@@ -565,8 +758,7 @@ class ThemeFontSettings extends StatelessWidget {
                       horizontal: 10,
                       vertical: 7,
                     ),
-                    decoration: buttonDecoration(
-                      context,
+                    decoration: squircle(
                       10,
                       color: hover || pressed ? P.raised : null,
                     ),

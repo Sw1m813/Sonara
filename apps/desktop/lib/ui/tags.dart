@@ -31,9 +31,8 @@ class UiTag extends StatelessWidget {
         height: 28,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         // No alignment: setting it makes it fill the whole row inside Wrap
-        decoration: buttonDecoration(
-          context,
-          9,
+        decoration: squircle(
+          14,
           color: selected
               ? P.ink
               : (P.dark ? wa(h ? 0.2 : 0.08) : ba(h ? 0.12 : 0.05)),
@@ -82,11 +81,10 @@ class CoverPill extends StatelessWidget {
     required this.active,
     this.onTap,
     this.enabled = true,
-    this.compact = false,
   });
   final String label;
   final String? count;
-  final bool active, enabled, compact;
+  final bool active, enabled;
   final VoidCallback? onTap;
 
   @override
@@ -98,13 +96,12 @@ class CoverPill extends StatelessWidget {
         pressed: p && enabled,
         down: 0.95,
         child: CoverGlass(
-          capsule: capsuleControlsOf(context),
-          radius: compact ? 12 : 13,
+          radius: 20,
           light: active,
           hover: h && enabled,
           duration: const Duration(milliseconds: 160),
-          height: compact ? 36 : 40,
-          padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 16),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           alignment: Alignment.center,
           color: active
               ? const Color(0xFFF7F7F8)
@@ -116,7 +113,7 @@ class CoverPill extends StatelessWidget {
             children: [
               tx(
                 label,
-                compact ? 13 : 14,
+                14,
                 w: w700,
                 f: F.semi,
                 c: active

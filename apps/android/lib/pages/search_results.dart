@@ -47,6 +47,8 @@ class _SearchResultsState extends State<SearchResults> {
   ];
 
   final _res = <m.SearchKind, m.SearchResult>{};
+  final _offsets = <m.SearchKind, int>{};
+  final _stalled = <m.SearchKind>{};
   final _busy = <m.SearchKind>{};
   final _unsupported = <m.SearchKind>{};
   Object? _error;
@@ -121,6 +123,8 @@ class _SearchResultsState extends State<SearchResults> {
   Future<void> _loadAll() async {
     final gen = ++_gen;
     _res.clear();
+    _offsets.clear();
+    _stalled.clear();
     _busy.clear();
     _unsupported.clear();
     _follow.clear();
@@ -144,6 +148,7 @@ class _SearchResultsState extends State<SearchResults> {
         final k = kinds[i];
         if (r is m.SearchResult) {
           _res[k] = r;
+          _offsets[k] = _len(r, k);
         } else if (r is SourceError && r.kind == SourceErrorKind.unsupported) {
           _unsupported.add(k);
           _error ??= r;
@@ -159,6 +164,26 @@ class _SearchResultsState extends State<SearchResults> {
     if (ts.isNotEmpty) context.appRead.checkLiked(_tracks(ts));
   }
 
+  static (List<T>, int) _appendUnique<T>(
+    List<T> existing,
+    List<T> incoming,
+    String Function(T) keyOf,
+  ) {
+    final seen = {for (final x in existing) keyOf(x)};
+    final out = [...existing];
+    var added = 0;
+    for (final x in incoming) {
+      if (seen.add(keyOf(x))) {
+        out.add(x);
+        added++;
+      }
+    }
+    return (out, added);
+  }
+
+  String _trackKey(m.Track t) =>
+      '${t.source.isEmpty ? widget.source : t.source}\x01${t.id}';
+
   Future<void> _more(m.SearchKind k) async {
     final s = _src, prev = _res[k];
     if (s == null ||
@@ -168,17 +193,55 @@ class _SearchResultsState extends State<SearchResults> {
       return;
     }
     final gen = _gen;
-    setState(() => _busy.add(k));
+    final offset = _offsets[k] ?? _len(prev, k);
+    setState(() {
+      _busy.add(k);
+      _stalled.remove(k);
+    });
     try {
-      final r = await s.search(widget.query, k, offset: _len(prev, k));
+      final r = await s.search(widget.query, k, offset: offset);
       if (!mounted || gen != _gen) return;
+      final (tracks, addedTracks) = _appendUnique(
+        prev.tracks,
+        r.tracks,
+        _trackKey,
+      );
+      final (albums, addedAlbums) = _appendUnique(
+        prev.albums,
+        r.albums,
+        (a) => '${widget.source}\x01${a.id}',
+      );
+      final (artists, addedArtists) = _appendUnique(
+        prev.artists,
+        r.artists,
+        (a) => '${widget.source}\x01${a.id}',
+      );
+      final (playlists, addedPlaylists) = _appendUnique(
+        prev.playlists,
+        r.playlists,
+        (p) => '${widget.source}\x01${p.id}',
+      );
+      final added = switch (k) {
+        m.SearchKind.tracks => addedTracks,
+        m.SearchKind.albums => addedAlbums,
+        m.SearchKind.artists => addedArtists,
+        m.SearchKind.playlists => addedPlaylists,
+        m.SearchKind.shows => 0,
+      };
+      _offsets[k] = offset + _len(r, k);
+      final hasMore = r.more && added > 0;
       setState(() {
+        if (r.more && added == 0) {
+          _stalled.add(k);
+        } else {
+          _stalled.remove(k);
+        }
         _res[k] = m.SearchResult(
-          tracks: [...prev.tracks, ...r.tracks],
-          albums: [...prev.albums, ...r.albums],
-          artists: [...prev.artists, ...r.artists],
-          playlists: [...prev.playlists, ...r.playlists],
-          more: r.more,
+          tracks: tracks,
+          albums: albums,
+          artists: artists,
+          playlists: playlists,
+          more: hasMore,
           total: prev.total,
         );
       });
@@ -339,11 +402,15 @@ class _SearchResultsState extends State<SearchResults> {
 
   Widget _moreButton(m.SearchKind k) {
     final l = context.l10n;
-    return _res[k]?.more ?? false
+    final hasMore = _res[k]?.more ?? false;
+    final stalled = _stalled.contains(k);
+    return hasMore || stalled
         ? Padding(
             padding: const EdgeInsets.only(top: 20),
             child: Btn(
-              label: _busy.contains(k) ? l.stateLoadingShort : l.actionLoadMore,
+              label: _busy.contains(k)
+                  ? l.stateLoadingShort
+                  : (stalled ? l.actionRetry : l.actionLoadMore),
               size: BtnSize.m,
               kind: BtnKind.secondary,
               enabled: !_busy.contains(k),

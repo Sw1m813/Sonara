@@ -81,7 +81,22 @@ abstract interface class ProAudioEngine {
   });
 }
 
-class AudioEngine implements PlaybackEngine, ProAudioEngine {
+/// Optional Room Acoustics DSP interface implemented by [AudioEngine].
+/// Kept separate from [PlaybackEngine] and [ProAudioEngine] so existing test fakes stay untouched.
+abstract interface class RoomAcousticsAudioEngine {
+  Future<void> setRoomAcoustics({
+    required ParametricEqSettings roomPeq,
+    required List<PeqBand> loudnessBands,
+    required String activeRoomName,
+    required bool adaptiveLoudnessActive,
+    double spatialAmbience = 0.0,
+  });
+  Future<void> updateAdaptiveLoudness(List<PeqBand> loudnessBands);
+  Future<void> setCalibrationBypass(bool bypass);
+}
+
+class AudioEngine
+    implements PlaybackEngine, ProAudioEngine, RoomAcousticsAudioEngine {
   AudioEngine() {
     _subs = [
       _p.stream.position.listen((d) => onPosition?.call(d)),
@@ -385,9 +400,17 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     'highshelf',
     'lowpass',
     'highpass',
+    'extrastereo',
   };
   final Set<String> _probedPeqFilterTypes = {};
   bool _afHasGraphicEq = false;
+  bool _afHasLoudness = false;
+  ParametricEqSettings _roomPeq = const ParametricEqSettings();
+  List<PeqBand> _loudnessBands = const [];
+  String _roomProfileName = '';
+  bool _adaptiveLoudnessActive = false;
+  double _spatialAmbience = 0.0;
+  bool _calibrationBypass = false;
 
   /// Single-writer queue preventing concurrent `af` / `af-command` mutations.
   Future<void> _afTail = Future<void>.value();
@@ -532,14 +555,87 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
     return false;
   }
 
-  void _recomputePreamp() {
-    if (_bitPerfect) {
-      _preampDb = 0.0;
-    } else if (_useParametricEq) {
-      _preampDb = _peq.effectivePreampDb;
-    } else {
-      _preampDb = eqPreamp(_eq);
+  @override
+  Future<void> setRoomAcoustics({
+    required ParametricEqSettings roomPeq,
+    required List<PeqBand> loudnessBands,
+    required String activeRoomName,
+    required bool adaptiveLoudnessActive,
+    double spatialAmbience = 0.0,
+  }) {
+    _roomPeq = roomPeq;
+    _loudnessBands = List<PeqBand>.from(loudnessBands);
+    _roomProfileName = activeRoomName;
+    _adaptiveLoudnessActive = adaptiveLoudnessActive;
+    _spatialAmbience = spatialAmbience.clamp(0.0, 1.0);
+    _recomputePreamp();
+    final volFuture = _applyVolume();
+    final afFuture = _enqueueAf((gen) async {
+      if (gen != _afGen) return;
+      await _setAf();
+    });
+    return Future.wait([volFuture, afFuture]);
+  }
+
+  @override
+  Future<void> updateAdaptiveLoudness(List<PeqBand> loudnessBands) {
+    final prev = _loudnessBands;
+    _loudnessBands = List<PeqBand>.from(loudnessBands);
+    _recomputePreamp();
+    final volFuture = _applyVolume();
+    final n = _native;
+    if (n == null ||
+        _bitPerfect ||
+        _calibrationBypass ||
+        !_adaptiveLoudnessActive) {
+      return volFuture;
     }
+    final afFuture = _enqueueAf((gen) async {
+      if (gen != _afGen ||
+          _bitPerfect ||
+          _calibrationBypass ||
+          !_adaptiveLoudnessActive) {
+        return;
+      }
+      if (_afHasLoudness && prev.length == _loudnessBands.length) {
+        for (var i = 0; i < _loudnessBands.length; i++) {
+          if (gen != _afGen) return;
+          if (prev[i].gainDb == _loudnessBands[i].gainDb) continue;
+          await n.command([
+            'af-command',
+            loudnessBandLabel(i),
+            'g',
+            clampPeqGainDb(_loudnessBands[i].gainDb).toStringAsFixed(2),
+          ]);
+        }
+      } else {
+        await _setAf();
+      }
+    });
+    return Future.wait([volFuture, afFuture]);
+  }
+
+  @override
+  Future<void> setCalibrationBypass(bool bypass) async {
+    if (_calibrationBypass == bypass) return;
+    _calibrationBypass = bypass;
+    _recomputePreamp();
+    await _applyVolume();
+    await _enqueueAf((_) => _setAf());
+  }
+
+  void _recomputePreamp() {
+    if (_bitPerfect || _calibrationBypass) {
+      _preampDb = 0.0;
+      return;
+    }
+    var db = _useParametricEq ? _peq.effectivePreampDb : eqPreamp(_eq);
+    db += computeCombinedRoomHeadroomDb(
+      roomPeq: _roomPeq,
+      loudnessBands: _loudnessBands,
+      loudnessActive: _adaptiveLoudnessActive,
+    );
+    _preampDb = db.clamp(-24.0, 0.0);
   }
 
   @override
@@ -587,21 +683,29 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
       exclusiveActive: _exclusiveMode,
       bitPerfectRequested: _bitPerfect,
       replayGainActive: !_bitPerfect && replayGainActive,
-      eqActive: !_bitPerfect && !_useParametricEq && _eq.active,
-      peqActive: !_bitPerfect && _useParametricEq && _peq.active,
+      eqActive: !_bitPerfect && !_calibrationBypass && !_useParametricEq && _eq.active,
+      peqActive: !_bitPerfect && !_calibrationBypass && _useParametricEq && _peq.active,
+      roomProfileName: _roomProfileName,
+      roomCalibrationActive: !_bitPerfect && !_calibrationBypass && _roomPeq.active,
+      adaptiveLoudnessActive: !_bitPerfect && !_calibrationBypass && _adaptiveLoudnessActive,
       volumeCeilingActive: _volumeCeiling < 0.999,
       volumePercent: (_effectiveVolumeSlider * 100).round(),
     );
   }
 
-  /// Sets mpv's whole af: the active EQ/PEQ chain, then on Linux the visualizer's band
-  /// meter. Automatically falls back to `equalizer`-only approximation if bundled ffmpeg
+  /// Sets mpv's whole af: user EQ/PEQ chain, Room Acoustics PEQ (`@ypmroom*`),
+  /// Adaptive Loudness (`@ypmloud*`), then on Linux the visualizer's band meter.
+  /// Automatically falls back to `equalizer`-only approximation if bundled ffmpeg
   /// rejects shelf/pass filters, preventing broken audio chains.
   Future<void> _setAf() async {
     final n = _native;
     if (n == null) return;
+    final bypassAll = _bitPerfect || _calibrationBypass;
     String eq = '';
-    if (!_bitPerfect) {
+    String room = '';
+    String loud = '';
+    String spatial = '';
+    if (!bypassAll) {
       if (_useParametricEq) {
         eq = buildMpvPeqFilterChain(
           _peq,
@@ -610,18 +714,48 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
       } else {
         eq = eqFilter(_eq);
       }
+      if (_roomPeq.active) {
+        room = buildMpvRoomFilterChain(
+          _roomPeq,
+          supportedFilters: _supportedPeqFilters,
+        );
+      }
+      if (_adaptiveLoudnessActive && _loudnessBands.isNotEmpty) {
+        loud = buildMpvLoudnessFilterChain(_loudnessBands, enabled: true);
+      }
+      if (_spatialAmbience >= 0.05) {
+        spatial = buildMpvSpatialFilter(
+          _spatialAmbience,
+          supportedFilters: _supportedPeqFilters,
+        );
+      }
     }
     final viz = (_bitPerfect || !Platform.isLinux)
         ? null
         : LiveSpectrum.instance.linuxFilter;
-    final full = [if (eq.isNotEmpty) eq, ?viz].join(',');
+    final full = [
+      if (eq.isNotEmpty) eq,
+      if (room.isNotEmpty) room,
+      if (loud.isNotEmpty) loud,
+      if (spatial.isNotEmpty) spatial,
+      ?viz,
+    ].join(',');
     await n.setProperty('af', full);
-    _afHasGraphicEq = !_bitPerfect && !_useParametricEq && eq.isNotEmpty;
+    _afHasGraphicEq = !bypassAll && !_useParametricEq && eq.isNotEmpty;
+    _afHasLoudness = !bypassAll && loud.isNotEmpty;
 
-    if (!_bitPerfect && _useParametricEq && peqUsesExtendedFilters(_peq)) {
+    final usesExtPeq = _useParametricEq && peqUsesExtendedFilters(_peq);
+    final usesExtRoom = _roomPeq.active && peqUsesExtendedFilters(_roomPeq);
+    final usesSpatial = spatial.isNotEmpty;
+    if (!bypassAll && (usesExtPeq || usesExtRoom || usesSpatial)) {
       final usedExtended = <String>{
-        for (final b in _peq.bands)
-          if (b.isEffective && b.type != PeqFilterType.peaking) b.type.name,
+        if (usesExtPeq)
+          for (final b in _peq.bands)
+            if (b.isEffective && b.type != PeqFilterType.peaking) b.type.name,
+        if (usesExtRoom)
+          for (final b in _roomPeq.bands)
+            if (b.isEffective && b.type != PeqFilterType.peaking) b.type.name,
+        if (usesSpatial) 'extrastereo',
       };
       final unprobed = usedExtended.difference(_probedPeqFilterTypes);
       if (unprobed.isNotEmpty) {
@@ -636,11 +770,31 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
               unprobed.where((f) => applied.isEmpty || !applied.contains(f)),
             ),
           );
-          eq = buildMpvPeqFilterChain(
-            _peq,
-            supportedFilters: _supportedPeqFilters,
-          );
-          final fallbackFull = [if (eq.isNotEmpty) eq, ?viz].join(',');
+          if (_useParametricEq) {
+            eq = buildMpvPeqFilterChain(
+              _peq,
+              supportedFilters: _supportedPeqFilters,
+            );
+          }
+          if (_roomPeq.active) {
+            room = buildMpvRoomFilterChain(
+              _roomPeq,
+              supportedFilters: _supportedPeqFilters,
+            );
+          }
+          spatial = _spatialAmbience >= 0.05
+              ? buildMpvSpatialFilter(
+                  _spatialAmbience,
+                  supportedFilters: _supportedPeqFilters,
+                )
+              : '';
+          final fallbackFull = [
+            if (eq.isNotEmpty) eq,
+            if (room.isNotEmpty) room,
+            if (loud.isNotEmpty) loud,
+            if (spatial.isNotEmpty) spatial,
+            ?viz,
+          ].join(',');
           await n.setProperty('af', fallbackFull);
         }
       }
@@ -651,7 +805,13 @@ class AudioEngine implements PlaybackEngine, ProAudioEngine {
         LiveSpectrum.instance.attachFilter(n.getProperty);
       } else {
         LiveSpectrum.instance.attachFilter(null);
-        await n.setProperty('af', eq);
+        final noViz = [
+          if (eq.isNotEmpty) eq,
+          if (room.isNotEmpty) room,
+          if (loud.isNotEmpty) loud,
+          if (spatial.isNotEmpty) spatial,
+        ].join(',');
+        await n.setProperty('af', noViz);
       }
     }
   }

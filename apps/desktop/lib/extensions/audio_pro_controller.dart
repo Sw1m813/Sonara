@@ -111,6 +111,7 @@ class AudioProController extends ChangeNotifier {
     selectedDeviceId = nextId;
     exclusiveFallbackNotice = null;
     await _applyActiveProfile(notify: false);
+    await app.roomAcoustics.onOutputDeviceChanged(selectedDeviceId);
     unawaited(_persist());
     await refreshSignalPath();
     _notify();
@@ -172,6 +173,7 @@ class AudioProController extends ChangeNotifier {
     final prof = activeProfile;
     profiles.put(prof.copyWith(bitPerfect: enabled));
     await _proEngine?.setBitPerfect(enabled);
+    await app.roomAcoustics.onBitPerfectChanged();
     unawaited(_persist());
     await refreshSignalPath();
     _notify();
@@ -222,6 +224,10 @@ class AudioProController extends ChangeNotifier {
     final fallbackCodec = app.currentStreamType;
     final rgActive = app.replayGainModeName != 'no' && !bitPerfectEnabled;
     if (eng == null) {
+      final ra = app.roomAcoustics;
+      final roomActive = ra.isEffectivelyActive && ra.previewRoomPeq.active;
+      final loudActive =
+          ra.isEffectivelyActive && (ra.activeRoom?.adaptiveLoudnessEnabled ?? false);
       signalPath = SignalPathInfo(
         sourceLabel: sourceLabel,
         codec: fallbackCodec,
@@ -231,6 +237,9 @@ class AudioProController extends ChangeNotifier {
         replayGainActive: rgActive,
         eqActive: !bitPerfectEnabled && app.eq.active,
         peqActive: false,
+        roomProfileName: ra.activeRoom?.name ?? '',
+        roomCalibrationActive: roomActive,
+        adaptiveLoudnessActive: loudActive,
         volumeCeilingActive: volumeCeiling < 0.999,
         volumePercent: (app.volume.clamp(0.0, volumeCeiling) * 100).round(),
       );

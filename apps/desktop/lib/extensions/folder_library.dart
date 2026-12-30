@@ -384,8 +384,7 @@ class _FolderActionBtn extends StatelessWidget {
       onTap: onTap,
       builder: (_, h, p) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: buttonDecoration(
-          context,
+        decoration: squircle(
           8,
           color: accented
               ? accent.withValues(alpha: p ? 0.78 : (h ? 0.9 : 1.0))

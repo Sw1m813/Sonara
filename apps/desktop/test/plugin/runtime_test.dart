@@ -379,4 +379,48 @@ export async function postTo({ url, body }) {
     expect(seen.last['method'], 'POST');
     expect(seen.last['body'], '{"hello":"307"}');
   });
+
+  test('unread fetch bodies use byte budget rather than 32-entry cap (P2-13)', () async {
+    final pDir = Directory(p.join(tmp.path, 'budget_plugin'))..createSync();
+    File(p.join(pDir.path, 'plugin.json')).writeAsStringSync('''
+{
+  "id": "budget.test",
+  "name": "Budget Test",
+  "version": "1.0.0",
+  "api": "3.2.0",
+  "main": "index.js",
+  "permissions": { "network": ["127.0.0.1"] }
+}
+''');
+    File(p.join(pDir.path, 'index.js')).writeAsStringSync('''
+export async function fetchMany({ url, count }) {
+  const responses = [];
+  for (let i = 0; i < count; i++) {
+    responses.push(await fetch(url + '?i=' + i));
+  }
+  const texts = [];
+  for (const r of responses) {
+    texts.push(await r.text());
+  }
+  return texts;
+}
+''');
+    final bRt = PluginRuntime(
+      manifest: PluginManifest.parse(
+        File(p.join(pDir.path, 'plugin.json')).readAsStringSync(),
+      ),
+      dir: pDir.path,
+      dataDir: p.join(tmp.path, 'budget_data'),
+    );
+    addTearDown(bRt.dispose);
+    await bRt.load();
+
+    final texts = await bRt.call('fetchMany', {
+      'url': 'http://127.0.0.1:${server.port}/search',
+      'count': 40,
+    }) as List;
+    expect(texts, hasLength(40));
+    expect(texts.first, isA<String>());
+    expect((texts.first as String).isNotEmpty, isTrue);
+  });
 }

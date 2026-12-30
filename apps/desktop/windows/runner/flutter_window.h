@@ -7,11 +7,13 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
 
 #include "desktop_lyrics_window.h"
+#include "raw_audio_capture.h"
 #include "track_banner_window.h"
 #include "media_session.h"
 #include "notifications.h"
@@ -46,6 +48,11 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<WebSignInHost> web_sign_in_;
   std::unique_ptr<DesktopLyricsWindow> desktop_lyrics_;
   std::unique_ptr<TrackBannerWindow> track_banner_;
+  std::unique_ptr<RawAudioCapture> raw_capture_;
+  std::mutex room_capture_mutex_;
+  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+      pending_room_capture_;
+  std::optional<RawCaptureResult> completed_room_capture_;
 
   // "yesplaymusic/window": drag, caption buttons and their state. The title
   // bar is drawn by Flutter; see WindowButtons in lib/shell.dart.
@@ -53,6 +60,10 @@ class FlutterWindow : public Win32Window {
 
   // "sonara/desktop_lyrics": independent Win32 desktop lyrics overlay window.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> lyrics_channel_;
+
+  // "sonara/room_capture": WASAPI lossless raw mic capture for Room Acoustics.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      room_capture_channel_;
 
   // "yesplaymusic/hotkeys": system-wide global hotkeys via RegisterHotKey.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> hotkey_channel_;

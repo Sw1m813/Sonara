@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:prism_ui/liquid_glass.dart' show LiquidGlassPage;
 
 import 'data.dart';
@@ -214,10 +215,7 @@ class AppGlassOverlay extends StatelessWidget {
     final prefs = context.app.themeEngine.prefs;
     return ValueListenableBuilder<bool>(
       valueListenable: appRenderPause,
-      child: ControlShapeScope(
-        capsule: prefs.capsuleControls,
-        child: Overlay(initialEntries: [OverlayEntry(builder: (_) => child)]),
-      ),
+      child: Overlay(initialEntries: [OverlayEntry(builder: (_) => child)]),
       builder: (_, paused, overlay) => TickerMode(
         enabled: !paused,
         child: GlassHost(
@@ -470,10 +468,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                 builder: (_, h, p) => Container(
                   width: 36,
                   height: 36,
-                  decoration: _squareButton(
-                    app.themeEngine.prefs.capsuleControls,
+                  decoration: squircle(
                     12,
-                    h ? P.hover : P.surface.withValues(alpha: 0.9),
+                    color: h ? P.hover : P.surface.withValues(alpha: 0.9),
                     side: BorderSide(color: P.line),
                   ),
                   alignment: Alignment.center,
@@ -554,11 +551,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           Positioned(
             left: full || app.npOpen ? 0 : contentLeft,
             right: 0,
-            bottom: app.npOpen && NativeGlass.supported
-                ? 32 + PlayerBarMetrics.height + 12
-                : app.npOpen
-                ? 116
-                : (app.hasQueue ? 92 : 32),
+            bottom: app.npOpen ? 116 : (app.hasQueue ? 92 : 32),
             child: const ToastView(),
           ),
           // Windows has no system title bar; the caption buttons sit above every page
@@ -1057,19 +1050,6 @@ Color navIcoMuted(bool dark) =>
 
 // ───────────── Left icon bar ─────────────
 
-Decoration _squareButton(
-  bool capsule,
-  double radius,
-  Color color, {
-  BorderSide? side,
-}) => capsule
-    ? BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
-        border: side == null ? null : Border.fromBorderSide(side),
-      )
-    : squircle(radius, fixedRadius: true, color: color, side: side);
-
 class Rail extends StatelessWidget {
   const Rail({super.key});
 
@@ -1079,11 +1059,10 @@ class Rail extends StatelessWidget {
     final path = app.path;
     bool on(String p) => path.startsWith(p);
     final railW = activeTheme.sidebarWidth;
-    final capsule = capsuleControlsOf(context);
     const blackLogo = Color(0xFF000000);
     const whiteLogo = Color(0xFFFFFFFF);
     final logoInk = app.isDark ? blackLogo : whiteLogo;
-    final content = SizedBox(
+    Widget content = SizedBox(
       width: railW,
       child: Stack(
         children: [
@@ -1096,14 +1075,17 @@ class Rail extends StatelessWidget {
                   width: 40,
                   height: 40,
                   alignment: Alignment.center,
-                  decoration: capsule
-                      ? null
-                      : _squareButton(
-                          false,
-                          14,
-                          app.isDark ? whiteLogo : blackLogo,
-                        ),
-                  child: SidebarLogo(ink: logoInk, size: 40, circular: capsule),
+                  decoration: squircle(
+                    14,
+                    color: app.isDark ? whiteLogo : blackLogo,
+                  ),
+                  child: SvgPicture.asset(
+                    'assets/app_icons/svg/monochrome.svg',
+                    colorFilter: ColorFilter.mode(logoInk, BlendMode.srcIn),
+                    width: 40,
+                    height: 40,
+                    excludeFromSemantics: true,
+                  ),
                 ),
                 const SizedBox(height: 36),
                 // Hidden when the current source provides no home or Discover (local mode has neither)
@@ -1155,13 +1137,12 @@ class Rail extends StatelessWidget {
       ),
     );
     if (GlassSurface.enabled(context)) {
-      const inset = EdgeInsets.symmetric(horizontal: 3, vertical: 8);
       return Padding(
-        padding: inset,
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
         child: GlassSurface(
           tint: P.floating,
           dark: P.dark,
-          cornerRadius: capsule ? (railW - inset.horizontal) / 2 : 20,
+          cornerRadius: resolveRadius(24, isCard: true),
           interactive: false,
           child: content,
         ),
@@ -1189,10 +1170,9 @@ class _NavBtn extends StatelessWidget {
           width: 48,
           height: 48,
           alignment: Alignment.center,
-          decoration: _squareButton(
-            context.app.themeEngine.prefs.capsuleControls,
+          decoration: squircle(
             16,
-            active
+            color: active
                 ? glass(P.raised)
                 : (h
                       ? glass(P.surface)
@@ -1224,30 +1204,39 @@ BoxShadow _segShadow(bool dark) => BoxShadow(
 bool _playerGlass(BuildContext context, bool onDark) =>
     GlassSurface.enabled(context);
 
-/// Shared geometry for the mini player and the Now Playing bar.
-abstract final class PlayerBarMetrics {
-  static const height = 64.0;
-  static const gap = 6.0;
-  static const radius = 22.0;
-  static double buttonWidth(BuildContext context) =>
-      capsuleControlsOf(context) ? height : 52;
+// Windows uses the button width as the common bar height. A single button
+// is a circle and wider groups have the same semicircular ends.
+const _miniButtonWidth = 52.0;
+bool get _roundMiniPlayer => Platform.isWindows && !NativeGlass.supported;
+double get _miniHeight => _roundMiniPlayer ? _miniButtonWidth : 64;
+double _miniSegRadius() =>
+    resolveRadius(24, isCard: true).clamp(0.0, _miniHeight / 2);
+
+double _miniGlassRadius(double radius) => radius.clamp(0.0, _miniHeight / 2);
+
+ShapeDecoration _miniDecoration(
+  double radius, {
+  Color? color,
+  BorderSide? side,
+  List<BoxShadow>? shadows,
+}) {
+  final base = squircle(24, color: color, side: side, shadows: shadows);
+  final shape = base.shape;
+  final resolvedSide = shape is OutlinedBorder ? shape.side : BorderSide.none;
+  final clamped = BorderRadius.circular(radius.clamp(0.0, _miniHeight / 2));
+  return ShapeDecoration(
+    shape: RoundedSuperellipseBorder(borderRadius: clamped, side: resolvedSide),
+    color: base.color,
+    shadows: base.shadows,
+  );
 }
 
-// Keep the Windows bar compact while sharing the same shape preference.
-bool get _compactMini => Platform.isWindows && !NativeGlass.supported;
-double get _miniHeight => _compactMini ? 52 : PlayerBarMetrics.height;
-double _miniButtonWidth(BuildContext context) =>
-    _compactMini ? _miniHeight : PlayerBarMetrics.buttonWidth(context);
-// Keep explicit Windows corner settings on the compact bar.
-bool _miniCapsule(BuildContext context) =>
-    capsuleControlsOf(context) &&
-    !(_compactMini &&
-        (activeTheme.cardRadius != null || activeTheme.radiusScale != 1));
-double get _miniRadius => _compactMini
-    ? resolveRadius(17, isCard: true).clamp(0.0, _miniHeight / 2)
-    : activeTheme.isDefault
-    ? PlayerBarMetrics.radius
-    : (activeTheme.radiusMd * 1.5).clamp(8.0, 26.0);
+Widget _miniClip({required double radius, required Widget child}) {
+  return ClipRSuperellipse(
+    borderRadius: BorderRadius.circular(radius),
+    child: child,
+  );
+}
 
 class _Seg extends StatelessWidget {
   const _Seg({
@@ -1263,8 +1252,7 @@ class _Seg extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = onDark ? Palette.darkPalette : P;
-    final capsule = _miniCapsule(context);
-    final radius = _miniRadius;
+    final radius = _miniSegRadius();
     final useBlur =
         !onDark &&
         !activeTheme.isDefault &&
@@ -1279,7 +1267,7 @@ class _Seg extends StatelessWidget {
         child: GlassSurface(
           tint: baseColor,
           dark: pal.dark,
-          cornerRadius: capsule ? _miniHeight / 2 : radius,
+          cornerRadius: _miniGlassRadius(radius),
           child: child,
         ),
       );
@@ -1288,9 +1276,8 @@ class _Seg extends StatelessWidget {
       duration: fast,
       width: width,
       height: _miniHeight,
-      decoration: controlDecoration(
-        capsule: capsule,
-        radius: radius,
+      decoration: _miniDecoration(
+        radius,
         color: useBlur
             ? baseColor.withValues(
                 alpha: activeTheme.glassOpacity.clamp(0.72, 1.0),
@@ -1302,9 +1289,8 @@ class _Seg extends StatelessWidget {
       child: child,
     );
     if (!useBlur) return seg;
-    return clipControl(
-      capsule: capsule,
-      radius: capsule ? _miniHeight / 2 : radius,
+    return _miniClip(
+      radius: radius,
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(
           sigmaX: activeTheme.glassBlur,
@@ -1366,15 +1352,12 @@ class _MiniPlayerState extends State<MiniPlayer> {
               if (!showBar)
                 collapseSeg
               else ...[
-                if (widget.collapse) ...[
-                  collapseSeg,
-                  const SizedBox(width: PlayerBarMetrics.gap),
-                ],
+                if (widget.collapse) ...[collapseSeg, const SizedBox(width: 6)],
                 _NowSeg(onDark: onDark),
-                const SizedBox(width: PlayerBarMetrics.gap),
+                const SizedBox(width: 6),
                 // Progress repaints stay inside this section
                 RepaintBoundary(child: _LyricSeg(onDark: onDark)),
-                const SizedBox(width: PlayerBarMetrics.gap),
+                const SizedBox(width: 6),
                 _IconSeg(
                   icon: 'shuffle',
                   tip: effShuffle
@@ -1385,9 +1368,9 @@ class _MiniPlayerState extends State<MiniPlayer> {
                   onDark: onDark,
                   onTap: isRemote ? c.remoteToggleShuffle : app.toggleShuffle,
                 ),
-                const SizedBox(width: PlayerBarMetrics.gap),
-                PlayerTransport(onDark: onDark),
-                const SizedBox(width: PlayerBarMetrics.gap),
+                const SizedBox(width: 6),
+                _ControlsSeg(onDark: onDark),
+                const SizedBox(width: 6),
                 _IconSeg(
                   icon: effRepeat == LoopMode.one ? 'repeat-one' : 'repeat',
                   tip: switch (effRepeat) {
@@ -1400,17 +1383,17 @@ class _MiniPlayerState extends State<MiniPlayer> {
                   onDark: onDark,
                   onTap: isRemote ? c.remoteToggleRepeat : app.toggleRepeat,
                 ),
-                const SizedBox(width: PlayerBarMetrics.gap),
+                const SizedBox(width: 6),
                 VolumeSeg(
-                  width: _miniButtonWidth(context),
+                  width: _miniButtonWidth,
                   base: _miniHeight,
-                  radius: _miniRadius,
+                  radius: _miniSegRadius(),
                   bg: pal.floating,
                   fill: pal.dark ? wa(0.18) : ba(0.1),
                   shadow: true,
                   forceDark: onDark,
                 ),
-                const SizedBox(width: PlayerBarMetrics.gap),
+                const SizedBox(width: 6),
                 _IconSeg(
                   icon: 'queue',
                   tip: context.l10n.miniQueue,
@@ -1418,7 +1401,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
                   onDark: onDark,
                   onTap: () => app.openNowPlaying(NpTab.queue),
                 ),
-                const SizedBox(width: PlayerBarMetrics.gap),
+                const SizedBox(width: 6),
                 ConnectPanelAnchor(
                   key: _connectAnchor,
                   connect: c,
@@ -1427,7 +1410,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
                     tip: ExtStrings.of(context.l10n.localeName).connectTooltip,
                     onTap: open,
                     builder: (_, h, p) => _Seg(
-                      width: _miniButtonWidth(context),
+                      width: _miniButtonWidth,
                       hover: h,
                       onDark: onDark,
                       child: Center(
@@ -1498,8 +1481,11 @@ class _MiniPlayerState extends State<MiniPlayer> {
                 bottom: 16,
                 height: 240,
                 // Align to the bottom: the expanded volume bar (160) is shorter than this area, so centering would lift the whole player bar.
-                child: Align(alignment: Alignment.bottomCenter, child: barRow),
-              ),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: barRow,
+                  ),
+                ),
             ],
           ),
         );
@@ -1528,7 +1514,7 @@ class _IconSeg extends StatelessWidget {
       tip: tip,
       onTap: onTap,
       builder: (_, h, p) => _Seg(
-        width: _miniButtonWidth(context),
+        width: _miniButtonWidth,
         hover: h,
         onDark: onDark,
         child: Stack(
@@ -1579,13 +1565,7 @@ class _NowSeg extends StatelessWidget {
         : t.artist;
     final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
     final pal = onDark ? Palette.darkPalette : P;
-    // Inset the square artwork so its corners clear the curved end of the pill.
-    final capsule = _miniCapsule(context);
-    final coverSize = _compactMini
-        ? 40.0
-        : capsule
-        ? 44.0
-        : 48.0;
+    final coverSize = _roundMiniPlayer ? 40.0 : 48.0;
     return Tap(
       tip: context.l10n.miniOpenNowPlaying,
       onTap: () => app.openNowPlaying(NpTab.lyrics),
@@ -1597,19 +1577,16 @@ class _NowSeg extends StatelessWidget {
         hover: h,
         onDark: onDark,
         child: Padding(
-          padding: _compactMini
+          padding: _roundMiniPlayer
               ? const EdgeInsets.symmetric(horizontal: 10)
-              : capsule
-              ? const EdgeInsets.fromLTRB(14, 10, 8, 10)
               : const EdgeInsets.all(8),
           child: Row(
             children: [
-              SizedBox.square(
-                dimension: coverSize,
+              SizedBox(
+                width: coverSize,
+                height: coverSize,
                 child: _SmoothRRectMask(
-                  radius: capsule && !_compactMini
-                      ? 12
-                      : activeTheme.isDefault
+                  radius: activeTheme.isDefault
                       ? 14
                       : (activeTheme.radiusMd * 0.9).clamp(4.0, 18.0),
                   child: Stack(
@@ -1705,7 +1682,6 @@ class _SmoothRRectMaskState extends State<_SmoothRRectMask> {
         _ph != ph ||
         _dpr != dpr ||
         _radius != widget.radius) {
-      _shader?.dispose();
       _mask?.dispose();
       final rec = ui.PictureRecorder();
       final canvas = Canvas(rec);
@@ -1742,7 +1718,6 @@ class _SmoothRRectMaskState extends State<_SmoothRRectMask> {
 
   @override
   void dispose() {
-    _shader?.dispose();
     _mask?.dispose();
     super.dispose();
   }
@@ -1895,7 +1870,6 @@ class _LyricSeg extends StatelessWidget {
     required Palette pal,
     required bool glass,
     required double clipR,
-    required bool capsule,
     required double prog,
     required double elapsed,
     required double duration,
@@ -1905,8 +1879,7 @@ class _LyricSeg extends StatelessWidget {
     String? lyric,
     bool showLyric = false,
     bool preview = false,
-  }) => clipControl(
-    capsule: capsule,
+  }) => _miniClip(
     radius: clipR,
     child: Container(
       color: glass ? null : pal.floating,
@@ -1948,7 +1921,7 @@ class _LyricSeg extends StatelessWidget {
               key: const ValueKey('lyric'),
               left: 18,
               right: 18,
-              top: _compactMini ? 7 : 13,
+              top: _roundMiniPlayer ? 7 : 13,
               child: IgnorePointer(
                 child: AnimatedOpacity(
                   opacity: showLyric ? 1 : 0,
@@ -2033,9 +2006,9 @@ class _LyricSeg extends StatelessWidget {
     final app = context.app;
     final c = app.connect;
     final pal = onDark ? Palette.darkPalette : P;
-    final capsule = _miniCapsule(context);
+    final radius = _miniSegRadius();
     final glass = _playerGlass(context, onDark);
-    final clipR = capsule ? _miniHeight / 2 : _miniRadius;
+    final clipR = _miniGlassRadius(radius);
     final content = c.shouldShowRemotePlayer
         ? Scrubber(
             onChanged: (_) {},
@@ -2049,8 +2022,7 @@ class _LyricSeg extends StatelessWidget {
               return _buildBar(
                 pal: pal,
                 glass: glass,
-                capsule: capsule,
-                clipR: clipR,
+                clipR: glass ? clipR : radius,
                 prog: dragging && at != null ? at : c.remoteProgress,
                 elapsed: dragging && at != null ? at * d : c.remotePositionSec,
                 duration: d,
@@ -2079,8 +2051,7 @@ class _LyricSeg extends StatelessWidget {
                   child: _buildBar(
                     pal: pal,
                     glass: glass,
-                    capsule: capsule,
-                    clipR: clipR,
+                    clipR: glass ? clipR : 22,
                     prog: app.progress,
                     elapsed: dragging && at != null
                         ? at * duration
@@ -2112,9 +2083,8 @@ class _LyricSeg extends StatelessWidget {
         : Container(
             width: w,
             height: _miniHeight,
-            decoration: controlDecoration(
-              capsule: capsule,
-              radius: _miniRadius,
+            decoration: _miniDecoration(
+              radius,
               shadows: [_segShadow(pal.dark)],
             ),
             child: content,
@@ -2122,117 +2092,93 @@ class _LyricSeg extends StatelessWidget {
   }
 }
 
-/// Both bars share the same hit targets, icon sizes and playback actions.
-class PlayerTransport extends StatelessWidget {
-  const PlayerTransport({super.key, this.onDark = false, this.onCover = false});
-  final bool onDark, onCover;
+class _ControlsSeg extends StatelessWidget {
+  const _ControlsSeg({this.onDark = false});
+  final bool onDark;
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    final pal = onDark || onCover ? Palette.darkPalette : P;
-    final capsule = _miniCapsule(context);
-    final compact = !onCover && _compactMini;
-    final buttonWidth = capsule && !compact ? 56.0 : 52.0;
-    final height = onCover ? PlayerBarMetrics.height : _miniHeight;
+    final pal = onDark ? Palette.darkPalette : P;
     // The three controls share one AppKit pane. Keep it visible on hover.
     final native = NativeGlass.supported && _playerGlass(context, onDark);
-    Widget btn(String icon, String tip, double size, VoidCallback onTap) =>
-        Expanded(
-          child: Tap(
-            tip: tip,
-            tipOnCover: onCover,
-            onTap: onTap,
-            builder: (_, h, p) => AnimatedContainer(
-              duration: fast,
-              // Keep the full hit area while fitting the hover circle inside the capsule.
-              margin: compact
-                  ? const EdgeInsets.all(6)
-                  : EdgeInsets.symmetric(
-                      vertical: capsule ? (height - buttonWidth) / 2 : 0,
-                    ),
-              height: compact
-                  ? 40
-                  : capsule
-                  ? buttonWidth
-                  : height,
-              alignment: Alignment.center,
-              decoration: compact
-                  ? BoxDecoration(
-                      borderRadius: BorderRadius.circular(
-                        capsule ? 20 : (_miniRadius - 6).clamp(0.0, 20.0),
-                      ),
-                      color: pal.ink.withValues(
-                        alpha: p ? .14 : (h ? .075 : 0),
-                      ),
-                    )
-                  : controlDecoration(
-                      capsule: capsule,
-                      radius: PlayerBarMetrics.radius,
-                      color: !h
-                          ? const Color(0x00000000)
-                          : onCover
-                          ? ba(.20)
-                          : native
-                          ? pal.ink.withValues(alpha: p ? .18 : .11)
-                          : pal.hover,
-                    ),
-              child: PressScale(
-                pressed: p,
-                down: 0.86,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  transitionBuilder: (c, a) => ScaleTransition(
-                    scale: a,
-                    child: FadeTransition(opacity: a, child: c),
+    Widget btn(String icon, String tip, double size, VoidCallback onTap) {
+      final button = Tap(
+        tip: tip,
+        onTap: onTap,
+        builder: (_, h, p) => AnimatedContainer(
+          duration: fast,
+          // Keep the full hit target. Only the inset lens responds to hover.
+          margin: _roundMiniPlayer ? const EdgeInsets.all(6) : null,
+          width: _roundMiniPlayer ? 40 : _miniButtonWidth,
+          height: _roundMiniPlayer ? 40 : _miniHeight,
+          alignment: Alignment.center,
+          decoration: _roundMiniPlayer
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(
+                    (_miniSegRadius() - 6).clamp(0.0, 20.0),
                   ),
-                  child: Ico(
-                    icon,
-                    key: ValueKey(icon),
-                    size: size,
-                    color: onCover ? white : pal.ink,
-                  ),
+                  color: pal.ink.withValues(alpha: p ? .14 : (h ? .075 : 0)),
+                )
+              : _miniDecoration(
+                  _miniSegRadius(),
+                  color: !h
+                      ? const Color(0x00000000)
+                      : native
+                      ? pal.ink.withValues(alpha: p ? .18 : .11)
+                      : pal.hover,
                 ),
+          child: PressScale(
+            pressed: p,
+            down: 0.86,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              transitionBuilder: (c, a) => ScaleTransition(
+                scale: a,
+                child: FadeTransition(opacity: a, child: c),
               ),
+              child: Ico(icon, key: ValueKey(icon), size: size, color: pal.ink),
             ),
           ),
-        );
-    final c = app.connect;
-    final isRemote = c.shouldShowRemotePlayer;
-    final isPlaying = isRemote ? c.remotePlaying : app.playing;
-    final buttons = Row(
-      children: [
-        btn(
-          'previous',
-          context.l10n.actionPrev,
-          24,
-          isRemote ? c.remotePrev : app.prev,
         ),
-        btn(
-          isPlaying ? 'pause' : 'play',
-          isPlaying ? context.l10n.actionPause : context.l10n.actionPlay,
-          28,
-          isRemote ? c.remoteTogglePlay : app.togglePlay,
-        ),
-        btn(
-          'next',
-          context.l10n.actionNext,
-          24,
-          isRemote ? c.remoteNext : app.next,
-        ),
-      ],
-    );
-    if (onCover) {
-      return CoverGlass(
-        capsule: capsule,
-        radius: PlayerBarMetrics.radius,
-        width: buttonWidth * 3,
-        height: PlayerBarMetrics.height,
-        color: ba(0.22),
-        child: buttons,
       );
+      // A themed border can consume some of the capsule's inner width.
+      return _roundMiniPlayer ? Expanded(child: button) : button;
     }
-    return _Seg(width: buttonWidth * 3, onDark: onDark, child: buttons);
+
+    return _Seg(
+      width: _miniButtonWidth * 3,
+      onDark: onDark,
+      child: Builder(
+        builder: (context) {
+          final c = app.connect;
+          final isRemote = c.shouldShowRemotePlayer;
+          final isPlaying = isRemote ? c.remotePlaying : app.playing;
+          return Row(
+            children: [
+              btn(
+                'previous',
+                context.l10n.actionPrev,
+                24,
+                isRemote ? c.remotePrev : app.prev,
+              ),
+              btn(
+                isPlaying ? 'pause' : 'play',
+                isPlaying ? context.l10n.actionPause : context.l10n.actionPlay,
+                28,
+                isRemote ? c.remoteTogglePlay : app.togglePlay,
+              ),
+              btn(
+                'next',
+                context.l10n.actionNext,
+                24,
+                isRemote ? c.remoteNext : app.next,
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -2274,26 +2220,11 @@ class _VolumeSegState extends State<VolumeSeg> {
   }
 
   Widget _surface(bool glass, double height, Widget child) {
-    // On the playback page the bar has already applied the theme radius.
-    final capsule =
-        _miniCapsule(context) &&
-        (!widget.onCover ||
-            NativeGlass.supported ||
-            widget.radius == widget.width / 2);
-    if (widget.onCover && NativeGlass.supported) {
-      return CoverGlass(
-        capsule: capsule,
-        radius: widget.radius,
-        track: true,
-        width: widget.width,
-        height: height,
-        color: widget.bg,
-        child: child,
-      );
-    }
     final dark = widget.onCover || widget.forceDark || P.dark;
     if (glass) {
-      final radius = capsule ? widget.width / 2 : widget.radius;
+      final radius = widget.onCover
+          ? widget.radius
+          : _miniGlassRadius(widget.radius);
       return SizedBox(
         width: widget.width,
         height: height,
@@ -2302,7 +2233,7 @@ class _VolumeSegState extends State<VolumeSeg> {
           dark: dark,
           cornerRadius: radius,
           interactive: false,
-          child: clipControl(capsule: capsule, radius: radius, child: child),
+          child: _miniClip(radius: radius, child: child),
         ),
       );
     }
@@ -2314,9 +2245,8 @@ class _VolumeSegState extends State<VolumeSeg> {
               borderRadius: BorderRadius.circular(widget.radius),
               color: widget.bg,
             )
-          : controlDecoration(
-              capsule: capsule,
-              radius: widget.radius,
+          : _miniDecoration(
+              widget.radius,
               color: widget.bg,
               shadows: widget.shadow ? [_segShadow(dark)] : null,
               side: !dark ? BorderSide(color: ba(0.06)) : null,
@@ -2338,11 +2268,7 @@ class _VolumeSegState extends State<VolumeSeg> {
     final glass = widget.onCover
         ? GlassSurface.enabled(context)
         : _playerGlass(context, widget.forceDark);
-    final lens =
-        widget.onCover &&
-        glass &&
-        !NativeGlass.supported &&
-        NowPlayingGlass.enabled(context);
+    final lens = widget.onCover && glass && NowPlayingGlass.enabled(context);
     Widget icon(Color col) =>
         Ico(silent ? 'mute' : 'volume', size: 24, color: col);
     final labelColor = widget.onCover
@@ -2399,7 +2325,7 @@ class _VolumeSegState extends State<VolumeSeg> {
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 90),
                         // Keep the speaker legible when the fill crosses it.
-                        color: glass && !_compactMini
+                        color: glass && !_roundMiniPlayer
                             ? widget.fill.withValues(alpha: .72)
                             : widget.fill,
                       ),

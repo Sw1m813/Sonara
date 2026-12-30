@@ -28,14 +28,26 @@ const commentsWidth = 570.0;
 
 /// 3 days ago, May 12 (this year), Jan 3, 2024.
 String commentTime(int ms, AppLocalizations l) {
-  if (ms <= 0) return '';
-  final t = DateTime.fromMillisecondsSinceEpoch(ms);
-  final d = DateTime.now().difference(t);
+  if (ms <= 0 || ms > m.Comment.maxTimeMs) return '';
+  final DateTime t;
+  try {
+    t = DateTime.fromMillisecondsSinceEpoch(ms);
+  } on RangeError {
+    return '';
+  }
+  final now = DateTime.now();
+  final d = now.difference(t);
+  if (d.isNegative) {
+    if (d.inMinutes.abs() < 5) return l.timeJustNow;
+    return t.year == now.year
+        ? l.dateMonthDay(t.month, t.day)
+        : l.dateYearMonthDay(t.year, t.month, t.day);
+  }
   if (d.inMinutes < 1) return l.timeJustNow;
   if (d.inHours < 1) return l.timeMinutesAgo(d.inMinutes);
   if (d.inDays < 1) return l.timeHoursAgo(d.inHours);
   if (d.inDays < 30) return l.timeDaysAgo(d.inDays);
-  return t.year == DateTime.now().year
+  return t.year == now.year
       ? l.dateMonthDay(t.month, t.day)
       : l.dateYearMonthDay(t.year, t.month, t.day);
 }
@@ -64,44 +76,88 @@ class _CommentsPanelState extends State<CommentsPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                height: 32,
-                child: Row(
-                  children: [
-                    for (final s in CommentSort.values) ...[
-                      _SortTab(
-                        label: s == CommentSort.hot
-                            ? context.l10n.commentSortHot
-                            : context.l10n.commentSortLatest,
-                        active: s == _sort,
-                        onTap: () => setState(() => _sort = s),
-                      ),
-                      const SizedBox(width: 16),
-                    ],
-                    // Absorbs the slack and keeps the write button at the content edge; the count
-                    // is right-aligned and shrinks with an ellipsis when the space gets tight.
-                    Expanded(
-                      child: feed.total > 0
-                          ? tx(
+              LayoutBuilder(
+                builder: (context, box) {
+                  final writeBtn = feed.canPost
+                      ? Btn(
+                          label: context.l10n.commentWrite,
+                          icon: 'edit',
+                          size: BtnSize.s,
+                          onCover: true,
+                          onTap: () => openComposer(context, widget.track, feed),
+                        )
+                      : null;
+                  if (box.maxWidth < 440) {
+                    return SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (var i = 0; i < CommentSort.values.length; i++) ...[
+                                if (i > 0) const SizedBox(width: 14),
+                                _SortTab(
+                                  label: CommentSort.values[i] == CommentSort.hot
+                                      ? context.l10n.commentSortHot
+                                      : context.l10n.commentSortLatest,
+                                  active: CommentSort.values[i] == _sort,
+                                  onTap: () => setState(() => _sort = CommentSort.values[i]),
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (feed.total > 0)
+                            tx(
                               context.l10n.countComments(playsText(feed.total)),
                               13,
                               c: wa(0.5),
-                              align: TextAlign.end,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    if (feed.canPost) ...[
-                      const SizedBox(width: 16),
-                      Btn(
-                        label: context.l10n.commentWrite,
-                        icon: 'edit',
-                        size: BtnSize.s,
-                        onCover: true,
-                        onTap: () => openComposer(context, widget.track, feed),
+                            ),
+                          ?writeBtn,
+                        ],
                       ),
-                    ],
-                  ],
-                ),
+                    );
+                  }
+                  return SizedBox(
+                    height: 32,
+                    child: Row(
+                      children: [
+                        for (final s in CommentSort.values) ...[
+                          _SortTab(
+                            label: s == CommentSort.hot
+                                ? context.l10n.commentSortHot
+                                : context.l10n.commentSortLatest,
+                            active: s == _sort,
+                            onTap: () => setState(() => _sort = s),
+                          ),
+                          const SizedBox(width: 16),
+                        ],
+                        // Absorbs the slack and keeps the write button at the content edge; the count
+                        // is right-aligned and shrinks with an ellipsis when the space gets tight.
+                        Expanded(
+                          child: feed.total > 0
+                              ? tx(
+                                  context.l10n.countComments(
+                                    playsText(feed.total),
+                                  ),
+                                  13,
+                                  c: wa(0.5),
+                                  align: TextAlign.end,
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                        if (writeBtn != null) ...[
+                          const SizedBox(width: 16),
+                          writeBtn,
+                        ],
+                      ],
+                    ),
+                  );
+                },
               ),
               const SizedBox(height: 24),
               Expanded(child: _list(feed)),
@@ -133,9 +189,23 @@ class _CommentsPanelState extends State<CommentsPanel> {
           },
           child: ListView.builder(
             padding: const EdgeInsets.only(bottom: 80),
-            itemCount: feed.items.length + (feed.more ? 1 : 0),
+            itemCount: feed.items.length + (feed.more || feed.stalled ? 1 : 0),
             itemBuilder: (context, i) {
               if (i == feed.items.length) {
+                if (feed.stalled) {
+                  return Padding(
+                    padding: const EdgeInsets.only(left: 44, top: 8),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Btn(
+                        label: l.actionRetry,
+                        size: BtnSize.s,
+                        onCover: true,
+                        onTap: () => feed.loadMore(force: true),
+                      ),
+                    ),
+                  );
+                }
                 // Keep fetching even when the list is too short to scroll
                 scheduleMicrotask(feed.loadMore);
                 return Padding(

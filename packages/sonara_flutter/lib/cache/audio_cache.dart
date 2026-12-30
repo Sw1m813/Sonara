@@ -122,7 +122,7 @@ class AudioDiskCache {
       }
       final len = await audioFile.length();
       final expectedSize = (j['size'] as num?)?.toInt() ?? 0;
-      if (len <= 0 || (expectedSize > 0 && len < expectedSize)) {
+      if (len <= 0 || (expectedSize > 0 && len != expectedSize)) {
         await _deleteEntry(metaFile, audioFile);
         return null;
       }
@@ -232,21 +232,33 @@ class AudioDiskCache {
         return;
       }
       if (stale()) {
-        res.drain<void>().ignore();
+        req.abort();
         return;
       }
       if (res.statusCode != HttpStatus.ok) {
-        await res.drain<void>();
+        try {
+          await res.drain<void>().timeout(idleTimeout);
+        } catch (_) {
+          req.abort();
+        }
         return;
       }
       final mime = res.headers.contentType?.mimeType.toLowerCase() ?? '';
       if (_isUnsupportedMime(mime)) {
-        await res.drain<void>();
+        try {
+          await res.drain<void>().timeout(idleTimeout);
+        } catch (_) {
+          req.abort();
+        }
         return;
       }
       final expectedLen = res.contentLength;
       if (maxBytes > 0 && expectedLen > maxBytes) {
-        await res.drain<void>();
+        try {
+          await res.drain<void>().timeout(idleTimeout);
+        } catch (_) {
+          req.abort();
+        }
         return;
       }
 

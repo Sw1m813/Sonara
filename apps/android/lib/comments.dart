@@ -26,7 +26,8 @@ class CommentFeed extends ChangeNotifier {
 
   final List<m.Comment> items = [];
   int total = 0;
-  bool more = true, loading = false;
+  int _offset = 0;
+  bool more = true, loading = false, stalled = false;
 
   /// Message when the first page fails; later page failures just stop loading.
   String? error;
@@ -40,23 +41,33 @@ class CommentFeed extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> loadMore() async {
-    if (loading || !more) return;
+  Future<void> loadMore({bool force = false}) async {
+    if (loading || (!more && !force)) return;
     loading = true;
+    stalled = false;
     _notify();
     try {
       final p = await source.comments(
         trackId,
         sort: sort.id,
-        offset: items.length,
+        offset: _offset,
       );
       final seen = {for (final c in items) c.id};
-      items.addAll(p.comments.where((c) => seen.add(c.id)));
+      var added = 0;
+      for (final c in p.comments) {
+        if (seen.add(c.id)) {
+          items.add(c);
+          added++;
+        }
+      }
+      _offset += p.comments.length;
       total = p.total;
-      more = p.more && p.comments.isNotEmpty;
+      stalled = p.more && added == 0;
+      more = p.more && added > 0;
       error = null;
     } catch (e) {
       more = false;
+      stalled = items.isNotEmpty;
       if (items.isEmpty) {
         error = e is SourceError && e.reason.isNotEmpty
             ? e.reason

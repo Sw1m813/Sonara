@@ -7,7 +7,7 @@ import 'dart:io';
 import 'local_entry.dart';
 
 /// Current on-disk schema version for local_index.json.
-const int localIndexVersion = 1;
+const int localIndexVersion = 2;
 
 /// Loads cached entries from [path]. Returns an empty list if the file is missing,
 /// corrupted, or has an incompatible schema version (caller falls back to a full scan).

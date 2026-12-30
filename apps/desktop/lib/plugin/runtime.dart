@@ -1000,11 +1000,16 @@ class PluginRuntime {
         _requests.remove(id);
         if (_aborted.remove(id)) return;
         final rid = ++_nextBody;
-        _bodies[rid] = bytes.takeBytes();
-        // An unread response body isn't held forever.
-        while (_bodies.length > 32) {
-          _bodies.remove(_bodies.keys.first);
+        final payload = bytes.takeBytes();
+        var bufferedBytes = payload.length;
+        for (final existing in _bodies.values) {
+          bufferedBytes += existing.length;
         }
+        const maxBufferedBytes = 64 * 1024 * 1024;
+        if (bufferedBytes > maxBufferedBytes) {
+          throw HostError('fetch: unread response buffer limit exceeded');
+        }
+        _bodies[rid] = payload;
         final hs = <List<String>>[];
         res.headers.forEach((k, vs) {
           for (final v in vs) {

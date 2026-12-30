@@ -19,6 +19,7 @@ import 'data.dart';
 import 'extensions/audio_pro_controller.dart';
 import 'extensions/connect_controller.dart';
 import 'extensions/desktop_lyrics_controller.dart';
+import 'extensions/room_acoustics_controller.dart';
 import 'extensions/theme_controller.dart';
 import 'l10n/l10n.dart';
 import 'library_pagination.dart';
@@ -801,6 +802,10 @@ class AppState extends ChangeNotifier {
   /// (Re)loads all plugins in the plugin directory.
   Future<void> loadPlugins() async {
     _pluginGen++;
+    for (final feed in _comments.values) {
+      feed.dispose();
+    }
+    _comments.clear();
     for (final s in plugins) {
       pluginDiagnostics(s.dir).lifecycle('reload', 'Stopped for reload');
       await sources.remove(s.id);
@@ -2974,10 +2979,10 @@ class AppState extends ChangeNotifier {
       if (ts.isEmpty) return;
       queue = ts;
       index = ((j['index'] as num?)?.toInt() ?? 0).clamp(0, ts.length - 1);
-      position = ((j['position'] as num?)?.toDouble() ?? 0).clamp(
-        0,
-        track.seconds.toDouble(),
-      );
+      final savedPos = (j['position'] as num?)?.toDouble() ?? 0;
+      position = track.seconds > 0
+          ? savedPos.clamp(0.0, track.seconds.toDouble())
+          : (savedPos.isFinite && savedPos > 0 ? savedPos : 0.0);
       queueFrom = j['from'] as String? ?? '';
       _queueName = j['name'] as String? ?? '';
       shuffle = j['shuffle'] == true;
@@ -3172,7 +3177,10 @@ class AppState extends ChangeNotifier {
   bool get repeat => repeatMode != LoopMode.off;
   final Set<String> liked = {};
 
-  bool get isLiked => liked.contains(track.key);
+  bool get isLiked => !connect.isControllingRemote && liked.contains(track.key);
+
+  bool _skipUnavailableOnLoad = true;
+  int _unavailableLoadFailures = 0;
 
   PlaybackEngine? _engine;
 
@@ -3182,6 +3190,15 @@ class AppState extends ChangeNotifier {
 
   /// Which song is currently loaded in the engine (Track.key).
   String? _loadedKey;
+  Future<void> _lastSync = Future<void>.value();
+
+  /// Awaits the in-flight sync and returns whether [expectedKey] actually opened in the engine.
+  Future<bool> waitForTrackOpened(String expectedKey) async {
+    try {
+      await _lastSync;
+    } catch (_) {}
+    return _engineKey == expectedKey;
+  }
 
   /// Monotonically incremented on every [_sync] call to drop stale async completions.
   int _syncGeneration = 0;
@@ -3597,7 +3614,11 @@ class AppState extends ChangeNotifier {
           }
         }
         final targets = _prefetchTargets().audio;
-        bool wanted(String key) => targets.any((t) => t.$2 == key);
+        bool wanted(String key) =>
+            !_disposed &&
+            playing &&
+            _engineOnTrack &&
+            _prefetchTargets().audio.any((t) => t.$2 == key);
         (Track, String)? next;
         for (final target in targets) {
           final key = target.$2;
@@ -3722,6 +3743,13 @@ class AppState extends ChangeNotifier {
       return false;
     }
     if (_retriedStreamTrackKey == t.key) return false;
+    // Normal completion at the end of the track must advance instead of
+    // reopening the finished track just because its URL is near expiry.
+    if (reason == 'truncated' &&
+        playbackDuration > 0 &&
+        position >= playbackDuration - 2.0) {
+      return false;
+    }
     final expired = _isCurrentStreamExpired();
     final prematureTrunc =
         reason == 'truncated' &&
@@ -3880,6 +3908,12 @@ class AppState extends ChangeNotifier {
   /// Exposes the optional pro-audio engine capabilities when backed by [AudioEngine].
   ProAudioEngine? get proAudioEngine =>
       _engine is ProAudioEngine ? _engine as ProAudioEngine : null;
+
+  /// Exposes the optional Room Acoustics DSP capabilities when backed by [AudioEngine].
+  RoomAcousticsAudioEngine? get roomAcousticsEngine =>
+      _engine is RoomAcousticsAudioEngine
+      ? _engine as RoomAcousticsAudioEngine
+      : null;
 
   /// Active ReplayGain mode string (`no`, `track`, `album`).
   String get replayGainModeName => _rg;
@@ -4041,7 +4075,13 @@ class AppState extends ChangeNotifier {
   }
 
   /// Brings the engine in line with the current state: reopens on song change, otherwise just toggles play/pause.
-  Future<void> _sync() async {
+  Future<void> _sync() {
+    final run = _syncBody();
+    _lastSync = run.catchError((Object _) {});
+    return run;
+  }
+
+  Future<void> _syncBody() async {
     final t = track;
     final ref = t.ref;
     if (ref == null) {
@@ -4120,14 +4160,36 @@ class AppState extends ChangeNotifier {
     _loadLyrics(t);
     final streamGen = _streamGen(ref.source);
     try {
-      final l3Url = ref.source == ConnectController.l3SourceId
-          ? connect.resolveL3StreamUrl(ref.id)
+      var activeTrack = t;
+      var activeRef = ref;
+      if (activeRef.source != 'local' &&
+          activeRef.source != ConnectController.l3SourceId &&
+          sources[activeRef.source] == null) {
+        final matched = await connect.resolveCrossSourceTrack(activeTrack);
+        if (generation != _syncGeneration || _loadedKey != t.key) return;
+        if (matched != null && matched.ref != null) {
+          activeTrack = matched;
+          activeRef = matched.ref!;
+          if (index >= 0 && index < queue.length && queue[index].key == t.key) {
+            queue[index] = matched;
+            _loadedKey = matched.key;
+            notifyListeners();
+          }
+        }
+      }
+      final l3Url = activeRef.source == ConnectController.l3SourceId
+          ? connect.resolveL3StreamUrl(activeRef.id)
           : null;
       final s = l3Url != null
-          ? m.AudioStream(url: l3Url, type: connect.resolveL3StreamType(ref.id))
-          : (cached ?? preloaded ?? await sources.stream(ref));
+          ? m.AudioStream(
+              url: l3Url,
+              type: connect.resolveL3StreamType(activeRef.id),
+            )
+          : (cached ?? preloaded ?? await sources.stream(activeRef));
       // Switched to another song while fetching the URL
-      if (generation != _syncGeneration || _loadedKey != t.key) return;
+      if (generation != _syncGeneration || _loadedKey != activeTrack.key) {
+        return;
+      }
       final at = position;
       final rg = _rg;
       _engineSeconds = 0;
@@ -4135,15 +4197,17 @@ class AppState extends ChangeNotifier {
         s,
         () => _eng.open(
           s,
-          key: t.key,
+          key: activeTrack.key,
           play: playing,
           start: at > 0.5 ? Duration(milliseconds: (at * 1000).round()) : null,
           rg: rg,
           gainDb: streamGainDb(s, rg),
         ),
       );
-      if (generation == _syncGeneration && _loadedKey == t.key) {
-        _engineKey = t.key;
+      if (generation == _syncGeneration && _loadedKey == activeTrack.key) {
+        _skipUnavailableOnLoad = true;
+        _unavailableLoadFailures = 0;
+        _engineKey = activeTrack.key;
         _engineStream = s;
         // The duration event can arrive before open finishes.
         _setEngineDuration(_eng.duration);
@@ -4152,12 +4216,13 @@ class AppState extends ChangeNotifier {
         // Record only which source, not which song; restoring the queue at launch (without playing) doesn't count
         if (playing) {
           Analytics.instance.event('play', {
-            'music_source': ref.source,
+            'music_source': activeRef.source,
             'from_cache': '${cached != null}',
           });
         }
         if (cached == null &&
             audioKey != null &&
+            activeRef.source == ref.source &&
             streamGen == _streamGen(ref.source) &&
             AudioDiskCache.isCacheable(s)) {
           _cachingAudioKey = audioKey;
@@ -4170,8 +4235,17 @@ class AppState extends ChangeNotifier {
     } on SourceError catch (e) {
       if (generation != _syncGeneration || _loadedKey != t.key) return;
       _loadedKey = null;
+      final skipLoad = _skipUnavailableOnLoad;
+      _skipUnavailableOnLoad = true;
+      final reason = e.reason.isEmpty
+          ? L.toastCannotPlayTrack(t.title)
+          : e.reason;
+      if (e.kind == SourceErrorKind.unavailable && skipLoad && playing) {
+        _skipUnavailable(reason);
+        return;
+      }
       playing = false;
-      showToast(e.reason.isEmpty ? L.toastCannotPlayTrack(t.title) : e.reason);
+      showToast(reason);
       notifyListeners();
     } catch (e) {
       // Unexpected errors like the engine failing to open: drop this song too. Otherwise _loadedKey would stay on it,
@@ -4218,7 +4292,11 @@ class AppState extends ChangeNotifier {
       connect.sendRemoteCommand(ConnectCommandAction.pause);
       return;
     }
-    if (!playing) return;
+    if (!playing) {
+      _stationStalled = false;
+      return;
+    }
+    _stationStalled = false;
     playing = false;
     notifyListeners();
     _sync();
@@ -4280,7 +4358,32 @@ class AppState extends ChangeNotifier {
   }
 
   /// Seeks forward / back [s] seconds.
-  void seekBy(double s) => seekTo(position + s);
+  void seekBy(double s) {
+    if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      final total = connect.remoteDurationSec;
+      final target = connect.remotePositionSec + s;
+      connect.remoteSeek(
+        total > 0 ? target.clamp(0.0, total) : math.max(0.0, target),
+      );
+      return;
+    }
+    seekTo(position + s);
+  }
+
+  void _skipUnavailable(String reason) {
+    showToast(reason);
+    _unavailableLoadFailures++;
+    final atEnd =
+        index + 1 >= queue.length &&
+        repeatMode == LoopMode.off &&
+        station == null;
+    if (atEnd || _unavailableLoadFailures >= queue.length) {
+      playing = false;
+      notifyListeners();
+      return;
+    }
+    _next(play: true);
+  }
 
   void _replayCurrent() {
     if (queue.isEmpty) return;
@@ -4297,6 +4400,8 @@ class AppState extends ChangeNotifier {
       connect.remoteNext();
       return;
     }
+    _skipUnavailableOnLoad = true;
+    _unavailableLoadFailures = 0;
     _next(play: play);
   }
 
@@ -4307,11 +4412,14 @@ class AppState extends ChangeNotifier {
         station != null &&
         repeatMode == LoopMode.off) {
       _stationStalled = true;
+      _stationStalledPlay = play;
+      if (!play) playing = false;
       _topUpStation();
       return;
     }
     // Pressing next while paused also starts playing right away
     _cameBackTo = null;
+    _retriedStreamTrackKey = null;
     final previous = index;
     if (index + 1 < queue.length) {
       index++;
@@ -4342,6 +4450,9 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (queue.isEmpty) return;
+    _skipUnavailableOnLoad = true;
+    _unavailableLoadFailures = 0;
+    _retriedStreamTrackKey = null;
     // Pressing prev while paused in the app also starts playing right away;
     // MPRIS passes play=false because its Previous method preserves paused state.
     if (position > 3 || index == 0) {
@@ -4366,12 +4477,16 @@ class AppState extends ChangeNotifier {
   bool get skippedBack => _cameBackTo == track.key;
 
   /// Plays a song: jumps to it if it's in the queue, otherwise inserts it after the current one.
-  void playTrack(Track t) {
+  void playTrack(Track t, {bool play = true, double startPosition = 0}) {
     if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
       unawaited(connect.playTrackOnRemote(t));
       return;
     }
     checkLiked([t]);
+    _skipUnavailableOnLoad = false;
+    _unavailableLoadFailures = 0;
+    _retriedStreamTrackKey = null;
+    _stationStalled = false;
     final i = queue.indexWhere((q) => q.key == t.key);
     if (i >= 0) {
       index = i;
@@ -4382,8 +4497,9 @@ class AppState extends ChangeNotifier {
       queue.insert(index + 1, t);
       index++;
     }
-    position = 0;
-    playing = true;
+    position = startPosition > 0 ? startPosition : 0;
+    playing = play;
+    if (startPosition <= 0) _restartLoadedTrack();
     _playerStructureChanged();
     notifyListeners();
     _sync();
@@ -4415,6 +4531,8 @@ class AppState extends ChangeNotifier {
     String name = '',
     bool? shuffled,
     bool preserveOrder = false,
+    bool play = true,
+    double startPosition = 0,
   }) {
     if (ts.isEmpty) return;
     if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
@@ -4423,6 +4541,10 @@ class AppState extends ChangeNotifier {
     }
     queueFrom = from;
     _queueName = name;
+    _skipUnavailableOnLoad = true;
+    _unavailableLoadFailures = 0;
+    _retriedStreamTrackKey = null;
+    _stationStalled = false;
     queue = List.of(ts);
     checkLiked(queue);
     index = start.clamp(0, ts.length - 1);
@@ -4439,9 +4561,9 @@ class AppState extends ChangeNotifier {
     } else if (shuffle) {
       _shuffleRest();
     }
-    position = 0;
-    playing = true;
-    _restartLoadedTrack();
+    position = startPosition > 0 ? startPosition : 0;
+    playing = play;
+    if (startPosition <= 0) _restartLoadedTrack();
     _playerStructureChanged();
     notifyListeners();
     _sync();
@@ -4453,11 +4575,14 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (queue.isEmpty) return;
-    final previous = index;
+    _skipUnavailableOnLoad = false;
+    _unavailableLoadFailures = 0;
+    _retriedStreamTrackKey = null;
+    _stationStalled = false;
     index = i.clamp(0, queue.length - 1);
     position = 0;
     playing = true;
-    if (index != previous) _restartLoadedTrack();
+    _restartLoadedTrack();
     _playerStructureChanged();
     notifyListeners();
     _sync();
@@ -4580,6 +4705,9 @@ class AppState extends ChangeNotifier {
     index = 0;
     position = 0;
     playing = false;
+    _retriedStreamTrackKey = null;
+    _stationStalled = false;
+    _unavailableLoadFailures = 0;
     queueFrom = '';
     _queueName = '';
     _unshuffled = null;
@@ -4643,6 +4771,7 @@ class AppState extends ChangeNotifier {
 
   /// Reached the last song and waiting for the next batch.
   bool _stationStalled = false;
+  bool _stationStalledPlay = true;
 
   /// A batch of station songs, minus those that can't be played.
   Future<List<Track>> stationBatch(
@@ -4895,7 +5024,12 @@ class AppState extends ChangeNotifier {
       }
       _clearEditable(targetSource);
       _playlistChanged(targetSource, pl.id);
-      showToast(es.queueSavedAsPlaylist(clean));
+      final skipped = queue.length - ids.length;
+      showToast(
+        skipped > 0
+            ? es.queueSavedPartial(clean, ids.length, skipped)
+            : es.queueSavedAsPlaylist(clean),
+      );
       notifyListeners();
       return true;
     } catch (e) {
@@ -5192,7 +5326,7 @@ class AppState extends ChangeNotifier {
               } else {
                 index++;
                 position = 0;
-                playing = true;
+                playing = _stationStalledPlay;
               }
               _sync();
             }
@@ -5262,7 +5396,10 @@ class AppState extends ChangeNotifier {
     if (r == null || s == null || !s.can(Op.comments)) return null;
     final k = '${t.key}|${sort.id}';
     final hit = _comments.remove(k);
-    if (hit != null) return _comments[k] = hit;
+    if (hit != null) {
+      if (identical(hit.source, s)) return _comments[k] = hit;
+      hit.dispose();
+    }
     if (_comments.length >= 12) {
       final old = _comments.keys.first;
       _comments.remove(old)!.dispose();
@@ -5337,6 +5474,7 @@ class AppState extends ChangeNotifier {
   /// Likes / unlikes a song. Songs from plugins sync to the source (e.g. the platform's "Liked Songs" playlist);
   /// the UI changes first and reverts if the source errors.
   void toggleLike([Track? t]) {
+    if (t == null && connect.isControllingRemote) return;
     final tr = t ?? track;
     final k = tr.key;
     // The previous one hasn't returned yet: another tap would fight with the failure rollback, so ignore it for now
@@ -5462,6 +5600,7 @@ class AppState extends ChangeNotifier {
     volume = v.clamp(0.0, 1.0);
     muted = volume == 0;
     _engine?.setVolume(effectiveVolume);
+    roomAcoustics.onVolumeChanged(effectiveVolume);
     _saveVolumeSoon();
     notifyListeners();
   }
@@ -5490,6 +5629,7 @@ class AppState extends ChangeNotifier {
     }
     muted = !muted;
     _engine?.setVolume(effectiveVolume);
+    roomAcoustics.onVolumeChanged(effectiveVolume);
     _saveVolumeSoon();
     notifyListeners();
   }
@@ -5930,8 +6070,8 @@ class AppState extends ChangeNotifier {
             ),
         ];
         final best = TrackHandoffMatcher.pickBestL2Match(target, candidates);
-        final matchId = best?.candidate.trackId ?? res.tracks.first.id;
-        return await provider.lyrics(matchId);
+        if (best == null) return null;
+        return await provider.lyrics(best.candidate.trackId);
       }
     } catch (_) {
       return null;
@@ -6429,6 +6569,11 @@ class AppState extends ChangeNotifier {
   /// Pro Audio controller (output device, exclusive, Bit-Perfect, PEQ, Signal Path).
   late final AudioProController audioPro = AudioProController(this);
 
+  /// Experimental Room Acoustics controller (room profiles, adaptive loudness, raw mic calibration).
+  late final RoomAcousticsController roomAcoustics = RoomAcousticsController(
+    this,
+  );
+
   /// Independent native Windows desktop lyrics overlay controller.
   late final DesktopLyricsController desktopLyrics = DesktopLyricsController(
     this,
@@ -6524,6 +6669,7 @@ class AppState extends ChangeNotifier {
     themeEngine.init();
     desktopLyrics.attach();
     unawaited(audioPro.init());
+    unawaited(roomAcoustics.init());
     if (Platform.isWindows) unawaited(loadAutoStart());
   }
 
@@ -6597,6 +6743,11 @@ class AppState extends ChangeNotifier {
     try {
       await s.savePlaylist(pl.id, on);
       _libraryPlaylist(s, pl, on);
+      final spacePrefix = '${cacheSpace(source)}/';
+      final plSuffix = '/playlist/${pl.id}';
+      cache.invalidateWhere(
+        (key) => key.startsWith(spacePrefix) && key.endsWith(plSuffix),
+      );
       cache.invalidate('${cacheSpace(source)}/playlist/${pl.id}');
       cache.invalidate('${cacheSpace(source)}/library/playlists');
     } catch (e) {
@@ -6686,6 +6837,7 @@ class AppState extends ChangeNotifier {
     themeEngine.dispose();
     desktopLyrics.dispose();
     audioPro.dispose();
+    roomAcoustics.dispose();
     _trimTimer?.cancel();
     _writeTrimTimer?.cancel();
     if (ImageDiskCache.instance.onDiskWrite == _cacheWritten) {

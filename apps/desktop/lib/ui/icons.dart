@@ -14,14 +14,7 @@ import '../theme.dart';
 Widget fadeOnly(Widget child, Animation<double> animation) =>
     FadeTransition(opacity: animation, child: child);
 
-/// Use the optical size closest to the requested grid. The note logo only
-/// has one master, so it always uses the scalable 24-point asset.
-String iconAsset(String name, double size) {
-  if (name == 'logo' || size > 20) return 'assets/icons/$name.svg';
-  final grid = size <= 16 ? 16 : 20;
-  return 'assets/icons/$grid/$name.svg';
-}
-
+/// Built-in icons use SVG artwork aligned to the 16, 20 or 24 px grid.
 class Ico extends StatelessWidget {
   const Ico(this.name, {super.key, this.size = 20, this.color});
   final String name;
@@ -36,65 +29,16 @@ class Ico extends StatelessWidget {
   Widget _image(BuildContext context) {
     final c = color ?? P.ink;
     return SvgPicture.asset(
-      iconAsset(name, size),
+      size <= 16
+          ? 'assets/icons/16/$name.svg'
+          : size <= 20
+          ? 'assets/icons/20/$name.svg'
+          : 'assets/icons/$name.svg',
       width: size,
       height: size,
       colorFilter: ColorFilter.mode(c, BlendMode.srcIn),
       // Icons are decorative: button names come from the tooltip or nearby text
       excludeFromSemantics: true,
-    );
-  }
-}
-
-/// Optical 40-point master for the rail, with a little more space between
-/// the three bars than the large app icon. Sample at twice the device scale
-/// before compositing to smooth the small, high-contrast diagonal edges.
-class SidebarLogo extends StatelessWidget {
-  const SidebarLogo({
-    super.key,
-    required this.size,
-    required this.ink,
-    required this.circular,
-  });
-  final double size;
-  final Color ink;
-  final bool circular;
-
-  static const _invert = ColorFilter.matrix(<double>[
-    -1, 0, 0, 0, 255, // R
-    0, -1, 0, 0, 255, // G
-    0, 0, -1, 0, 255, // B
-    0, 0, 0, 1, 0, // A
-  ]);
-
-  @override
-  Widget build(BuildContext context) {
-    final sample = size * 2;
-    return SizedBox.square(
-      dimension: size,
-      child: RepaintBoundary(
-        child: OverflowBox(
-          minWidth: sample,
-          maxWidth: sample,
-          minHeight: sample,
-          maxHeight: sample,
-          child: Transform.scale(
-            scale: 0.5,
-            filterQuality: FilterQuality.low,
-            child: SvgPicture.asset(
-              circular
-                  ? 'assets/app_icons/svg/sidebar.svg'
-                  : 'assets/app_icons/svg/monochrome.svg',
-              colorFilter: circular
-                  ? (ink == const Color(0xFF000000) ? null : _invert)
-                  : ColorFilter.mode(ink, BlendMode.srcIn),
-              width: sample,
-              height: sample,
-              excludeFromSemantics: true,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

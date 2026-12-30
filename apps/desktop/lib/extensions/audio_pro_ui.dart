@@ -38,9 +38,8 @@ class _ProSwitch extends StatelessWidget {
         width: 44,
         height: 24,
         padding: const EdgeInsets.all(2),
-        decoration: buttonDecoration(
-          context,
-          8,
+        decoration: squircle(
+          12,
           color: value ? accent : P.raised,
           side: value || P.dark ? null : BorderSide(color: P.line),
         ),
@@ -48,9 +47,8 @@ class _ProSwitch extends StatelessWidget {
         child: Container(
           width: 20,
           height: 20,
-          decoration: buttonDecoration(
-            context,
-            6,
+          decoration: squircle(
+            10,
             color: white,
             shadows: P.dark
                 ? null
@@ -1011,10 +1009,9 @@ class _ColorSwatchRow extends StatelessWidget {
                       width: 24,
                       height: 24,
                       alignment: Alignment.center,
-                      decoration: buttonDecoration(
-                        context,
-                        8,
-                        side: BorderSide(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
                           color: isSel ? P.ink : (h ? P.muted : P.line),
                           width: isSel ? 2 : 1,
                         ),
@@ -1022,10 +1019,9 @@ class _ColorSwatchRow extends StatelessWidget {
                       child: Container(
                         width: 16,
                         height: 16,
-                        decoration: buttonDecoration(
-                          context,
-                          5,
+                        decoration: BoxDecoration(
                           color: Color(argb),
+                          shape: BoxShape.circle,
                         ),
                       ),
                     );

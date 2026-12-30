@@ -114,6 +114,12 @@ enum ConnectMessageType {
   command,
   handoffRequest,
   handoffAck,
+  roomCalPrepare,
+  roomCalReady,
+  roomCalPlaySweep,
+  roomCalSweepDone,
+  roomCalApplyProfile,
+  roomCalAbToggle,
   ping,
   pong,
   error;

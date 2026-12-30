@@ -19,6 +19,7 @@ namespace {
 
 // Callback message and id of the tray icon.
 constexpr UINT kTrayMessage = WM_APP + 1;
+constexpr UINT kRoomCaptureDoneMessage = WM_APP + 2;
 constexpr UINT kTrayId = 1;
 
 // Moving or resizing sends a stream of messages; the frame is written to disk
@@ -838,6 +839,103 @@ bool FlutterWindow::OnCreate() {
         }
       });
 
+  raw_capture_ = std::make_unique<RawAudioCapture>();
+  room_capture_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "sonara/room_capture",
+          &flutter::StandardMethodCodec::GetInstance());
+  room_capture_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const std::string& method = call.method_name();
+        if (method == "probe") {
+          const auto info = raw_capture_->Probe();
+          flutter::EncodableMap map;
+          map[flutter::EncodableValue("available")] =
+              flutter::EncodableValue(info.available);
+          map[flutter::EncodableValue("isLosslessRaw")] =
+              flutter::EncodableValue(info.is_lossless_raw);
+          map[flutter::EncodableValue("sampleRateHz")] =
+              flutter::EncodableValue(info.sample_rate_hz);
+          map[flutter::EncodableValue("bitDepth")] =
+              flutter::EncodableValue(info.bit_depth);
+          map[flutter::EncodableValue("deviceName")] =
+              flutter::EncodableValue(info.device_name);
+          if (!info.error.empty()) {
+            map[flutter::EncodableValue("error")] =
+                flutter::EncodableValue(info.error);
+          }
+          result->Success(flutter::EncodableValue(map));
+        } else if (method == "hasPermission" ||
+                   method == "requestPermission") {
+          result->Success(flutter::EncodableValue(true));
+        } else if (method == "isHeadphoneConnected") {
+          result->Success(flutter::EncodableValue(false));
+        } else if (method == "cancel") {
+          raw_capture_->Cancel();
+          result->Success();
+        } else if (method == "recordRawPcm" || method == "recordDualMusicPcm") {
+          const bool dual = (method == "recordDualMusicPcm");
+          int duration_ms = dual ? 5500 : 6800;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (const auto* d = Lookup(*args, "durationMs")) {
+              if (const auto* iv = std::get_if<int32_t>(d)) {
+                duration_ms = *iv;
+              } else if (const auto* i64 = std::get_if<int64_t>(d)) {
+                duration_ms = static_cast<int>(*i64);
+              }
+            }
+          }
+          {
+            std::lock_guard<std::mutex> lock(room_capture_mutex_);
+            if (pending_room_capture_) {
+              flutter::EncodableMap err;
+              err[flutter::EncodableValue("ok")] =
+                  flutter::EncodableValue(false);
+              err[flutter::EncodableValue("error")] =
+                  flutter::EncodableValue("capture_in_progress");
+              result->Success(flutter::EncodableValue(err));
+              return;
+            }
+            pending_room_capture_ = std::move(result);
+            completed_room_capture_.reset();
+          }
+          HWND hwnd = GetHandle();
+          auto cb = [this, hwnd](RawCaptureResult cap) {
+            {
+              std::lock_guard<std::mutex> lock(room_capture_mutex_);
+              completed_room_capture_ = std::move(cap);
+            }
+            if (hwnd) {
+              PostMessage(hwnd, kRoomCaptureDoneMessage, 0, 0);
+            }
+          };
+          const bool started =
+              dual ? raw_capture_->StartDualCapture(duration_ms, std::move(cb))
+                   : raw_capture_->StartCapture(duration_ms, std::move(cb));
+          if (!started) {
+            std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                pending;
+            {
+              std::lock_guard<std::mutex> lock(room_capture_mutex_);
+              pending = std::move(pending_room_capture_);
+            }
+            if (pending) {
+              flutter::EncodableMap err;
+              err[flutter::EncodableValue("ok")] =
+                  flutter::EncodableValue(false);
+              err[flutter::EncodableValue("error")] =
+                  flutter::EncodableValue("capture_in_progress");
+              pending->Success(flutter::EncodableValue(err));
+            }
+          }
+        } else {
+          result->NotImplemented();
+        }
+      });
+
   // Recalculate the frame now that WM_NCCALCSIZE drops the title bar.
   SetWindowPos(GetHandle(), nullptr, 0, 0, 0, 0,
                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
@@ -1118,6 +1216,19 @@ void FlutterWindow::OnDestroy() {
     lyrics_channel_->SetMethodCallHandler(nullptr);
     lyrics_channel_ = nullptr;
   }
+  if (raw_capture_) {
+    raw_capture_->Cancel();
+    raw_capture_ = nullptr;
+  }
+  {
+    std::lock_guard<std::mutex> lock(room_capture_mutex_);
+    pending_room_capture_ = nullptr;
+    completed_room_capture_.reset();
+  }
+  if (room_capture_channel_) {
+    room_capture_channel_->SetMethodCallHandler(nullptr);
+    room_capture_channel_ = nullptr;
+  }
   track_banner_.reset();
   desktop_lyrics_.reset();
   taskbar_controls_.reset();
@@ -1193,6 +1304,42 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case kRoomCaptureDoneMessage: {
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending;
+      std::optional<RawCaptureResult> cap;
+      {
+        std::lock_guard<std::mutex> lock(room_capture_mutex_);
+        pending = std::move(pending_room_capture_);
+        cap = std::move(completed_room_capture_);
+        completed_room_capture_.reset();
+      }
+      if (pending && cap.has_value()) {
+        flutter::EncodableMap map;
+        map[flutter::EncodableValue("ok")] = flutter::EncodableValue(cap->ok);
+        map[flutter::EncodableValue("isLosslessRaw")] =
+            flutter::EncodableValue(cap->is_lossless_raw);
+        map[flutter::EncodableValue("sampleRateHz")] =
+            flutter::EncodableValue(cap->sample_rate_hz);
+        map[flutter::EncodableValue("bitDepth")] =
+            flutter::EncodableValue(cap->bit_depth);
+        map[flutter::EncodableValue("deviceName")] =
+            flutter::EncodableValue(cap->device_name);
+        if (!cap->error.empty()) {
+          map[flutter::EncodableValue("error")] =
+              flutter::EncodableValue(cap->error);
+        }
+        if (!cap->pcm_float_bytes.empty()) {
+          map[flutter::EncodableValue("samples")] =
+              flutter::EncodableValue(cap->pcm_float_bytes);
+        }
+        if (!cap->ref_float_bytes.empty()) {
+          map[flutter::EncodableValue("refSamples")] =
+              flutter::EncodableValue(cap->ref_float_bytes);
+        }
+        pending->Success(flutter::EncodableValue(map));
+      }
+      return 0;
+    }
     case kTrayMessage:
       switch (LOWORD(lparam)) {
         case NIN_SELECT:

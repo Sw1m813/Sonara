@@ -620,7 +620,7 @@ void _folderWorker((SendPort, String, String, Map<String, LocalEntry>) args) {
       cached[path],
     );
     if (parsed) parsedCount++;
-    entries.add(entry);
+    if (entry != null) entries.add(entry);
     out.send(1);
   }
   // Transfer ownership of the completed library without copying its entries.
@@ -649,7 +649,7 @@ tags.AudioMetadata _readScanMetadata(File file, bool isMp3) {
   return tags.readMetadata(file, getImage: true);
 }
 
-(LocalEntry, bool) _entry(
+(LocalEntry?, bool) _entry(
   File f,
   String path,
   String cacheDir,
@@ -658,6 +658,9 @@ tags.AudioMetadata _readScanMetadata(File file, bool isMp3) {
   LocalEntry? cached,
 ) {
   final stat = f.statSync();
+  if (stat.type == FileSystemEntityType.notFound || stat.size < 0) {
+    return (null, false);
+  }
   final dir = p.dirname(path);
   final (folder: albumFolder, disc: folderDisc) = albumLocation(dir);
   String coverIn(String folder) =>
@@ -706,9 +709,7 @@ tags.AudioMetadata _readScanMetadata(File file, bool isMp3) {
 
   var cover = folderCover;
   if (cover.isEmpty && m != null && m.pictures.isNotEmpty) {
-    // The album artist may not be settled yet, so deduplicate by folder + album name.
-    final key = album.isEmpty ? path : '$albumFolder\x01${fold(album)}';
-    cover = tagCovers[key] ??= _saveCover(m.pictures, key, cacheDir);
+    cover = _saveCover(m.pictures, cacheDir, tagCovers);
   }
 
   final rawAlbumArtist = album.isEmpty ? '' : albumArtist;
@@ -737,8 +738,13 @@ String? _clean(String? s) {
   return t == null || t.isEmpty ? null : t;
 }
 
-/// Writes the cover from the tags to the cache directory, once per album. Prefers images of the "cover" type.
-String _saveCover(List<tags.Picture> pics, String key, String cacheDir) {
+/// Writes embedded artwork to the cache directory, deduplicated by content digest.
+/// Prefers images of the "cover" type.
+String _saveCover(
+  List<tags.Picture> pics,
+  String cacheDir,
+  Map<String, String> tagCovers,
+) {
   final pic = pics.firstWhere(
     (x) => x.pictureType == tags.PictureType.coverFront,
     orElse: () => pics.first,
@@ -748,14 +754,17 @@ String _saveCover(List<tags.Picture> pics, String key, String cacheDir) {
     'image/webp' => '.webp',
     _ => '.jpg',
   };
-  final digest = sha256.convert(pic.bytes);
-  final file = File(p.join(cacheDir, 'covers', '${fnv1a(key)}-$digest$ext'));
+  final digest = sha256.convert(pic.bytes).toString();
+  final cacheKey = '$digest$ext';
+  final existing = tagCovers[cacheKey];
+  if (existing != null) return existing;
+  final file = File(p.join(cacheDir, 'covers', cacheKey));
   try {
     if (!file.existsSync() || file.lengthSync() != pic.bytes.length) {
       file.parent.createSync(recursive: true);
       file.writeAsBytesSync(pic.bytes, flush: true);
     }
-    return file.path;
+    return tagCovers[cacheKey] = file.path;
   } on FileSystemException {
     return '';
   }

@@ -254,11 +254,7 @@ class InfoChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: 28,
     padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: buttonDecoration(
-      context,
-      9,
-      color: P.dark ? wa(0.08) : ba(0.05),
-    ),
+    decoration: squircle(14, color: P.dark ? wa(0.08) : ba(0.05)),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -554,9 +550,8 @@ class DangerTextBtn extends StatelessWidget {
           duration: fast,
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 18),
-          decoration: buttonDecoration(
-            context,
-            15,
+          decoration: squircle(
+            24,
             color: h ? const Color(0x1FE5484D) : const Color(0x00E5484D),
           ),
           child: Row(
@@ -662,7 +657,7 @@ class SourceIcon extends StatelessWidget {
 }
 
 /// Official plugins, shown under "Official plugins" on the plugins page.
-/// Icons ship with the app at `assets/plugins/svg/<id>.svg`, so they show even before installing.
+/// Icons ship with the app at `assets/plugins/<id>.png`, so they show even before installing.
 class OfficialPlugin {
   const OfficialPlugin(this.id, this.name, this.link);
 

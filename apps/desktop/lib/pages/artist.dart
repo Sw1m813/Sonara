@@ -559,7 +559,7 @@ class _TopState extends State<_Top> {
                                   tip: context.l10n.actionPlay,
                                   tipOnCover: true,
                                   onTap: () => l.play?.call(app),
-                                  builder: (context, hh, p) => PressScale(
+                                  builder: (_, hh, p) => PressScale(
                                     pressed: p,
                                     hover: hh,
                                     up: 1.08,
@@ -567,10 +567,9 @@ class _TopState extends State<_Top> {
                                       width: 56,
                                       height: 56,
                                       alignment: Alignment.center,
-                                      decoration: buttonDecoration(
-                                        context,
-                                        18,
+                                      decoration: const BoxDecoration(
                                         color: white,
+                                        shape: BoxShape.circle,
                                       ),
                                       child: const Ico(
                                         'play',
@@ -760,7 +759,7 @@ class _DiscCard extends StatelessWidget {
                             tip: context.l10n.actionPlay,
                             tipOnCover: true,
                             onTap: () => d.play!(app),
-                            builder: (context, hh, p) => PressScale(
+                            builder: (_, hh, p) => PressScale(
                               pressed: p,
                               hover: hh,
                               up: 1.08,
@@ -768,10 +767,9 @@ class _DiscCard extends StatelessWidget {
                                 width: 44,
                                 height: 44,
                                 alignment: Alignment.center,
-                                decoration: buttonDecoration(
-                                  context,
-                                  14,
+                                decoration: const BoxDecoration(
                                   color: white,
+                                  shape: BoxShape.circle,
                                 ),
                                 child: const Padding(
                                   padding: EdgeInsets.only(left: 1),

@@ -2477,19 +2477,48 @@ class _PhoneCoverPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) {
-        // Balanced vertical rhythm without the removed Android beat bars.
+        final textScale = MediaQuery.textScalerOf(
+          context,
+        ).scale(1.0).clamp(1.0, 2.0);
+        // Short landscape phones (e.g. 844x390, 740x360) use a two-column layout
+        // so the cover, metadata, signal-path button, and lyric peek fit cleanly.
+        if (box.maxWidth >= 520 && box.maxHeight < 340) {
+          return _PhoneLandscapeCover(
+            isRemote: isRemote,
+            maxWidth: box.maxWidth,
+            maxHeight: box.maxHeight,
+            textScale: textScale,
+          );
+        }
+        final peekRows = isRemote
+            ? 0
+            : (box.maxHeight >= 360 * math.min(textScale, 1.35)
+                  ? 3
+                  : (box.maxHeight >= 250 * math.min(textScale, 1.25)
+                        ? 1
+                        : 0));
+        final topGap = peekRows == 3 ? 30.0 : (peekRows == 1 ? 12.0 : 0.0);
+        final bottomGap = box.maxHeight >= 260 ? 12.0 : 4.0;
+        final reserved =
+            (peekRows == 3 ? 260.0 : (peekRows == 1 ? 190.0 : 140.0)) *
+            math.min(textScale, 1.3);
         final art = math
-            .min(box.maxWidth - 80, box.maxHeight - 260)
-            .clamp(130.0, 320.0);
+            .min(box.maxWidth - 80, box.maxHeight - reserved)
+            .clamp(72.0, 320.0);
         return Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Flexible(child: _PhoneBigInfo(size: art)),
-            if (!isRemote) ...[
-              const SizedBox(height: 30),
-              const _PhoneLyricPeek(),
+            Flexible(
+              child: _PhoneBigInfo(
+                size: art,
+                compact: box.maxHeight < 280 || textScale > 1.3,
+              ),
+            ),
+            if (peekRows > 0) ...[
+              SizedBox(height: topGap),
+              _PhoneLyricPeek(visibleRows: peekRows),
             ],
-            const SizedBox(height: 12),
+            SizedBox(height: bottomGap),
           ],
         );
       },
@@ -2497,9 +2526,164 @@ class _PhoneCoverPage extends StatelessWidget {
   }
 }
 
+class _PhoneLandscapeCover extends StatelessWidget {
+  const _PhoneLandscapeCover({
+    required this.isRemote,
+    required this.maxWidth,
+    required this.maxHeight,
+    required this.textScale,
+  });
+  final bool isRemote;
+  final double maxWidth, maxHeight, textScale;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final c = app.connect;
+    final rt = c.remoteTrack;
+    final t = app.track;
+    final coverId = isRemote && rt != null ? rt.coverUrl : t.cover;
+    final title = isRemote && rt != null ? rt.title : t.title;
+    final artist = isRemote && rt != null ? rt.artist : t.artist;
+    final ink = TransportBackdrop.foreground(context);
+    final art = (maxHeight - 12).clamp(64.0, 200.0);
+    final radius = activeTheme.hasCoverRadiusOverride
+        ? activeTheme.coverRadius.clamp(0.0, 48.0)
+        : art * 0.08;
+    final isVinyl =
+        activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.vinyl;
+    final isPlaying = isRemote ? c.remotePlaying : app.playing;
+    final artwork = isVinyl
+        ? _VinylDisc(coverId: coverId, size: art, playing: isPlaying)
+        : Container(
+            decoration: squircle(
+              radius,
+              shadows: [
+                BoxShadow(
+                  color: ba(0.45),
+                  blurRadius: 28,
+                  offset: const Offset(0, 10),
+                  spreadRadius: -6,
+                ),
+              ],
+            ),
+            child: Cover(coverId, w: art, h: art, r: radius),
+          );
+    final showPeek = !isRemote && maxHeight >= 112 * math.min(textScale, 1.25);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox.square(
+            dimension: art,
+            child: FittedBox(fit: BoxFit.scaleDown, child: artwork),
+          ),
+          const SizedBox(width: 20),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, rightBox) {
+                final info = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: tx(
+                            title,
+                            18,
+                            w: w900,
+                            f: F.wide,
+                            c: ink,
+                            lines: 1,
+                          ),
+                        ),
+                        if (!isRemote && (t.ref?.explicit ?? false)) ...[
+                          const SizedBox(width: 6),
+                          ExplicitBadge(onDark: ink == white),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: tx(
+                            artist,
+                            13,
+                            w: w600,
+                            c: ink.withValues(alpha: .72),
+                            lines: 1,
+                          ),
+                        ),
+                        if (!isRemote) ...[
+                          const SizedBox(width: 8),
+                          Tap(
+                            key: const ValueKey('np-phone-signal-path'),
+                            onTap: () => showSignalPathDialog(context, app),
+                            builder: (_, h, _) => Container(
+                              constraints: const BoxConstraints(minHeight: 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: Center(
+                                widthFactor: 1,
+                                child: Container(
+                                  decoration: squircle(
+                                    10,
+                                    color: ink.withValues(alpha: h ? .22 : .12),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  child: tx(
+                                    ExtStrings.of(
+                                      context.l10n.localeName,
+                                    ).signalPathLabel,
+                                    11,
+                                    w: w700,
+                                    c: ink.withValues(alpha: .9),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (showPeek) ...[
+                      const SizedBox(height: 4),
+                      const _PhoneLyricPeek(
+                        visibleRows: 1,
+                        horizontalPadding: 0,
+                      ),
+                    ],
+                  ],
+                );
+                return SizedBox(
+                  height: rightBox.maxHeight,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox(width: rightBox.maxWidth, child: info),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PhoneBigInfo extends StatelessWidget {
-  const _PhoneBigInfo({this.size});
+  const _PhoneBigInfo({this.size, this.compact = false});
   final double? size;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -2541,6 +2725,11 @@ class _PhoneBigInfo extends StatelessWidget {
                 ),
                 child: Cover(coverId, w: art, h: art, r: radius),
               );
+        final isCompact = compact || box.maxHeight < 240;
+        final titleGap = isCompact ? 10.0 : 26.0;
+        final artistGap = isCompact ? 4.0 : 8.0;
+        final chipGap = isCompact ? 2.0 : 6.0;
+        final chipMinH = isCompact ? 32.0 : 44.0;
         return Column(
           mainAxisSize: size == null ? MainAxisSize.max : MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -2549,7 +2738,7 @@ class _PhoneBigInfo extends StatelessWidget {
             Flexible(
               child: FittedBox(fit: BoxFit.scaleDown, child: artwork),
             ),
-            const SizedBox(height: 26),
+            SizedBox(height: titleGap),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
               child: Row(
@@ -2558,11 +2747,11 @@ class _PhoneBigInfo extends StatelessWidget {
                   Flexible(
                     child: tx(
                       title,
-                      22,
+                      isCompact ? 18 : 22,
                       w: w900,
                       f: F.wide,
                       c: ink,
-                      lines: 2,
+                      lines: isCompact ? 1 : 2,
                       align: TextAlign.center,
                     ),
                   ),
@@ -2573,15 +2762,15 @@ class _PhoneBigInfo extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: artistGap),
             tx(artist, 13, w: w600, c: ink.withValues(alpha: .7)),
             if (!isRemote) ...[
-              const SizedBox(height: 6),
+              SizedBox(height: chipGap),
               Tap(
                 key: const ValueKey('np-phone-signal-path'),
                 onTap: () => showSignalPathDialog(context, app),
                 builder: (_, h, _) => Container(
-                  constraints: const BoxConstraints(minHeight: 44),
+                  constraints: BoxConstraints(minHeight: chipMinH),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: Center(
                     widthFactor: 1,
@@ -2613,7 +2802,9 @@ class _PhoneBigInfo extends StatelessWidget {
 }
 
 class _PhoneLyricPeek extends StatefulWidget {
-  const _PhoneLyricPeek();
+  const _PhoneLyricPeek({this.visibleRows = 3, this.horizontalPadding = 28});
+  final int visibleRows;
+  final double horizontalPadding;
 
   @override
   State<_PhoneLyricPeek> createState() => _PhoneLyricPeekState();
@@ -2775,7 +2966,12 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     final mode = app.lyricMode;
     final showSub =
         mode == LyricMode.both && lines.any((l) => l.trans.isNotEmpty);
-    final rowH = showSub ? 40.0 : _rowHeight;
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 2.0);
+    final rowH = (showSub ? 42.0 : _rowHeight) * textScale;
+    final rows = widget.visibleRows.clamp(1, 3);
+    final centerOffset = (rows - 1) / 2.0;
     final ink = TransportBackdrop.foreground(context);
     final slotAlign = switch (_effLyricsAlign()) {
       TextAlign.center => Alignment.center,
@@ -2784,21 +2980,22 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     };
     return RepaintBoundary(
       child: SizedBox(
-        height: rowH * 3,
+        height: rowH * rows,
         child: ClipRect(
           child: AnimatedBuilder(
             animation: _ease,
             builder: (context, _) {
               final scroll = _scroll;
-              final first = scroll.floor() - 1;
+              final first = scroll.floor() - (rows == 1 ? 0 : 1);
+              final last = first + rows + 1;
               return Stack(
                 children: [
-                  for (var k = first; k <= first + 4; k++)
+                  for (var k = first; k <= last; k++)
                     if (k >= 0 && k < lines.length)
                       Positioned(
-                        left: 28,
-                        right: 28,
-                        top: (k - scroll + 1) * rowH,
+                        left: widget.horizontalPadding,
+                        right: widget.horizontalPadding,
+                        top: (k - scroll + centerOffset) * rowH,
                         height: rowH,
                         child: Align(
                           alignment: slotAlign,

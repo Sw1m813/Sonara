@@ -32,13 +32,13 @@ void main() {
   tearDown(() => temp.deleteSync(recursive: true));
 
   test(
-    'large Unicode indexes preserve the version 1 byte format across chunks',
+    'large Unicode indexes preserve the current schema byte format across chunks',
     () {
       final path = p.join(temp.path, 'index.json');
       final title = '音乐🎵' * 18000;
       final entry = _entry('sample.flac', title);
       final expected = jsonEncode({
-        'version': 1,
+        'version': localIndexVersion,
         'entries': [
           {
             'path': 'sample.flac',
@@ -60,8 +60,14 @@ void main() {
       expect(File(path).readAsStringSync(), expected);
       expect(sameLocalEntries([entry], loadLocalIndex(path)), isTrue);
       saveLocalIndex(path, []);
-      expect(File(path).readAsStringSync(), '{"version":1,"entries":[]}');
+      expect(
+        File(path).readAsStringSync(),
+        '{"version":$localIndexVersion,"entries":[]}',
+      );
       expect(File('$path.tmp').existsSync(), isFalse);
+      // Old v1 indexes are rejected so embedded covers get cleanly rescanned.
+      File(path).writeAsStringSync('{"version":1,"entries":[]}');
+      expect(loadLocalIndex(path), isEmpty);
     },
   );
 
@@ -143,6 +149,48 @@ void main() {
       expect(record.trackPaths, ['b', 'c', 'a']);
       store.deletePlaylist(id);
       expect(LocalPlaylistStore(file).records, isEmpty);
+    },
+  );
+
+  test(
+    'corrupted local playlist record does not wipe healthy playlists (P1-02)',
+    () {
+      final file = p.join(temp.path, 'playlists_corrupt.json');
+      File(file).writeAsStringSync(
+        jsonEncode([
+          {
+            'id': 'ok-1',
+            'name': 'Healthy A',
+            'trackPaths': ['/a.flac'],
+            'createdAt': '2026-01-01T00:00:00Z',
+            'updatedAt': '2026-01-01T00:00:00Z',
+          },
+          {
+            'id': 'bad-1',
+            'name': 'Corrupt B',
+            'trackPaths': 12345,
+            'createdAt': '2026-01-01T00:00:00Z',
+            'updatedAt': '2026-01-01T00:00:00Z',
+          },
+        ]),
+      );
+      final store = LocalPlaylistStore(file);
+      expect(store.records.map((r) => r.name), ['Healthy A']);
+      final c = store.createPlaylist('New C');
+      final reloaded = LocalPlaylistStore(file).records;
+      expect(reloaded.map((r) => r.name), ['New C', 'Healthy A']);
+
+      // Simulate blocked temp-file write during deletePlaylist(C): memory must
+      // not lose C when disk write fails, so a subsequent createPlaylist(D)
+      // keeps both C and D.
+      final blocker = Directory('$file.tmp')..createSync();
+      expect(() => store.deletePlaylist(c.id), throwsA(isA<FileSystemException>()));
+      blocker.deleteSync();
+      store.createPlaylist('New D');
+      expect(
+        LocalPlaylistStore(file).records.map((r) => r.name),
+        containsAll(['New D', 'New C', 'Healthy A']),
+      );
     },
   );
 

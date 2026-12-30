@@ -545,6 +545,10 @@ class ExtStrings {
       _t('将当前队列存为歌单', 'Save Queue as Playlist');
   String queueSavedAsPlaylist(String name) =>
       _t('已存为歌单「$name」', 'Saved queue as "$name"');
+  String queueSavedPartial(String name, int saved, int skipped) => _t(
+    '已存为歌单「$name」（已保存 $saved 首，跳过 $skipped 首其他音源曲目）',
+    'Saved "$name" ($saved saved, $skipped from other sources skipped)',
+  );
   String get queueLocateCurrent => _t('定位当前', 'Locate Current');
   String get queueClear => _t('清空队列', 'Clear Queue');
   String get queueCleared => _t('队列已清空', 'Queue cleared');
@@ -695,4 +699,207 @@ class ExtStrings {
   String get desktopLyricsCenterX => _t('水平居中', 'Center X');
   String get desktopLyricsResetAxis => _t('恢复默认', 'Reset');
   String get desktopLyricsPreviewLabel => _t('悬浮歌词预览', 'Overlay Preview');
+
+  // ───── Experimental & Room Acoustics ─────
+  String get settingsTabExperimental => _t('实验性', 'Experimental');
+  String get experimentalSectionTitle => _t('实验性功能', 'Experimental Features');
+  String get experimentalMasterLabel => _t('启用实验性功能', 'Enable Experimental Features');
+  String get experimentalMasterHint => _t(
+    '抢先体验仍在演进的新能力，随时可以关闭并恢复默认音频与界面行为',
+    'Try upcoming capabilities early; disable anytime to restore standard behavior',
+  );
+  String get experimentalTvDeferredLabel => _t('Android TV 客厅大屏端', 'Android TV 10-Foot UI');
+  String get experimentalTvDeferredHint => _t(
+    '规划已就绪，当前阶段暂缓实现，将优先完善房间声学体验',
+    'Planned and deferred for a later release while Room Acoustics is prioritized',
+  );
+  String get experimentalBadgeDeferred => _t('延后规划', 'Deferred');
+  String get experimentalBadgePreview => _t('实验预览', 'Preview');
+  String get experimentalEnablePrompt => _t(
+    '开启上方的「启用实验性功能」后即可配置并使用房间声学校准与动态等响度。',
+    'Turn on "Enable Experimental Features" above to configure Room Acoustics and Adaptive Loudness.',
+  );
+
+  String get roomSectionTitle => _t('房间声学（Room Acoustics）', 'Room Acoustics');
+  String get roomEnableLabel => _t('启用房间声学', 'Enable Room Acoustics');
+  String get roomEnableHint => _t(
+    '针对外放音箱进行房间频响修正与自适应听感优化，独立于 10 段均衡器运行',
+    'Room frequency correction & adaptive loudness for speakers, independent from 10-band EQ',
+  );
+  String get roomProfilesLabel => _t('房间档案', 'Room Profiles');
+  String get roomAddButton => _t('新建房间', 'Add Room');
+  String get roomRenameButton => _t('重命名', 'Rename');
+  String get roomDeleteButton => _t('删除房间', 'Delete');
+  String get roomDefaultNewName => _t('自定义房间', 'Custom Room');
+  String get roomNameFieldHint => _t('例如：客厅电视、书房桌面', 'e.g. Living Room, Desk');
+  String get roomAutoSwitchLabel => _t('按输出设备自动切档', 'Auto-Switch by Output Device');
+  String get roomAutoSwitchHint => _t(
+    '切换到已绑定的音箱/输出设备时自动加载对应房间档案',
+    'Automatically activate the room profile bound to the selected output device',
+  );
+  String get roomAutoBypassHeadphonesLabel =>
+      _t('检测到耳机自动旁路', 'Auto-Bypass on Headphones');
+  String get roomAutoBypassHeadphonesHint => _t(
+    '切换至有线或蓝牙耳机时自动暂停房间声学补偿，切回外放时恢复',
+    'Pause room compensation when headphones or earbuds are active',
+  );
+  String get roomBoundDevicesLabel => _t('绑定输出设备', 'Bound Output Devices');
+  String get roomBoundDevicesHint => _t(
+    '选择该房间使用的音频输出设备（可多选），切到该设备时自动应用',
+    'Select output devices belonging to this room for automatic switching',
+  );
+
+  String get roomStatusActive => _t('生效中', 'Active');
+  String get roomStatusDisabled => _t('未启用', 'Disabled');
+  String get roomStatusBypassBitPerfect =>
+      _t('已旁路（Bit-Perfect 独占优先）', 'Bypassed (Bit-Perfect Priority)');
+  String get roomStatusBypassHeadphones =>
+      _t('已旁路（检测到耳机输出）', 'Bypassed (Headphones Detected)');
+  String get roomStatusBypassAb =>
+      _t('A/B 对比：当前为原声', 'A/B Compare: Original Bypass');
+
+  String get roomAbOriginal => _t('当前：原声', 'A/B: Original');
+  String get roomAbCalibrated => _t('当前：已校准', 'A/B: Calibrated');
+  String get roomAbHint => _t('一键切换原声与校准后听感', 'Toggle Original vs Calibrated');
+
+  String get roomTuningSectionTitle =>
+      _t('听感与动态等响度', 'Sound Shaping & Adaptive Loudness');
+  String get roomStrengthLabel => _t('校准强度', 'Calibration Strength');
+  String get roomAdaptiveLoudnessLabel =>
+      _t('动态等响度（Adaptive Loudness）', 'Adaptive Loudness');
+  String get roomAdaptiveLoudnessHint => _t(
+    '参考 ISO 226 随播放音量自动补偿低频与空气感，小音量更饱满、大音量零干预',
+    'ISO 226 volume-linked bass & air compensation: richer at low volume, flat above 75%',
+  );
+  String get roomToneLabel => _t('房间听感风格', 'Listening Style');
+  String get roomToneNatural => _t('自然均衡', 'Natural');
+  String get roomToneVocal => _t('人声清透', 'Vocal');
+  String get roomToneCinema => _t('影院氛围', 'Cinema');
+  String get roomToneNight => _t('深夜模式', 'Night');
+
+  String get roomPlacementLabel => _t('音箱摆位预设', 'Speaker Placement');
+  String get roomPlacementHint => _t(
+    '未采音时作为免录音兜底修正；采音后用于滚降边界参考',
+    'Zero-mic fallback shaping when uncalibrated, and rolloff reference after calibration',
+  );
+  String get roomPlacementFree => _t('独立摆放', 'Free-Standing');
+  String get roomPlacementWall => _t('靠墙放置', 'Near Wall');
+  String get roomPlacementCorner => _t('墙角放置', 'Corner');
+  String get roomPlacementTv => _t('电视内置', 'TV Built-In');
+  String get roomPlacementUnknown => _t('标准默认', 'Default');
+
+  String get roomWallBassLabel => _t('低频减轰头 ↔ 暖厚', 'Bass Trim ↔ Warmth');
+  String get roomVocalClarityLabel => _t('人声柔和 ↔ 清透', 'Soft ↔ Vocal Clarity');
+
+  String get roomCurveSectionTitle => _t('声学频响与诊断', 'Response Curve & Diagnostics');
+  String get roomCurveLegendMeasured => _t('校准前实测', 'Measured');
+  String get roomCurveLegendEffective => _t('当前生效修正', 'Active Correction');
+  String get roomCurveLegendLoudness => _t('含动态等响度', 'Incl. Loudness');
+  String get roomNoMeasurementHint => _t(
+    '尚未录制房间响应，当前使用摆位预设 + 动态等响度曲线。可点击下方按钮进行 6.5 秒无损采音校准。',
+    'Not measured yet — using placement preset & adaptive loudness. Run a 6.5s lossless sweep to calibrate.',
+  );
+  String get roomStartCalibration => _t('无损采音校准', 'Calibrate Room');
+  String get roomRecalibrate => _t('重新采音校准', 'Recalibrate');
+  String get roomClearCalibration => _t('清除实测数据', 'Clear Calibration');
+  String get roomAdvancedToggleShow => _t('展开 PEQ 与发烧友详情', 'Show PEQ Details');
+  String get roomAdvancedToggleHide => _t('收起 PEQ 详情', 'Hide PEQ Details');
+  String get roomCopyAutoEq => _t('复制 AutoEQ 文本', 'Copy AutoEQ');
+  String get roomAutoEqCopied => _t('已复制 AutoEQ 校准参数', 'Copied AutoEQ preset');
+
+  String get roomBadgeLosslessRaw => _t('无损原音直录', 'Lossless Raw PCM');
+  String get roomBadgeConservative => _t('保守保护模式', 'Conservative Mode');
+  String get roomBadgePresetOnly => _t('免录音摆位预设', 'Placement Preset');
+  String get roomMetricSnr => _t('信噪比', 'SNR');
+  String get roomMetricRolloff => _t('低频下限', 'Rolloff');
+  String get roomMetricPoints => _t('测点数', 'Points');
+  String get roomMetricHeadroom => _t('防削波裕量', 'Headroom');
+
+  // Calibration Wizard
+  String get roomWizardTitle => _t('房间无损声学校准', 'Lossless Room Calibration');
+  String get roomWizardStep1 => _t('1. 确认房间与摆位', '1. Room & Placement');
+  String get roomWizardStep2 => _t('2. 无损原音采音', '2. Lossless Capture');
+  String get roomWizardStep3 => _t('3. 校准结果与试听', '3. Result & A/B');
+  String get roomWizardMethodLocal => _t('本机麦克风直录', 'Local Microphone');
+  String get roomWizardMethodConnect =>
+      _t('Connect 手机无线麦', 'Phone Mic via Connect');
+  String get roomWizardMethodPreset => _t('跳过录音（摆位预设）', 'Skip Mic (Placement Preset)');
+  String get roomWizardPointsSingle => _t('单点主听位（6.5 秒）', '1-Point Sweet Spot (6.5s)');
+  String get roomWizardPointsMulti => _t('3 点能量平均（更稳）', '3-Point RMS Average');
+  String get roomWizardStartSweep => _t('开始播放测试扫频', 'Start Calibration Sweep');
+  String get roomWizardRunning => _t('正在采集底噪并播放 20Hz–20kHz 扫频，请保持安静…', 'Capturing noise floor & sweeping 20Hz–20kHz. Please keep quiet…');
+  String get roomWizardApply => _t('保存并应用校准', 'Save & Apply');
+  String get roomWizardApplyPreset => _t('应用摆位预设', 'Apply Preset');
+  String get roomWizardNoConnectPeer => _t(
+    '请先在「Connect」页面连接一台已配对的手机设备',
+    'Connect a paired phone in the Connect tab first',
+  );
+  String get roomWizardMicReady => _t('麦克风原音通道就绪', 'Raw Mic Channel Ready');
+  String get roomWizardMicUnsupported => _t(
+    '当前平台暂不支持本地原音采集，可使用 Connect 手机无线麦或摆位预设',
+    'Local raw capture unavailable on this platform — use Connect phone mic or placement preset',
+  );
+  String get roomWizardErrClipped => _t(
+    '录音峰值超过 -0.5 dBFS（削波），请将外放音量调小 1–2 格后重试',
+    'Capture clipped (>= -0.5 dBFS). Lower speaker volume slightly and retry.',
+  );
+  String get roomWizardErrLowSnr => _t(
+    '环境底噪偏高或距离过远（SNR < 25 dB），请保持安静或适当提高音量后重试',
+    'Signal-to-noise ratio too low (< 25 dB). Reduce noise or raise volume and retry.',
+  );
+  String get roomWizardErrAgc => _t(
+    '检测到系统自动增益（AGC）漂移，已自动切换为保守保护区间（80Hz–8kHz, ±4dB）',
+    'OS AGC drift detected — switched to conservative bounds (80Hz–8kHz, ±4dB).',
+  );
+  String get roomWizardErrPermission => _t(
+    '未获得麦克风录音权限，无法开始本地采音',
+    'Microphone permission was denied.',
+  );
+
+  // HomePod-style automatic music sensing & quick controls
+  String get roomHomePodAutoSenseLabel =>
+      _t('边听边自动房间感知（HomePod 模式）', 'Auto Room Sensing (HomePod Mode)');
+  String get roomHomePodAutoSenseHint => _t(
+    '播放音乐时静默聆听房间反射并自动平滑锁档，无需播放扫频测试音；锁档后立即释放麦克风',
+    'Quietly senses room reflections from your playing music and smoothly locks in without test sweeps; releases mic immediately',
+  );
+  String get roomHomePodSenseNow => _t('随音乐感知房间', 'Sense While Playing');
+  String get roomHomePodMovedSpeaker => _t('我移动了音箱 · 重新感知', 'Speaker Moved · Re-Sense');
+  String get roomHomePodSensingActive => _t(
+    '正在聆听当前播放的音乐并分析房间声学反射…',
+    'Listening to playing music & analyzing room reflections…',
+  );
+  String get roomHomePodLockedBadge => _t('随音乐自动锁档', 'Auto-Sensed Lock');
+  String get roomHomePodCoherenceLabel => _t('音乐相干度', 'Coherence');
+  String get roomHomePodReduceBassLabel => _t('减少低音（不扰邻）', 'Reduce Bass');
+  String get roomHomePodReduceBassHint => _t(
+    '类似 HomePod 减少低音，收敛 85 Hz 以下穿墙低频，同时保留清晰中低频弹性',
+    'Tames wall-shaking sub-bass below 85 Hz while preserving tight mid-bass punch',
+  );
+  String get roomHomePodEnhanceDialogueLabel => _t('增强人声（清晰对白）', 'Enhance Dialogue');
+  String get roomHomePodEnhanceDialogueHint => _t(
+    '突出人声与歌词清晰度并消除箱体浑浊感，适合播客、人声流行与小音量聆听',
+    'Clarifies vocals and lyrics while clearing boxy mid-bass mud',
+  );
+  String get roomHomePodSpatialLabel => _t('空间感拓展（声场宽度）', 'Spatial Ambience');
+  String get roomHomePodSpatialHint => _t(
+    '温和拓宽近场外放声场营造环绕氛围（耳机与 Bit-Perfect 时自动旁路）',
+    'Gently widens near-field speaker soundstage (auto-bypassed on headphones & Bit-Perfect)',
+  );
+  String get roomHomePodExcursionHint => _t(
+    '低音量自动补偿饱满低频，高音量（>84%）自动启动防破音冲程保护',
+    'Richer bass at low volume + automatic high-volume (>84%) excursion protection',
+  );
+  String get roomHomePodErrNoMusic => _t(
+    '请先播放一首音乐（并保持外放有声音），再开始随音乐自动感知房间',
+    'Start playing music through your speakers first to sense the room.',
+  );
+  String get roomHomePodErrLowCoherence => _t(
+    '环境噪声偏大或外放音量过低（音乐相干度不足），请适当提高音量后重试',
+    'Music coherence too low (noisy room or very low volume). Raise volume slightly and retry.',
+  );
+  String get roomHomePodLockedToast => _t(
+    '房间声学已平滑锁定（HomePod 模式）',
+    'Room acoustics smoothly locked in',
+  );
 }

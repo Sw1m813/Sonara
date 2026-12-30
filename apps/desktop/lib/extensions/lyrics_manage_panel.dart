@@ -46,7 +46,7 @@ class _LyricsManageBody extends StatelessWidget {
       final pill = Container(
         constraints: const BoxConstraints(minHeight: 36),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: glass ? null : buttonDecoration(context, 10, color: tint),
+        decoration: glass ? null : squircle(10, color: tint),
         child: Center(
           widthFactor: 1,
           child: tx(
@@ -65,7 +65,7 @@ class _LyricsManageBody extends StatelessWidget {
               tint: tint,
               amount: active ? 1 : 0,
               height: 36,
-              radius: capsuleControlsOf(context) ? null : 10,
+              radius: 10,
               child: pill,
             )
           : pill;
@@ -272,7 +272,6 @@ class _LyricsManageBody extends StatelessWidget {
                 children: [
                   ExtActionChip(
                     label: '-',
-                    iconOnly: true,
                     onTap: () => te.updatePrefs(
                       te.prefs.copyWith(
                         inactiveLyricsBlurOverride: ExtConfig.inactiveLyricsBlur
@@ -293,7 +292,6 @@ class _LyricsManageBody extends StatelessWidget {
                   ),
                   ExtActionChip(
                     label: '+',
-                    iconOnly: true,
                     onTap: () => te.updatePrefs(
                       te.prefs.copyWith(
                         inactiveLyricsBlurOverride: ExtConfig.inactiveLyricsBlur

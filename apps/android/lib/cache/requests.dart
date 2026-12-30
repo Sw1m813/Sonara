@@ -34,6 +34,10 @@ abstract final class Policies {
     fresh: Duration.zero,
     maxAge: Duration(days: 30),
   );
+  static const profile = CachePolicy(
+    fresh: Duration(minutes: 5),
+    maxAge: Duration(days: 30),
+  );
   static const lyrics = CachePolicy(
     fresh: Duration(days: 3650),
     maxAge: Duration(days: 90),
@@ -171,7 +175,7 @@ class DataReq<T> {
     op: Op.profile,
     params: const {},
     decode: _profile,
-    policy: Policies.mine,
+    policy: Policies.profile,
     direct: (s) => s.profile(),
   );
 

@@ -11,7 +11,6 @@ import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui/icons.dart';
-import '../ui/liquid_glass.dart' show buttonDecoration;
 import '../ui/tap.dart';
 
 const _winChannel = MethodChannel('yesplaymusic/window');
@@ -52,7 +51,7 @@ class MiniPlayerWindowView extends StatelessWidget {
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onPanStart: Platform.isWindows || Platform.isMacOS
+      onPanStart: Platform.isWindows
           ? (_) => _winChannel.invokeMethod('startDrag').catchError((_) => null)
           : null,
       child: Container(
@@ -63,7 +62,7 @@ class MiniPlayerWindowView extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 4,
+                  vertical: 8,
                 ),
                 child: Row(
                   children: [
@@ -72,14 +71,7 @@ class MiniPlayerWindowView extends StatelessWidget {
                       child: SizedBox(
                         width: 56,
                         height: 56,
-                        child: t.cover.isEmpty
-                            ? ColoredBox(
-                                color: P.raised,
-                                child: Center(
-                                  child: Ico('music', color: P.muted),
-                                ),
-                              )
-                            : Cover(t.cover, w: 56, h: 56, r: 10),
+                        child: Cover(t.cover, w: 56, h: 56, r: 10),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -193,9 +185,8 @@ class _MiniIconBtn extends StatelessWidget {
         width: filled ? 34 : 28,
         height: filled ? 34 : 28,
         margin: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: buttonDecoration(
-          context,
-          filled ? 11 : 8,
+        decoration: squircle(
+          filled ? 17 : 8,
           color: filled
               ? accent.withValues(alpha: p ? 0.8 : 1.0)
               : (h ? P.hover : const Color(0x00000000)),
@@ -229,8 +220,7 @@ class _MiniTextBtn extends StatelessWidget {
         height: 28,
         padding: const EdgeInsets.symmetric(horizontal: 6),
         margin: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: buttonDecoration(
-          context,
+        decoration: squircle(
           8,
           color: active
               ? accent.withValues(alpha: p ? 0.24 : 0.18)
