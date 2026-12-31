@@ -466,6 +466,23 @@ std::filesystem::path DefaultInstallDir(bool allUsers) {
   return L"C:\\Users\\Default\\AppData\\Local\\Programs\\Sonara";
 }
 
+bool IsLegacyInstallDirName(const std::filesystem::path& dir) {
+  if (dir.empty()) return false;
+  const std::wstring cleaned = StripTrailingSlashes(dir.wstring());
+  const std::wstring name = ToLower(std::filesystem::path(cleaned).filename().wstring());
+  return name == L"musicplayernext" || name == L"yesplaymusic";
+}
+
+std::filesystem::path NormalizeLegacyInstallDir(const std::filesystem::path& dir) {
+  if (dir.empty()) return {};
+  const std::filesystem::path clean(StripTrailingSlashes(dir.wstring()));
+  if (IsLegacyInstallDirName(clean) && clean.has_parent_path() &&
+      clean.parent_path() != clean) {
+    return clean.parent_path() / kAppName;
+  }
+  return clean;
+}
+
 std::filesystem::path UserDataDir() {
   if (IsTestSandboxActive()) {
     return GetTestSandboxRoot() / L"appdata" / kAppName;
@@ -751,6 +768,54 @@ void RemoveUninstallRegistry(bool includeLegacyInno) {
     }
   }
   if (includeLegacyInno) RemoveLegacyInnoRegistry();
+}
+
+void MigrateAutoStartFromDir(const std::filesystem::path& oldInstallDir,
+                             const std::filesystem::path& newInstallDir) {
+  if (oldInstallDir.empty() || PathsEqual(oldInstallDir, newInstallDir)) return;
+  const std::wstring subkey = AutoStartSubkeyPath();
+  const std::wstring quotedNew = L"\"" + (newInstallDir / kMainExeName).wstring() + L"\"";
+  const std::wstring minimizedSuffix = L" --minimized";
+
+  std::wstring existingSonara;
+  const bool hasSonara =
+      ReadRegString(HKEY_CURRENT_USER, subkey, kAutoStartValueName, existingSonara);
+  if (hasSonara) {
+    const std::wstring exe = UnquoteExeCommand(existingSonara);
+    if (!exe.empty() && PathsEqual(std::filesystem::path(exe).parent_path(), oldInstallDir)) {
+      const std::wstring lowerCmd = ToLower(existingSonara);
+      const bool minimized =
+          lowerCmd.size() >= minimizedSuffix.size() &&
+          lowerCmd.compare(lowerCmd.size() - minimizedSuffix.size(),
+                           minimizedSuffix.size(), minimizedSuffix) == 0;
+      const std::wstring newCmd = minimized ? (quotedNew + minimizedSuffix) : quotedNew;
+      WriteRegString(HKEY_CURRENT_USER, subkey, kAutoStartValueName, newCmd);
+    }
+    return;
+  }
+
+  std::wstring legacyCmd;
+  if (!ReadRegString(HKEY_CURRENT_USER, subkey, kLegacyAutoStartValueName, legacyCmd)) {
+    return;
+  }
+  const std::wstring exe = UnquoteExeCommand(legacyCmd);
+  if (exe.empty() || !PathsEqual(std::filesystem::path(exe).parent_path(), oldInstallDir)) {
+    return;
+  }
+  const std::wstring lowerCmd = ToLower(legacyCmd);
+  const bool minimized =
+      lowerCmd.size() >= minimizedSuffix.size() &&
+      lowerCmd.compare(lowerCmd.size() - minimizedSuffix.size(),
+                       minimizedSuffix.size(), minimizedSuffix) == 0;
+  const std::wstring newCmd = minimized ? (quotedNew + minimizedSuffix) : quotedNew;
+  if (WriteRegString(HKEY_CURRENT_USER, subkey, kAutoStartValueName, newCmd)) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, subkey.c_str(), 0, KEY_SET_VALUE, &key) ==
+        ERROR_SUCCESS) {
+      RegDeleteValueW(key, kLegacyAutoStartValueName);
+      RegCloseKey(key);
+    }
+  }
 }
 
 void MigrateLegacyAutoStart(const std::filesystem::path& installDir) {

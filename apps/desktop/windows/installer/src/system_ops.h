@@ -38,6 +38,8 @@ uint64_t GetDiskFreeBytes(const std::filesystem::path& dir);
 
 // Default install paths.
 std::filesystem::path DefaultInstallDir(bool allUsers);
+bool IsLegacyInstallDirName(const std::filesystem::path& dir);
+std::filesystem::path NormalizeLegacyInstallDir(const std::filesystem::path& dir);
 std::filesystem::path UserDataDir();
 std::filesystem::path StartMenuShortcutPath(bool allUsers);
 std::filesystem::path DesktopShortcutPath(bool allUsers);
@@ -67,6 +69,8 @@ bool WriteUninstallRegistry(bool allUsers,
 void RemoveUninstallRegistry(bool includeLegacyInno);
 void RemoveLegacyInnoRegistry();
 
+void MigrateAutoStartFromDir(const std::filesystem::path& oldInstallDir,
+                             const std::filesystem::path& newInstallDir);
 void MigrateLegacyAutoStart(const std::filesystem::path& installDir);
 void SetAutoStart(bool enabled, const std::filesystem::path& installDir);
 void RemoveAutoStartIfOwned(const std::filesystem::path& installDir);

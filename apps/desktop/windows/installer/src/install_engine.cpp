@@ -79,6 +79,14 @@ bool RunInstall(const InstallOptions& options,
     error = closeErr;
     return false;
   }
+  if (!options.previousInstallDir.empty() &&
+      _wcsicmp(options.previousInstallDir.lexically_normal().c_str(),
+               options.installDir.lexically_normal().c_str()) != 0) {
+    if (!CloseRunningInstances(options.previousInstallDir, true, &closeErr)) {
+      error = closeErr;
+      return false;
+    }
+  }
 
   if (cancel && cancel->load()) {
     error = "Cancelled";
@@ -111,6 +119,7 @@ bool RunInstall(const InstallOptions& options,
   RemoveFileQuiet(LegacyStartMenuShortcutPath(false));
   RemoveFileQuiet(LegacyDesktopShortcutPath(true));
   RemoveFileQuiet(LegacyDesktopShortcutPath(false));
+  MigrateAutoStartFromDir(options.previousInstallDir, options.installDir);
   MigrateLegacyAutoStart(options.installDir);
   if (options.isUpgrade) {
     RemoveLegacyInnoRegistry();
