@@ -128,7 +128,12 @@ CalibrationSweepStimulus generateCalibrationSweep({
   for (var i = 0; i < chirpLen; i++) {
     final t = i / sampleRate;
     final win = 0.5 * (1.0 - math.cos(2.0 * math.pi * i / (chirpLen - 1)));
-    final phase = 2.0 * math.pi * c0 * chirpDur / chirpK *
+    final phase =
+        2.0 *
+        math.pi *
+        c0 *
+        chirpDur /
+        chirpK *
         (math.exp(chirpK * t / chirpDur) - 1.0);
     final v = peakAmplitude * 0.85 * win * math.sin(phase);
     syncTemplate[i] = v;
@@ -170,7 +175,11 @@ CalibrationSweepStimulus generateCalibrationSweep({
       env = 0.5 * (1.0 - math.cos(math.pi * (sweepLength - i) / sweepFade));
     }
     final phase =
-        2.0 * math.pi * startHz * dur / lnRatio *
+        2.0 *
+        math.pi *
+        startHz *
+        dur /
+        lnRatio *
         (math.exp(lnRatio * t / dur) - 1.0);
     final s = peakAmplitude * env * math.sin(phase);
     out[sweepStart + i] = s;
@@ -361,7 +370,8 @@ RoomCalibrationResult analyzeRoomCapture({
   int bitDepth = 32,
   bool allowBypassIntegrityForTesting = false,
 }) {
-  if (recordings.isEmpty || recordings.every((r) => r.isEmpty)) {
+  if (recordings.isEmpty ||
+      recordings.any((r) => r.isEmpty || r.any((v) => !v.isFinite))) {
     return RoomCalibrationResult(
       ok: false,
       errorCode: 'empty_capture',
@@ -393,7 +403,6 @@ RoomCalibrationResult analyzeRoomCapture({
   final curves = <List<double>>[];
   RawCaptureInspection? bestInspection;
   var anyAgcDrift = false;
-  final warnings = <String>[];
 
   for (final rec in recordings) {
     final insp = inspectRawCapture(rec, stimulus);
@@ -421,10 +430,15 @@ RoomCalibrationResult analyzeRoomCapture({
         ),
       );
     }
-    if (!allowBypassIntegrityForTesting && insp.lowSnr) {
+    // A slow input (for example Continuity) can have good SNR while
+    // missing the end of the sweep. Never fit the missing samples as silence.
+    final truncated =
+        insp.alignedOffsetSamples + stimulus.sweepStart + stimulus.sweepLength >
+        rec.length;
+    if (!allowBypassIntegrityForTesting && (insp.lowSnr || truncated)) {
       return RoomCalibrationResult(
         ok: false,
-        errorCode: 'low_snr',
+        errorCode: insp.lowSnr ? 'low_snr' : 'empty_capture',
         inspection: insp,
         fittedPeq: const ParametricEqSettings(),
         metadata: RoomCalibrationMetadata(
@@ -436,7 +450,7 @@ RoomCalibrationResult analyzeRoomCapture({
           measuredSnrDb: insp.snrDb,
           detectedRolloffHz: 55,
           agcDriftDetected: insp.agcDriftDetected,
-          warnings: const ['low_snr'],
+          warnings: [if (insp.lowSnr) 'low_snr', if (truncated) 'truncated'],
         ),
       );
     }
@@ -451,6 +465,82 @@ RoomCalibrationResult analyzeRoomCapture({
   final refDb = _midbandAverageDb(measuredCurve, grid);
   final normalized = [for (final v in measuredCurve) v - refDb];
 
+  return _fitMeasurement(
+    normalized,
+    insp,
+    captureSource,
+    isLosslessRaw,
+    anyAgcDrift,
+    bitDepth,
+    stimulus.sampleRate,
+    recordings.length,
+  );
+}
+
+/// A paired Mac receives only a 64-point frequency response and quality flags.
+/// It fits its own filters. The phone cannot send filter commands or audio.
+Map<String, Object?> roomResponsePayload(RoomCalibrationResult result) {
+  if (!result.ok) throw ArgumentError('Invalid room measurement');
+  return {
+    'curve': result.metadata.measuredCurveDb,
+    'snr': result.inspection.snrDb,
+    'agc': result.metadata.agcDriftDetected,
+  };
+}
+
+RoomCalibrationResult? fitPhoneRoomResponse(Map<String, Object?> payload) {
+  final values = payload['curve'];
+  final snr = payload['snr'];
+  final agc = payload['agc'];
+  if (values is! List ||
+      values.length != 64 ||
+      snr is! num ||
+      !snr.isFinite ||
+      snr < 25 ||
+      snr > 120 ||
+      agc is! bool) {
+    return null;
+  }
+  final curve = <double>[];
+  for (final v in values) {
+    if (v is! num || !v.isFinite || v.abs() > 160) return null;
+    curve.add(v.toDouble());
+  }
+  final inspection = RawCaptureInspection(
+    peakAmplitude: 0,
+    clipped: false,
+    noiseFloorDbfs: 0,
+    signalRmsDbfs: 0,
+    snrDb: snr.toDouble(),
+    lowSnr: false,
+    agcStepDeltaDb: 0,
+    agcDriftDetected: agc,
+    alignedOffsetSamples: 0,
+  );
+  return _fitMeasurement(
+    curve,
+    inspection,
+    'connect_iphone',
+    false,
+    agc,
+    32,
+    48000,
+    1,
+  );
+}
+
+RoomCalibrationResult _fitMeasurement(
+  List<double> normalized,
+  RawCaptureInspection insp,
+  String captureSource,
+  bool isLosslessRaw,
+  bool anyAgcDrift,
+  int bitDepth,
+  int sampleRate,
+  int pointCount,
+) {
+  final grid = roomLogFrequencyGrid(points: 64);
+  final warnings = <String>[];
   // Detect low-frequency physical rolloff (where smoothed energy falls > 12 dB
   // below midband reference).
   final rolloffHz = detectSpeakerRolloffHz(normalized, grid);
@@ -473,7 +563,7 @@ RoomCalibrationResult analyzeRoomCapture({
     targetDb: targetCurve,
     rolloffHz: rolloffHz,
     conservative: conservative,
-    sampleRate: stimulus.sampleRate.toDouble(),
+    sampleRate: sampleRate.toDouble(),
     maxBands: 9,
   );
 
@@ -487,7 +577,7 @@ RoomCalibrationResult analyzeRoomCapture({
   final correctionCurve = evaluateBandsCurveDb(
     bands,
     frequencies: grid,
-    sampleRate: stimulus.sampleRate.toDouble(),
+    sampleRate: sampleRate.toDouble(),
   );
   final predictedCurve = List<double>.generate(
     grid.length,
@@ -503,12 +593,12 @@ RoomCalibrationResult analyzeRoomCapture({
       calibratedAt: DateTime.now().toUtc(),
       captureSource: captureSource,
       isLosslessRaw: isLosslessRaw,
-      sampleRateHz: stimulus.sampleRate,
+      sampleRateHz: sampleRate,
       bitDepth: bitDepth,
       measuredSnrDb: insp.snrDb,
       detectedRolloffHz: rolloffHz,
       agcDriftDetected: anyAgcDrift,
-      measurementPoints: recordings.length,
+      measurementPoints: pointCount,
       measuredCurveDb: normalized,
       predictedCurveDb: predictedCurve,
       warnings: warnings,
@@ -527,7 +617,9 @@ List<double> averageCurvesPowerDb(List<List<double>> curves) {
     for (final c in curves) {
       sumPow += math.pow(10.0, c[i] / 10.0).toDouble();
     }
-    out[i] = 10.0 * (math.log((sumPow / curves.length).clamp(1e-12, 1e12)) / math.ln10);
+    out[i] =
+        10.0 *
+        (math.log((sumPow / curves.length).clamp(1e-12, 1e12)) / math.ln10);
   }
   return out;
 }
@@ -561,10 +653,7 @@ List<PeqBand> fitRoomPeqBands({
   int maxBands = 9,
 }) {
   final n = frequencies.length;
-  final residual = List<double>.generate(
-    n,
-    (i) => targetDb[i] - measuredDb[i],
-  );
+  final residual = List<double>.generate(n, (i) => targetDb[i] - measuredDb[i]);
   final minFitHz = conservative ? 80.0 : math.max(32.0, rolloffHz * 0.9);
   final maxFitHz = conservative ? 8000.0 : 14000.0;
   final maxCut = conservative ? -4.0 : -9.0;
@@ -598,7 +687,9 @@ List<PeqBand> fitRoomPeqBands({
     // Estimate bandwidth from neighboring bins with the same error sign.
     var left = bestIdx;
     while (left > 0 &&
-        (isCut ? residual[left - 1] < err * 0.45 : residual[left - 1] > err * 0.45)) {
+        (isCut
+            ? residual[left - 1] < err * 0.45
+            : residual[left - 1] > err * 0.45)) {
       left--;
     }
     var right = bestIdx;
@@ -630,7 +721,14 @@ List<PeqBand> fitRoomPeqBands({
       gainDb: double.parse(gain.toStringAsFixed(2)),
       q: double.parse(q.toStringAsFixed(2)),
     );
-    var bestCost = _fitCost(residual, frequencies, bestBand, minFitHz, maxFitHz, sampleRate);
+    var bestCost = _fitCost(
+      residual,
+      frequencies,
+      bestBand,
+      minFitHz,
+      maxFitHz,
+      sampleRate,
+    );
 
     for (final qScale in const [0.7, 1.0, 1.35]) {
       final candQ = (q * qScale).clamp(0.7, isCut ? 6.0 : 2.0);
@@ -643,7 +741,14 @@ List<PeqBand> fitRoomPeqBands({
           gainDb: double.parse(candG.toStringAsFixed(2)),
           q: double.parse(candQ.toStringAsFixed(2)),
         );
-        final cost = _fitCost(residual, frequencies, cand, minFitHz, maxFitHz, sampleRate);
+        final cost = _fitCost(
+          residual,
+          frequencies,
+          cand,
+          minFitHz,
+          maxFitHz,
+          sampleRate,
+        );
         if (cost < bestCost) {
           bestCost = cost;
           bestBand = cand;
@@ -798,8 +903,14 @@ List<double> _extractSmoothedResponseDb(
 
   // Locate main impulse peak around sweepLen - 1.
   final expectedPeak = sweepLen - 1;
-  final peakSearchLo = (expectedPeak - (sr * 0.08).round()).clamp(0, fftSize - 1);
-  final peakSearchHi = (expectedPeak + (sr * 0.15).round()).clamp(0, fftSize - 1);
+  final peakSearchLo = (expectedPeak - (sr * 0.08).round()).clamp(
+    0,
+    fftSize - 1,
+  );
+  final peakSearchHi = (expectedPeak + (sr * 0.15).round()).clamp(
+    0,
+    fftSize - 1,
+  );
   var peakIdx = expectedPeak.clamp(0, fftSize - 1);
   var peakVal = 0.0;
   for (var i = peakSearchLo; i <= peakSearchHi; i++) {
@@ -1195,8 +1306,14 @@ MusicSensingResult analyzeMusicSensingCapture({
         ? (1.0 / 8.0)
         : (f < 2000.0 ? (1.0 / 6.0) : (1.0 / 3.0));
     final halfFactor = math.pow(2.0, fracOct / 2.0).toDouble();
-    final kLo = (f / halfFactor * fftSize / sampleRate).floor().clamp(1, half - 1);
-    final kHi = (f * halfFactor * fftSize / sampleRate).ceil().clamp(kLo, half - 1);
+    final kLo = (f / halfFactor * fftSize / sampleRate).floor().clamp(
+      1,
+      half - 1,
+    );
+    final kHi = (f * halfFactor * fftSize / sampleRate).ceil().clamp(
+      kLo,
+      half - 1,
+    );
 
     var wSum = 0.0;
     var pSum = 0.0;
@@ -1213,7 +1330,8 @@ MusicSensingResult analyzeMusicSensingCapture({
     }
     binConf[i] = cCnt > 0 ? (cSum / cCnt).clamp(0.0, 1.0) : 0.0;
     if (wSum > 1e-9) {
-      rawCurveDb[i] = 10.0 * (math.log((pSum / wSum).clamp(1e-18, 1e18)) / math.ln10);
+      rawCurveDb[i] =
+          10.0 * (math.log((pSum / wSum).clamp(1e-18, 1e18)) / math.ln10);
     } else {
       rawCurveDb[i] = 0.0;
     }
@@ -1247,8 +1365,11 @@ MusicSensingResult analyzeMusicSensingCapture({
   final rolloffHz = detectSpeakerRolloffHz(measuredNorm, grid);
   final estimatedSnrDb = overallCoherence >= 0.995
       ? 46.0
-      : (10.0 * (math.log(overallCoherence / (1.0 - overallCoherence)) / math.ln10) + 18.0)
-          .clamp(15.0, 52.0);
+      : (10.0 *
+                    (math.log(overallCoherence / (1.0 - overallCoherence)) /
+                        math.ln10) +
+                18.0)
+            .clamp(15.0, 52.0);
 
   final bands = fitRoomPeqBands(
     frequencies: grid,
@@ -1309,7 +1430,7 @@ MusicSensingResult analyzeAmbientMusicCapture({
   int sampleRate = 48000,
   int bitDepth = 32,
 }) {
-  if (microphone.length < 8192) {
+  if (microphone.length < 8192 || microphone.any((v) => !v.isFinite)) {
     return MusicSensingResult(
       ok: false,
       errorCode: 'empty_capture',
@@ -1370,7 +1491,8 @@ MusicSensingResult analyzeAmbientMusicCapture({
       ),
     );
   }
-  if (frameRms.length < 8) {
+  // Reject a few isolated sounds in a mostly silent capture.
+  if (frameRms.length < 8 || frameRms.length * hop < microphone.length ~/ 3) {
     return MusicSensingResult(
       ok: false,
       errorCode: 'no_music_signal',
@@ -1441,8 +1563,14 @@ MusicSensingResult analyzeAmbientMusicCapture({
   for (var i = 0; i < grid.length; i++) {
     final f = grid[i];
     final halfFactor = math.pow(2.0, 1.0 / 6.0).toDouble();
-    final kLo = (f / halfFactor * fftSize / sampleRate).floor().clamp(1, half - 1);
-    final kHi = (f * halfFactor * fftSize / sampleRate).ceil().clamp(kLo, half - 1);
+    final kLo = (f / halfFactor * fftSize / sampleRate).floor().clamp(
+      1,
+      half - 1,
+    );
+    final kHi = (f * halfFactor * fftSize / sampleRate).ceil().clamp(
+      kLo,
+      half - 1,
+    );
     var sum = 0.0;
     for (var k = kLo; k <= kHi; k++) {
       sum += avgPow[k] / kept;
@@ -1488,7 +1616,10 @@ MusicSensingResult analyzeAmbientMusicCapture({
     growable: false,
   );
 
-  final confidence = (kept / math.max(12, frameStarts.length)).clamp(0.45, 0.78);
+  final confidence = (kept / math.max(12, frameStarts.length)).clamp(
+    0.45,
+    0.78,
+  );
   return MusicSensingResult(
     ok: true,
     coherenceScore: confidence,
@@ -1501,7 +1632,7 @@ MusicSensingResult analyzeAmbientMusicCapture({
       isLosslessRaw: isLosslessRaw,
       sampleRateHz: sampleRate,
       bitDepth: bitDepth,
-      measuredSnrDb: 30.0,
+      measuredSnrDb: 0, // A single ambient track has no noise-only reference.
       detectedRolloffHz: rolloffHz,
       measurementPoints: 1,
       coherenceScore: confidence,

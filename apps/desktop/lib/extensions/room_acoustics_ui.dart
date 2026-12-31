@@ -21,6 +21,63 @@ import 'room_acoustics_controller.dart';
 
 ExtStrings _extStrings() => ExtStrings.of(currentLocale.languageCode);
 
+String _roomError(ExtStrings s, String code) => switch (code) {
+  'no_music_signal' => s.roomHomePodErrNoMusic,
+  'low_coherence' => s.roomHomePodErrLowCoherence,
+  'clipped' => s.roomWizardErrClipped,
+  'low_snr' => s.roomWizardErrLowSnr,
+  'permission_denied' => s.roomWizardErrPermission,
+  'speaker_required' => L.roomSpeakerRequired,
+  _ => L.roomMicFailed,
+};
+
+class _MacInputSelector extends StatelessWidget {
+  const _MacInputSelector(this.ra);
+  final RoomAcousticsController ra;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _extStrings();
+    final device = ra.macInputId;
+    final missing = device.isNotEmpty && !ra.macInputs.containsKey(device);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ExtSettingRow(
+          label: L.roomMicInput,
+          trailing: ExtActionChip(
+            label: s.audioRefreshDevices,
+            onTap: ra.refreshMacInputs,
+          ),
+        ),
+        LiquidGlassSiblings(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final entry in {
+                '': s.audioSystemDefaultDevice,
+                ...ra.macInputs,
+              }.entries)
+                ExtActionChip(
+                  key: ValueKey('room-input-${entry.key}'),
+                  label: entry.value,
+                  active: entry.key == device,
+                  onTap: () => ra.selectMacInput(entry.key),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        tx(L.roomMicHint, 12, w: w500, c: P.muted, lines: 5),
+        if (missing || ra.micProbe.error == 'permission_denied')
+          tx(_roomError(s, ra.micProbe.error), 12, w: w600, c: P.ink, lines: 4),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+}
+
 /// Crisp vector flask/lab icon for the Experimental settings tab, matching
 /// [ThemeGlyph] and [ConnectGlyph] and inheriting dynamic theme foreground colors.
 class ExperimentalGlyph extends StatelessWidget {
@@ -53,7 +110,11 @@ class _ExperimentalGlyphPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round;
 
     // Top rim
-    canvas.drawLine(Offset(8.5 * s, 3.5 * s), Offset(15.5 * s, 3.5 * s), stroke);
+    canvas.drawLine(
+      Offset(8.5 * s, 3.5 * s),
+      Offset(15.5 * s, 3.5 * s),
+      stroke,
+    );
     // Flask body
     final path = Path()
       ..moveTo(10 * s, 3.5 * s)
@@ -67,7 +128,11 @@ class _ExperimentalGlyphPainter extends CustomPainter {
     canvas.drawPath(path, stroke);
 
     // Liquid level line + subtle bubble
-    canvas.drawLine(Offset(7.5 * s, 15.2 * s), Offset(16.5 * s, 15.2 * s), stroke);
+    canvas.drawLine(
+      Offset(7.5 * s, 15.2 * s),
+      Offset(16.5 * s, 15.2 * s),
+      stroke,
+    );
     final fill = Paint()..color = color;
     canvas.drawCircle(Offset(13.2 * s, 17.5 * s), 1.1 * s, fill);
   }
@@ -93,6 +158,13 @@ class ExperimentalSettingsSection extends StatefulWidget {
 class _ExperimentalSettingsSectionState
     extends State<ExperimentalSettingsSection> {
   bool _showAdvancedPeq = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final ra = widget.app.roomAcoustics;
+    if (ra.experimentalEnabled && ra.isMac) unawaited(ra.refreshMacInputs());
+  }
 
   String _toneLabel(ExtStrings s, RoomTonePreference pref) => switch (pref) {
     RoomTonePreference.natural => s.roomToneNatural,
@@ -206,15 +278,23 @@ class _ExperimentalSettingsSectionState
 
   void _openCalibrationWizard(BuildContext context) {
     final ra = widget.app.roomAcoustics;
-    unawaited(ra.probeMicrophone());
+    if (ra.sensingMusic || ra.calibrating) return;
+    ra.setWizardOpen(true);
+    if (ra.isMac) {
+      unawaited(ra.refreshMacInputs());
+    } else {
+      unawaited(ra.probeMicrophone());
+    }
     showDialogCard(
       context,
-      title: _extStrings().roomWizardTitle,
+      title: ra.isMac ? L.roomSweepTitle : _extStrings().roomWizardTitle,
       width: 540,
       onClose: () {
-        if (ra.calibrating) unawaited(ra.cancelCalibration());
+        ra.setWizardOpen(false);
       },
-      body: (close) => _RoomCalibrationWizardBody(app: widget.app, close: close),
+      body: (close) => SingleChildScrollView(
+        child: _RoomCalibrationWizardBody(app: widget.app, close: close),
+      ),
     );
   }
 
@@ -247,7 +327,10 @@ class _ExperimentalSettingsSectionState
                 trailing: Toggle(
                   value: expOn,
                   compact: true,
-                  onChanged: (v) => ra.setExperimentalEnabled(v),
+                  onChanged: (v) async {
+                    await ra.setExperimentalEnabled(v);
+                    if (v && ra.isMac) await ra.refreshMacInputs();
+                  },
                 ),
               ),
               const ExtDivider(),
@@ -298,12 +381,13 @@ class _ExperimentalSettingsSectionState
           frequencies: grid,
         );
         final totalWithLoudnessCurve = room.adaptiveLoudnessEnabled
-            ? evaluateBandsCurveDb(
-                [...roomPeq.bands, ...loudnessBands],
-                frequencies: grid,
-              )
+            ? evaluateBandsCurveDb([
+                ...roomPeq.bands,
+                ...loudnessBands,
+              ], frequencies: grid)
             : effectiveRoomCurve;
-        final measuredCurve = room.metadata?.measuredCurveDb ?? const <double>[];
+        final measuredCurve =
+            room.metadata?.measuredCurveDb ?? const <double>[];
         final headroomDb = ra.currentHeadroomDb;
 
         // Left column: Experimental gate + Room Profiles + Sound Shaping
@@ -326,6 +410,8 @@ class _ExperimentalSettingsSectionState
                 ExtActionChip(
                   label: room.hasMeasuredCalibration
                       ? s.roomRecalibrate
+                      : ra.isMac
+                      ? L.roomSweepButton
                       : s.roomStartCalibration,
                   active: true,
                   onTap: () => _openCalibrationWizard(context),
@@ -404,8 +490,7 @@ class _ExperimentalSettingsSectionState
                 ),
               if (!ra.sensingMusic &&
                   !ra.calibrating &&
-                  (ra.lastCalibrationError == 'no_music_signal' ||
-                      ra.lastCalibrationError == 'low_coherence'))
+                  ra.lastCalibrationError != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: ExtGlassPanel(
@@ -415,9 +500,7 @@ class _ExperimentalSettingsSectionState
                     fallbackColor: const Color(0x22FFB020),
                     fallbackSide: const BorderSide(color: Color(0x55FFB020)),
                     child: tx(
-                      ra.lastCalibrationError == 'no_music_signal'
-                          ? s.roomHomePodErrNoMusic
-                          : s.roomHomePodErrLowCoherence,
+                      _roomError(s, ra.lastCalibrationError!),
                       12,
                       w: w600,
                       c: P.ink,
@@ -426,11 +509,17 @@ class _ExperimentalSettingsSectionState
                   ),
                 ),
               const ExtDivider(),
+              if (ra.isMac && !ra.sensingMusic && !ra.calibrating) ...[
+                _MacInputSelector(ra),
+                const ExtDivider(),
+              ],
               ExtSettingRow(
                 label: s.roomHomePodAutoSenseLabel,
-                hint: s.roomHomePodAutoSenseHint,
+                hint: ra.isMac
+                    ? L.roomMusicPrivacy
+                    : s.roomHomePodAutoSenseHint,
                 trailing: Toggle(
-                  value: room.autoRoomSensing,
+                  value: ra.autoSenseEnabled,
                   compact: true,
                   onChanged: (v) => ra.setAutoRoomSensing(v),
                 ),
@@ -664,7 +753,8 @@ class _ExperimentalSettingsSectionState
             meta != null &&
             (meta.captureSource == 'music_sensing' ||
                 meta.captureSource == 'ambient_music');
-        final captureBadge = meta == null || meta.captureSource == 'wizard_preset'
+        final captureBadge =
+            meta == null || meta.captureSource == 'wizard_preset'
             ? s.roomBadgePresetOnly
             : isMusicSensed
             ? '${s.roomHomePodLockedBadge} · ${(meta.sampleRateHz / 1000).round()}kHz'
@@ -676,7 +766,8 @@ class _ExperimentalSettingsSectionState
           title: s.roomCurveSectionTitle,
           trailing: _StatusPill(
             label: captureBadge,
-            dotColor: meta != null && meta.isLosslessRaw && !meta.agcDriftDetected
+            dotColor:
+                meta != null && meta.isLosslessRaw && !meta.agcDriftDetected
                 ? const Color(0xFF34C759)
                 : accent,
           ),
@@ -717,10 +808,7 @@ class _ExperimentalSettingsSectionState
                       color: P.muted,
                       dashed: true,
                     ),
-                  _LegendDot(
-                    label: s.roomCurveLegendEffective,
-                    color: accent,
-                  ),
+                  _LegendDot(label: s.roomCurveLegendEffective, color: accent),
                   if (room.adaptiveLoudnessEnabled &&
                       loudnessBands.any((b) => b.gainDb.abs() > 0.1))
                     _LegendDot(
@@ -738,7 +826,9 @@ class _ExperimentalSettingsSectionState
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  if (meta != null && meta.coherenceScore > 0)
+                  if (meta != null &&
+                      meta.captureSource == 'music_sensing' &&
+                      meta.coherenceScore > 0)
                     _MetricChip(
                       label: s.roomHomePodCoherenceLabel,
                       value: '${(meta.coherenceScore * 100).round()}%',
@@ -906,7 +996,6 @@ class _RoomCalibrationWizardBodyState
     extends State<_RoomCalibrationWizardBody> {
   int _points = 1;
   SpeakerPlacement _placement = SpeakerPlacement.freeStanding;
-  RoomCalibrationResult? _result;
 
   @override
   void initState() {
@@ -916,12 +1005,18 @@ class _RoomCalibrationWizardBodyState
         SpeakerPlacement.freeStanding;
   }
 
-  String _errorMessage(ExtStrings s, String code) => switch (code) {
-    'clipped' => s.roomWizardErrClipped,
-    'low_snr' => s.roomWizardErrLowSnr,
-    'permission_denied' => s.roomWizardErrPermission,
-    _ => code,
-  };
+  @override
+  void dispose() {
+    widget.app.roomAcoustics.setWizardOpen(false);
+    super.dispose();
+  }
+
+  Future<void> _measure({NegotiatedSession? phone}) async {
+    final ra = widget.app.roomAcoustics;
+    if (ra.calibrating || ra.sensingMusic) return;
+
+    await ra.runLocalSweepCalibration(points: _points, phone: phone);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -929,10 +1024,14 @@ class _RoomCalibrationWizardBodyState
     final s = _extStrings();
 
     return ListenableBuilder(
-      listenable: ra,
+      listenable: Listenable.merge([ra, widget.app.connect]),
       builder: (_, _) {
         final probe = ra.micProbe;
-        final res = _result ?? ra.pendingResult;
+        final res = ra.pendingResult;
+        final phones = <String, MapEntry<NegotiatedSession, String>>{};
+        for (final entry in widget.app.connect.calibrationPeers.entries) {
+          phones.putIfAbsent(entry.key.peerDeviceId, () => entry);
+        }
 
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -961,7 +1060,12 @@ class _RoomCalibrationWizardBodyState
               ),
             ),
             const SizedBox(height: 14),
-            tx(s.roomWizardStep2, 14, w: w700, c: P.ink),
+            tx(
+              ra.isMac ? L.roomSweepStep : s.roomWizardStep2,
+              14,
+              w: w700,
+              c: P.ink,
+            ),
             const SizedBox(height: 8),
             ExtGlassPanel(
               width: double.infinity,
@@ -972,6 +1076,7 @@ class _RoomCalibrationWizardBodyState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (ra.isMac && !ra.calibrating) _MacInputSelector(ra),
                   Row(
                     children: [
                       Container(
@@ -991,6 +1096,8 @@ class _RoomCalibrationWizardBodyState
                         child: tx(
                           probe.available
                               ? '${probe.isLosslessRaw ? s.roomBadgeLosslessRaw : s.roomBadgeConservative} · ${(probe.sampleRateHz / 1000).round()} kHz / ${probe.bitDepth}-bit'
+                              : ra.isMac
+                              ? _roomError(s, probe.error)
                               : s.roomWizardMicUnsupported,
                           12,
                           w: w600,
@@ -1026,6 +1133,36 @@ class _RoomCalibrationWizardBodyState
                 ],
               ),
             ),
+            if (ra.isMac && !ra.calibrating) ...[
+              const SizedBox(height: 12),
+              tx(
+                '${L.roomPhoneAction} · ${s.roomWizardPointsSingle}',
+                14,
+                w: w700,
+                c: P.ink,
+                lines: 2,
+              ),
+              const SizedBox(height: 4),
+              tx(L.roomPhoneHelp, 12, w: w500, c: P.muted, lines: 5),
+              if (phones.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                LiquidGlassSiblings(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final phone in phones.values)
+                        ExtActionChip(
+                          key: ValueKey('room-phone-${phone.key.peerDeviceId}'),
+                          label: '${L.roomPhoneAction} · ${phone.value}',
+                          active: true,
+                          onTap: () => _measure(phone: phone.key),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
             if (ra.calibrating) ...[
               const SizedBox(height: 12),
               ExtGlassPanel(
@@ -1038,17 +1175,36 @@ class _RoomCalibrationWizardBodyState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     tx(
-                      '${s.roomWizardRunning} (${ra.currentPointIndex}/${ra.totalPoints})',
+                      switch (ra.calibrationPhase) {
+                        'awaiting_phone' => L.roomPhoneWaiting,
+                        'next_point' => L.roomMoveMic,
+                        'preparing' => L.roomPreparing,
+                        'analyzing' => L.roomAnalyzing,
+                        _ =>
+                          '${s.roomWizardRunning} (${ra.currentPointIndex}/${ra.totalPoints})',
+                      },
                       12,
                       w: w600,
                       c: P.ink,
                       lines: 2,
                     ),
                     const SizedBox(height: 8),
-                    ExtActionChip(
-                      label: s.actionCancel,
-                      danger: true,
-                      onTap: () => ra.cancelCalibration(),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (ra.calibrationPhase == 'next_point')
+                          ExtActionChip(
+                            label: L.roomNextPoint,
+                            active: true,
+                            onTap: ra.nextMeasurementPoint,
+                          ),
+                        ExtActionChip(
+                          label: s.actionCancel,
+                          danger: true,
+                          onTap: () => ra.cancelCalibration(),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1063,7 +1219,7 @@ class _RoomCalibrationWizardBodyState
                 fallbackColor: const Color(0x22FF5C7A),
                 fallbackSide: const BorderSide(color: Color(0x55FF5C7A)),
                 child: tx(
-                  _errorMessage(s, ra.lastCalibrationError!),
+                  _roomError(s, ra.lastCalibrationError!),
                   12,
                   w: w600,
                   c: P.ink,
@@ -1113,7 +1269,8 @@ class _RoomCalibrationWizardBodyState
                 children: [
                   _MetricChip(
                     label: s.roomMetricSnr,
-                    value: '${res.metadata.measuredSnrDb.toStringAsFixed(1)} dB',
+                    value:
+                        '${res.metadata.measuredSnrDb.toStringAsFixed(1)} dB',
                   ),
                   _MetricChip(
                     label: s.roomMetricRolloff,
@@ -1127,47 +1284,41 @@ class _RoomCalibrationWizardBodyState
               ),
             ],
             const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                LiquidGlassSiblings(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
+            if (!ra.calibrating && !ra.sensingMusic)
+              LiquidGlassSiblings(
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ExtActionChip(
+                      label: s.roomWizardMethodPreset,
+                      onTap: () async {
+                        await ra.applyPlacementPreset(_placement);
+                        widget.close();
+                      },
+                    ),
+                    if (probe.available)
                       ExtActionChip(
-                        label: s.roomWizardMethodPreset,
+                        label: s.roomWizardStartSweep,
+                        active: res == null || !res.ok,
+                        onTap: () => _measure(),
+                      ),
+                    if (res != null && res.ok)
+                      ExtActionChip(
+                        label: s.roomWizardApply,
+                        active: true,
                         onTap: () async {
-                          await ra.applyPlacementPreset(_placement);
+                          await ra.applyCalibrationResult(
+                            res,
+                            placement: _placement,
+                          );
                           widget.close();
                         },
                       ),
-                      if (probe.available && !ra.calibrating)
-                        ExtActionChip(
-                          label: s.roomWizardStartSweep,
-                          active: res == null || !res.ok,
-                          onTap: () async {
-                            await ra.setPlacement(_placement);
-                            final out = await ra.runLocalSweepCalibration(
-                              points: _points,
-                            );
-                            if (mounted) setState(() => _result = out);
-                          },
-                        ),
-                      if (res != null && res.ok)
-                        ExtActionChip(
-                          label: s.roomWizardApply,
-                          active: true,
-                          onTap: () async {
-                            await ra.applyCalibrationResult(res);
-                            widget.close();
-                          },
-                        ),
-                    ],
-                  ),
+                  ],
                 ),
-              ],
-            ),
+              ),
           ],
         );
       },
@@ -1296,8 +1447,10 @@ class _RoomResponseCurvePainter extends CustomPainter {
     );
 
     double xForHz(double hz) {
-      final t =
-          (math.log(hz / _minHz) / math.log(_maxHz / _minHz)).clamp(0.0, 1.0);
+      final t = (math.log(hz / _minHz) / math.log(_maxHz / _minHz)).clamp(
+        0.0,
+        1.0,
+      );
       return plot.left + plot.width * t;
     }
 

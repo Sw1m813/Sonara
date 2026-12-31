@@ -655,5 +655,20 @@
   "updaterDownload": "Unduh pembaruan",
   "updaterInstallNow": "Pasang pembaruan",
   "updaterDownloaded": "Pembaruan telah diunduh. Siap dipasang.",
-  "updaterExiting": "Pemasang dimulai. Menutup aplikasi dalam {seconds} dtk…"
+  "updaterExiting": "Pemasang dimulai. Menutup aplikasi dalam {seconds} dtk…",
+  "roomMicInput": "Mikrofon kalibrasi",
+  "roomMicHint": "Pilih mikrofon Kontinuitas iPhone atau gunakan Sonara Connect di panduan kalibrasi.",
+  "roomSweepTitle": "Kalibrasi akustik ruangan",
+  "roomSweepStep": "2. Pilih mikrofon dan metode pengukuran",
+  "roomPhoneAction": "Kalibrasi dengan iPhone",
+  "roomPhoneHelp": "Di iPhone, hubungkan ke Mac ini melalui Sonara Connect. Buka Akustik Ruangan dan izinkan satu kali pengukuran. Hanya data respons frekuensi yang dikirim kembali.",
+  "roomPhoneWaiting": "Konfirmasikan kalibrasi ini di Sonara pada iPhone",
+  "roomMoveMic": "Pindahkan mikrofon ke posisi dengar berikutnya",
+  "roomNextPoint": "Ukur titik berikutnya",
+  "roomMicFailed": "Pengukuran belum selesai. Periksa mikrofon dan koneksi perangkat, lalu coba lagi.",
+  "roomSpeakerRequired": "Gunakan kembali speaker lokal, nyalakan suara, dan matikan Bit-Perfect.",
+  "roomMusicPrivacy": "Saat pemutaran, Sonara mengambil sampel audio singkat untuk memperkirakan respons frekuensi di perangkat ini. Rekaman tidak disimpan.",
+  "roomSweepButton": "Kalibrasi sapuan frekuensi",
+  "roomPreparing": "Menyiapkan mikrofon…",
+  "roomAnalyzing": "Menganalisis respons frekuensi…"
 }

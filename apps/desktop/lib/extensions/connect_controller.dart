@@ -120,6 +120,7 @@ class ConnectController extends ChangeNotifier {
   PairingManager? _pairingManager;
   ConnectServer? _server;
   ConnectClient? _client;
+  ConnectCalibrationTransport? _calibration;
   ConnectMdnsDiscovery? _discovery;
 
   bool _initialized = false;
@@ -191,6 +192,17 @@ class ConnectController extends ChangeNotifier {
 
   List<PairedDeviceRecord> get pairedDevices =>
       _pairingManager?.devices ?? config.pairedDevices;
+
+  void Function(NegotiatedSession, ConnectMessage)? onCalibrationMessage;
+
+  ConnectCalibrationTransport? get _activeCalibration =>
+      !_disposed && config.enabled ? _calibration : null;
+
+  Map<NegotiatedSession, String> get calibrationPeers =>
+      _activeCalibration?.peers ?? const {};
+
+  bool sendCalibration(NegotiatedSession session, ConnectMessage msg) =>
+      _activeCalibration?.send(session, msg) ?? false;
 
   bool get isAnyPeerConnected => clientConnected || serverPeers.isNotEmpty;
   bool get isInterpTimerRunning => _interpTimer != null;
@@ -281,6 +293,10 @@ class ConnectController extends ChangeNotifier {
     ConnectCapability.artworkProxy,
     ConnectCapability.lyricsProxy,
     ConnectCapability.remoteVolume,
+    if (Platform.isMacOS) ...{
+      ConnectCapability.roomCalibration,
+      ConnectCapability.roomCalibrationSpeaker,
+    },
     ConnectCapability.playlistLibrary,
   };
 
@@ -396,6 +412,7 @@ class ConnectController extends ChangeNotifier {
         },
       );
 
+      _calibration = ConnectCalibrationTransport(_client!, _server!);
       _discovery = ConnectMdnsDiscovery(
         localDeviceId: config.deviceId,
         onPeersChanged: updateDiscoveredPeers,
@@ -945,7 +962,14 @@ class ConnectController extends ChangeNotifier {
       }
       _statusMessage = 'Connecting to ${peer.deviceName}...';
       _notify();
-      await _client?.connect(peer);
+      final replacing =
+          _client?.negotiated?.supports(ConnectCapability.roomCalibration) ??
+          false;
+      final pending = _client?.connect(peer);
+      // connect() detaches the old socket synchronously, including when
+      // reconnecting to the same device without an intervening disconnect.
+      if (replacing) _notify();
+      await pending;
     } catch (e) {
       diagnostics.add('W', 'client', 'Connect error: $e');
       _statusMessage = 'Connection failed: $e';
@@ -1812,6 +1836,16 @@ class ConnectController extends ChangeNotifier {
     ConnectedPeerSession? replyServer,
   }) async {
     if (_disposed) return;
+    if (msg.type.isCalibration) {
+      final source = _activeCalibration?.sourceOf(msg, inbound: replyServer);
+      if (source != null && source.peerDeviceId == fromPeer?.deviceId) {
+        onCalibrationMessage?.call(source, msg);
+      }
+      return;
+    }
+    if (msg.type == ConnectMessageType.helloAck && replyServer == null) {
+      _notify();
+    }
     // A late update from another connection must not replace the active
     // device's volume, queue, or playback state.
     if (msg.type == ConnectMessageType.helloAck ||
@@ -2407,6 +2441,8 @@ class ConnectController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _calibration = null;
+    onCalibrationMessage = null;
     _volumeModeRetry?.cancel();
     _volumeChannel?.setMethodCallHandler(null);
     unawaited(_syncAndroidRemoteVolume());

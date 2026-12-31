@@ -86,6 +86,7 @@ class ConnectClient {
   int get rttMs => lastRttMs;
 
   bool get isConnected => _socket != null;
+  bool get isSocketOpen => _socket?.readyState == WebSocket.open;
   bool get isConnecting =>
       _target != null && _socket == null && _reconnectTimer?.isActive != true;
   PairedDeviceRecord? get activePeer => _target;

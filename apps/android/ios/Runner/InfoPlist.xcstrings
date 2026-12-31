@@ -1,6 +1,113 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara misst kurz den Lautsprecherklang zur Raumeinmessung. Nur die Messkurve wird mit dem gekoppelten Mac geteilt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara briefly measures speaker sound for room calibration. For a paired Mac, only the measurement curve is shared."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara mide brevemente el sonido del altavoz para calibrar la sala. Solo comparte la curva de medición con el Mac enlazado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara mesure brièvement le son du haut-parleur pour calibrer la pièce. Seule la courbe de mesure est partagée avec le Mac jumelé."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara mengukur suara speaker sebentar untuk kalibrasi ruangan. Hanya kurva pengukuran yang dibagikan dengan Mac yang dipasangkan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara misura brevemente il suono dell’altoparlante per calibrare la stanza. Con il Mac abbinato viene condivisa solo la curva di misurazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonaraは音響補正のためスピーカーの音を短時間測定します。ペアリングしたMacには測定曲線のみを共有します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara는 공간 보정을 위해 스피커 소리를 잠시 측정합니다. 페어링된 Mac과 측정 곡선만 공유합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara meet kort het luidsprekergeluid voor ruimtecorrectie. Alleen de meetcurve wordt gedeeld met de gekoppelde Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara krótko mierzy dźwięk głośnika w celu kalibracji pomieszczenia. Do sparowanego Maca trafia tylko krzywa pomiarowa."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Sonara mede brevemente o som do alto-falante para calibrar a sala. Apenas a curva de medição é compartilhada com o Mac emparelhado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara ненадолго включает микрофон для калибровки акустики. На сопряжённый Mac передаётся только кривая измерения."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara วัดเสียงลำโพงสั้น ๆ เพื่อปรับเทียบห้อง โดยแชร์เฉพาะกราฟการวัดกับ Mac ที่จับคู่ไว้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara oda kalibrasyonu için hoparlör sesini kısa süre ölçer. Eşlenen Mac ile yalnızca ölçüm eğrisi paylaşılır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara đo âm thanh loa trong giây lát để hiệu chỉnh phòng. Chỉ đường cong đo được chia sẻ với máy Mac đã ghép đôi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara 会短时采集扬声器声音以校准房间声学。为已配对的 Mac 校准时，仅发送测量曲线。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonara 會短暫收錄揚聲器的聲音以校正房間聲學。為已配對的 Mac 校正時，只會傳送測量曲線。"
+          }
+        }
+      },
+      "extractionState" : "extracted_with_value"
+    },
     "CFBundleDisplayName" : {
       "comment" : "Bundle display name",
       "extractionState" : "extracted_with_value",

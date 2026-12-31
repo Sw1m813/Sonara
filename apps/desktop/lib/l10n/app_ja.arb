@@ -655,5 +655,20 @@
   "updaterDownload": "アップデートをダウンロード",
   "updaterInstallNow": "アップデートをインストール",
   "updaterDownloaded": "ダウンロードが完了しました。インストールできます。",
-  "updaterExiting": "インストーラーを起動しました。{seconds} 秒後にアプリを終了します…"
+  "updaterExiting": "インストーラーを起動しました。{seconds} 秒後にアプリを終了します…",
+  "roomMicInput": "補正用マイク",
+  "roomMicHint": "iPhone の連係マイクを選ぶか、補正ウィザードで Sonara Connect 経由で iPhone を使えます。",
+  "roomSweepTitle": "ルーム音響の補正",
+  "roomSweepStep": "2. マイクと測定方法を選択",
+  "roomPhoneAction": "iPhone で補正",
+  "roomPhoneHelp": "iPhone の Sonara Connect でこの Mac に接続し、「ルーム音響」を開いて今回の測定を許可してください。周波数特性のデータのみが送信されます。",
+  "roomPhoneWaiting": "iPhone の Sonara で今回の補正を承認してください",
+  "roomMoveMic": "マイクを次のリスニング位置に移動してください",
+  "roomNextPoint": "次の位置で測定",
+  "roomMicFailed": "測定できませんでした。マイクとデバイスの接続を確認し、もう一度お試しください。",
+  "roomSpeakerRequired": "本機のスピーカーに戻し、ミュートを解除して Bit-Perfect をオフにしてください。",
+  "roomMusicPrivacy": "再生中に短時間だけ集音し、このデバイス上で周波数特性を推定します。録音は保存しません。",
+  "roomSweepButton": "スイープ補正",
+  "roomPreparing": "マイクを準備中…",
+  "roomAnalyzing": "周波数特性を解析中…"
 }

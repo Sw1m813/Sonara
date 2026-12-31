@@ -15,10 +15,10 @@ final class PlaybackSession: NSObject {
     private var lastDuration = -1.0
     private var artwork: MPMediaItemArtwork?
     private var artworkTask: Task<Void, Never>?
-    private var active = false
+    private(set) var active = false
     // Audio hardware transitions can block. Serialize them away from SwiftUI,
     // including the iOS 26 fallback where setActive is synchronous.
-    private let audioQueue = DispatchQueue(label: "com.Fclosesource.sonara.audio", qos: .userInitiated)
+    let audioQueue = DispatchQueue(label: "com.Fclosesource.sonara.audio", qos: .userInitiated)
     private var generation = 0
     private var announcedID: String?
 

@@ -54,6 +54,7 @@ enum Modal: String, Identifiable {
 final class SonaraStore {
     @ObservationIgnored private let engine = FlutterEngine(name: "sonara.audio", project: nil, allowHeadlessExecution: true)
     @ObservationIgnored private var channel: FlutterMethodChannel?
+    @ObservationIgnored private var microphone: RoomMicrophone?
     @ObservationIgnored private var links: FlutterMethodChannel?
     @ObservationIgnored lazy var watch = WatchBridge(store: self)
     @ObservationIgnored private lazy var media = PlaybackSession(store: self)
@@ -72,6 +73,7 @@ final class SonaraStore {
     var byID: [String: Song] = [:]
     var collection = CollectionState()
     var audio = AudioState()
+    var room = RoomState()
     var appearance = Appearance()
     var queue: [Song] = []
     var lyrics: [Lyric] = []
@@ -122,6 +124,9 @@ final class SonaraStore {
         }
         GeneratedPluginRegistrant.register(with: engine)
         media.prepare()
+        microphone = RoomMicrophone(messenger: engine.binaryMessenger, playback: media) { [weak self] in
+            self?.command("room.route")
+        }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(25))
             guard let self, !self.ready, self.failure == nil else { return }
@@ -193,6 +198,7 @@ final class SonaraStore {
                     }
                 case "queue": queue = try decoder.decode([Song].self, from: data)
                 case "lyrics": lyrics = try decoder.decode([Lyric].self, from: data)
+                case "room": room = try decoder.decode(RoomState.self, from: data)
                 case "audio": audio = try decoder.decode(AudioState.self, from: data)
                 case "plugins":
                     plugins = try decoder.decode(Plugins.self, from: data)

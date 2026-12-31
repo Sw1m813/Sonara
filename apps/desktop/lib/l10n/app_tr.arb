@@ -655,5 +655,20 @@
   "updaterDownload": "Güncellemeyi indir",
   "updaterInstallNow": "Güncellemeyi yükle",
   "updaterDownloaded": "Güncelleme indirildi. Yüklemeye hazır.",
-  "updaterExiting": "Yükleyici başlatıldı. Uygulama {seconds} sn içinde kapanacak…"
+  "updaterExiting": "Yükleyici başlatıldı. Uygulama {seconds} sn içinde kapanacak…",
+  "roomMicInput": "Kalibrasyon mikrofonu",
+  "roomMicHint": "iPhone’un Süreklilik mikrofonunu seçin veya kalibrasyon sihirbazında Sonara Connect’i kullanın.",
+  "roomSweepTitle": "Oda akustiği kalibrasyonu",
+  "roomSweepStep": "2. Mikrofon ve ölçüm yöntemi seçin",
+  "roomPhoneAction": "iPhone ile kalibre et",
+  "roomPhoneHelp": "iPhone’da Sonara Connect ile bu Mac’e bağlanın. “Oda Akustiği”ni açıp tek bir ölçüme izin verin. Yalnızca frekans yanıtı verileri gönderilir.",
+  "roomPhoneWaiting": "iPhone’daki Sonara’da bu kalibrasyonu onaylayın",
+  "roomMoveMic": "Mikrofonu bir sonraki dinleme konumuna taşıyın",
+  "roomNextPoint": "Sonraki noktayı ölç",
+  "roomMicFailed": "Ölçüm tamamlanamadı. Mikrofonu ve aygıt bağlantısını kontrol edip yeniden deneyin.",
+  "roomSpeakerRequired": "Yerel hoparlörlere dönün, sesi açın ve Bit-Perfect’i kapatın.",
+  "roomMusicPrivacy": "Sonara çalma sırasında kısa bir ses örneği alıp frekans yanıtını bu aygıtta tahmin eder. Ses kaydı saklanmaz.",
+  "roomSweepButton": "Frekans taramasıyla kalibrasyon",
+  "roomPreparing": "Mikrofon hazırlanıyor…",
+  "roomAnalyzing": "Frekans yanıtı analiz ediliyor…"
 }

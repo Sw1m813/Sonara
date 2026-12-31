@@ -655,5 +655,20 @@
   "updaterDownload": "Update downloaden",
   "updaterInstallNow": "Update installeren",
   "updaterDownloaded": "Update gedownload. Klaar om te installeren.",
-  "updaterExiting": "Installatieprogramma gestart. App sluit over {seconds} s…"
+  "updaterExiting": "Installatieprogramma gestart. App sluit over {seconds} s…",
+  "roomMicInput": "Kalibratiemicrofoon",
+  "roomMicHint": "Kies de continuïteitsmicrofoon van je iPhone of gebruik Sonara Connect in de kalibratiewizard.",
+  "roomSweepTitle": "Ruimtekalibratie",
+  "roomSweepStep": "2. Kies een microfoon en meetmethode",
+  "roomPhoneAction": "Kalibreer met iPhone",
+  "roomPhoneHelp": "Maak op je iPhone via Sonara Connect verbinding met deze Mac. Open ‘Ruimteakoestiek’ en sta één meting toe. Alleen de frequentierespons wordt teruggestuurd.",
+  "roomPhoneWaiting": "Bevestig de kalibratie in Sonara op je iPhone",
+  "roomMoveMic": "Verplaats de microfoon naar de volgende luisterpositie",
+  "roomNextPoint": "Meet het volgende punt",
+  "roomMicFailed": "Meting niet voltooid. Controleer de microfoon en de verbinding met het apparaat en probeer het opnieuw.",
+  "roomSpeakerRequired": "Schakel terug naar lokale luidsprekers, zet het geluid aan en schakel Bit-Perfect uit.",
+  "roomMusicPrivacy": "Tijdens het afspelen meet Sonara kort het geluid om de frequentierespons op dit apparaat te schatten. Er worden geen opnamen bewaard.",
+  "roomSweepButton": "Kalibratie met sweep",
+  "roomPreparing": "Microfoon voorbereiden…",
+  "roomAnalyzing": "Frequentierespons analyseren…"
 }

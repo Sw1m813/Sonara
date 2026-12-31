@@ -72,6 +72,8 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sonara Connect uses your local network to pair players, control playback and transfer audio between your devices.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sonara briefly measures speaker sound for room calibration. For a paired Mac, only the measurement curve is shared.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing code displayed by another Sonara player.</string>
 	<key>NSBonjourServices</key>

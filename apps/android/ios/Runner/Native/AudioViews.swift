@@ -49,6 +49,9 @@ struct AudioSettings: View {
                 Text("This limit applies to Sonara’s playback volume. It does not change the system volume.")
             }
             Section {
+                NavigationLink { RoomSettings() } label: {
+                    Label("Room Acoustics", systemImage: "waveform.and.mic")
+                }.accessibilityIdentifier("audio.room")
                 NavigationLink { SignalPathView() } label: {
                     Label("Signal Path", systemImage: "waveform.path.ecg")
                 }.accessibilityIdentifier("audio.signal")
@@ -285,6 +288,14 @@ struct AudioPreferences: View {
             .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 28) {
                 SonaraSection("Audio Output") {
+                    NavigationLink { RoomSettings() } label: {
+                        OptionLine(title: "Room Acoustics") {
+                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.sonaraFaint)
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("audio.room")
+                    Divider()
                     OptionLine(title: "Signal Path") {
                         NavigationLink { SignalPathView() } label: {
                             Label("Signal Path", systemImage: "waveform.path.ecg")
@@ -437,5 +448,158 @@ private struct EQBand: View {
         }
         .lineLimit(1).font(.sonara(11, .bold, relativeTo: .caption1))
         .frame(width: width)
+    }
+}
+
+struct RoomState: Decodable {
+    struct Profile: Identifiable, Decodable {
+        let id, name: String
+    }
+    var enabled = false
+    var external = false
+    var bypassed = false
+    var calibrated = false
+    var automatic = false
+    var rooms: [Profile] = []
+    var active = ""
+    var point = 0
+    var points = 1
+    var phase = ""
+    var error = ""
+    var macRequest = 0
+    var macName = ""
+    var macPhase = "idle"
+    var macError = ""
+    var localBusy: Bool { !phase.isEmpty }
+    var macBusy: Bool { ["pending", "capturing", "analyzing"].contains(macPhase) }
+}
+
+private struct RoomSettings: View {
+    @Environment(SonaraStore.self) private var store
+    @State private var points = 1
+    @State private var confirmSweep = false
+    private var room: RoomState { store.room }
+    private var external: Bool { room.external || store.connect.controlling || !store.player.remote.isEmpty }
+    private var blocked: Bool { external || store.audio.bypass || room.bypassed }
+
+    var body: some View {
+        Form {
+            if room.macBusy { macSection }
+            Section {
+                Toggle("Room Acoustics", isOn: Binding(get: { room.enabled }, set: { store.set("room.enable", $0) }))
+                    .disabled(room.macBusy).accessibilityIdentifier("room.enable")
+                if room.enabled {
+                    Picker("Preset", selection: Binding(get: { room.active }, set: { store.set("room.select", $0) })) {
+                        ForEach(room.rooms) { profile in Text(verbatim: profile.name).tag(profile.id) }
+                    }.disabled(room.localBusy || room.macBusy)
+                    if external {
+                        Label("Select the built-in speaker for local calibration.", systemImage: "speaker.slash")
+                    } else if store.audio.bypass {
+                        LabeledContent("Bypass Audio Effects", value: "On".localized)
+                    } else if room.calibrated {
+                        Toggle("Original", isOn: Binding(get: { room.bypassed }, set: { store.set("room.bypass", $0) }))
+                            .disabled(room.localBusy || room.macBusy)
+                    }
+                }
+            } footer: {
+                Text("Calibration uses the microphone briefly in the foreground. Audio is never saved or shared.")
+            }
+            if room.enabled {
+                if room.localBusy { progress } else {
+                    localControls.disabled(room.macBusy || blocked)
+                }
+                if !room.error.isEmpty { errorSection(room.error) }
+            }
+            if !room.macBusy { macSection }
+        }
+        .navigationTitle("Room Acoustics")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { store.command("room.route") }
+        .confirmationDialog("A sweep will play through the speaker. Set a moderate volume first.",
+                            isPresented: $confirmSweep, titleVisibility: .visible) {
+            Button("Start Sweep") { store.set("room.sweep", points) }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private var localControls: some View {
+        Section {
+            Toggle("Auto-calibrate during playback", isOn: Binding(get: { room.automatic },
+                                                                  set: { store.set("room.automatic", $0) }))
+                .accessibilityIdentifier("room.automatic")
+            Button("Measure with Music", systemImage: "music.note") { store.command("room.music") }
+                .disabled(!store.player.playing).accessibilityIdentifier("room.music")
+        }
+        Section {
+            Picker("Measurement Points", selection: $points) {
+                Text(verbatim: "1").tag(1)
+                Text(verbatim: "3").tag(3)
+            }
+            Button("Start Sweep", systemImage: "waveform") { confirmSweep = true }
+                .accessibilityIdentifier("room.sweep")
+            if room.calibrated {
+                Label("Calibrated", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Button("Reset", role: .destructive) { store.command("room.clear") }
+            }
+        }
+    }
+
+    private var progress: some View {
+        Section {
+            if room.points > 1 && room.point > 0 && room.phase != "sensing_music" {
+                ProgressView(value: Double(room.point), total: Double(room.points)) {
+                    Text("Measurement Points")
+                } currentValueLabel: { Text(verbatim: "\(room.point)/\(room.points)") }
+            }
+            if room.phase == "next_point" {
+                Button("Move to the next position and continue") { store.command("room.next") }
+            } else {
+                ProgressView("Calibrating…")
+            }
+            Button("Cancel", role: .cancel) { store.command("room.cancel") }
+                .accessibilityIdentifier("room.cancel")
+        }
+    }
+
+    @ViewBuilder private var macSection: some View {
+        Section {
+            if !room.macName.isEmpty { Label(room.macName, systemImage: "desktopcomputer") }
+            switch room.macPhase {
+            case "pending":
+                let request = room.macRequest
+                Button("Allow Once", systemImage: "mic.fill") { store.set("room.macAccept", request) }
+                    .disabled(room.localBusy).accessibilityIdentifier("room.mac.accept")
+                Button("Decline", role: .cancel) { store.command("room.macCancel") }
+                    .accessibilityIdentifier("room.mac.decline")
+            case "capturing", "analyzing":
+                ProgressView("Calibrating…")
+                Button("Cancel", role: .cancel) { store.command("room.macCancel") }
+            case "sent":
+                Label("Calibration sent to Mac", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            default:
+                Text("Pair in Connect. Request iPhone calibration in Room Acoustics on your Mac, then allow it here.")
+            }
+        } header: {
+            Text("Calibrate a Mac")
+        } footer: {
+            Text("Place this device at your listening position. Only the measurement curve is sent to the paired Mac.")
+        }
+        if room.macPhase == "failed" { errorSection(room.macError) }
+    }
+
+    private func errorSection(_ error: String) -> some View {
+        Section {
+            switch error {
+            case "permission_denied":
+                Text("Allow microphone access in Settings.")
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            case "busy": Text("Pause local playback first.")
+            case "speaker_required": Text("Select the built-in speaker for local calibration.")
+            case "disconnected", "timeout": Text("Check Connect and try again.")
+            default: Text("Measurement failed. Check the volume and try again in a quiet room.")
+            }
+        }
     }
 }

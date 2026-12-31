@@ -655,5 +655,20 @@
   "updaterDownload": "Update herunterladen",
   "updaterInstallNow": "Update installieren",
   "updaterDownloaded": "Update heruntergeladen. Bereit zur Installation.",
-  "updaterExiting": "Installationsprogramm gestartet. App wird in {seconds} s geschlossen…"
+  "updaterExiting": "Installationsprogramm gestartet. App wird in {seconds} s geschlossen…",
+  "roomMicInput": "Messmikrofon",
+  "roomMicHint": "Wähle das iPhone-Mikrofon über die Integrationsfunktion oder nutze Sonara Connect im Kalibrierungsassistenten.",
+  "roomSweepTitle": "Raumkalibrierung",
+  "roomSweepStep": "2. Mikrofon und Messmethode wählen",
+  "roomPhoneAction": "Mit iPhone kalibrieren",
+  "roomPhoneHelp": "Verbinde dein iPhone in Sonara Connect mit diesem Mac. Öffne „Raumakustik“ und erlaube eine einzelne Messung. Nur der Frequenzgang wird übertragen.",
+  "roomPhoneWaiting": "Bestätige die Kalibrierung in Sonara auf deinem iPhone",
+  "roomMoveMic": "Bewege das Mikrofon zur nächsten Hörposition",
+  "roomNextPoint": "Nächsten Punkt messen",
+  "roomMicFailed": "Messung fehlgeschlagen. Prüfe Mikrofon und Geräteverbindung und versuche es erneut.",
+  "roomSpeakerRequired": "Wechsle zu lokalen Lautsprechern und deaktiviere die Stummschaltung und Bit-Perfect.",
+  "roomMusicPrivacy": "Während der Wiedergabe misst Sonara kurz den Frequenzgang auf diesem Gerät. Es werden keine Aufnahmen gespeichert.",
+  "roomSweepButton": "Sweep-Kalibrierung",
+  "roomPreparing": "Mikrofon wird vorbereitet…",
+  "roomAnalyzing": "Frequenzgang wird analysiert…"
 }
