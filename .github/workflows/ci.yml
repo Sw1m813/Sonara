@@ -188,7 +188,10 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/dock_art_settings_test.dart
-      - run: flutter test --dart-define=SONARA_TEST_PHONE=true test/updater_test.dart test/pages/online_update_test.dart
+      - run: >-
+          flutter test --dart-define=SONARA_TEST_PHONE=true
+          test/updater_test.dart test/pages/online_update_test.dart
+          test/pages/audit_phone_ui_regressions_test.dart
       - name: Build unsigned APK for offline release signing
         env:
           SONARA_UNSIGNED_RELEASE: "true"
