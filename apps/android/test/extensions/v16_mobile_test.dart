@@ -60,15 +60,38 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  test('Android removes RECORD_AUDIO permission and Visualizer code', () {
+  test('Android reserves microphone access for room capture', () {
     final manifest = File('android/app/src/main/AndroidManifest.xml')
         .readAsStringSync();
-    expect(manifest, isNot(contains('RECORD_AUDIO')));
+    expect(manifest, contains('android.permission.RECORD_AUDIO'));
     final mainActivity = File(
       'android/app/src/main/kotlin/com/sw1m813/sonara/MainActivity.kt',
     ).readAsStringSync();
     expect(mainActivity, isNot(contains('Visualizer')));
-    expect(mainActivity, isNot(contains('RECORD_AUDIO')));
+
+    // Playback and library access must not request the calibration permission.
+    const mic = 'Manifest.permission.RECORD_AUDIO';
+    final start = mainActivity.indexOf('"sonara/room_capture"');
+    expect(start, isNonNegative);
+    final end = mainActivity.indexOf('else -> result.notImplemented()', start);
+    expect(end, greaterThan(start));
+    expect(
+      mainActivity.replaceRange(start, end, ''),
+      isNot(contains('RECORD_AUDIO')),
+    );
+    expect(
+      mainActivity.substring(start, end),
+      stringContainsInOrder([
+        '"requestPermission"',
+        'requestPermissions(arrayOf($mic)',
+        '"recordRawPcm"',
+        'checkSelfPermission($mic) !=',
+        'PackageManager.PERMISSION_GRANTED',
+        'permission_denied',
+        'return@setMethodCallHandler',
+        'RawAudioCapture.recordRawPcm(',
+      ]),
+    );
   });
 
   test('SettingsTab includes audio and lyrics tabs on Android', () {

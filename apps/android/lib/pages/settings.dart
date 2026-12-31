@@ -149,7 +149,9 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: _buildLayout);
+
+  Widget _buildLayout(BuildContext context, BoxConstraints constraints) {
     final app = context.app;
     final l = context.l10n;
     final es = ExtStrings.of(l.localeName);
@@ -200,16 +202,24 @@ class _SettingsPageState extends State<SettingsPage> {
         SettingsTab.about => const _AboutTab(key: ValueKey('about')),
       },
     );
-    // Phones: the section list becomes a row of pills above the content, under
-    // the page title (same as the Discover page's heading)
-    if (mobileLayout) {
+    // The side navigation and trailing gutter reserve 320 px. Move the tabs
+    // above narrow content without changing which features the platform has.
+    if (mobileLayout ||
+        constraints.maxWidth < ExtConfig.settingsTwoColumnBreakpoint) {
       return Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: tx(l.navSettings, 30, w: w900, f: F.wide),
+            child: Row(
+              children: [
+                if (!mobileLayout) ...[
+                  BackBtn(onTap: app.back),
+                  const SizedBox(width: 10),
+                ],
+                Flexible(
+                  child: tx(l.navSettings, 30, w: w900, f: F.wide),
+                ),
+              ],
             ),
           ),
           SingleChildScrollView(
@@ -234,7 +244,9 @@ class _SettingsPageState extends State<SettingsPage> {
                               dark: P.dark,
                               duration: fast,
                               height: 36,
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
                               decoration: squircle(
                                 18,
                                 color: glass

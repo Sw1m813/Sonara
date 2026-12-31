@@ -27,6 +27,10 @@ void main() {
       await t.pumpAndSettle();
 
       expect(find.byType(ExperimentalSettingsSection), findsOneWidget);
+      expect(
+        t.getSize(find.byType(ExperimentalSettingsSection)).width,
+        greaterThanOrEqualTo(320),
+      );
       expect(app.roomAcoustics.experimentalEnabled, isFalse);
 
       await app.roomAcoustics.setExperimentalEnabled(true);
