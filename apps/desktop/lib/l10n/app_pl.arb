@@ -655,5 +655,20 @@
   "updaterDownload": "Pobierz aktualizację",
   "updaterInstallNow": "Zainstaluj aktualizację",
   "updaterDownloaded": "Aktualizacja została pobrana. Gotowa do instalacji.",
-  "updaterExiting": "Uruchomiono instalator. Aplikacja zamknie się za {seconds} s…"
+  "updaterExiting": "Uruchomiono instalator. Aplikacja zamknie się za {seconds} s…",
+  "roomMicInput": "Mikrofon do kalibracji",
+  "roomMicHint": "Wybierz mikrofon iPhone’a udostępniony przez funkcję Continuity lub użyj Sonara Connect w kreatorze kalibracji.",
+  "roomSweepTitle": "Kalibracja akustyki pomieszczenia",
+  "roomSweepStep": "2. Wybierz mikrofon i metodę pomiaru",
+  "roomPhoneAction": "Kalibruj iPhone’em",
+  "roomPhoneHelp": "Na iPhonie połącz się z tym Makiem przez Sonara Connect. Otwórz „Akustyka pomieszczenia” i zezwól na jeden pomiar. Przesyłane są tylko dane charakterystyki częstotliwościowej.",
+  "roomPhoneWaiting": "Potwierdź kalibrację w aplikacji Sonara na iPhonie",
+  "roomMoveMic": "Przenieś mikrofon do następnego miejsca odsłuchu",
+  "roomNextPoint": "Zmierz kolejny punkt",
+  "roomMicFailed": "Pomiar nie został ukończony. Sprawdź mikrofon i połączenie z urządzeniem, a następnie spróbuj ponownie.",
+  "roomSpeakerRequired": "Wróć do lokalnych głośników, włącz dźwięk i wyłącz Bit-Perfect.",
+  "roomMusicPrivacy": "Podczas odtwarzania Sonara krótko próbkuje dźwięk i szacuje charakterystykę częstotliwościową na tym urządzeniu. Nagrania nie są zapisywane.",
+  "roomSweepButton": "Kalibracja sygnałem przestrajanym",
+  "roomPreparing": "Przygotowywanie mikrofonu…",
+  "roomAnalyzing": "Analizowanie charakterystyki częstotliwościowej…"
 }

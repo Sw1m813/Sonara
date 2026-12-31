@@ -54,7 +54,14 @@ enum ConnectCapability {
   remoteVolume,
 
   /// Allows a paired controller to page through playlists and start a song.
-  playlistLibrary;
+  playlistLibrary,
+
+  /// Calibrate a speaker using a separately paired microphone.
+  roomCalibration,
+
+  /// Handshake-only role markers. Exactly one role is advertised per device.
+  roomCalibrationSpeaker,
+  roomCalibrationMicrophone;
 
   static ConnectCapability? fromWire(String raw) {
     for (final c in values) {
@@ -118,11 +125,17 @@ enum ConnectMessageType {
   roomCalReady,
   roomCalPlaySweep,
   roomCalSweepDone,
+  roomCalCancel,
   roomCalApplyProfile,
   roomCalAbToggle,
   ping,
   pong,
   error;
+
+  bool get isCalibration => switch (this) {
+    roomCalPrepare || roomCalReady || roomCalSweepDone || roomCalCancel => true,
+    _ => false,
+  };
 
   static ConnectMessageType? fromWire(String? raw) {
     for (final t in values) {
@@ -355,6 +368,12 @@ class NegotiatedSession {
       capabilities.contains(capability);
 }
 
+/// The roles are directional and cannot be intersected like ordinary features.
+const calibrationRoles = {
+  ConnectCapability.roomCalibrationSpeaker,
+  ConnectCapability.roomCalibrationMicrophone,
+};
+
 /// Negotiates the highest compatible protocol version and capability intersection.
 NegotiatedSession negotiateSession({
   required int localVersion,
@@ -372,9 +391,20 @@ NegotiatedSession negotiateSession({
     final c = ConnectCapability.fromWire(raw);
     if (c != null) remoteParsed.add(c);
   }
+  final common = localCapabilities.intersection(remoteParsed)
+    ..removeAll(calibrationRoles);
+  if (common.contains(ConnectCapability.roomCalibration)) {
+    final local = localCapabilities.intersection(calibrationRoles);
+    final remote = remoteParsed.intersection(calibrationRoles);
+    if (local.length != 1 ||
+        remote.length != 1 ||
+        local.single == remote.single) {
+      common.remove(ConnectCapability.roomCalibration);
+    }
+  }
   return NegotiatedSession(
     protocolVersion: effectiveVersion < 1 ? 1 : effectiveVersion,
-    capabilities: localCapabilities.intersection(remoteParsed),
+    capabilities: common,
     peerDeviceId: peerDeviceId,
     peerDeviceName: peerDeviceName,
   );
@@ -549,20 +579,29 @@ class ConnectMessage {
 
   String encode() => jsonEncode(toJson());
 
+  bool get isValidCalibration =>
+      type.isCalibration && id.length <= 128 && id.trim().isNotEmpty;
+
   static ConnectMessage? tryDecode(String raw) {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
-      final type = ConnectMessageType.fromWire(decoded['type'] as String?);
+      final rawType = decoded['type'];
+      final id = decoded['id'] ?? '';
+      if (rawType is! String || id is! String) return null;
+      final type = ConnectMessageType.fromWire(rawType);
       if (type == null) return null;
       final payloadRaw = decoded['payload'];
-      return ConnectMessage(
+      if (type.isCalibration && payloadRaw is! Map) return null;
+      final message = ConnectMessage(
         type: type,
-        id: (decoded['id'] as String?) ?? '',
+        id: id,
         payload: payloadRaw is Map
             ? payloadRaw.cast<String, Object?>()
             : const {},
       );
+      if (type.isCalibration && !message.isValidCalibration) return null;
+      return message;
     } on FormatException {
       return null;
     }

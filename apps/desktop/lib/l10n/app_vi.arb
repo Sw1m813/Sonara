@@ -655,5 +655,20 @@
   "updaterDownload": "Tải bản cập nhật",
   "updaterInstallNow": "Cài đặt bản cập nhật",
   "updaterDownloaded": "Đã tải xong bản cập nhật. Sẵn sàng cài đặt.",
-  "updaterExiting": "Đã mở trình cài đặt. Ứng dụng sẽ đóng sau {seconds} giây…"
+  "updaterExiting": "Đã mở trình cài đặt. Ứng dụng sẽ đóng sau {seconds} giây…",
+  "roomMicInput": "Micrô hiệu chỉnh",
+  "roomMicHint": "Chọn micrô iPhone qua tính năng Thông suốt hoặc dùng Sonara Connect trong trình hướng dẫn hiệu chỉnh.",
+  "roomSweepTitle": "Hiệu chỉnh âm học phòng",
+  "roomSweepStep": "2. Chọn micrô và phương pháp đo",
+  "roomPhoneAction": "Hiệu chỉnh bằng iPhone",
+  "roomPhoneHelp": "Trên iPhone, kết nối với máy Mac này qua Sonara Connect. Mở “Âm học phòng” và cho phép đo một lần. Chỉ dữ liệu đáp tuyến tần số được gửi về.",
+  "roomPhoneWaiting": "Xác nhận lần hiệu chỉnh này trong Sonara trên iPhone",
+  "roomMoveMic": "Di chuyển micrô đến vị trí nghe tiếp theo",
+  "roomNextPoint": "Đo điểm tiếp theo",
+  "roomMicFailed": "Chưa đo xong. Hãy kiểm tra micrô và kết nối thiết bị rồi thử lại.",
+  "roomSpeakerRequired": "Chuyển về loa của máy, bật tiếng và tắt Bit-Perfect.",
+  "roomMusicPrivacy": "Khi phát nhạc, Sonara thu một đoạn âm thanh ngắn để ước tính đáp tuyến tần số trên thiết bị này. Bản ghi không được lưu.",
+  "roomSweepButton": "Hiệu chỉnh bằng quét tần số",
+  "roomPreparing": "Đang chuẩn bị micrô…",
+  "roomAnalyzing": "Đang phân tích đáp tuyến tần số…"
 }

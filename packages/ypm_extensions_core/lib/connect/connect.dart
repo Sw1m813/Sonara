@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 export 'arbitration.dart';
+export 'calibration.dart';
 export 'client.dart';
 export 'discovery.dart';
 export 'local_media_registry.dart';

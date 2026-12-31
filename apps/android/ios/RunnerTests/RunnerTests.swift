@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import SwiftUI
@@ -1337,5 +1338,25 @@ struct WatchCoverStoreTests {
             try #require(library.cached("a", target: device) == devices[device])
         }
         try #require(calls == 0)
+    }
+}
+
+struct RoomSamplesTests {
+    @Test(arguments: [44100.0, 48000.0])
+    func convertsToBoundedMonoAndRejectsShortReads(_ rate: Double) throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
+        let input = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate)))
+        input.frameLength = input.frameCapacity
+        input.floatChannelData?[0].update(repeating: 0.25, count: Int(input.frameLength))
+        input.floatChannelData?[1].update(repeating: 0.5, count: Int(input.frameLength))
+        let samples = try #require(RoomSamples(rate: rate, milliseconds: 1000))
+        samples.append(input)
+        samples.append(input)
+        let pcm = try #require(samples.finish())
+        #expect(abs(pcm.count / MemoryLayout<Float>.size - 48000) < 128)
+        let value = pcm.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12000, as: Float.self) }
+        #expect(abs(value - 0.25) < 0.005)
+        #expect(RoomSamples(rate: rate, milliseconds: 1000)?.finish() == nil)
+        #expect(RoomSamples(rate: rate, milliseconds: 10000) == nil)
     }
 }

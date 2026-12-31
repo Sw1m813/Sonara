@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -16,6 +17,8 @@ import '../l10n/l10n.dart';
 import '../music/player.dart';
 import '../state.dart';
 import '../ui/misc.dart' show showToast;
+
+part 'room_capture_ios.dart';
 
 /// Live operational state of Room Acoustics.
 enum RoomAcousticsStatus {
@@ -46,10 +49,25 @@ class RoomMicProbeInfo {
 }
 
 /// Manages Experimental feature gating, Room Acoustic Profiles, Adaptive
-/// Loudness volume tracking, automatic headphone bypass, and Android
-/// UNPROCESSED lossless raw microphone sweep calibration.
+/// Loudness volume tracking, automatic headphone bypass and mobile capture.
 class RoomAcousticsController extends ChangeNotifier {
-  RoomAcousticsController(this.app);
+  RoomAcousticsController(this.app, {bool? ios}) : _ios = ios ?? Platform.isIOS;
+
+  final bool _ios;
+  bool remoteMeasuring = false;
+  bool _background = false;
+  bool _resumeAfterSweep = false;
+  bool _iosAutoConsent = false;
+  Completer<void>? _nextPoint;
+
+  bool get autoSenseEnabled =>
+      (activeRoom?.autoRoomSensing ?? false) && (!_ios || _iosAutoConsent);
+  bool get _eligibleForCapture =>
+      !_disposed &&
+      !_background &&
+      !remoteMeasuring &&
+      isEffectivelyActive &&
+      !app.connect.isControllingRemote;
 
   static const _channel = MethodChannel('sonara/room_capture');
 
@@ -149,6 +167,7 @@ class RoomAcousticsController extends ChangeNotifier {
     _wasPlaying = app.playing;
     app.addListener(_onAppStateChanged);
     await _applyToEngine();
+    if (_ios && app.playing) _scheduleAutoRoomSensingIfEligible();
     _notify();
   }
 
@@ -157,6 +176,10 @@ class RoomAcousticsController extends ChangeNotifier {
     final nowPlaying = app.playing;
     final started = nowPlaying && !_wasPlaying;
     _wasPlaying = nowPlaying;
+    if (_ios && ((sensingMusic && !nowPlaying) || (calibrating && started))) {
+      _resumeAfterSweep = false;
+      unawaited(cancelCalibration());
+    }
     if (started) {
       _scheduleAutoRoomSensingIfEligible();
     } else if (!nowPlaying) {
@@ -166,27 +189,36 @@ class RoomAcousticsController extends ChangeNotifier {
 
   void _scheduleAutoRoomSensingIfEligible() {
     _autoSenseTimer?.cancel();
-    if (!Platform.isAndroid || !isEffectivelyActive) return;
+    if ((!Platform.isAndroid && !_ios) || !_eligibleForCapture) return;
     final room = activeRoom;
-    if (room == null || !room.autoRoomSensing) return;
+    if (room == null || !autoSenseEnabled) return;
     if (room.hasMeasuredCalibration || _autoSensedRoomIds.contains(room.id)) {
       return;
     }
     if (calibrating || sensingMusic) return;
     _autoSenseTimer = Timer(const Duration(milliseconds: 3500), () async {
-      if (_disposed || !app.playing || !isEffectivelyActive) return;
-      final hasPerm =
-          (await _channel.invokeMethod<bool>('hasPermission')) == true;
-      if (!hasPerm || _disposed) return;
+      if (!_eligibleForCapture || !app.playing) return;
+      try {
+        if (await _channel.invokeMethod<bool>('hasPermission') != true) return;
+      } on PlatformException {
+        return;
+      } on MissingPluginException {
+        return;
+      }
+      if (!_eligibleForCapture || !app.playing || calibrating || sensingMusic) {
+        return;
+      }
       final cur = activeRoom;
       if (cur == null ||
-          !cur.autoRoomSensing ||
+          cur.id != room.id ||
+          !autoSenseEnabled ||
           cur.hasMeasuredCalibration ||
           _autoSensedRoomIds.contains(cur.id)) {
         return;
       }
       _autoSensedRoomIds.add(cur.id);
-      unawaited(runMusicSensing(silentAuto: true));
+      final result = await runMusicSensing(silentAuto: true);
+      if (_ios && result?.ok != true) _autoSensedRoomIds.remove(room.id);
     });
   }
 
@@ -199,14 +231,20 @@ class RoomAcousticsController extends ChangeNotifier {
         return;
       }
       final raw = await f.readAsString();
-      _store = RoomAcousticsStore.fromJson(jsonDecode(raw), isZh: isZh);
+      final json = jsonDecode(raw);
+      _iosAutoConsent =
+          _ios && json is Map && json['iosAutoSenseOptIn'] == true;
+      _store = RoomAcousticsStore.fromJson(json, isZh: isZh);
     } catch (_) {
       _store = RoomAcousticsStore.fromJson(null, isZh: isZh);
     }
   }
 
   Future<void> _persist() {
-    final payload = jsonEncode(_store.toJson());
+    final payload = jsonEncode({
+      ..._store.toJson(),
+      if (_ios) 'iosAutoSenseOptIn': _iosAutoConsent,
+    });
     final next = _saveChain.then((_) async {
       final f = _storeFile;
       await f.parent.create(recursive: true);
@@ -236,6 +274,11 @@ class RoomAcousticsController extends ChangeNotifier {
 
   Future<void> setRoomAcousticsEnabled(bool enabled) async {
     if (_store.roomAcousticsEnabled == enabled) return;
+    if (_ios && !enabled) {
+      _iosAutoConsent = false;
+      _autoSenseTimer?.cancel();
+      if (calibrating || sensingMusic) await cancelCalibration();
+    }
     _store = _store.copyWith(roomAcousticsEnabled: enabled);
     if (!enabled) _abBypassPreview = false;
     if (enabled) await refreshHeadphoneState();
@@ -273,10 +316,15 @@ class RoomAcousticsController extends ChangeNotifier {
   Future<void> toggleAbBypassPreview() => setAbBypassPreview(!_abBypassPreview);
 
   Future<void> selectRoom(String roomId) async {
-    if (_store.activeRoomId == roomId) return;
+    if (_store.activeRoomId == roomId ||
+        (_ios && (calibrating || sensingMusic))) {
+      return;
+    }
+    if (_ios) lastCalibrationError = null;
     if (!_store.rooms.any((r) => r.id == roomId)) return;
     _store = _store.copyWith(activeRoomId: roomId);
     _abBypassPreview = false;
+    if (_ios && app.playing) _scheduleAutoRoomSensingIfEligible();
     unawaited(_persist());
     await _applyToEngine();
     await app.audioPro.refreshSignalPath();
@@ -292,6 +340,7 @@ class RoomAcousticsController extends ChangeNotifier {
           ? ExtStrings.of(currentLocale.languageCode).roomDefaultNewName
           : trimmed,
       iconKey: iconKey,
+      autoRoomSensing: !_ios,
       placement: SpeakerPlacement.freeStanding,
       tonePreference: RoomTonePreference.natural,
       adaptiveLoudnessEnabled: true,
@@ -391,7 +440,7 @@ class RoomAcousticsController extends ChangeNotifier {
   }
 
   Future<void> refreshHeadphoneState() async {
-    if (!Platform.isAndroid) {
+    if (!Platform.isAndroid && !_ios) {
       _headphoneDetected = false;
       return;
     }
@@ -490,16 +539,17 @@ class RoomAcousticsController extends ChangeNotifier {
     return null;
   }
 
-  /// HomePod-style ambient music room sensing on Android: listens silently via
-  /// UNPROCESSED raw mic while music plays, rejects talking/transient spikes,
-  /// and smoothly fades in conservative room resonance correction.
+  /// Measure the room while music plays, then fade in the fitted correction.
   Future<MusicSensingResult?> runMusicSensing({bool silentAuto = false}) async {
     if (calibrating || sensingMusic) return null;
-    if (!Platform.isAndroid) {
+    if (!Platform.isAndroid && !_ios) {
       if (!silentAuto) {
         lastCalibrationError = 'platform_unsupported';
         _notify();
       }
+      return null;
+    }
+    if (_ios && (!_eligibleForCapture || (silentAuto && !autoSenseEnabled))) {
       return null;
     }
     if (!app.playing) {
@@ -512,7 +562,7 @@ class RoomAcousticsController extends ChangeNotifier {
 
     sensingMusic = true;
     _cancelRequested = false;
-    if (!silentAuto) lastCalibrationError = null;
+    if (!silentAuto || _ios) lastCalibrationError = null;
     calibrationPhase = 'sensing_music';
     _notify();
 
@@ -525,17 +575,27 @@ class RoomAcousticsController extends ChangeNotifier {
         return null;
       }
 
+      if (_cancelRequested ||
+          _disposed ||
+          (_ios && (!_eligibleForCapture || !app.playing))) {
+        return null;
+      }
       // Briefly bypass room EQ so single-mic sensing observes raw room acoustics.
       await _roomEngine?.setCalibrationBypass(true);
-      final recMap = await _channel.invokeMapMethod<String, Object?>(
-        'recordRawPcm',
-        {'durationMs': 5500},
-      );
-      await _roomEngine?.setCalibrationBypass(false);
+      Map<String, Object?>? recMap;
+      try {
+        if (_cancelRequested || _disposed) return null;
+        recMap = await _channel.invokeMapMethod<String, Object?>(
+          'recordRawPcm',
+          {'durationMs': 5500},
+        );
+      } finally {
+        await _roomEngine?.setCalibrationBypass(false);
+      }
 
       if (_cancelRequested || _disposed) return null;
       if (recMap == null || recMap['ok'] != true) {
-        if (!silentAuto) {
+        if (!silentAuto || _ios) {
           lastCalibrationError =
               recMap?['error']?.toString() ?? 'capture_failed';
         }
@@ -551,16 +611,23 @@ class RoomAcousticsController extends ChangeNotifier {
         aligned.buffer.asFloat32List(0, aligned.lengthInBytes ~/ 4),
       );
 
-      final result = analyzeAmbientMusicCapture(
-        microphone: micFloats,
-        isLosslessRaw: recMap['isLosslessRaw'] == true,
-        sampleRate: (recMap['sampleRateHz'] as num?)?.toInt() ?? 48000,
-        bitDepth: (recMap['bitDepth'] as num?)?.toInt() ?? 32,
-      );
+      final result = _ios
+          ? await _analyzeIOSMusic(micFloats)
+          : analyzeAmbientMusicCapture(
+              microphone: micFloats,
+              isLosslessRaw: recMap['isLosslessRaw'] == true,
+              sampleRate: (recMap['sampleRateHz'] as num?)?.toInt() ?? 48000,
+              bitDepth: (recMap['bitDepth'] as num?)?.toInt() ?? 32,
+            );
+      if (_cancelRequested ||
+          _disposed ||
+          (_ios && (!_eligibleForCapture || !app.playing))) {
+        return null;
+      }
       lastMusicSensingResult = result;
 
       if (!result.ok) {
-        if (!silentAuto) {
+        if (!silentAuto || _ios) {
           lastCalibrationError = result.errorCode ?? 'low_coherence';
         }
         return result;
@@ -590,8 +657,7 @@ class RoomAcousticsController extends ChangeNotifier {
       }
       return result;
     } catch (e) {
-      await _roomEngine?.setCalibrationBypass(false);
-      if (!silentAuto) lastCalibrationError = e.toString();
+      if (!silentAuto || _ios) lastCalibrationError = e.toString();
       return null;
     } finally {
       sensingMusic = false;
@@ -601,7 +667,7 @@ class RoomAcousticsController extends ChangeNotifier {
   }
 
   Future<RoomMicProbeInfo> probeMicrophone() async {
-    if (!Platform.isAndroid) {
+    if (!Platform.isAndroid && !_ios) {
       micProbe = const RoomMicProbeInfo(
         available: false,
         error: 'platform_unsupported',
@@ -631,9 +697,11 @@ class RoomAcousticsController extends ChangeNotifier {
 
   Future<void> cancelCalibration() async {
     _cancelRequested = true;
+    advanceIOSPoint();
     try {
       await _channel.invokeMethod('cancel');
     } catch (_) {}
+    if (_ios) return; // Finish restoring the audio session before re-entry.
     calibrating = false;
     calibrationPhase = '';
     _notify();
@@ -642,7 +710,8 @@ class RoomAcousticsController extends ChangeNotifier {
   Future<RoomCalibrationResult?> runLocalSweepCalibration({
     int points = 1,
   }) async {
-    if (calibrating) return null;
+    if (calibrating || sensingMusic) return null;
+    if (_ios) return _runIOSSweep(points);
     calibrating = true;
     _cancelRequested = false;
     lastCalibrationError = null;
@@ -834,6 +903,7 @@ class RoomAcousticsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (_ios && (calibrating || sensingMusic)) unawaited(cancelCalibration());
     app.removeListener(_onAppStateChanged);
     _loudnessDebounce?.cancel();
     _autoSenseTimer?.cancel();

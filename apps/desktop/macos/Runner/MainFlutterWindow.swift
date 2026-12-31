@@ -32,6 +32,7 @@ class MainFlutterWindow: NSWindow {
     orderOut(nil)
   }
 
+  private(set) var roomCapture: RoomCapture?
   let desktopLyrics = DesktopLyrics()
   private let frameStore = WindowFrameStore()
   private var pendingSave: DispatchWorkItem?
@@ -198,6 +199,7 @@ class MainFlutterWindow: NSWindow {
     }
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    roomCapture = RoomCapture(messenger: flutterViewController.engine.binaryMessenger)
     NativeGlassPlugin.register(
       with: flutterViewController.registrar(forPlugin: "NativeGlassPlugin"))
 

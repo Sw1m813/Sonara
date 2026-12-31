@@ -373,6 +373,7 @@ class ConnectServer {
 
   /// Broadcasts a message to all connected authenticated peers.
   void broadcast(ConnectMessage message, {String? excludeDeviceId}) {
+    if (message.type.isCalibration) return;
     final raw = message.encode();
     for (final peer in _peers.values.toList()) {
       if (excludeDeviceId != null && peer.record.deviceId == excludeDeviceId) {
@@ -719,9 +720,14 @@ class ConnectServer {
       return;
     }
     final ws = await WebSocketTransformer.upgrade(req);
+    // The unsolicited helloAck has no information about the remote role.
+    // Wait for the peer's hello before enabling microphone traffic.
     final initial = NegotiatedSession(
       protocolVersion: ypmConnectProtocolVersion,
-      capabilities: capabilities,
+      capabilities: capabilities.difference({
+        ConnectCapability.roomCalibration,
+        ...calibrationRoles,
+      }),
       peerDeviceId: record.deviceId,
       peerDeviceName: record.deviceName,
     );
@@ -747,7 +753,7 @@ class ConnectServer {
         id: 'server-hello',
         payload: {
           'protocolVersion': ypmConnectProtocolVersion,
-          'capabilities': capabilities.map((c) => c.name).toList(),
+          'capabilities': initial.capabilities.map((c) => c.name).toList(),
           'deviceId': deviceId,
           'deviceName': deviceName,
           if (snap != null) 'snapshot': snap.toJson(),
@@ -775,6 +781,7 @@ class ConnectServer {
             peerDeviceName:
                 (msg.payload['deviceName'] as String?) ?? record.deviceName,
           );
+          final previousSession = peer.negotiated;
           peer.negotiated = negotiated;
           sendTo(
             record.deviceId,
@@ -783,9 +790,12 @@ class ConnectServer {
               id: msg.id,
               payload: {
                 'protocolVersion': negotiated.protocolVersion,
-                'capabilities': negotiated.capabilities
-                    .map((c) => c.name)
-                    .toList(),
+                'capabilities': [
+                  for (final c in negotiated.capabilities) c.name,
+                  if (negotiated.supports(ConnectCapability.roomCalibration))
+                    for (final c in capabilities.intersection(calibrationRoles))
+                      c.name,
+                ],
                 'deviceId': deviceId,
                 'deviceName': deviceName,
                 if (onSnapshotRequested?.call() case final s?)
@@ -793,6 +803,10 @@ class ConnectServer {
               },
             ),
           );
+          if (negotiated.supports(ConnectCapability.roomCalibration) ||
+              previousSession.supports(ConnectCapability.roomCalibration)) {
+            onPeersChanged?.call(peers);
+          }
           return;
         }
         if (msg.type == ConnectMessageType.ping) {

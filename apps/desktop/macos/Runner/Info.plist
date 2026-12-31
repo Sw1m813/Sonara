@@ -28,6 +28,8 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sonara briefly measures your speakers with the selected microphone to calibrate room sound. The recording stays in memory on this Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sonara uses the local network to discover and sync playback with your other devices via Connect.</string>
 	<key>NSBonjourServices</key>

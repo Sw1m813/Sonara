@@ -24,6 +24,7 @@ class AppDelegate: FlutterAppDelegate {
   override func applicationWillTerminate(_ notification: Notification) {
     // Before super: the app exits there, before notification observers run.
     (mainFlutterWindow as? MainFlutterWindow)?.persistFrame()
+    (mainFlutterWindow as? MainFlutterWindow)?.roomCapture?.close()
     (mainFlutterWindow as? MainFlutterWindow)?.desktopLyrics.close()
     GlobalHotkeys.shared.unregisterAll()
     // Runtime-only, but don't leave artwork behind in the terminating Dock tile.

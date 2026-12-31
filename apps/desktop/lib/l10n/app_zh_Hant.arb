@@ -655,5 +655,20 @@
   "updaterDownload": "下載更新",
   "updaterInstallNow": "安裝更新",
   "updaterDownloaded": "更新已下載，點擊安裝更新",
-  "updaterExiting": "安裝程式已啟動，應用程式將在 {seconds} 秒後結束…"
+  "updaterExiting": "安裝程式已啟動，應用程式將在 {seconds} 秒後結束…",
+  "roomMicInput": "校正麥克風",
+  "roomMicHint": "可選擇系統提供的 iPhone「接續互通」麥克風，或在校正精靈中透過 Sonara Connect 使用 iPhone。",
+  "roomSweepTitle": "房間聲學校正",
+  "roomSweepStep": "2. 選擇麥克風與量測方式",
+  "roomPhoneAction": "使用 iPhone 校正",
+  "roomPhoneHelp": "先在 iPhone 的 Sonara Connect 連接這部 Mac，再開啟「房間聲學」允許單次量測。手機只會傳回頻率響應資料。",
+  "roomPhoneWaiting": "請在 iPhone 的 Sonara 中確認這次校正",
+  "roomMoveMic": "將麥克風移到下一個聆聽位置",
+  "roomNextPoint": "量測下一點",
+  "roomMicFailed": "量測未完成。請檢查麥克風與裝置連線後再試一次。",
+  "roomSpeakerRequired": "請切回本機揚聲器，取消靜音並關閉 Bit-Perfect。",
+  "roomMusicPrivacy": "播放時短暫收音，在本機估算頻率響應，不會儲存錄音。",
+  "roomSweepButton": "掃頻校正",
+  "roomPreparing": "正在準備麥克風…",
+  "roomAnalyzing": "正在分析頻率響應…"
 }

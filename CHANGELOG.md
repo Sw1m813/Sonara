@@ -4,6 +4,21 @@
 
 ## [未发布 / Unreleased]
 
+### Apple 平台房间声学与桌面外观
+
+- Mac 在「设置 → 实验性」启用房间声学，iPhone 和 iPad 在「设置 → 播放与音频 → 房间声学」启用。支持随音乐自动感知、单点或三点扫频。自动感知需要按房间单独开启。切换测点前会等待确认。
+- 用 iPhone 为 Mac 校准时，先在两端用 Sonara Connect 配对并连接。在 Mac 的「扫频校准」中选择已连接的 iPhone，把手机放在听音位置，在手机的「房间声学 → 为 Mac 校准」中允许一次。Mac 播放测试音，手机只回传单点频响曲线和测量质量信息。检查结果后在 Mac 保存。请保持手机前台运行并暂停手机本地播放。
+- Mac 也可在「校准麦克风」中选择系统提供的连续互通麦克风。录音仅在内存中处理。设备断开、录音截断或信噪比过低时，保留原来的校准。
+- 桌面恢复新版外观设置布局、色谱和 HEX 强调色编辑器，以及设置页顶部滚动渐隐。
+
+### Apple room acoustics and desktop appearance
+
+- In Settings, open Experimental on Mac or Playback & Audio → Room Acoustics on iPhone and iPad. Opt in to music-based sensing per room, or run a one- or three-position sweep. Move the microphone between positions when prompted.
+- To measure Mac speakers, pair and connect both apps in Sonara Connect. Select the iPhone in the Mac sweep wizard. Pause local playback on the phone, keep Sonara in the foreground at the listening position and choose Allow Once under Room Acoustics → Calibrate a Mac. The Mac plays the sweep. The phone returns only a single-position frequency response and quality metrics. Review and save the result on the Mac.
+- The Mac input picker also supports Continuity microphones exposed by macOS. Samples stay in memory. Disconnection, incomplete sweeps and low signal-to-noise ratios leave the previous calibration in place.
+- Restore the desktop Appearance layout, spectrum and HEX accent editor, and the fade at the top of scrolling settings.
+
+
 ## [v1.7.7] — 2026-12-29
 
 ### Sonara 1.7.7 (33) · Sw1m813, Rhinemor & 9mb-Project

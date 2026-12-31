@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sw1m813
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/extensions/room_acoustics_controller.dart';
 import 'package:sonara/extensions/room_acoustics_ui.dart';
@@ -18,6 +19,18 @@ void main() {
     'Experimental settings tab renders Room Acoustics & obeys Bit-Perfect priority',
     (t) async {
       setTestViewport(t, 1280, 900);
+      const capture = MethodChannel('sonara/room_capture');
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(capture, (call) async {
+        return switch (call.method) {
+          'requestPermission' => true,
+          'listInputs' => [],
+          'probe' => {'available': true, 'headphones': false},
+          'headphones' => false,
+          _ => throw MissingPluginException(),
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(capture, null));
       final app = AppState();
       addTearDown(app.dispose);
       await t.runAsync(() => app.roomAcoustics.init());
@@ -59,6 +72,7 @@ void main() {
       await app.roomAcoustics.setTonePreference(RoomTonePreference.vocal);
       await app.roomAcoustics.setPlacement(SpeakerPlacement.corner);
       await app.roomAcoustics.setAutoRoomSensing(true);
+      expect(app.roomAcoustics.autoSenseEnabled, isTrue);
       await app.roomAcoustics.setReduceBass(true);
       await app.roomAcoustics.setEnhanceDialogue(true);
       await app.roomAcoustics.setSpatialAmbience(0.45);
@@ -66,7 +80,10 @@ void main() {
       expect(app.roomAcoustics.activeRoom?.name, 'Studio Monitor');
       expect(app.roomAcoustics.activeRoom?.reduceBass, isTrue);
       expect(app.roomAcoustics.activeRoom?.enhanceDialogue, isTrue);
-      expect(app.roomAcoustics.activeRoom?.spatialAmbience, closeTo(0.45, 0.01));
+      expect(
+        app.roomAcoustics.activeRoom?.spatialAmbience,
+        closeTo(0.45, 0.01),
+      );
       expect(app.roomAcoustics.status, RoomAcousticsStatus.active);
       expect(t.takeException(), isNull);
     },

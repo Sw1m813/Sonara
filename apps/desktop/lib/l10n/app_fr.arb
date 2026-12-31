@@ -655,5 +655,20 @@
   "updaterDownload": "Télécharger la mise à jour",
   "updaterInstallNow": "Installer la mise à jour",
   "updaterDownloaded": "Mise à jour téléchargée. Prête à être installée.",
-  "updaterExiting": "Installateur lancé. Fermeture de l’application dans {seconds} s…"
+  "updaterExiting": "Installateur lancé. Fermeture de l’application dans {seconds} s…",
+  "roomMicInput": "Micro de calibrage",
+  "roomMicHint": "Choisissez le micro Continuité de votre iPhone ou utilisez Sonara Connect dans l’assistant de calibrage.",
+  "roomSweepTitle": "Calibrage acoustique de la pièce",
+  "roomSweepStep": "2. Choisissez le micro et la méthode de mesure",
+  "roomPhoneAction": "Calibrer avec l’iPhone",
+  "roomPhoneHelp": "Sur l’iPhone, connectez-vous à ce Mac avec Sonara Connect. Ouvrez « Acoustique de la pièce » et autorisez une seule mesure. Seule la réponse en fréquence est transmise.",
+  "roomPhoneWaiting": "Confirmez le calibrage dans Sonara sur votre iPhone",
+  "roomMoveMic": "Placez le micro à la position d’écoute suivante",
+  "roomNextPoint": "Mesurer le point suivant",
+  "roomMicFailed": "Mesure incomplète. Vérifiez le micro et la connexion de l’appareil, puis réessayez.",
+  "roomSpeakerRequired": "Repassez aux haut-parleurs locaux, réactivez le son et désactivez Bit-Perfect.",
+  "roomMusicPrivacy": "Pendant la lecture, Sonara capte brièvement le son pour estimer la réponse en fréquence sur cet appareil. Aucun enregistrement n’est conservé.",
+  "roomSweepButton": "Calibrage par balayage",
+  "roomPreparing": "Préparation du micro…",
+  "roomAnalyzing": "Analyse de la réponse en fréquence…"
 }

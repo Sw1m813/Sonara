@@ -2117,5 +2117,65 @@
         "type": "int"
       }
     }
+  },
+  "roomMicInput": "校准麦克风",
+  "@roomMicInput": {
+    "description": "Label for the microphone used to measure speaker output"
+  },
+  "roomMicHint": "可选择系统提供的 iPhone 连续互通麦克风，或在校准向导中通过 Sonara Connect 使用 iPhone。",
+  "@roomMicHint": {
+    "description": "Choose a Continuity input or use the paired iPhone app in the measurement wizard"
+  },
+  "roomSweepTitle": "房间声学校准",
+  "@roomSweepTitle": {
+    "description": "Title of the room calibration wizard"
+  },
+  "roomSweepStep": "2. 选择麦克风与测量方式",
+  "@roomSweepStep": {
+    "description": "Second step in the room calibration wizard"
+  },
+  "roomPhoneAction": "用 iPhone 校准",
+  "@roomPhoneAction": {
+    "description": "Request a one-time measurement from the paired iPhone"
+  },
+  "roomPhoneHelp": "先在 iPhone 的 Sonara Connect 中连接这台 Mac，再打开「房间声学」允许单次测量。手机仅回传频响数据。",
+  "@roomPhoneHelp": {
+    "description": "Pairing, permission and data transfer instructions for measuring via Sonara Connect"
+  },
+  "roomPhoneWaiting": "请在 iPhone 的 Sonara 里确认这次校准",
+  "@roomPhoneWaiting": {
+    "description": "Waiting for the user to confirm this calibration on their iPhone"
+  },
+  "roomMoveMic": "将麦克风移到下一个听音位置",
+  "@roomMoveMic": {
+    "description": "Prompt between positions in a multipoint measurement"
+  },
+  "roomNextPoint": "测量下一点",
+  "@roomNextPoint": {
+    "description": "Button to start measurement at the next listening position"
+  },
+  "roomMicFailed": "未完成测量，请检查麦克风和设备连接后重试。",
+  "@roomMicFailed": {
+    "description": "Measurement failed because a microphone or the selected device is unavailable"
+  },
+  "roomSpeakerRequired": "请切回本机音箱，取消静音并关闭 Bit-Perfect。",
+  "@roomSpeakerRequired": {
+    "description": "Playback requirements before starting a measurement through local speakers"
+  },
+  "roomMusicPrivacy": "播放时短暂采音，在本机估算频响，不保存录音。",
+  "@roomMusicPrivacy": {
+    "description": "Local microphone sampling and retention notice for music-based sensing"
+  },
+  "roomSweepButton": "扫频校准",
+  "@roomSweepButton": {
+    "description": "Button to measure the room using a frequency sweep"
+  },
+  "roomPreparing": "正在准备麦克风…",
+  "@roomPreparing": {
+    "description": "Status while waiting for the first microphone samples"
+  },
+  "roomAnalyzing": "正在分析频响…",
+  "@roomAnalyzing": {
+    "description": "Status while computing the room response"
   }
 }

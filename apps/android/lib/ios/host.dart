@@ -14,6 +14,7 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../cache/image_cache.dart';
 import '../cache/requests.dart';
 import '../cover_color.dart';
+import '../extensions/room_acoustics_controller.dart';
 import '../data.dart';
 import '../l10n/l10n.dart';
 import '../log.dart';
@@ -32,6 +33,8 @@ import '../state.dart';
 import '../theme.dart' show activeTheme;
 import '../ui/misc.dart' show toast;
 import 'lyric_cues.dart';
+import 'mac_calibration.dart';
+import 'room.dart';
 import 'storage.dart';
 import 'watch_endpoints.dart';
 import 'watch_library.dart';
@@ -95,6 +98,7 @@ class _IOSHost {
   _IOSHost(this.app, this.storage);
   final AppState app;
   final IOSStorage storage;
+  late final macCalibration = MacCalibration(app, changed);
   final _catalog = <String, Track>{};
   final _sent = <String, String>{};
   Object? _libraryStamp;
@@ -178,6 +182,7 @@ class _IOSHost {
     app.pos.addListener(positionChanged);
     app.onLyricClockReady = positionChanged;
     app.audioPro.addListener(changed);
+    app.roomAcoustics.addListener(changed);
     app.connect.onCompanionChanged = () =>
         _channel.invokeMethod<void>('watchChanged').ignore();
     app.connect.addListener(() {
@@ -192,6 +197,7 @@ class _IOSHost {
         _channel.invokeMethod<void>('notice', text).ignore();
       }
     });
+    macCalibration.init();
     app.initExtensions();
     final library = app.initLocalLibrary();
     final plugins = app.loadPlugins();
@@ -318,6 +324,7 @@ class _IOSHost {
       'cacheLimit': app.cacheLimitBytes,
       'presets': [for (final preset in app.eq.savedPresets) preset.toJson()],
     });
+    send('room', {...iosRoomState(app.roomAcoustics), ...macCalibration.state});
     publishExtensions();
     // The visible player can stay unchanged when a paired Mac moves to a
     // different address, rotates credentials, or is removed from the list.
@@ -342,7 +349,9 @@ class _IOSHost {
       case 'lifecycle':
         _background = value == 'background';
         app.connect.setAppBackgrounded(_background);
+        await app.roomAcoustics.iosEnvironmentChanged(background: _background);
         if (_background) {
+          await macCalibration.cancel();
           app.cancelScrub();
           await app.flushPlayerState();
         } else {
@@ -597,6 +606,18 @@ class _IOSHost {
           categories: id.isEmpty ? null : {CacheCategory.values.byName(id)},
         );
       default:
+        if (method.startsWith('room.')) {
+          if (method == 'room.macAccept') {
+            if (value is int) await macCalibration.accept(value);
+          } else if (method == 'room.macCancel') {
+            await macCalibration.cancel();
+          } else if (!macCalibration.busy ||
+              method == 'room.route' ||
+              method == 'room.cancel') {
+            await iosRoomCommand(app.roomAcoustics, method, value);
+          }
+          return null;
+        }
         if (method.startsWith('catalog.')) return catalogCommand(method, args);
         return extensionCommand(method, args);
     }

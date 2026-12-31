@@ -75,6 +75,7 @@
 		D0748880DC4B3CDF1A645073 /* CatalogViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90CFAA40CD12E81EC67E7328 /* CatalogViews.swift */; };
 		D28C65E914D24A08810E03B3 /* LyricSweep.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0C25CCB15D249289FB1D2E4 /* LyricSweep.swift */; };
 		DA07F89D0CDBF300B7FE1EAE /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6F56BD1CAA93E629E9BF9F1 /* PlaybackSession.swift */; };
+		147F5045874BBA8CFBD34786 /* RoomMicrophone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71C2419AEEC1F7D5869C61F1 /* RoomMicrophone.swift */; };
 		DFE4C6FE847B5CF5BC2640D1 /* Backgrounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3063F1A963C26AA92BCB82D3 /* Backgrounds.swift */; };
 		EAA50EB90073823E3B790D6E /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 8532611870888B6ACDF185BF /* AppIcon.icon */; };
 		EB3158DA238DFB70E6C008CB /* WatchProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85BD9384375854E11F5B32EB /* WatchProtocol.swift */; };
@@ -223,6 +224,7 @@
 		DC03E0BA6DB4D6D4EACC958D /* Root.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Root.swift; sourceTree = "<group>"; };
 		E6843CB36EBB283AE2546C00 /* ConnectViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ConnectViews.swift; sourceTree = "<group>"; };
 		E6F56BD1CAA93E629E9BF9F1 /* PlaybackSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlaybackSession.swift; sourceTree = "<group>"; };
+		71C2419AEEC1F7D5869C61F1 /* RoomMicrophone.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RoomMicrophone.swift; sourceTree = "<group>"; };
 		EB80836DA7B3F5AD509305AF /* Pulse5.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; path = Pulse5.icon; sourceTree = "<group>"; };
 		EF43680C7D1D4D5621BDEA10 /* Notices.txt */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; path = Notices.txt; sourceTree = "<group>"; };
 		EF7CAE670E7C18096B91DF03 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
@@ -370,6 +372,7 @@
 				C0C25CCB15D249289FB1D2E4 /* LyricSweep.swift */,
 				DAD93A4FBA2C629E0DB560B1 /* Models.swift */,
 				E6F56BD1CAA93E629E9BF9F1 /* PlaybackSession.swift */,
+				71C2419AEEC1F7D5869C61F1 /* RoomMicrophone.swift */,
 				D8ECC6C5A89E06A747D917E4 /* PlayerViews.swift */,
 				7B47FF17A746419A8F00C968 /* PadPlayerBar.swift */,
 				A319C71D303F4590B5635E89 /* AppleMusicWeb.swift */,
@@ -866,6 +869,7 @@
 				D28C65E914D24A08810E03B3 /* LyricSweep.swift in Sources */,
 				3F7159903774CCEA2466EB96 /* Models.swift in Sources */,
 				DA07F89D0CDBF300B7FE1EAE /* PlaybackSession.swift in Sources */,
+				147F5045874BBA8CFBD34786 /* RoomMicrophone.swift in Sources */,
 				65BF7EA9471F45A1145EA1D1 /* PlayerViews.swift in Sources */,
 				A4B69B9F881F451D8CB7E37E /* PadPlayerBar.swift in Sources */,
 				7B6F7E67364D4CA89055A6AB /* AppleMusicWeb.swift in Sources */,
