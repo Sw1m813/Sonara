@@ -9,7 +9,8 @@ import 'package:sonara/pages/now_playing.dart';
 import 'package:sonara/state.dart';
 import 'package:sonara/ui.dart' show Btn;
 
-import '../helpers/fakes.dart' show FakePlaybackEngine, setTestViewport, useFakeEngine;
+import '../helpers/fakes.dart'
+    show FakePlaybackEngine, setTestViewport, useFakeEngine;
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
 class _PhoneAuditSource extends Source {
@@ -76,7 +77,7 @@ void main() {
   setUpAll(prepareEnv);
 
   testWidgets(
-    'P2-05: phone Now Playing cover page has zero overflow in landscape and large text',
+    'P2-05: Now Playing fits landscape and large text and keeps the phone signal path visible',
     (t) async {
       useFakeEngine(FakePlaybackEngine());
       final app = AppState();
@@ -88,11 +89,13 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 450)),
       );
 
-      for (final (w, h, scale) in const [
+      // The host layout has a desktop control bar. Only the phone layout
+      // supports portrait and exposes the signal path chip.
+      for (final (w, h, scale) in [
         (844.0, 390.0, 1.0),
         (740.0, 360.0, 1.0),
         (740.0, 360.0, 1.3),
-        (390.0, 844.0, 1.0),
+        if (mobileLayout) (390.0, 844.0, 1.0) else (1280.0, 800.0, 1.0),
       ]) {
         setTestViewport(t, w, h);
         await t.pumpWidget(
@@ -110,13 +113,17 @@ void main() {
         expect(
           t.takeException(),
           isNull,
-          reason: 'Unexpected overflow at ${w.toInt()}x${h.toInt()} scale=$scale',
+          reason:
+              'Unexpected overflow at ${w.toInt()}x${h.toInt()} scale=$scale',
         );
-        expect(
-          find.byKey(const ValueKey('np-phone-signal-path')),
-          findsOneWidget,
-          reason: 'Signal path chip must remain visible at ${w.toInt()}x${h.toInt()}',
-        );
+        if (mobileLayout) {
+          expect(
+            find.byKey(const ValueKey('np-phone-signal-path')),
+            findsOneWidget,
+            reason:
+                'Signal path chip must remain visible at ${w.toInt()}x${h.toInt()}',
+          );
+        }
       }
     },
   );
@@ -143,7 +150,10 @@ void main() {
               app,
               locale: Locale(code),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 16,
+                ),
                 child: CommentsPanel(track: track),
               ),
             ),
@@ -165,7 +175,8 @@ void main() {
           expect(
             rect.right,
             lessThanOrEqualTo(width),
-            reason: 'Write button clipped right edge for locale=$code width=$width',
+            reason:
+                'Write button clipped right edge for locale=$code width=$width',
           );
         }
       }
