@@ -203,6 +203,16 @@ class _AndroidDesktopLyricsSettingsSectionState
 
               const ExtDivider(),
               ExtSettingRow(
+                label: es.desktopLyricsHideOnPause,
+                trailing: Toggle(
+                  key: const ValueKey('desktop-lyrics-hide-on-pause'),
+                  value: ctrl.hideOnPause,
+                  onChanged: ctrl.setHideOnPause,
+                ),
+              ),
+
+              const ExtDivider(),
+              ExtSettingRow(
                 label: es.desktopLyricsAnimation,
                 hint: es.desktopLyricsAnimationHint,
                 trailing: Toggle(

@@ -19,6 +19,111 @@ import 'lyric_cues.dart';
 
 typedef _OverlayFont = ({String family, String path, String name});
 
+enum TrackBannerAnimation { pop, fade }
+
+enum TrackBannerDirection { top, bottom, left, right }
+
+/// Only the current Windows line needs animation buffers. Keep ordinary lists
+/// here: the native method codec expects EncodableList, not typed arrays.
+class _WindowsKaraokeLine {
+  _WindowsKaraokeLine(this.track, this.line, this.simulate, String primary) {
+    endMs = line.end > line.start
+        ? line.end
+        : (track.seconds > 0 ? track.seconds * 1000 : line.start + 4000);
+    words = [
+      for (final w in line.words)
+        (startMs: w.start, endMs: w.end, text: w.text),
+    ];
+    units = words.isNotEmpty
+        ? expandWordTimingsForDisplay(words, endMs)
+        : buildSimulatedWordTimings(
+            text: primary,
+            lineStartMs: line.start,
+            lineEndMs: endMs,
+          );
+    texts = [for (final u in units) u.text];
+    fracs = List.filled(units.length, 0.0);
+    lifts = List.filled(units.length, 0.0);
+    glows = List.filled(units.length, 0.0);
+  }
+
+  final Track track;
+  final LyricLine line;
+  final bool simulate;
+  late final int endMs;
+  late final List<KaraokeWordTiming> words, units;
+  late final List<String> texts;
+  late final List<double> fracs, lifts, glows;
+
+  bool matches(Track t, LyricLine next, bool simulate) {
+    if (!identical(track, t) ||
+        !identical(line, next) ||
+        this.simulate != simulate ||
+        words.length != next.words.length) {
+      return false;
+    }
+    // The list can be edited in place even though the line's fields are final.
+    for (var i = 0; i < words.length; i++) {
+      final w = next.words[i];
+      final saved = words[i];
+      if (w.start != saved.startMs ||
+          w.end != saved.endMs ||
+          w.text != saved.text) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  double progressAt(int nowMs) => computeKaraokeLineProgress(
+    currentMs: nowMs,
+    lineStartMs: line.start,
+    lineEndMs: endMs,
+    words: words,
+    simulateStandardLrc: simulate,
+  );
+
+  /// Compare the same quantized values as the old signature, without building
+  /// strings. A changed bucket always sends a frame, so a skipped sample
+  /// remains in exactly the same buckets as the last transmitted sample.
+  bool sample(int nowMs, {required bool liftWords, required bool glowWords}) {
+    var changed = false;
+    for (var i = 0; i < units.length; i++) {
+      final u = units[i];
+      final frac = computeWordFillFraction(
+        currentMs: nowMs,
+        startMs: u.startMs,
+        endMs: u.endMs,
+      );
+      final lift = computeAppleMusicLift(
+        frac: frac,
+        nowMs: nowMs,
+        startMs: u.startMs,
+        endMs: u.endMs,
+        enabled: liftWords,
+      );
+      final glow = glowWords
+          ? computeKaraokeWordGlow(
+              frac: frac,
+              durationMs: (u.endMs - u.startMs).clamp(1, 60000),
+              nowMs: nowMs,
+              endMs: u.endMs,
+            )
+          : 0.0;
+      if (!changed &&
+          ((fracs[i] * 100).round() != (frac * 100).round() ||
+              (lifts[i] * 20).round() != (lift * 20).round() ||
+              (glows[i] * 50).round() != (glow * 50).round())) {
+        changed = true;
+      }
+      fracs[i] = frac;
+      lifts[i] = lift;
+      glows[i] = glow;
+    }
+    return changed;
+  }
+}
+
 /// Bridges live lyric lines, cover art and theme tokens to the native
 /// Windows layered window or macOS non-activating lyrics panel.
 class DesktopLyricsController extends ChangeNotifier {
@@ -27,7 +132,11 @@ class DesktopLyricsController extends ChangeNotifier {
   final AppState app;
   static const MethodChannel _channel = MethodChannel('sonara/desktop_lyrics');
 
+  // Menus and keyboard commands reflect the user's choice even when paused.
   bool visible = false;
+  bool hideOnPause = false;
+  bool _hiddenForPause = false;
+  bool get _displaying => visible && !_hiddenForPause;
   bool locked = false;
   bool showTranslation = true;
   bool showCover = true;
@@ -45,6 +154,9 @@ class DesktopLyricsController extends ChangeNotifier {
   bool trackBannerEnabled = false;
   double trackBannerDurationSec = 4.5;
   bool trackBannerAlwaysShow = false;
+  bool trackBannerPositionLocked = true;
+  TrackBannerAnimation trackBannerAnimation = TrackBannerAnimation.pop;
+  TrackBannerDirection trackBannerDirection = TrackBannerDirection.right;
   bool trackBannerShowTitle = true;
   bool trackBannerShowArtist = true;
   static const defaultBannerAppearance = (
@@ -104,9 +216,9 @@ class DesktopLyricsController extends ChangeNotifier {
   double _lastAppGlowRadius = 16.0;
   double _lastAppGlowIntensity = 0.70;
   bool _lastAppWordFloat = true;
-  String _cachedUnitsKey = '';
-  List<KaraokeWordTiming> _cachedUnits = const [];
-  String _lastAnimSig = '';
+  _WindowsKaraokeLine? _windowsLine;
+  Track? _subtitleTrack;
+  String _subtitle = '';
   Timer? _smoothTimer;
   final _clock = LyricClock();
 
@@ -135,6 +247,7 @@ class DesktopLyricsController extends ChangeNotifier {
     _prefsLoaded = true;
     final raw = AppState.readExtPref('desktopLyrics');
     if (raw is! Map) return;
+    hideOnPause = raw['hideOnPause'] == true;
     if (raw['showTranslation'] is bool) {
       showTranslation = raw['showTranslation'] as bool;
     }
@@ -182,6 +295,15 @@ class DesktopLyricsController extends ChangeNotifier {
     if (raw['trackBannerAlwaysShow'] is bool) {
       trackBannerAlwaysShow = raw['trackBannerAlwaysShow'] as bool;
     }
+    trackBannerPositionLocked = raw['trackBannerPositionLocked'] != false;
+    trackBannerAnimation = TrackBannerAnimation.values.firstWhere(
+      (a) => a.name == raw['trackBannerAnimation'],
+      orElse: () => TrackBannerAnimation.pop,
+    );
+    trackBannerDirection = TrackBannerDirection.values.firstWhere(
+      (d) => d.name == raw['trackBannerDirection'],
+      orElse: () => TrackBannerDirection.right,
+    );
     if (raw['trackBannerShowTitle'] is bool) {
       trackBannerShowTitle = raw['trackBannerShowTitle'] as bool;
     }
@@ -222,6 +344,7 @@ class DesktopLyricsController extends ChangeNotifier {
     _bannerSaveTimer?.cancel();
     _bannerSaveTimer = null;
     AppState.saveExtPref('desktopLyrics', {
+      'hideOnPause': hideOnPause,
       'showTranslation': showTranslation,
       'showCover': showCover,
       'showProgress': showProgress,
@@ -239,6 +362,9 @@ class DesktopLyricsController extends ChangeNotifier {
       'trackBannerEnabled': trackBannerEnabled,
       'trackBannerDurationSec': trackBannerDurationSec,
       'trackBannerAlwaysShow': trackBannerAlwaysShow,
+      'trackBannerPositionLocked': trackBannerPositionLocked,
+      'trackBannerAnimation': trackBannerAnimation.name,
+      'trackBannerDirection': trackBannerDirection.name,
       'trackBannerShowTitle': trackBannerShowTitle,
       'trackBannerShowArtist': trackBannerShowArtist,
       'trackBannerCoverRadius': trackBannerCoverRadius,
@@ -270,6 +396,7 @@ class DesktopLyricsController extends ChangeNotifier {
       unawaited(_verifyRestoredFont(font, _fontRequest));
     }
     _lastBannerTrackKey = app.hasQueue ? app.track.key : '';
+    unawaited(_syncPauseVisibility());
     unawaited(_syncConfig());
     if (supportsTrackBanner) {
       unawaited(_syncBannerConfig());
@@ -307,7 +434,7 @@ class DesktopLyricsController extends ChangeNotifier {
         }
         if (changed) notifyListeners();
         if (opened) await _syncConfig();
-        if (visible && (!Platform.isMacOS || opened)) {
+        if (_displaying && (!Platform.isMacOS || opened)) {
           unawaited(_syncCoverIfNeeded(force: opened));
           _pushCurrentLyrics(force: true);
         }
@@ -351,7 +478,11 @@ class DesktopLyricsController extends ChangeNotifier {
         }
       }
     }
-    if (!visible) {
+    if (_hiddenForPause != (hideOnPause && !app.playing)) {
+      unawaited(_syncPauseVisibility());
+      return;
+    }
+    if (!_displaying) {
       _stopSmoothTimer();
       return;
     }
@@ -375,13 +506,13 @@ class DesktopLyricsController extends ChangeNotifier {
     if (supportsTrackBanner && trackBannerEnabled) {
       unawaited(_syncBannerConfig());
     }
-    if (!visible) return;
+    if (!_displaying) return;
     unawaited(_syncConfig());
     _pushCurrentLyrics(force: true);
   }
 
   void _onPositionTick() {
-    if (!visible) {
+    if (!_displaying) {
       _stopSmoothTimer();
       return;
     }
@@ -411,14 +542,14 @@ class DesktopLyricsController extends ChangeNotifier {
 
   void _syncSmoothTimer() {
     if (!Platform.isWindows ||
-        !visible ||
+        !_displaying ||
         !app.playing ||
         _disposed ||
         _clock.stalled) {
       _stopSmoothTimer();
       return;
     }
-    final activeWindow = _activeKaraokeWindowMs();
+    final activeWindow = _activeKaraokeWindowMs(_currentLine);
     if (activeWindow == null) {
       // Plain LRC line or no lyric line: 0 Hz timer; push strictly on line/track/style change.
       _stopSmoothTimer();
@@ -434,13 +565,14 @@ class DesktopLyricsController extends ChangeNotifier {
       return;
     }
     _smoothTimer ??= Timer.periodic(const Duration(milliseconds: 20), (_) {
-      if (_disposed || !visible || !app.playing) {
+      if (_disposed || !_displaying || !app.playing) {
         _stopSmoothTimer();
         return;
       }
-      final w = _activeKaraokeWindowMs();
+      final line = _currentLine;
+      final w = _activeKaraokeWindowMs(line);
       final posMs = _clock.positionMs;
-      _pushCurrentLyrics(overrideNowMs: posMs);
+      _pushCurrentLyrics(overrideNowMs: posMs, activeLine: line);
       if (_clock.stalled ||
           w == null ||
           posMs < w.startMs - 150 ||
@@ -450,13 +582,18 @@ class DesktopLyricsController extends ChangeNotifier {
     });
   }
 
+  LyricLine? get _currentLine {
+    // Blank timestamps end singing, but the overlay holds the last line.
+    // Resolve from the current track on every seek, including backwards.
+    final idx = app.lyricAnchorIndex;
+    final lines = app.lyricLines;
+    return idx >= 0 && idx < lines.length ? lines[idx] : null;
+  }
+
   /// Returns the active karaoke sung time window `(startMs, endMs)`, or `null`
   /// when the current line is plain LRC / translation-only (needs 0 Hz timer).
-  ({int startMs, int endMs})? _activeKaraokeWindowMs() {
-    final idx = app.lyricIndex;
-    final lines = app.lyricLines;
-    if (idx < 0 || idx >= lines.length) return null;
-    final line = lines[idx];
+  ({int startMs, int endMs})? _activeKaraokeWindowMs(LyricLine? line) {
+    if (line == null) return null;
     final transOnly =
         app.lyricMode == LyricMode.trans && line.trans.trim().isNotEmpty;
     if (transOnly || line.start < 0 || line.start >= (1 << 30)) return null;
@@ -484,10 +621,8 @@ class DesktopLyricsController extends ChangeNotifier {
   }
 
   bool _needsImmediateUpdate() {
-    final idx = app.lyricIndex;
-    final lines = app.lyricLines;
+    final current = _currentLine;
     if (Platform.isMacOS) {
-      final current = idx >= 0 && idx < lines.length ? lines[idx] : null;
       final delta = app.effectiveLyricPositionMs - (_lastPosition ?? 0);
       return current != _lastTimeline?.line ||
           _lastRunning != app.lyricClockRunning ||
@@ -495,13 +630,42 @@ class DesktopLyricsController extends ChangeNotifier {
           delta > 250;
     }
     String primary = app.track.title.isEmpty ? 'Sonara' : app.track.title;
-    if (idx >= 0 && idx < lines.length && lines[idx].text.trim().isNotEmpty) {
-      primary = lines[idx].text.trim();
+    if (current != null && current.text.trim().isNotEmpty) {
+      primary = current.text.trim();
     }
     return primary != _lastPrimary;
   }
 
   Future<void> toggleVisible() => setVisible(!visible);
+
+  Future<void> setHideOnPause(bool value) async {
+    if (hideOnPause == value) return;
+    hideOnPause = value;
+    _persistPrefs();
+    notifyListeners();
+    await _syncPauseVisibility();
+  }
+
+  Future<void> _syncPauseVisibility() async {
+    final hide = hideOnPause && !app.playing;
+    if (_disposed || !supported || _hiddenForPause == hide) return;
+    _hiddenForPause = hide;
+    if (hide) {
+      _stopSmoothTimer();
+      ++_coverGen;
+    } else if (visible) {
+      // Queue the current track before revealing the window after a seek
+      // or a track change. The method channel preserves message order.
+      _syncAnchor();
+      _syncSmoothTimer();
+      unawaited(_syncConfig());
+      unawaited(_syncCoverIfNeeded(force: true));
+      _pushCurrentLyrics(force: true);
+    }
+    await _channel
+        .invokeMethod<void>('setHiddenForPause', hide)
+        .catchError((_) {});
+  }
 
   Future<void> setVisible(bool next) async {
     if (!supported) return;
@@ -511,7 +675,7 @@ class DesktopLyricsController extends ChangeNotifier {
     notifyListeners();
     try {
       await _channel.invokeMethod<void>(next ? 'show' : 'hide');
-      if (next) {
+      if (next && _displaying) {
         await _syncConfig();
         unawaited(_syncCoverIfNeeded(force: true));
         _pushCurrentLyrics(force: true);
@@ -528,9 +692,6 @@ class DesktopLyricsController extends ChangeNotifier {
     try {
       await _channel.invokeMethod<void>('setLocked', {'locked': next});
     } catch (_) {}
-    if (supportsTrackBanner && trackBannerEnabled) {
-      unawaited(_syncBannerConfig());
-    }
   }
 
   Future<void> _updatePref(
@@ -544,7 +705,7 @@ class DesktopLyricsController extends ChangeNotifier {
     if (!supported) return;
     await _syncConfig();
     if (syncCover &&
-        visible &&
+        _displaying &&
         effectiveStyle == ThemeDesktopLyricsStyle.card) {
       unawaited(_syncCoverIfNeeded(force: true));
     }
@@ -609,6 +770,45 @@ class DesktopLyricsController extends ChangeNotifier {
     if (trackBannerEnabled && always && app.hasQueue) {
       await _triggerTrackBanner(preview: false);
     }
+  }
+
+  Future<void> setTrackBannerPositionLocked(bool locked) async {
+    if (!supportsTrackBanner ||
+        _disposed ||
+        trackBannerPositionLocked == locked) {
+      return;
+    }
+    trackBannerPositionLocked = locked;
+    _persistPrefs();
+    notifyListeners();
+    await _syncBannerConfig();
+    if (!locked && !trackBannerPositionLocked) {
+      await _triggerTrackBanner(preview: true);
+    }
+  }
+
+  Future<void> resetTrackBannerPosition() async {
+    if (!supportsTrackBanner || _disposed) return;
+    await _channel.invokeMethod<void>('resetBannerPosition').catchError((_) {});
+    await previewTrackBanner();
+  }
+
+  Future<void> setTrackBannerMotion({
+    TrackBannerAnimation? animation,
+    TrackBannerDirection? direction,
+  }) async {
+    if (!supportsTrackBanner || _disposed) return;
+    final nextAnimation = animation ?? trackBannerAnimation;
+    final nextDirection = direction ?? trackBannerDirection;
+    if (nextAnimation == trackBannerAnimation &&
+        nextDirection == trackBannerDirection) {
+      return;
+    }
+    trackBannerAnimation = nextAnimation;
+    trackBannerDirection = nextDirection;
+    _persistPrefs();
+    notifyListeners();
+    await previewTrackBanner();
   }
 
   Future<void> setTrackBannerShowTitle(bool show) async {
@@ -720,7 +920,9 @@ class DesktopLyricsController extends ChangeNotifier {
         'panelRadius': trackBannerPanelRadius,
         'panelOpacity': trackBannerPanelOpacity,
         'shadowOpacity': trackBannerShadowOpacity,
-        'locked': locked,
+        'positionLocked': trackBannerPositionLocked,
+        'animation': trackBannerAnimation.name,
+        'direction': trackBannerDirection.name,
         'durationSec': trackBannerDurationSec,
         'bgArgb': baseBg.toARGB32(),
         'accentArgb': baseAccent.toARGB32(),
@@ -1106,7 +1308,7 @@ class DesktopLyricsController extends ChangeNotifier {
 
   Future<void> _syncCoverIfNeeded({bool force = false}) async {
     if (!supported ||
-        !visible ||
+        !_displaying ||
         !showCover ||
         effectiveStyle != ThemeDesktopLyricsStyle.card) {
       return;
@@ -1142,121 +1344,64 @@ class DesktopLyricsController extends ChangeNotifier {
           coverKey.startsWith('https://')) {
         bytes = await ImageDiskCache.instance.bytes(coverKey);
       }
-      if (_disposed || gen != _coverGen || !visible || !showCover) return;
+      if (_disposed || gen != _coverGen || !_displaying || !showCover) return;
       if (bytes != null && bytes.isNotEmpty) {
         await _channel.invokeMethod<void>('setCover', {'bytes': bytes});
       } else {
         await _channel.invokeMethod<void>('setCover', {'bytes': Uint8List(0)});
       }
     } catch (_) {
-      if (_disposed || gen != _coverGen || !visible) return;
+      if (_disposed || gen != _coverGen || !_displaying) return;
       await _channel
           .invokeMethod<void>('setCover', {'bytes': Uint8List(0)})
           .catchError((_) {});
     }
   }
 
-  void _pushCurrentLyrics({bool force = false, int? overrideNowMs}) {
-    if (!supported || !visible) return;
+  void _pushCurrentLyrics({
+    bool force = false,
+    int? overrideNowMs,
+    LyricLine? activeLine,
+  }) {
+    if (!supported || !_displaying) return;
     final t = app.track;
-    final subtitle = [
-      if (t.title.trim().isNotEmpty) t.title.trim(),
-      if (t.artist.trim().isNotEmpty) t.artist.trim(),
-    ].join(' · ');
+    if (!identical(t, _subtitleTrack)) {
+      _subtitleTrack = t;
+      _subtitle = [
+        if (t.title.trim().isNotEmpty) t.title.trim(),
+        if (t.artist.trim().isNotEmpty) t.artist.trim(),
+      ].join(' · ');
+    }
+    final subtitle = _subtitle;
     String primary = t.title.trim().isEmpty ? 'Sonara' : t.title.trim();
     String translation = '';
     double karaokeProg = -1.0;
-    final wordTexts = <String>[];
-    final wordFracs = <double>[];
-    final wordLifts = <double>[];
-    final wordGlows = <double>[];
-    var animSig = '';
+    _WindowsKaraokeLine? animation;
+    var animationChanged = false;
 
-    final idx = app.lyricIndex;
-    final lines = app.lyricLines;
-    final line = idx >= 0 && idx < lines.length ? lines[idx] : null;
+    final line = activeLine ?? _currentLine;
     if (line != null) {
-      if (line.text.trim().isNotEmpty) {
-        primary = line.text.trim();
-      }
-      if (showTranslation && line.trans.trim().isNotEmpty) {
-        translation = line.trans.trim();
-      }
+      final text = line.text.trim();
+      if (text.isNotEmpty) primary = text;
+      final trans = line.trans.trim();
+      if (showTranslation) translation = trans;
       if (!Platform.isMacOS) {
-        final nowMs = overrideNowMs ?? app.effectiveLyricPositionMs;
-        final transOnly =
-            app.lyricMode == LyricMode.trans && line.trans.trim().isNotEmpty;
-        if (line.start >= 0 && line.start < 1 << 30 && !transOnly) {
-          final fallbackEnd = line.end > line.start
-              ? line.end
-              : (t.seconds > 0 ? t.seconds * 1000 : line.start + 4000);
-          karaokeProg = computeKaraokeLineProgress(
-            currentMs: nowMs,
-            lineStartMs: line.start,
-            lineEndMs: fallbackEnd,
-            words: [
-              for (final w in line.words)
-                (startMs: w.start, endMs: w.end, text: w.text),
-            ],
-            simulateStandardLrc: app.simulateKaraokeLrc,
-          );
-          final useWords = line.hasWordTimings;
-          final useSim = !useWords && app.simulateKaraokeLrc;
-          if (useWords || useSim) {
-            final uKey =
-                '$primary|${line.start}|${line.end}|$useWords|$useSim|${line.words.length}|${t.seconds}';
-            if (uKey != _cachedUnitsKey) {
-              _cachedUnitsKey = uKey;
-              _cachedUnits = useWords
-                  ? expandWordTimingsForDisplay([
-                      for (final w in line.words)
-                        (startMs: w.start, endMs: w.end, text: w.text),
-                    ], fallbackEnd)
-                  : buildSimulatedWordTimings(
-                      text: primary,
-                      lineStartMs: line.start,
-                      lineEndMs: fallbackEnd,
-                    );
-            }
-            final sigBuf = StringBuffer();
-            for (final u in _cachedUnits) {
-              final frac = computeWordFillFraction(
-                currentMs: nowMs,
-                startMs: u.startMs,
-                endMs: u.endMs,
-              );
-              final lift = computeAppleMusicLift(
-                frac: frac,
-                nowMs: nowMs,
-                startMs: u.startMs,
-                endMs: u.endMs,
-                enabled: app.karaokeWordFloat,
-              );
-              final dur = (u.endMs - u.startMs).clamp(1, 60000);
-              final glow = effectiveGlow
-                  ? computeKaraokeWordGlow(
-                      frac: frac,
-                      durationMs: dur,
-                      nowMs: nowMs,
-                      endMs: u.endMs,
-                    )
-                  : 0.0;
-              wordTexts.add(u.text);
-              wordFracs.add(frac);
-              wordLifts.add(lift);
-              wordGlows.add(glow);
-              sigBuf
-                ..write((frac * 100).round())
-                ..write(',')
-                ..write((lift * 20).round())
-                ..write(',')
-                ..write((glow * 50).round())
-                ..write(';');
-            }
-            animSig = sigBuf.toString();
-          }
-        } else {
+        final transOnly = app.lyricMode == LyricMode.trans && trans.isNotEmpty;
+        if (line.start < 0 || line.start >= 1 << 30 || transOnly) {
           karaokeProg = app.karaokeProgressForLine(line);
+        } else if (line.hasWordTimings || app.simulateKaraokeLrc) {
+          final nowMs = overrideNowMs ?? app.effectiveLyricPositionMs;
+          final cached = _windowsLine;
+          final simulate = app.simulateKaraokeLrc;
+          animation = cached != null && cached.matches(t, line, simulate)
+              ? cached
+              : _WindowsKaraokeLine(t, line, simulate, primary);
+          karaokeProg = animation.progressAt(nowMs);
+          animationChanged = animation.sample(
+            nowMs,
+            liftWords: app.karaokeWordFloat,
+            glowWords: effectiveGlow,
+          );
         }
       }
     }
@@ -1333,7 +1478,8 @@ class DesktopLyricsController extends ChangeNotifier {
         app.playing == _lastPlaying &&
         !kSignChanged &&
         kDelta < 0.004 &&
-        animSig == _lastAnimSig &&
+        identical(animation, _windowsLine) &&
+        !animationChanged &&
         (!progressVisible || (songProg - _lastSongProg).abs() < 0.002)) {
       return;
     }
@@ -1344,7 +1490,7 @@ class DesktopLyricsController extends ChangeNotifier {
     _lastPlaying = app.playing;
     _lastSongProg = songProg;
     _lastKaraokeProg = karaokeProg;
-    _lastAnimSig = animSig;
+    _windowsLine = animation;
 
     unawaited(
       _channel
@@ -1355,11 +1501,11 @@ class DesktopLyricsController extends ChangeNotifier {
             'playing': app.playing,
             'songProgress': songProg,
             'karaokeProgress': karaokeProg,
-            if (wordTexts.isNotEmpty) ...{
-              'wordTexts': wordTexts,
-              'wordFracs': wordFracs,
-              'wordLifts': wordLifts,
-              'wordGlows': wordGlows,
+            if (animation != null && animation.texts.isNotEmpty) ...{
+              'wordTexts': animation.texts,
+              'wordFracs': animation.fracs,
+              'wordLifts': animation.lifts,
+              'wordGlows': animation.glows,
             },
           })
           .catchError((_) {}),

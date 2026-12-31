@@ -403,6 +403,7 @@ class ExtStrings {
   // ───── Desktop Lyrics, Mini-Player & Command Palette (v1.3.0) ─────
   String get desktopLyricsTitle => _t('桌面悬浮歌词', 'Desktop Lyrics');
   String get desktopLyricsShow => _t('显示悬浮歌词', 'Show Desktop Lyrics');
+  String get desktopLyricsHideOnPause => _t('暂停时隐藏', 'Hide when paused');
   String get desktopLyricsHide => _t('隐藏悬浮歌词', 'Hide Desktop Lyrics');
   String get desktopLyricsLock => _t('锁定点击穿透', 'Lock Click-Through');
   String get desktopLyricsUnlock => _t('解锁拖动', 'Unlock Dragging');
@@ -579,9 +580,23 @@ class ExtStrings {
       _t('切歌提示（电台风格）', 'Track Change Banner (Radio HUD)');
   String get trackBannerEnable => _t('启用切歌提示', 'Enable Track Banner');
   String get trackBannerHint => _t(
-    '切歌时如电台通知般平滑淡入淡出，未锁定时可拖拽调整位置',
-    'Smoothly fades in & out on track change like a radio HUD; drag to move',
+    '切歌时在桌面显示封面和歌曲信息',
+    'Show artwork and track details when the song changes',
   );
+  String get trackBannerLockPosition => _t('锁定位置', 'Lock position');
+  String get trackBannerPositionHint => _t(
+    '解锁后拖动预览窗口，松手自动保存位置',
+    'Unlock and drag the preview. Release to save its position.',
+  );
+  String get trackBannerResetPosition => _t('重置位置', 'Reset position');
+  String get trackBannerAnimation => _t('切换动画', 'Animation');
+  String get trackBannerPop => _t('弹出', 'Pop in');
+  String get trackBannerFade => _t('淡入淡出', 'Fade in and out');
+  String get trackBannerDirection => _t('弹出方向', 'Slide in from');
+  String get trackBannerFromTop => _t('从上方', 'Top');
+  String get trackBannerFromBottom => _t('从下方', 'Bottom');
+  String get trackBannerFromLeft => _t('从左侧', 'Left');
+  String get trackBannerFromRight => _t('从右侧', 'Right');
   String get trackBannerDuration => _t('显示时长', 'Display Duration');
   String get trackBannerPreview => _t('预览', 'Preview');
   String get trackBannerAlwaysShow => _t('一直显示', 'Always Show');

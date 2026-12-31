@@ -70,6 +70,11 @@ void main() {
 
       await tapSetting(strings.desktopLyricsShow);
       expect(app.desktopLyrics.visible, isTrue);
+      final before = app.desktopLyrics.hideOnPause;
+      await tapSetting(strings.desktopLyricsHideOnPause);
+      expect(app.desktopLyrics.hideOnPause, !before);
+      expect(app.desktopLyrics.visible, isTrue);
+      await tapSetting(strings.desktopLyricsHideOnPause);
       await tapSetting(strings.desktopLyricsLock);
       expect(app.desktopLyrics.locked, isTrue);
       if (Platform.isWindows) {

@@ -101,6 +101,7 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
   final AppState app;
 
   bool enabled = false;
+  bool hideOnPause = false;
   bool hasPermission = false;
   bool locked = false;
   bool transitionAnimation = true;
@@ -115,6 +116,9 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
 
   bool _initialized = false;
   bool _disposed = false;
+  bool? _requestedVisible;
+  int _visibilityRequest = 0;
+  int _enableRequest = 0;
   Future<void> _saveChain = Future<void>.value();
   String _lastPrimary = '';
   String _lastTranslation = '';
@@ -130,7 +134,9 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
       isLandscape ? landscape : portrait;
 
   ({String primary, String translation}) get currentLyric {
-    final idx = app.lyricIndex;
+    // Blank cues end the highlight, but the overlay should keep the last
+    // line reached on this track, even when seeking directly into a gap.
+    final idx = app.lyricAnchorIndex;
     final lines = app.lyricLines;
     if (idx < 0 || idx >= lines.length) {
       return (primary: '', translation: '');
@@ -149,6 +155,7 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
     if (_initialized || _disposed) return;
     _initialized = true;
     await _load();
+    if (_disposed) return;
 
     app.addListener(_onAppChanged);
     app.pos.addListener(_onPositionChanged);
@@ -158,18 +165,12 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
       channel.setMethodCallHandler(_handleNativeCall);
       hasPermission = await _invokeBool('hasPermission');
       currentIsLandscape = await _invokeBool('getOrientation');
+      if (_disposed) return;
       if (enabled && !hasPermission) {
         enabled = false;
         unawaited(_persist());
-      } else if (enabled && hasPermission) {
-        await _pushStyle();
-        await _pushLyric(force: true);
-        final shown = await _invokeBool('setVisible', {'visible': true});
-        if (!shown) {
-          enabled = false;
-          unawaited(_persist());
-        }
       }
+      await _syncOverlay();
     }
     _notify();
   }
@@ -205,14 +206,15 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
     if (!supported || _disposed) return;
     final granted = await _invokeBool('hasPermission');
     final isLand = await _invokeBool('getOrientation');
+    if (_disposed) return;
     var changed = granted != hasPermission || isLand != currentIsLandscape;
     hasPermission = granted;
     currentIsLandscape = isLand;
     if (!granted && enabled) {
       enabled = false;
       changed = true;
-      await _invokeBool('setVisible', {'visible': false});
       unawaited(_persist());
+      await _syncOverlay();
     }
     if (changed) _notify();
   }
@@ -227,47 +229,63 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
 
   Future<bool> setEnabled(bool value) async {
     if (_disposed) return false;
-    if (!value) {
-      enabled = false;
-      unawaited(_persist());
-      if (supported) {
-        await _invokeBool('setVisible', {'visible': false});
-      }
-      _notify();
-      return true;
-    }
-
-    if (supported) {
+    final request = ++_enableRequest;
+    if (value && supported) {
       var granted = await _invokeBool('hasPermission');
+      if (_disposed || request != _enableRequest) return false;
       if (!granted) {
         granted = await _invokeBool('requestPermission');
+        if (_disposed || request != _enableRequest) return false;
       }
       hasPermission = granted;
       if (!granted) {
         enabled = false;
+        unawaited(_persist());
+        await _syncOverlay();
         _notify();
         showToast(ExtStrings.of(app.lang).desktopLyricsPermissionDeniedToast);
         return false;
       }
-      enabled = true;
-      unawaited(_persist());
-      await _pushStyle();
-      await _pushLyric(force: true);
-      final shown = await _invokeBool('setVisible', {'visible': true});
-      if (!shown) {
-        enabled = false;
-        unawaited(_persist());
-        _notify();
-        return false;
-      }
-      _notify();
-      return true;
     }
 
-    enabled = true;
+    enabled = value;
+    unawaited(_persist());
+    await _syncOverlay();
+    _notify();
+    return enabled == value;
+  }
+
+  Future<void> setHideOnPause(bool value) async {
+    if (_disposed || hideOnPause == value) return;
+    hideOnPause = value;
+    final saved = _persist();
+    final updated = _syncOverlay();
+    _notify();
+    await Future.wait([saved, updated]);
+  }
+
+  // A pause detaches the native view without changing the user's main switch.
+  Future<void> _syncOverlay() async {
+    if (_disposed || !supported) return;
+    final show = enabled && hasPermission && (!hideOnPause || app.playing);
+    if (_requestedVisible == show) {
+      if (show) await _pushLyric();
+      return;
+    }
+    _requestedVisible = show;
+    final request = ++_visibilityRequest;
+    if (show) {
+      // MethodChannel delivers these in order. Refresh before attaching so a
+      // seek or track change while paused never flashes the old line.
+      unawaited(_pushStyle());
+      unawaited(_pushLyric(force: true));
+    }
+    final ok = await _invokeBool('setVisible', {'visible': show});
+    if (_disposed || request != _visibilityRequest || !show || ok) return;
+    _requestedVisible = false;
+    enabled = false;
     unawaited(_persist());
     _notify();
-    return true;
   }
 
   void setLocked(bool value) {
@@ -368,11 +386,11 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
     if (followThemeColor && effectiveTextColor.toARGB32() != _lastSentColor) {
       unawaited(_pushStyle());
     }
-    if (enabled) unawaited(_pushLyric());
+    if (enabled) unawaited(_syncOverlay());
   }
 
   void _onPositionChanged() {
-    if (_disposed || !enabled) return;
+    if (_disposed || _requestedVisible != true) return;
     unawaited(_pushLyric());
   }
 
@@ -405,7 +423,7 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
   }
 
   Future<void> _pushLyric({bool force = false}) async {
-    if (!supported || _disposed) return;
+    if (!supported || _disposed || _requestedVisible != true) return;
     final (:primary, :translation) = currentLyric;
     final emptyLabel = ExtStrings.of(app.lang).desktopLyricsEmpty;
     if (!force &&
@@ -447,6 +465,7 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
       final decoded = jsonDecode(await f.readAsString());
       if (decoded is! Map) return;
       if (decoded['enabled'] is bool) enabled = decoded['enabled'] as bool;
+      hideOnPause = decoded['hideOnPause'] == true;
       if (decoded['locked'] is bool) locked = decoded['locked'] as bool;
       if (decoded['transitionAnimation'] is bool) {
         transitionAnimation = decoded['transitionAnimation'] as bool;
@@ -478,6 +497,7 @@ class AndroidDesktopLyricsController extends ChangeNotifier {
   Future<void> _persist() {
     final payload = jsonEncode({
       'enabled': enabled,
+      'hideOnPause': hideOnPause,
       'locked': locked,
       'transitionAnimation': transitionAnimation,
       'showTranslation': showTranslation,

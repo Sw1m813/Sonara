@@ -116,13 +116,16 @@ class MiniPlayerWindowView extends StatelessWidget {
                       onTap: () => app.next(),
                     ),
                     if (app.desktopLyrics.supported)
-                      _MiniTextBtn(
-                        label: 'LRC',
-                        tip: app.desktopLyrics.visible
-                            ? s.desktopLyricsHide
-                            : s.desktopLyricsShow,
-                        active: app.desktopLyrics.visible,
-                        onTap: () => app.desktopLyrics.toggleVisible(),
+                      ListenableBuilder(
+                        listenable: app.desktopLyrics,
+                        builder: (_, _) => _MiniTextBtn(
+                          label: 'LRC',
+                          tip: app.desktopLyrics.visible
+                              ? s.desktopLyricsHide
+                              : s.desktopLyricsShow,
+                          active: app.desktopLyrics.visible,
+                          onTap: () => app.desktopLyrics.toggleVisible(),
+                        ),
                       ),
                     _MiniTextBtn(
                       label: 'TOP',

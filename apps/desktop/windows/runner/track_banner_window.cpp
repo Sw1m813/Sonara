@@ -321,33 +321,33 @@ void TrackBannerWindow::LoadPosition() {
       ERROR_SUCCESS) {
     return;
   }
-  DWORD type = 0;
-  DWORD size = sizeof(DWORD);
-  DWORD x = 0, y = 0;
-  if (RegQueryValueExW(key, kRegBannerX, nullptr, &type,
-                       reinterpret_cast<BYTE*>(&x), &size) == ERROR_SUCCESS &&
-      type == REG_DWORD) {
-    base_x_ = static_cast<int>(static_cast<LONG>(x));
-    has_saved_pos_ = true;
-  }
-  size = sizeof(DWORD);
-  if (RegQueryValueExW(key, kRegBannerY, nullptr, &type,
-                       reinterpret_cast<BYTE*>(&y), &size) == ERROR_SUCCESS &&
-      type == REG_DWORD) {
-    base_y_ = static_cast<int>(static_cast<LONG>(y));
-  }
+  // Use both coordinates or neither. A second monitor can have negative X/Y.
+  auto read = [key](const wchar_t* name, LONG& out) {
+    DWORD type = 0;
+    DWORD size = sizeof(out);
+    return RegQueryValueExW(key, name, nullptr, &type,
+                            reinterpret_cast<BYTE*>(&out), &size) == ERROR_SUCCESS &&
+           type == REG_DWORD && size == sizeof(out);
+  };
+  has_saved_pos_ = read(kRegBannerX, saved_position_.x) &&
+                   read(kRegBannerY, saved_position_.y);
   RegCloseKey(key);
 }
 
 void TrackBannerWindow::SavePosition() {
-  if (hwnd_) {
-    RECT rc{};
-    if (GetWindowRect(hwnd_, &rc)) {
-      base_x_ = rc.left;
-      base_y_ = rc.top;
-      has_saved_pos_ = true;
-    }
+  RECT rc{};
+  if (!hwnd_ || !GetWindowRect(hwnd_, &rc)) return;
+  if (rc.left == drag_origin_.x && rc.top == drag_origin_.y) {
+    // Clicking without moving must not turn an animated frame into an anchor.
+    const UINT dpi = GetDpiForWindow(hwnd_);
+    PlaceInWorkArea(dpi ? dpi / 96.0f : 1.0f);
+    return;
   }
+  const RECT clamped = ClampBannerToWorkArea(rc.left, rc.top, win_w_, win_h_);
+  base_x_ = clamped.left;
+  base_y_ = clamped.top;
+  saved_position_ = {base_x_, base_y_};
+  has_saved_pos_ = true;
   HKEY key = nullptr;
   if (RegCreateKeyExW(HKEY_CURRENT_USER, kPrefsRegKey, 0, nullptr,
                       REG_OPTION_NON_VOLATILE, KEY_WRITE, nullptr, &key,
@@ -363,25 +363,46 @@ void TrackBannerWindow::SavePosition() {
   RegCloseKey(key);
 }
 
-void TrackBannerWindow::ResetPosition() {
-  has_saved_pos_ = false;
-  MONITORINFO mi{};
-  mi.cbSize = sizeof(mi);
-  HMONITOR mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-  if (GetMonitorInfoW(mon, &mi)) {
-    base_x_ = mi.rcWork.right - win_w_ - 32;
-    base_y_ = mi.rcWork.top + 32;
+void TrackBannerWindow::PlaceInWorkArea(float scale) {
+  if (dragging_) return;
+  if (has_saved_pos_) {
+    // Preserve the preferred position even if the current text needs more
+    // space, or the user's other monitor is temporarily disconnected.
+    base_x_ = saved_position_.x;
+    base_y_ = saved_position_.y;
   } else {
-    base_x_ = 900;
-    base_y_ = 32;
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    HMONITOR mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    const int inset = static_cast<int>(std::lround(32.0f * scale));
+    if (GetMonitorInfoW(mon, &mi)) {
+      base_x_ = mi.rcWork.right - win_w_ - inset;
+      base_y_ = mi.rcWork.top + inset;
+    } else {
+      base_x_ = base_y_ = inset;
+    }
   }
-  const RECT clamped = ClampBannerToWorkArea(base_x_, base_y_, win_w_, win_h_);
-  base_x_ = clamped.left;
-  base_y_ = clamped.top;
+  const RECT rc = ClampBannerToWorkArea(base_x_, base_y_, win_w_, win_h_);
+  base_x_ = rc.left;
+  base_y_ = rc.top;
+}
+
+void TrackBannerWindow::ResetPosition() {
+  // A reset restores the DPI-aware default, not today's absolute coordinates.
+  has_saved_pos_ = false;
+  HKEY key = nullptr;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, kPrefsRegKey, 0, KEY_SET_VALUE, &key) ==
+      ERROR_SUCCESS) {
+    RegDeleteValueW(key, kRegBannerX);
+    RegDeleteValueW(key, kRegBannerY);
+    RegCloseKey(key);
+  }
+  if (!hwnd_) return;
+  const UINT dpi = GetDpiForWindow(hwnd_);
+  PlaceInWorkArea(dpi ? dpi / 96.0f : 1.0f);
   SetWindowPos(hwnd_, nullptr, base_x_, base_y_, 0, 0,
                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
-  SavePosition();
-  overlay_.Refresh(cfg_.locked);
+  overlay_.Refresh(cfg_.position_locked);
 }
 
 bool TrackBannerWindow::Create() {
@@ -407,25 +428,11 @@ bool TrackBannerWindow::Create() {
   }
 
   LoadPosition();
-  if (!has_saved_pos_) {
-    MONITORINFO mi{};
-    mi.cbSize = sizeof(mi);
-    HMONITOR mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    if (GetMonitorInfoW(mon, &mi)) {
-      base_x_ = mi.rcWork.right - win_w_ - 32;
-      base_y_ = mi.rcWork.top + 32;
-    } else {
-      base_x_ = 900;
-      base_y_ = 32;
-    }
-  }
-  const RECT clamped = ClampBannerToWorkArea(base_x_, base_y_, win_w_, win_h_);
-  base_x_ = clamped.left;
-  base_y_ = clamped.top;
+  PlaceInWorkArea(1.0f);
 
   DWORD ex =
       WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-  if (cfg_.locked) ex |= WS_EX_TRANSPARENT;
+  if (cfg_.position_locked) ex |= WS_EX_TRANSPARENT;
 
   hwnd_ = CreateWindowExW(ex, kClassName, L"Sonara Track Banner", WS_POPUP,
                           base_x_, base_y_, win_w_, win_h_, nullptr, nullptr,
@@ -515,7 +522,9 @@ void TrackBannerWindow::Configure(const Config& cfg) {
       cfg_.font_path != next.font_path ||
       cfg_.cjk_font_family != next.cjk_font_family ||
       cfg_.cjk_font_path != next.cjk_font_path;
-  const bool lock_changed = cfg_.locked != next.locked;
+  const bool lock_changed = cfg_.position_locked != next.position_locked;
+  const bool motion_changed = cfg_.animation != next.animation ||
+                              cfg_.direction != next.direction;
   const bool timing_changed = cfg_.always_show != next.always_show ||
                               cfg_.duration_sec != next.duration_sec;
   const bool appearance_changed =
@@ -529,37 +538,26 @@ void TrackBannerWindow::Configure(const Config& cfg) {
       cfg_.accent_argb != next.accent_argb || cfg_.is_dark != next.is_dark;
   cfg_ = std::move(next);
   if (font_changed) ClearFontCache();
-  if (lock_changed) overlay_.Refresh(cfg_.locked);
+  if (lock_changed) overlay_.Refresh(cfg_.position_locked);
 
   if (!cfg_.enabled && !preview_run_) {
     Hide();
     return;
   }
-  if (phase_ != Phase::kHidden && hwnd_) {
-    // Keep an explicit preview on screen while the user drags a slider.
-    // Ordinary track changes still respect the configured timeout.
-    if (preview_run_ && appearance_changed && phase_ != Phase::kFadeIn) {
-      phase_ = Phase::kHold;
-      phase_start_ms_ = GetTickCount64();
-      last_alpha_ = 255;
-      last_offset_x_ = 0;
-      StartTimer(static_cast<UINT>(std::lround(cfg_.duration_sec * 1000.0)));
-    }
-    if (visual_changed && RebuildSurface()) {
-      CommitFrame(last_alpha_ > 0 ? last_alpha_ : 255, last_offset_x_, true);
-    }
-    // A theme or lock change must not restart the banner's hide timer.
-    if (!timing_changed || preview_run_ || phase_ != Phase::kHold) return;
-    if (cfg_.always_show) {
-      StopTimer();
-      CommitFrame(255, 0, !surface_uploaded_);
-    } else {
-      phase_start_ms_ = GetTickCount64();
-      const UINT hold_ms =
-          static_cast<UINT>(std::lround(cfg_.duration_sec * 1000.0));
-      StartTimer(std::max<UINT>(200, hold_ms));
-      CommitFrame(255, 0, !surface_uploaded_);
-    }
+  if (phase_ == Phase::kHidden || !hwnd_) return;
+  if (visual_changed && RebuildSurface()) {
+    CommitFrame(last_alpha_, last_distance_, true);
+  }
+  if (dragging_) return;
+  // Changing the lock while previewing must also update the adjustment time.
+  // Do not prolong ordinary track notifications on a theme or lock change.
+  if ((preview_run_ && (appearance_changed || lock_changed) &&
+       phase_ != Phase::kFadeIn) ||
+      (timing_changed && phase_ == Phase::kHold) ||
+      (phase_ == Phase::kFadeOut && cfg_.always_show && !preview_run_)) {
+    BeginHold();
+  } else if (motion_changed && phase_ != Phase::kHold) {
+    CommitFrame(last_alpha_, last_distance_, true);
   }
 }
 
@@ -576,21 +574,24 @@ void TrackBannerWindow::Trigger(const std::wstring& title,
   // Render the complete banner surface ONCE before fading in.
   if (!RebuildSurface()) return;
 
+  if (dragging_) {
+    // A new track or artwork can arrive inside Win32's move loop. Keep the
+    // updated card under the cursor and defer the timeout until mouse-up.
+    CommitFrame(255, 0, true);
+    return;
+  }
   phase_ = Phase::kFadeIn;
   phase_start_ms_ = GetTickCount64();
-  last_alpha_ = 0;
-  last_offset_x_ = 0;
-
-  CommitFrame(1, 0, true);
-  overlay_.Show(hwnd_, cfg_.locked);
   StartTimer(kAnimIntervalMs);
   TickAnimation();
+  overlay_.Show(hwnd_, cfg_.position_locked);
 }
 
 void TrackBannerWindow::Hide() {
   overlay_.Stop();
   StopTimer();
   phase_ = Phase::kHidden;
+  dragging_ = false;
   preview_run_ = false;
   if (hwnd_) ShowWindow(hwnd_, SW_HIDE);
   ReleaseSurface();
@@ -605,7 +606,7 @@ void TrackBannerWindow::SetCoverBytes(const uint8_t* data, size_t len) {
   ClearCoverBitmap();
   if (!data || len == 0 || len > 4 * 1024 * 1024) {
     if (phase_ != Phase::kHidden && RebuildSurface()) {
-      CommitFrame(last_alpha_ > 0 ? last_alpha_ : 255, last_offset_x_, true);
+      CommitFrame(last_alpha_, last_distance_, true);
     }
     return;
   }
@@ -647,7 +648,25 @@ void TrackBannerWindow::SetCoverBytes(const uint8_t* data, size_t len) {
     GlobalFree(hmem);
   }
   if (phase_ != Phase::kHidden && RebuildSurface()) {
-    CommitFrame(last_alpha_ > 0 ? last_alpha_ : 255, last_offset_x_, true);
+    CommitFrame(last_alpha_, last_distance_, true);
+  }
+}
+
+UINT TrackBannerWindow::HoldDurationMs() const {
+  const UINT normal = static_cast<UINT>(std::lround(cfg_.duration_sec * 1000.0));
+  return preview_run_ && !cfg_.position_locked ? std::max(10000u, normal)
+                                              : normal;
+}
+
+void TrackBannerWindow::BeginHold() {
+  phase_ = Phase::kHold;
+  phase_start_ms_ = GetTickCount64();
+  CommitFrame(255, 0, !surface_uploaded_);
+  if (cfg_.always_show && !preview_run_) {
+    StopTimer();
+  } else {
+    // No animation ticks or bitmap uploads during the hold.
+    StartTimer(HoldDurationMs());
   }
 }
 
@@ -660,50 +679,27 @@ void TrackBannerWindow::TickAnimation() {
 
   const UINT dpi = GetDpiForWindow(hwnd_);
   const float scale = dpi > 0 ? static_cast<float>(dpi) / 96.0f : 1.0f;
-
-  // Slide from right if banner sits on right half of its monitor, else left.
-  MONITORINFO mi{};
-  mi.cbSize = sizeof(mi);
-  RECT probe{base_x_, base_y_, base_x_ + win_w_, base_y_ + win_h_};
-  HMONITOR mon = MonitorFromRect(&probe, MONITOR_DEFAULTTONEAREST);
-  float slide_dir = 1.0f;
-  if (GetMonitorInfoW(mon, &mi)) {
-    const int center_x = (mi.rcWork.left + mi.rcWork.right) / 2;
-    if (base_x_ + win_w_ / 2 < center_x) slide_dir = -1.0f;
-  }
-
   const ULONGLONG now = GetTickCount64();
   const double elapsed = static_cast<double>(now - phase_start_ms_);
-  const double hold_ms = std::clamp(cfg_.duration_sec, 1.5, 15.0) * 1000.0;
-  const bool pinned = cfg_.always_show && !preview_run_;
 
   if (phase_ == Phase::kFadeIn) {
     const double t = std::clamp(elapsed / kFadeInMs, 0.0, 1.0);
     const double ease = 1.0 - std::pow(1.0 - t, 3.0);
     const BYTE alpha =
         static_cast<BYTE>(std::clamp(std::lround(ease * 255.0), 1L, 255L));
-    const int ox =
-        static_cast<int>(std::lround((1.0 - ease) * 24.0 * scale * slide_dir));
-    CommitFrame(alpha, ox, !surface_uploaded_);
-    if (t >= 1.0) {
-      phase_ = Phase::kHold;
-      phase_start_ms_ = now;
-      CommitFrame(255, 0, !surface_uploaded_);
-      if (pinned) {
-        StopTimer();
-      } else {
-        // No animation ticks or bitmap uploads during the hold.
-        StartTimer(static_cast<UINT>(std::lround(hold_ms)));
-      }
-    }
+    const int distance = static_cast<int>(
+        std::lround((1.0 - ease) * 24.0 * scale));
+    CommitFrame(alpha, distance, !surface_uploaded_);
+    if (t >= 1.0) BeginHold();
     return;
   }
 
   if (phase_ == Phase::kHold) {
-    if (pinned) {
+    if (cfg_.always_show && !preview_run_) {
       StopTimer();
       return;
     }
+    const double hold_ms = HoldDurationMs();
     if (elapsed + 16.0 >= hold_ms) {
       phase_ = Phase::kFadeOut;
       phase_start_ms_ = now;
@@ -721,9 +717,8 @@ void TrackBannerWindow::TickAnimation() {
     const double ease = t * t * t;
     const BYTE alpha = static_cast<BYTE>(
         std::clamp(std::lround((1.0 - ease) * 255.0), 0L, 255L));
-    const int ox =
-        static_cast<int>(std::lround(ease * 16.0 * scale * slide_dir));
-    CommitFrame(alpha, ox, false);
+    const int distance = static_cast<int>(std::lround(ease * 16.0 * scale));
+    CommitFrame(alpha, distance, false);
     if (t >= 1.0) {
       // If user clicked Preview while Always Show is enabled, restore pinned HUD.
       if (preview_run_ && cfg_.enabled && cfg_.always_show) {
@@ -738,14 +733,26 @@ void TrackBannerWindow::TickAnimation() {
   }
 }
 
-void TrackBannerWindow::CommitFrame(BYTE alpha, int offset_x,
+POINT TrackBannerWindow::AnimationOffset(int distance) const {
+  if (cfg_.animation == Animation::kFade) return {};
+  switch (cfg_.direction) {
+    case Direction::kTop: return {0, -distance};
+    case Direction::kBottom: return {0, distance};
+    case Direction::kLeft: return {-distance, 0};
+    case Direction::kRight: return {distance, 0};
+  }
+  return {};
+}
+
+void TrackBannerWindow::CommitFrame(BYTE alpha, int distance,
                                     bool upload_surface) {
   if (!hwnd_) return;
   if (!upload_surface && surface_uploaded_ && alpha == last_alpha_ &&
-      offset_x == last_offset_x_) {
+      (distance == last_distance_ || cfg_.animation == Animation::kFade)) {
     return;
   }
-  POINT dst_pos{base_x_ + offset_x, base_y_};
+  const POINT offset = AnimationOffset(distance);
+  POINT dst_pos{base_x_ + offset.x, base_y_ + offset.y};
   BLENDFUNCTION blend{};
   blend.BlendOp = AC_SRC_OVER;
   blend.SourceConstantAlpha = alpha;
@@ -761,7 +768,7 @@ void TrackBannerWindow::CommitFrame(BYTE alpha, int offset_x,
                                           ULW_ALPHA) != FALSE;
   if (!surface_uploaded_) return;
   last_alpha_ = alpha;
-  last_offset_x_ = offset_x;
+  last_distance_ = distance;
 }
 
 bool TrackBannerWindow::RebuildSurface() {
@@ -778,23 +785,9 @@ bool TrackBannerWindow::RebuildSurface() {
   const int w = static_cast<int>(std::round(208.0f * scale));
   const int h = static_cast<int>(std::round(
       has_text ? panel_y + panel_h + 8.0f * scale : 110.0f * scale));
-  if (w != win_w_ || h != win_h_) {
-    win_w_ = w;
-    win_h_ = h;
-    if (!has_saved_pos_) {
-      MONITORINFO mi{};
-      mi.cbSize = sizeof(mi);
-      HMONITOR mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-      if (GetMonitorInfoW(mon, &mi)) {
-        base_x_ = mi.rcWork.right - win_w_ -
-                  static_cast<int>(std::round(32.0f * scale));
-        base_y_ = mi.rcWork.top + static_cast<int>(std::round(32.0f * scale));
-      }
-    }
-    const RECT rc = ClampBannerToWorkArea(base_x_, base_y_, win_w_, win_h_);
-    base_x_ = rc.left;
-    base_y_ = rc.top;
-  }
+  win_w_ = w;
+  win_h_ = h;
+  PlaceInWorkArea(scale);
 
   ReleaseSurface();
 
@@ -1041,7 +1034,7 @@ LRESULT CALLBACK TrackBannerWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp,
 
 LRESULT TrackBannerWindow::HandleMessage(UINT msg, WPARAM wp,
                                          LPARAM lp) noexcept {
-  if (overlay_.HandleMessage(msg, wp, cfg_.locked)) return 0;
+  if (overlay_.HandleMessage(msg, wp, cfg_.position_locked)) return 0;
   switch (msg) {
     case WM_TIMER:
       if (wp == kAnimTimerId) {
@@ -1052,36 +1045,55 @@ LRESULT TrackBannerWindow::HandleMessage(UINT msg, WPARAM wp,
     case WM_FONTCHANGE:
       ClearFontCache();
       if (phase_ != Phase::kHidden && RebuildSurface()) {
-        CommitFrame(last_alpha_ > 0 ? last_alpha_ : 255, last_offset_x_, true);
+        CommitFrame(last_alpha_, last_distance_, true);
       }
       return 0;
     case WM_NCHITTEST:
-      return (cfg_.locked || overlay_.fullscreen()) ? HTTRANSPARENT : HTCAPTION;
+      return (cfg_.position_locked || overlay_.fullscreen()) ? HTTRANSPARENT
+                                                            : HTCAPTION;
     case WM_ENTERSIZEMOVE:
-      dragging_ = true;
+      if (!cfg_.position_locked && !overlay_.fullscreen() &&
+          phase_ != Phase::kHidden) {
+        // Freeze either transition at the actual on-screen position. The
+        // saved anchor remains unchanged until the user moves the window.
+        RECT rc{};
+        if (!GetWindowRect(hwnd_, &rc)) return 0;
+        StopTimer();
+        drag_origin_ = {rc.left, rc.top};
+        base_x_ = rc.left;
+        base_y_ = rc.top;
+        dragging_ = true;
+        phase_ = Phase::kHold;
+        CommitFrame(255, 0, true);
+      }
       return 0;
-    case WM_EXITSIZEMOVE:
-      dragging_ = false;
-      SavePosition();
-      if (phase_ != Phase::kHidden) {
-        if (phase_ == Phase::kHold && !(cfg_.always_show && !preview_run_)) {
-          phase_start_ms_ = GetTickCount64();
-          const UINT hold_ms = static_cast<UINT>(
-              std::lround(std::clamp(cfg_.duration_sec, 1.5, 15.0) * 1000.0));
-          StartTimer(std::max<UINT>(200, hold_ms));
+    case WM_MOVE:
+      if (dragging_) {
+        RECT rc{};
+        if (GetWindowRect(hwnd_, &rc)) {
+          base_x_ = rc.left;
+          base_y_ = rc.top;
         }
       }
+      break;
+    case WM_EXITSIZEMOVE:
+      if (!dragging_) return 0;
+      dragging_ = false;
+      SavePosition();
+      // Re-apply the clamped coordinates even when alpha did not change.
+      surface_uploaded_ = false;
+      BeginHold();
+      overlay_.Refresh(cfg_.position_locked);
       return 0;
     case WM_NCRBUTTONUP:
     case WM_RBUTTONUP: {
-      if (cfg_.locked || overlay_.fullscreen()) break;
+      if (cfg_.position_locked || overlay_.fullscreen()) break;
       POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
       if (msg == WM_RBUTTONUP) ClientToScreen(hwnd_, &pt);
       HMENU menu = CreatePopupMenu();
       if (menu) {
         AppendMenuW(menu, MF_STRING, kCmdResetPos, L"Reset Banner Position");
         AppendMenuW(menu, MF_STRING, kCmdHide, L"Hide Banner");
-        SetForegroundWindow(hwnd_);
         const UINT cmd = TrackPopupMenu(
             menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0,
             hwnd_, nullptr);
@@ -1093,28 +1105,29 @@ LRESULT TrackBannerWindow::HandleMessage(UINT msg, WPARAM wp,
       }
       return 0;
     }
+    case WM_SETTINGCHANGE:
+      if (wp != SPI_SETWORKAREA) break;
+      [[fallthrough]];
     case WM_DISPLAYCHANGE: {
-      const RECT rc = ClampBannerToWorkArea(base_x_, base_y_, win_w_, win_h_);
-      if (rc.left != base_x_ || rc.top != base_y_) {
-        base_x_ = rc.left;
-        base_y_ = rc.top;
+      const UINT dpi = GetDpiForWindow(hwnd_);
+      PlaceInWorkArea(dpi ? dpi / 96.0f : 1.0f);
+      if (phase_ == Phase::kHidden) {
         SetWindowPos(hwnd_, nullptr, base_x_, base_y_, 0, 0,
                      SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+      } else {
+        CommitFrame(last_alpha_, last_distance_, true);
       }
-      if (phase_ != Phase::kHidden) {
-        CommitFrame(last_alpha_, last_offset_x_, true);
-      }
-      overlay_.Refresh(cfg_.locked);
+      overlay_.Refresh(cfg_.position_locked);
       return 0;
     }
     case WM_DPICHANGED:
-      if (lp) {
+      if (lp && dragging_) {
         const auto* suggested = reinterpret_cast<const RECT*>(lp);
         base_x_ = suggested->left;
         base_y_ = suggested->top;
       }
       if (phase_ != Phase::kHidden && RebuildSurface()) {
-        CommitFrame(last_alpha_ > 0 ? last_alpha_ : 255, last_offset_x_, true);
+        CommitFrame(last_alpha_, last_distance_, true);
       }
       return 0;
     case WM_MOUSEACTIVATE:

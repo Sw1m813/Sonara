@@ -77,6 +77,26 @@ struct DesktopLyricsWindowTest {
         assert(std::abs(left[0] + right[0] - left[1] - right[1]) <= 4);
       }
     }
+    if (timed && align == Align::kLeft) {
+      // A new line can have exactly the same word count. Both cached and
+      // freshly measured layouts must render the replacement identically.
+      const std::wstring replacement(text.size(), L'W');
+      std::vector<Window::WordSlice> words(
+          replacement.size(), {L"W", 0.5f, -2.0f, 0.25f});
+      window.UpdateLyrics(replacement, L"New translation", L"", true, 0, 0.5,
+                          std::move(words));
+      const auto draw = [&] {
+        std::fill_n(pixels, width * height, 0u);
+        const bool ok = card ? window.RenderCardText(dc, pixels, scale)
+                             : window.RenderClassicText(dc, pixels, scale);
+        assert(ok);
+      };
+      draw();
+      const std::vector<uint32_t> warm(pixels, pixels + width * height);
+      window.ClearFontCache();
+      draw();
+      assert(std::equal(warm.begin(), warm.end(), pixels));
+    }
     SelectObject(dc, old);
     DeleteObject(dib);
     DeleteDC(dc);

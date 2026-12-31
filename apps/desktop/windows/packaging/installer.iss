@@ -50,8 +50,11 @@ ArchitecturesInstallIn64BitMode=x64compatible
 #error Unsupported AppArch; expected x64 or arm64
 #endif
 PrivilegesRequiredOverridesAllowed=dialog
-CloseApplications=force
-CloseApplicationsFilter=Sonara.exe,YesPlayMusic.exe
+; Restart Manager matches files being replaced, including loaded runtime data.
+; Ask applications to exit normally so unrelated work can be saved.
+CloseApplications=yes
+CloseApplicationsFilter=*.exe,*.dll,app.so,icudtl.dat
+SetupLogging=yes
 RestartApplications=yes
 UsePreviousAppDir=yes
 UsePreviousGroup=yes

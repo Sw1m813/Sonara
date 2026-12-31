@@ -86,6 +86,7 @@ class DesktopLyricsWindow {
   void Destroy();
 
   void SetVisible(bool visible);
+  void SetHiddenForPause(bool hidden);
   bool IsVisible() const { return visible_; }
 
   void SetLocked(bool locked);
@@ -127,14 +128,17 @@ class DesktopLyricsWindow {
 
   HitZone HitTestControls(int cx, int cy, double* out_seek_frac) const;
   void Render();
+  void ApplyVisibility();
   void RenderClassicChrome(Gdiplus::Graphics& g, float scale);
-  void RenderClassicText(HDC mem_dc, uint32_t* canvas_bits, float scale);
+  bool RenderClassicText(HDC mem_dc, uint32_t* canvas_bits, float scale);
   void RenderCardChrome(Gdiplus::Graphics& g, float scale);
-  void RenderCardText(HDC mem_dc, uint32_t* canvas_bits, float scale);
+  bool RenderCardText(HDC mem_dc, uint32_t* canvas_bits, float scale);
   bool EnsureTextEngine();
   void ClearFontCache();
+  void ReleaseSurfaces();
   struct FontFace;
   struct TextEngine;
+  struct Surface;
   const FontFace* FontFaceFor(bool cjk);
   void DrawKaraokeText(HDC mem_dc, uint32_t* canvas_bits,
                        const std::wstring& text, const FontFace& face,
@@ -166,6 +170,7 @@ class DesktopLyricsWindow {
   bool class_registered_ = false;
 
   bool visible_ = false;
+  bool hidden_for_pause_ = false;
   bool locked_ = false;
   bool hovered_ = false;
   HitZone hover_zone_ = HitZone::kNone;
@@ -187,6 +192,9 @@ class DesktopLyricsWindow {
   float word_ink_right_ = 0.0f;
   float word_scale_ = 0;
   std::vector<uint32_t> blur_scratch_;
+  std::unique_ptr<Surface> canvas_;
+  std::unique_ptr<Surface> glow_canvas_;
+  std::vector<uint32_t> chrome_pixels_;
 
   std::unique_ptr<TextEngine> text_engine_;
   std::unique_ptr<FontFace> primary_font_;

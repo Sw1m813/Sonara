@@ -325,11 +325,152 @@ bool ContainsCjk(const std::wstring& text) {
 
 }  // namespace
 
+// Top-down DIBs are reusable for the whole animation. They belong to the
+// runner thread and are discarded when the lyrics window is hidden.
+struct DesktopLyricsWindow::Surface {
+  HDC dc = nullptr;
+  HBITMAP bitmap = nullptr;
+  HGDIOBJ original = nullptr;
+  uint32_t* pixels = nullptr;
+  int width = 0;
+  int height = 0;
+
+  ~Surface() {
+    if (original) SelectObject(dc, original);
+    if (bitmap) DeleteObject(bitmap);
+    if (dc) DeleteDC(dc);
+  }
+
+  bool Resize(int w, int h) {
+    if (!dc) dc = CreateCompatibleDC(nullptr);
+    if (!dc || w <= 0 || h <= 0) return false;
+    if (width == w && height == h) return true;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = w;
+    info.bmiHeader.biHeight = -h;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HBITMAP next = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!next) return false;
+    HGDIOBJ old = SelectObject(dc, next);
+    if (!old) {
+      DeleteObject(next);
+      return false;
+    }
+    if (!original) original = old;
+    if (bitmap) DeleteObject(bitmap);
+    bitmap = next;
+    width = w;
+    height = h;
+    pixels = static_cast<uint32_t*>(bits);
+    return true;
+  }
+};
+
 struct DesktopLyricsWindow::TextEngine {
   Microsoft::WRL::ComPtr<ID2D1Factory> d2d_factory;
   Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> dc_target;
   Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_factory;
   Microsoft::WRL::ComPtr<IDWriteFactory5> dwrite_factory5;
+
+  // BindDC can change the bitmap each frame without invalidating the target's
+  // brushes. Release them together with the target on device loss.
+  using Brush = Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>;
+  Brush active, inactive, outline, secondary, glow;
+
+  // Both text lines share one DIB transfer. The optional glow pass runs on
+  // its own surface before either line starts drawing on the main canvas.
+  bool drawing = false;
+  bool failed = false;
+  bool BeginCanvas(HDC dc, int width, int height) {
+    if (failed) return false;
+    if (drawing) return true;
+    const RECT bounds{0, 0, width, height};
+    if (FAILED(dc_target->BindDC(dc, &bounds))) {
+      failed = true;
+      return false;
+    }
+    dc_target->BeginDraw();
+    drawing = true;
+    return true;
+  }
+
+  bool EndCanvas() {
+    if (!drawing) return false;
+    drawing = false;
+    // Always end an open draw, but never publish a partial frame.
+    return SUCCEEDED(dc_target->EndDraw()) && !failed;
+  }
+
+  ID2D1SolidColorBrush* BrushFor(Brush& brush, const D2D1_COLOR_F& color) {
+    if (brush) {
+      brush->SetColor(color);
+    } else {
+      if (FAILED(dc_target->CreateSolidColorBrush(color, &brush))) {
+        failed = true;
+        return nullptr;
+      }
+    }
+    return brush.Get();
+  }
+
+  // Keep only the current line of each type. Scrolling and word animation
+  // change the draw origin or color, never the underlying text geometry.
+  struct Line {
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    std::wstring text;
+    std::wstring family;
+    IDWriteFontCollection* collection = nullptr;
+    float font_px = 0;
+    bool bold = false;
+    TextAlign align = TextAlign::kLeft;
+    float width = 0;
+    float height = 0;
+    float offset = 0;
+    float measured_left = 0;
+    float measured_width = 0;
+  };
+  Line primary_line, secondary_line;
+  std::vector<Microsoft::WRL::ComPtr<IDWriteTextLayout>> word_layouts;
+  float word_height = 0;
+
+  bool PrepareLine(Line& line, const std::wstring& text,
+                   const std::wstring& family, IDWriteFontCollection* collection,
+                   float font_px, bool bold, TextAlign align, float width,
+                   float height) {
+    if (line.layout && line.text == text && line.family == family &&
+        line.collection == collection && line.font_px == font_px &&
+        line.bold == bold && line.align == align && line.width == width &&
+        line.height == height) {
+      return true;
+    }
+    auto fmt = CreateFormat(family, collection, font_px, bold, align, true);
+    if (!fmt) return false;
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dwrite_factory->CreateTextLayout(
+            text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(), width,
+            height, &layout)) || !layout) {
+      return false;
+    }
+    line.layout = std::move(layout);
+    line.text = text;
+    line.family = family;
+    line.collection = collection;
+    line.font_px = font_px;
+    line.bold = bold;
+    line.align = align;
+    line.width = width;
+    line.height = height;
+    line.offset = LayoutInk(line.layout.Get()).Offset(width, align);
+    DWRITE_TEXT_METRICS metrics{};
+    const bool measured =
+        SUCCEEDED(line.layout->GetMetrics(&metrics)) && metrics.width > 1.0f;
+    line.measured_left = measured ? metrics.left : 0.f;
+    line.measured_width = measured ? metrics.width : width;
+    return true;
+  }
 
   Microsoft::WRL::ComPtr<IDWriteTextFormat> CreateFormat(
       const std::wstring& family_name, IDWriteFontCollection* collection,
@@ -517,6 +658,11 @@ bool DesktopLyricsWindow::EnsureTextEngine() {
 }
 
 void DesktopLyricsWindow::ClearFontCache() {
+  if (text_engine_) {
+    text_engine_->primary_line = {};
+    text_engine_->secondary_line = {};
+    text_engine_->word_layouts.clear();
+  }
   cjk_font_.reset();
   primary_font_.reset();
   word_widths_.clear();
@@ -633,6 +779,7 @@ void DesktopLyricsWindow::Destroy() {
     DestroyWindow(hwnd_);
     hwnd_ = nullptr;
   }
+  ReleaseSurfaces();
   ClearCoverBitmap();
   ClearFontCache();
   text_engine_.reset();
@@ -647,22 +794,45 @@ void DesktopLyricsWindow::Destroy() {
   }
 }
 
+void DesktopLyricsWindow::ReleaseSurfaces() {
+  last_render_.valid = false;
+  canvas_.reset();
+  glow_canvas_.reset();
+  std::vector<uint32_t>().swap(chrome_pixels_);
+  std::vector<uint32_t>().swap(blur_scratch_);
+}
+
 void DesktopLyricsWindow::SetVisible(bool visible) {
   if (visible && !hwnd_) {
     if (!Create()) return;
   }
   visible_ = visible;
   if (!hwnd_) return;
-  if (visible_) {
+  ApplyVisibility();
+  NotifyState();
+}
+
+void DesktopLyricsWindow::SetHiddenForPause(bool hidden) {
+  if (hidden_for_pause_ == hidden) return;
+  hidden_for_pause_ = hidden;
+  // A pause must not turn off the user's menu toggle.
+  if (visible_ && hwnd_) ApplyVisibility();
+}
+
+void DesktopLyricsWindow::ApplyVisibility() {
+  if (visible_ && !hidden_for_pause_) {
     Render();
     overlay_.Show(hwnd_, locked_);
   } else {
     overlay_.Stop();
+    hovered_ = false;
+    hover_zone_ = HitZone::kNone;
+    tracking_nc_mouse_ = tracking_client_mouse_ = false;
     SavePosition();
     ShowWindow(hwnd_, SW_HIDE);
-    std::vector<uint32_t>().swap(blur_scratch_);
+    ReleaseSurfaces();
+    text_engine_.reset();
   }
-  NotifyState();
 }
 
 void DesktopLyricsWindow::SetLocked(bool locked) {
@@ -705,7 +875,7 @@ void DesktopLyricsWindow::UpdateLyrics(const std::wstring& primary,
   const double next_sp = std::clamp(song_progress, 0.0, 1.0);
   const double next_kp =
       karaoke_progress < 0.0 ? -1.0 : std::clamp(karaoke_progress, 0.0, 1.0);
-  if (primary_ == next_p && translation_ == translation &&
+  if (last_render_.valid && primary_ == next_p && translation_ == translation &&
       subtitle_ == subtitle && playing_ == playing &&
       std::fabs(song_progress_ - next_sp) < 0.001 &&
       ((karaoke_progress_ < 0.0) == (next_kp < 0.0)) &&
@@ -890,38 +1060,28 @@ void DesktopLyricsWindow::DrawSingleLineText(
     bool bold, float left, float top, float width, float height, uint32_t argb,
     bool drop_shadow, float scale, TextAlign align) {
   if (text.empty() || !EnsureTextEngine()) return;
-  auto fmt = text_engine_->CreateFormat(face.family_name, face.collection.Get(),
-                                        font_px, bold, align, true);
-  if (!fmt) return;
-  Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-  if (FAILED(text_engine_->dwrite_factory->CreateTextLayout(
-          text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(), width,
-          height, &layout)) ||
-      !layout) {
+  auto& line = text_engine_->secondary_line;
+  if (!text_engine_->PrepareLine(line, text, face.family_name,
+                                 face.collection.Get(), font_px, bold, align,
+                                 width, height)) {
+    text_engine_->failed = true;
     return;
   }
-  left += LayoutInk(layout.Get()).Offset(width, align);
+  left += line.offset;
   auto* rt = text_engine_->dc_target.Get();
-  const RECT win_rc{0, 0, win_w_, win_h_};
-  if (FAILED(rt->BindDC(mem_dc, &win_rc))) return;
-  rt->BeginDraw();
+  if (!text_engine_->BeginCanvas(mem_dc, win_w_, win_h_)) return;
   if (drop_shadow) {
-    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> sb;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(
-            D2D1::ColorF(0.0f, 0.0f, 0.0f, 150.0f / 255.0f), &sb)) &&
-        sb) {
+    if (auto* shadow = text_engine_->BrushFor(
+            text_engine_->outline, D2D1::ColorF(0, 0, 0, 150.0f / 255.0f))) {
       rt->DrawTextLayout(D2D1::Point2F(left + 1.0f * scale, top + 1.5f * scale),
-                         layout.Get(), sb.Get(),
+                         line.layout.Get(), shadow,
                          D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     }
   }
-  Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
-  if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(argb), &brush)) && brush) {
-    rt->DrawTextLayout(D2D1::Point2F(left, top), layout.Get(), brush.Get(),
+  if (auto* brush = text_engine_->BrushFor(text_engine_->secondary,
+                                          ToD2DColor(argb))) {
+    rt->DrawTextLayout(D2D1::Point2F(left, top), line.layout.Get(), brush,
                        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
-  }
-  if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
-    text_engine_.reset();
   }
 }
 
@@ -938,29 +1098,27 @@ void DesktopLyricsWindow::DrawKaraokeText(
   auto* dw = text_engine_->dwrite_factory.Get();
   auto* rt = text_engine_->dc_target.Get();
 
+  ID2D1SolidColorBrush* edge = nullptr;
   auto draw_stroke_or_shadow = [&](IDWriteTextLayout* layout, float x, float y) {
+    if (!cfg_.text_stroke && !cfg_.is_dark) return;
+    if (!edge) {
+      const float color = cfg_.is_dark ? 0.0f : 1.0f;
+      const float alpha = !cfg_.text_stroke ? 150.0f
+                                            : (cfg_.is_dark ? 210.0f : 185.0f);
+      edge = text_engine_->BrushFor(text_engine_->outline,
+                                    D2D1::ColorF(color, color, color, alpha / 255.0f));
+      if (!edge) return;
+    }
     if (cfg_.text_stroke) {
-      const float a = cfg_.is_dark ? (210.0f / 255.0f) : (185.0f / 255.0f);
-      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> ob;
-      const D2D1_COLOR_F col = cfg_.is_dark ? D2D1::ColorF(0.0f, 0.0f, 0.0f, a)
-                                            : D2D1::ColorF(1.0f, 1.0f, 1.0f, a);
-      if (SUCCEEDED(rt->CreateSolidColorBrush(col, &ob)) && ob) {
-        const float d = std::max(0.85f, 1.05f * scale);
-        const float offsets[4][2] = {{-d, 0.0f}, {d, 0.0f}, {0.0f, -d}, {0.0f, d}};
-        for (const auto& off : offsets) {
-          rt->DrawTextLayout(D2D1::Point2F(x + off[0], y + off[1]), layout,
-                             ob.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
-        }
-      }
-    } else if (cfg_.is_dark) {
-      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> sb;
-      if (SUCCEEDED(rt->CreateSolidColorBrush(
-              D2D1::ColorF(0.0f, 0.0f, 0.0f, 150.0f / 255.0f), &sb)) &&
-          sb) {
-        rt->DrawTextLayout(D2D1::Point2F(x + 1.0f * scale, y + 1.5f * scale),
-                           layout, sb.Get(),
+      const float d = std::max(0.85f, 1.05f * scale);
+      const float offsets[][2] = {{-d, 0}, {d, 0}, {0, -d}, {0, d}};
+      for (const auto& off : offsets) {
+        rt->DrawTextLayout(D2D1::Point2F(x + off[0], y + off[1]), layout, edge,
                            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
       }
+    } else {
+      rt->DrawTextLayout(D2D1::Point2F(x + 1.0f * scale, y + 1.5f * scale),
+                         layout, edge, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     }
   };
 
@@ -968,88 +1126,71 @@ void DesktopLyricsWindow::DrawKaraokeText(
       [&](int ox, int oy, int bw, int bh,
           const std::function<void(ID2D1DCRenderTarget*)>& paint_fn) {
         if (bw <= 2 || bh <= 2 || !canvas_bits) return;
-        HDC gdc = CreateCompatibleDC(mem_dc);
-        if (!gdc) return;
-        BITMAPINFO gbi{};
-        gbi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        gbi.bmiHeader.biWidth = bw;
-        gbi.bmiHeader.biHeight = -bh;
-        gbi.bmiHeader.biPlanes = 1;
-        gbi.bmiHeader.biBitCount = 32;
-        gbi.bmiHeader.biCompression = BI_RGB;
-        void* gbits = nullptr;
-        HBITMAP gdib = CreateDIBSection(gdc, &gbi, DIB_RGB_COLORS, &gbits,
-                                        nullptr, 0);
-        if (gdib && gbits) {
-          std::memset(gbits, 0, static_cast<size_t>(bw) * bh * 4);
-          HGDIOBJ old = SelectObject(gdc, gdib);
-          const RECT grc{0, 0, bw, bh};
-          if (SUCCEEDED(rt->BindDC(gdc, &grc))) {
-            rt->BeginDraw();
-            paint_fn(rt);
-            rt->EndDraw();
-          }
-          ApplySeparableBoxBlurRaw(static_cast<uint32_t*>(gbits), bw, bh,
-                                   blur_r, blur_scratch_);
-          BlendPremulOver(canvas_bits, win_w_, win_h_,
-                          static_cast<const uint32_t*>(gbits), bw, bh, ox, oy);
-          SelectObject(gdc, old);
+        if (!glow_canvas_) glow_canvas_ = std::make_unique<Surface>();
+        if (!glow_canvas_->Resize(bw, bh)) return;
+        auto* pixels = glow_canvas_->pixels;
+        std::fill_n(pixels, static_cast<size_t>(bw) * bh, 0u);
+        const RECT grc{0, 0, bw, bh};
+        if (FAILED(rt->BindDC(glow_canvas_->dc, &grc))) return;
+        rt->BeginDraw();
+        paint_fn(rt);
+        if (FAILED(rt->EndDraw())) {
+          text_engine_->failed = true;
+          return;
         }
-        if (gdib) DeleteObject(gdib);
-        DeleteDC(gdc);
+        ApplySeparableBoxBlurRaw(pixels, bw, bh, blur_r, blur_scratch_);
+        BlendPremulOver(canvas_bits, win_w_, win_h_, pixels, bw, bh, ox, oy);
       };
 
   // Per-word path with true offscreen soft Gaussian-like glow and wave-float.
-  if (!words_.empty()) {
-    const FontFace* cjk_face = FontFaceFor(true);
-    const FontFace* latin_face = FontFaceFor(false);
-    const bool split_latin =
-        (!cfg_.cjk_font_family.empty() || !cfg_.cjk_font_path.empty()) &&
-        cjk_face && latin_face && cjk_face != latin_face &&
-        ContainsCjk(primary_) &&
-        std::any_of(words_.begin(), words_.end(), [](const WordSlice& word) {
-          return !ContainsCjk(word.text);
-        });
-    auto main_fmt = text_engine_->CreateFormat(
-        face.family_name, face.collection.Get(), font_px, bold, TextAlign::kLeft,
-        false);
-    Microsoft::WRL::ComPtr<IDWriteTextFormat> latin_fmt;
-    if (split_latin && latin_face) {
-      latin_fmt = text_engine_->CreateFormat(
-          latin_face->family_name, latin_face->collection.Get(), font_px, bold,
+  if (words_.empty()) {
+    text_engine_->word_layouts.clear();
+  } else {
+    // UpdateLyrics invalidates widths on any word text change, including
+    // equal-length replacements. Config and font changes do the same.
+    auto& layouts = text_engine_->word_layouts;
+    const bool measure =
+        word_scale_ != scale || word_widths_.size() != words_.size() ||
+        layouts.size() != words_.size() || text_engine_->word_height != height;
+    if (measure) {
+      const FontFace* latin = FontFaceFor(false);
+      auto main_fmt = text_engine_->CreateFormat(
+          face.family_name, face.collection.Get(), font_px, bold,
           TextAlign::kLeft, false);
-    }
-    if (main_fmt) {
-      auto word_fmt = [&](const WordSlice& w) -> IDWriteTextFormat* {
-        return (latin_fmt && !ContainsCjk(w.text)) ? latin_fmt.Get()
-                                                   : main_fmt.Get();
-      };
-      std::vector<Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts(
-          words_.size());
-      const bool measure =
-          (word_scale_ != scale || word_widths_.size() != words_.size());
-      if (measure) {
-        word_scale_ = scale;
+      Microsoft::WRL::ComPtr<IDWriteTextFormat> latin_fmt;
+      if (latin && latin != &face && ContainsCjk(primary_)) {
+        latin_fmt = text_engine_->CreateFormat(
+            latin->family_name, latin->collection.Get(), font_px, bold,
+            TextAlign::kLeft, false);
+      }
+      layouts.clear();
+      word_widths_.clear();
+      if (main_fmt) {
+        layouts.resize(words_.size());
         word_widths_.resize(words_.size());
-      }
-      for (size_t i = 0; i < words_.size(); ++i) {
-        if (words_[i].text.empty()) {
-          if (measure) word_widths_[i] = 0.0f;
-          continue;
-        }
-        dw->CreateTextLayout(words_[i].text.c_str(),
-                             static_cast<UINT32>(words_[i].text.size()),
-                             word_fmt(words_[i]), 10000.0f, height,
-                             &layouts[i]);
-        if (measure && layouts[i]) {
-          DWRITE_TEXT_METRICS m{};
-          if (SUCCEEDED(layouts[i]->GetMetrics(&m))) {
-            word_widths_[i] = std::max(0.0f, m.widthIncludingTrailingWhitespace);
-          } else {
-            word_widths_[i] = 0.0f;
+        text_engine_->word_height = height;
+        word_scale_ = scale;
+        for (size_t i = 0; i < words_.size(); ++i) {
+          const auto& word = words_[i].text;
+          if (word.empty()) continue;
+          auto* fmt = latin_fmt && !ContainsCjk(word) ? latin_fmt.Get()
+                                                       : main_fmt.Get();
+          DWRITE_TEXT_METRICS metrics{};
+          if (FAILED(dw->CreateTextLayout(
+                  word.c_str(), static_cast<UINT32>(word.size()), fmt, 10000.0f,
+                  height, &layouts[i])) || !layouts[i] ||
+              FAILED(layouts[i]->GetMetrics(&metrics))) {
+            // Render the complete fallback line and retry on the next frame.
+            layouts.clear();
+            word_widths_.clear();
+            break;
           }
+          word_widths_[i] =
+              std::max(0.0f, metrics.widthIncludingTrailingWhitespace);
         }
       }
+    }
+    if (!layouts.empty()) {
       const auto& widths = word_widths_;
       float total_w = 0.0f;
       float glow_left = 0.0f, glow_right = 0.0f;
@@ -1094,6 +1235,9 @@ void DesktopLyricsWindow::DrawKaraokeText(
               glow_pad;
           render_glow_buffer(
               ox, oy, rx - ox, ry - oy, [&](ID2D1DCRenderTarget* grt) {
+                auto* glow_brush = text_engine_->BrushFor(
+                    text_engine_->glow, ToD2DColor(active_argb));
+                if (!glow_brush) return;
                 float cx = start_x;
                 for (size_t i = 0; i < words_.size(); ++i) {
                   const auto& ws = words_[i];
@@ -1104,28 +1248,22 @@ void DesktopLyricsWindow::DrawKaraokeText(
                         static_cast<float>(ws.glow * cfg_.glow_intensity *
                                            (230.0 / 255.0)),
                         0.0f, 1.0f);
-                    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> gb;
-                    if (SUCCEEDED(grt->CreateSolidColorBrush(
-                            ToD2DColor(active_argb, a), &gb)) &&
-                        gb) {
-                      grt->DrawTextLayout(
-                          D2D1::Point2F(cx - ox, top + lift_px - oy),
-                          layouts[i].Get(), gb.Get(),
-                          D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
-                    }
+                    glow_brush->SetColor(ToD2DColor(active_argb, a));
+                    grt->DrawTextLayout(
+                        D2D1::Point2F(cx - ox, top + lift_px - oy),
+                        layouts[i].Get(), glow_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
                   }
                   cx += widths[i];
                 }
               });
         }
 
-        const RECT win_rc{0, 0, win_w_, win_h_};
-        if (SUCCEEDED(rt->BindDC(mem_dc, &win_rc))) {
-          rt->BeginDraw();
-          Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> ib;
-          Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> ab;
-          rt->CreateSolidColorBrush(ToD2DColor(inactive_argb), &ib);
-          rt->CreateSolidColorBrush(ToD2DColor(active_argb), &ab);
+        if (text_engine_->BeginCanvas(mem_dc, win_w_, win_h_)) {
+          auto* ib = text_engine_->BrushFor(text_engine_->inactive,
+                                           ToD2DColor(inactive_argb));
+          auto* ab = text_engine_->BrushFor(text_engine_->active,
+                                           ToD2DColor(active_argb));
           float cx = start_x;
           for (size_t i = 0; i < words_.size(); ++i) {
             const auto& ws = words_[i];
@@ -1136,15 +1274,15 @@ void DesktopLyricsWindow::DrawKaraokeText(
               draw_stroke_or_shadow(layouts[i].Get(), cx, wy);
               if (ws.frac <= 0.001f) {
                 rt->DrawTextLayout(D2D1::Point2F(cx, wy), layouts[i].Get(),
-                                   ib.Get(),
+                                   ib,
                                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
               } else if (ws.frac >= 0.999f) {
                 rt->DrawTextLayout(D2D1::Point2F(cx, wy), layouts[i].Get(),
-                                   ab.Get(),
+                                   ab,
                                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
               } else {
                 rt->DrawTextLayout(D2D1::Point2F(cx, wy), layouts[i].Get(),
-                                   ib.Get(),
+                                   ib,
                                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
                 const float fill_w =
                     widths[i] * std::clamp(ws.frac, 0.0f, 1.0f);
@@ -1155,16 +1293,13 @@ void DesktopLyricsWindow::DrawKaraokeText(
                                   cx + fill_w, wy + height + 4.0f * scale),
                       D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                   rt->DrawTextLayout(D2D1::Point2F(cx, wy), layouts[i].Get(),
-                                     ab.Get(),
+                                     ab,
                                      D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
                   rt->PopAxisAlignedClip();
                 }
               }
             }
             cx += widths[i];
-          }
-          if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
-            text_engine_.reset();
           }
         }
         return;
@@ -1173,24 +1308,17 @@ void DesktopLyricsWindow::DrawKaraokeText(
   }
 
   // Fallback / overflow single-line path with true soft offscreen blur glow.
-  auto fmt = text_engine_->CreateFormat(face.family_name, face.collection.Get(),
-                                        font_px, bold, align, true);
-  if (!fmt) return;
-  Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-  if (FAILED(dw->CreateTextLayout(text.c_str(),
-                                  static_cast<UINT32>(text.size()), fmt.Get(),
-                                  rect_w, height, &layout)) ||
-      !layout) {
+  auto& line = text_engine_->primary_line;
+  if (!text_engine_->PrepareLine(line, text, face.family_name,
+                                 face.collection.Get(), font_px, bold, align,
+                                 rect_w, height)) {
+    text_engine_->failed = true;
     return;
   }
-  rect_x += LayoutInk(layout.Get()).Offset(rect_w, align);
-  DWRITE_TEXT_METRICS metrics{};
-  float meas_x = rect_x;
-  float meas_w = rect_w;
-  if (SUCCEEDED(layout->GetMetrics(&metrics)) && metrics.width > 1.0f) {
-    meas_x = rect_x + metrics.left;
-    meas_w = metrics.width;
-  }
+  const auto& layout = line.layout;
+  rect_x += line.offset;
+  const float meas_x = rect_x + line.measured_left;
+  const float meas_w = line.measured_width;
 
   if (can_glow && karaoke_progress != 0.0) {
     const int ox = std::max(0, static_cast<int>(std::floor(meas_x)) - glow_pad);
@@ -1203,36 +1331,28 @@ void DesktopLyricsWindow::DrawKaraokeText(
       const float a = std::clamp(
           static_cast<float>(0.72 * cfg_.glow_intensity * (220.0 / 255.0)), 0.0f,
           1.0f);
-      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> gb;
-      if (SUCCEEDED(grt->CreateSolidColorBrush(ToD2DColor(active_argb, a),
-                                               &gb)) &&
-          gb) {
+      if (auto* gb = text_engine_->BrushFor(text_engine_->glow,
+                                            ToD2DColor(active_argb, a))) {
         grt->DrawTextLayout(D2D1::Point2F(rect_x - ox, top - oy), layout.Get(),
-                            gb.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                            gb, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
       }
     });
   }
 
-  const RECT win_rc{0, 0, win_w_, win_h_};
-  if (FAILED(rt->BindDC(mem_dc, &win_rc))) return;
-  rt->BeginDraw();
+  if (!text_engine_->BeginCanvas(mem_dc, win_w_, win_h_)) return;
   draw_stroke_or_shadow(layout.Get(), rect_x, top);
 
   if (karaoke_progress < 0.0) {
-    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> solid;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(
-            ToD2DColor(playing_ ? active_argb : cfg_.text_argb), &solid)) &&
-        solid) {
-      rt->DrawTextLayout(D2D1::Point2F(rect_x, top), layout.Get(), solid.Get(),
+    if (auto* solid = text_engine_->BrushFor(
+            text_engine_->active, ToD2DColor(playing_ ? active_argb : cfg_.text_argb))) {
+      rt->DrawTextLayout(D2D1::Point2F(rect_x, top), layout.Get(), solid,
                          D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     }
   } else {
-    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> base_brush;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(inactive_argb),
-                                            &base_brush)) &&
-        base_brush) {
+    if (auto* base_brush = text_engine_->BrushFor(text_engine_->inactive,
+                                                 ToD2DColor(inactive_argb))) {
       rt->DrawTextLayout(D2D1::Point2F(rect_x, top), layout.Get(),
-                         base_brush.Get(),
+                         base_brush,
                          D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     }
     const float fill_w =
@@ -1240,23 +1360,18 @@ void DesktopLyricsWindow::DrawKaraokeText(
     if (fill_w > 0.5f) {
       const float overhang = 4.0f * scale;
       const float right = karaoke_progress >= 1.0 ? overhang : 0.0f;
-      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> active_brush;
-      if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(active_argb),
-                                              &active_brush)) &&
-          active_brush) {
+      if (auto* active_brush = text_engine_->BrushFor(text_engine_->active,
+                                                     ToD2DColor(active_argb))) {
         rt->PushAxisAlignedClip(
             D2D1::RectF(meas_x - overhang, top - 4.0f * scale,
                         meas_x + fill_w + right, top + height + 4.0f * scale),
             D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         rt->DrawTextLayout(D2D1::Point2F(rect_x, top), layout.Get(),
-                           active_brush.Get(),
+                           active_brush,
                            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
         rt->PopAxisAlignedClip();
       }
     }
-  }
-  if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
-    text_engine_.reset();
   }
 }
 
@@ -1292,12 +1407,12 @@ void DesktopLyricsWindow::RenderClassicChrome(Gdiplus::Graphics& g,
   }
 }
 
-void DesktopLyricsWindow::RenderClassicText(HDC mem_dc, uint32_t* canvas_bits,
+bool DesktopLyricsWindow::RenderClassicText(HDC mem_dc, uint32_t* canvas_bits,
                                             float scale) {
   const bool has_trans = cfg_.show_translation && !translation_.empty();
   const FontFace* main_face = FontFaceFor(ContainsCjk(primary_));
   const FontFace* sub_face = FontFaceFor(ContainsCjk(translation_));
-  if (!main_face) return;
+  if (!main_face) return false;
 
   const float main_px = static_cast<float>(cfg_.font_size) * scale;
   const float sub_px = std::max(12.0f * scale, main_px * 0.56f);
@@ -1326,6 +1441,7 @@ void DesktopLyricsWindow::RenderClassicText(HDC mem_dc, uint32_t* canvas_bits,
                        main_y + main_h - 4.0f * scale, line_w, win_h_ * 0.36f,
                        sub_argb, cfg_.is_dark, scale, cfg_.text_align);
   }
+  return text_engine_->EndCanvas();
 }
 
 void DesktopLyricsWindow::RenderCardChrome(Gdiplus::Graphics& g, float scale) {
@@ -1500,7 +1616,7 @@ void DesktopLyricsWindow::RenderCardChrome(Gdiplus::Graphics& g, float scale) {
   }
 }
 
-void DesktopLyricsWindow::RenderCardText(HDC mem_dc, uint32_t* canvas_bits,
+bool DesktopLyricsWindow::RenderCardText(HDC mem_dc, uint32_t* canvas_bits,
                                          float scale) {
   const float pad = 4.0f * scale;
   const float card_x = pad;
@@ -1533,7 +1649,7 @@ void DesktopLyricsWindow::RenderCardText(HDC mem_dc, uint32_t* canvas_bits,
                                                        : subtitle_;
   const FontFace* main_face = FontFaceFor(ContainsCjk(primary_));
   const FontFace* sub_face = FontFaceFor(ContainsCjk(second_line));
-  if (!main_face) return;
+  if (!main_face) return false;
 
   const float main_px =
       std::clamp(static_cast<float>(cfg_.font_size) * 0.68f, 15.0f, 24.0f) *
@@ -1563,6 +1679,7 @@ void DesktopLyricsWindow::RenderCardText(HDC mem_dc, uint32_t* canvas_bits,
                        main_y + main_h - 4.0f * scale, text_w, 24.0f * scale,
                        sub_argb, false, scale, TextAlign::kLeft);
   }
+  return text_engine_->EndCanvas();
 }
 
 DesktopLyricsWindow::HitZone DesktopLyricsWindow::HitTestControls(
@@ -1589,7 +1706,7 @@ DesktopLyricsWindow::HitZone DesktopLyricsWindow::HitTestControls(
 }
 
 void DesktopLyricsWindow::Render() {
-  if (!hwnd_ || !gdiplus_ready_) return;
+  if (!visible_ || hidden_for_pause_ || !hwnd_ || !gdiplus_ready_) return;
 
   const UINT dpi = GetDpiForWindow(hwnd_);
   const float scale = dpi > 0 ? static_cast<float>(dpi) / 96.0f : 1.0f;
@@ -1618,22 +1735,25 @@ void DesktopLyricsWindow::Render() {
     win_y_ = rc.top;
   }
 
-  const int sp_q = static_cast<int>(std::lround(std::clamp(song_progress_, 0.0, 1.0) * 500.0));
+  const int sp_q = cfg_.style == Style::kCard && cfg_.show_progress
+                       ? static_cast<int>(std::lround(song_progress_ * 500.0))
+                       : 0;
   const int kp_q = karaoke_progress_ < 0.0
                        ? -1
                        : static_cast<int>(std::lround(std::clamp(karaoke_progress_, 0.0, 1.0) * 200.0));
-  if (last_render_.valid && last_render_.dpi == dpi &&
+  const bool same_chrome =
+      last_render_.valid && last_render_.dpi == dpi &&
       last_render_.win_w == win_w_ && last_render_.win_h == win_h_ &&
       last_render_.locked == locked_ && last_render_.hovered == hovered_ &&
       last_render_.hover_zone == hover_zone_ &&
       last_render_.playing == playing_ && last_render_.song_prog_q == sp_q &&
-      last_render_.karaoke_prog_q == kp_q &&
       last_render_.cover_gen == cover_gen_ &&
+      ConfigEquals(last_render_.cfg, cfg_);
+  if (same_chrome && last_render_.karaoke_prog_q == kp_q &&
       last_render_.primary == primary_ &&
       last_render_.translation == translation_ &&
       last_render_.subtitle == subtitle_ &&
-      WordSlicesEqual(last_render_.words, words_) &&
-      ConfigEquals(last_render_.cfg, cfg_)) {
+      WordSlicesEqual(last_render_.words, words_)) {
     return;
   }
   // A failed upload during a display mode switch must not suppress a retry.
@@ -1654,45 +1774,35 @@ void DesktopLyricsWindow::Render() {
   last_render_.words = words_;
   last_render_.cfg = cfg_;
 
-  HDC screen_dc = GetDC(nullptr);
-  HDC mem_dc = CreateCompatibleDC(screen_dc);
-  BITMAPINFO bi{};
-  bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-  bi.bmiHeader.biWidth = win_w_;
-  bi.bmiHeader.biHeight = -win_h_;
-  bi.bmiHeader.biPlanes = 1;
-  bi.bmiHeader.biBitCount = 32;
-  bi.bmiHeader.biCompression = BI_RGB;
-
-  void* bits = nullptr;
-  HBITMAP dib = CreateDIBSection(mem_dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-  if (!dib || !bits) {
-    if (dib) DeleteObject(dib);
-    DeleteDC(mem_dc);
-    ReleaseDC(nullptr, screen_dc);
-    return;
-  }
-  std::memset(bits, 0, static_cast<size_t>(win_w_) * win_h_ * 4);
-  HGDIOBJ old_bmp = SelectObject(mem_dc, dib);
-
-  {
-    Gdiplus::Graphics g(mem_dc);
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-    g.Clear(Gdiplus::Color(0, 0, 0, 0));
-
-    if (cfg_.style == Style::kCard) {
-      RenderCardChrome(g, scale);
-    } else {
-      RenderClassicChrome(g, scale);
-    }
-  }
-
-  auto* canvas_bits = static_cast<uint32_t*>(bits);
-  if (cfg_.style == Style::kCard) {
-    RenderCardText(mem_dc, canvas_bits, scale);
+  if (!canvas_) canvas_ = std::make_unique<Surface>();
+  if (!canvas_->Resize(win_w_, win_h_)) return;
+  HDC mem_dc = canvas_->dc;
+  auto* canvas_bits = canvas_->pixels;
+  const size_t pixels = static_cast<size_t>(win_w_) * win_h_;
+  // The background and controls are independent of the moving words.
+  if (same_chrome && chrome_pixels_.size() == pixels) {
+    std::copy(chrome_pixels_.begin(), chrome_pixels_.end(), canvas_bits);
   } else {
-    RenderClassicText(mem_dc, canvas_bits, scale);
+    {
+      Gdiplus::Graphics g(mem_dc);
+      g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+      g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+      g.Clear(Gdiplus::Color(0, 0, 0, 0));
+      if (cfg_.style == Style::kCard) {
+        RenderCardChrome(g, scale);
+      } else {
+        RenderClassicChrome(g, scale);
+      }
+    }
+    chrome_pixels_.assign(canvas_bits, canvas_bits + pixels);
+  }
+
+  const bool drawn = cfg_.style == Style::kCard
+                         ? RenderCardText(mem_dc, canvas_bits, scale)
+                         : RenderClassicText(mem_dc, canvas_bits, scale);
+  if (!drawn) {
+    text_engine_.reset();
+    return;
   }
 
   POINT dst_pos{win_x_, win_y_};
@@ -1702,14 +1812,9 @@ void DesktopLyricsWindow::Render() {
   blend.BlendOp = AC_SRC_OVER;
   blend.SourceConstantAlpha = 255;
   blend.AlphaFormat = AC_SRC_ALPHA;
-  last_render_.valid = UpdateLayeredWindow(hwnd_, screen_dc, &dst_pos,
+  last_render_.valid = UpdateLayeredWindow(hwnd_, nullptr, &dst_pos,
                                            &win_size, mem_dc, &src_pos, 0,
                                            &blend, ULW_ALPHA) != FALSE;
-
-  SelectObject(mem_dc, old_bmp);
-  DeleteObject(dib);
-  DeleteDC(mem_dc);
-  ReleaseDC(nullptr, screen_dc);
 }
 
 LRESULT CALLBACK DesktopLyricsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp,
