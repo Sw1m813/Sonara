@@ -15,6 +15,7 @@ namespace sonara_setup {
 struct InstallOptions {
   std::filesystem::path selfExePath;
   std::filesystem::path installDir;
+  std::filesystem::path previousInstallDir;
   bool allUsers = false;
   bool createStartMenuIcon = true;
   bool createDesktopIcon = false;

@@ -348,6 +348,42 @@ class WindowsNativeInstallerTest(unittest.TestCase):
         self.assertNotIn(b"vcruntime140.dll", raw)
         self.assertNotIn(b"msvcp140.dll", raw)
 
+    def test_08_legacy_musicplayernext_dir_migrates_to_sonara(self):
+        sb, reg_root, env = self._new_sandbox()
+        legacy_dir = sb / "ProgramFiles" / "MusicPlayerNext"
+        expected_dir = sb / "ProgramFiles" / "Sonara"
+        legacy_dir.mkdir(parents=True)
+
+        arp = f"{reg_root}\\Uninstall\\{APP_ID}"
+        old_arp = f"{reg_root}\\Uninstall\\{APP_ID}_is1"
+        write_reg_value(winreg.HKEY_CURRENT_USER, arp, "InstallLocation", str(legacy_dir))
+        write_reg_value(winreg.HKEY_CURRENT_USER, arp, "DisplayVersion", "1.7.7")
+        write_reg_value(winreg.HKEY_CURRENT_USER, old_arp, "InstallLocation", str(legacy_dir))
+        write_reg_value(winreg.HKEY_CURRENT_USER, old_arp, "DisplayVersion", "1.7.4")
+
+        run_key = f"{reg_root}\\Run"
+        write_reg_value(
+            winreg.HKEY_CURRENT_USER,
+            run_key,
+            "MusicPlayerNext",
+            f'"{legacy_dir / "YesPlayMusic.exe"}" --minimized',
+        )
+
+        res = subprocess.run(
+            [str(self.setup_exe), "/SILENT", "/SP-"],
+            env=env,
+            timeout=30,
+        )
+        self.assertEqual(res.returncode, 0)
+        self.assertTrue((expected_dir / "Sonara.exe").is_file())
+        self.assertTrue((expected_dir / "SonaraUninstall.exe").is_file())
+        self.assertEqual(read_reg_value(winreg.HKEY_CURRENT_USER, arp, "InstallLocation"), str(expected_dir))
+        self.assertFalse(reg_key_exists(winreg.HKEY_CURRENT_USER, old_arp))
+        self.assertEqual(
+            read_reg_value(winreg.HKEY_CURRENT_USER, run_key, "Sonara"),
+            f'"{expected_dir / "Sonara.exe"}" --minimized',
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

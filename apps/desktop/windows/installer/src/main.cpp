@@ -479,10 +479,13 @@ void SendInitState(AppContext& ctx) {
                  : (ctx.existing.found ? ctx.existing.allUsers : true));
   const auto defUserDir = DefaultInstallDir(false);
   const auto defAllDir = DefaultInstallDir(true);
+  const auto existingDir = ctx.existing.found
+                               ? NormalizeLegacyInstallDir(ctx.existing.installDir)
+                               : std::filesystem::path{};
   std::filesystem::path chosenDir =
       !ctx.cli.dirOverride.empty()
           ? std::filesystem::path(ctx.cli.dirOverride)
-          : (ctx.existing.found ? std::filesystem::path(ctx.existing.installDir)
+          : (ctx.existing.found ? existingDir
                                 : (defaultAllUsers ? defAllDir : defUserDir));
   if (ctx.mode == AppMode::kUninstall) {
     chosenDir = !ctx.cli.uninstallTarget.empty()
@@ -495,7 +498,9 @@ void SendInitState(AppContext& ctx) {
                                               : (150ULL * 1024 * 1024);
 
   const bool autoStartDefault =
-      ctx.existing.found ? IsAutoStartConfigured(chosenDir) : false;
+      ctx.existing.found ? (IsAutoStartConfigured(chosenDir) ||
+                            IsAutoStartConfigured(ctx.existing.installDir))
+                         : false;
 
   std::string lang = ctx.isChinese ? "zh" : "en";
   std::string theme = ctx.isDark ? "dark" : "light";
@@ -546,6 +551,9 @@ void SendInitState(AppContext& ctx) {
       InstallOptions io;
       io.selfExePath = ctx.selfExe;
       io.installDir = ctx.elevated.installDir;
+      io.previousInstallDir = ctx.existing.found
+                                  ? std::filesystem::path(ctx.existing.installDir)
+                                  : std::filesystem::path{};
       io.allUsers = ctx.elevated.allUsers;
       io.createStartMenuIcon = true;
       io.createDesktopIcon = ctx.elevated.desktopIcon;
@@ -601,6 +609,9 @@ void HandleWebMessage(AppContext& ctx, const std::wstring& jsonWide) {
         ctx.isChinese ? L"选择 Sonara 安装目录" : L"Select Sonara install folder";
     std::wstring picked = BrowseForFolder(ctx.hwnd, cur, title);
     if (!picked.empty()) {
+      if (!IsSafeInstallOrUninstallDir(picked)) {
+        picked = (std::filesystem::path(picked) / kAppName).wstring();
+      }
       const uint64_t freeBytes = GetDiskFreeBytes(picked);
       std::ostringstream ss;
       ss << "{\"type\":\"dirSelected\",\"dir\":" << JsonEscapeWide(picked)
@@ -645,6 +656,9 @@ void HandleWebMessage(AppContext& ctx, const std::wstring& jsonWide) {
     InstallOptions io;
     io.selfExePath = ctx.selfExe;
     io.installDir = dir;
+    io.previousInstallDir = ctx.existing.found
+                                ? std::filesystem::path(ctx.existing.installDir)
+                                : std::filesystem::path{};
     io.allUsers = allUsers;
     io.createStartMenuIcon = !ctx.cli.noIcons;
     io.createDesktopIcon = desktopIcon;
@@ -926,13 +940,18 @@ int RunSilent(AppContext& ctx) {
   io.selfExePath = ctx.selfExe;
   io.installDir = !ctx.cli.dirOverride.empty()
                       ? std::filesystem::path(ctx.cli.dirOverride)
-                      : (ctx.existing.found ? std::filesystem::path(ctx.existing.installDir)
+                      : (ctx.existing.found ? NormalizeLegacyInstallDir(ctx.existing.installDir)
                                             : DefaultInstallDir(allUsers));
+  io.previousInstallDir = ctx.existing.found
+                              ? std::filesystem::path(ctx.existing.installDir)
+                              : std::filesystem::path{};
   io.allUsers = allUsers;
   io.createStartMenuIcon = !ctx.cli.noIcons;
   io.createDesktopIcon = false;
   io.addFirewallRules = IsUserAdmin() || IsTestSandboxActive();
-  io.autoStart = ctx.existing.found ? IsAutoStartConfigured(io.installDir) : false;
+  io.autoStart = ctx.existing.found ? (IsAutoStartConfigured(io.installDir) ||
+                                       IsAutoStartConfigured(ctx.existing.installDir))
+                                    : false;
   io.isUpgrade = ctx.existing.found;
   io.silent = true;
   std::string err;

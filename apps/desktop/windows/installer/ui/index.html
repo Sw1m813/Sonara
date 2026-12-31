@@ -1204,10 +1204,10 @@
     arch: "x64",
     isExisting: false,
     isAdmin: false,
-    allUsers: false,
+    allUsers: true,
     defaultUserDir: "C:\\Users\\User\\AppData\\Local\\Programs\\Sonara",
     defaultAllDir: "C:\\Program Files\\Sonara",
-    installDir: "",
+    installDir: "C:\\Program Files\\Sonara",
     requiredBytes: 150 * 1024 * 1024,
     freeBytes: 0,
     busy: false,
@@ -2101,12 +2101,10 @@
   function setScope(allUsers) {
     if (state.allUsers === allUsers) return;
     state.allUsers = allUsers;
-    if (!state.isExisting) {
-      const next = state.allUsers ? state.defaultAllDir : state.defaultUserDir;
-      if (state.installDir === state.defaultAllDir || state.installDir === state.defaultUserDir) {
-        state.installDir = next;
-        $("installDirInput").value = next;
-      }
+    const next = state.allUsers ? state.defaultAllDir : state.defaultUserDir;
+    if (state.installDir === state.defaultAllDir || state.installDir === state.defaultUserDir) {
+      state.installDir = next;
+      $("installDirInput").value = next;
     }
     renderStrings();
   }
@@ -2203,7 +2201,7 @@
           state.allUsers = !!msg.allUsers;
           state.defaultUserDir = msg.defaultUserDir || state.defaultUserDir;
           state.defaultAllDir = msg.defaultAllDir || state.defaultAllDir;
-          state.installDir = msg.installDir || state.defaultUserDir;
+          state.installDir = msg.installDir || (state.allUsers ? state.defaultAllDir : state.defaultUserDir);
           state.requiredBytes = msg.requiredBytes || state.requiredBytes;
           state.freeBytes = msg.freeBytes || 0;
           $("installDirInput").value = state.installDir;
