@@ -1,17 +1,21 @@
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:sonara/data.dart';
+import 'package:sonara/extensions/room_acoustics_ui.dart'
+    show ExperimentalGlyph, ExperimentalSettingsSection;
 import 'package:sonara/extensions/theme_controller.dart';
 import 'package:sonara/extensions/theme_ui.dart' show ThemeGlyph;
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/pages/settings.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
+import 'package:sonara/theme.dart' show tx, white;
 import 'package:sonara/ui/icons.dart';
 import 'package:sonara/ui/liquid_glass.dart';
 import 'package:sonara/ui/native_glass.dart';
@@ -36,6 +40,196 @@ void main() {
     );
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     expect(ThemeEnginePrefs.fromJson({}).glassMode, GlassMode.off);
+  });
+
+  testWidgets('glass fades only where it crosses the settings viewport', (
+    tester,
+  ) async {
+    final fades = <Object?>[];
+    _mockGlass(tester, fades: fades);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    Future<void> show(bool enabled) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 300,
+              height: 200,
+              child: NativeGlassFade(
+                controller: scroll,
+                enabled: enabled,
+                child: SingleChildScrollView(
+                  controller: scroll,
+                  child: const Column(
+                    children: [
+                      SizedBox(height: 20),
+                      NativeGlass(
+                        tint: Color(0xff202020),
+                        dark: true,
+                        cornerRadius: 16,
+                        child: SizedBox(width: 250, height: 64),
+                      ),
+                      SizedBox(height: 600),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(true);
+    final blur = find.byWidgetPredicate(
+      (w) => w is AppKitView && w.viewType == 'sonara/scroll-blur',
+    );
+    expect(blur, findsNothing);
+    expect(fades, isEmpty);
+    scroll.jumpTo(12);
+    await tester.pumpAndSettle();
+    expect(fades.single, [8.0, .5]);
+    expect(tester.getSize(blur).height, 20);
+    scroll.jumpTo(48);
+    await tester.pumpAndSettle();
+    expect(fades.last, [-28.0, 1.0]);
+    expect(tester.getSize(blur).height, 40);
+    scroll.jumpTo(100);
+    await tester.pumpAndSettle();
+    expect(fades.last, isNull);
+    scroll.jumpTo(20);
+    await tester.pumpAndSettle();
+    expect(fades.last, isNotNull);
+    await show(false);
+    expect(blur, findsNothing);
+    expect(fades.last, isNull);
+    await show(true);
+    expect(fades.last, isNotNull);
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(fades.last, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'switching from scrolled Appearance to Experimental clears the top blur',
+    (tester) async {
+      _mockGlass(tester, fades: []);
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final app = AppState();
+      addTearDown(app.dispose);
+      openSettings(app, SettingsTab.appearance);
+      addTearDown(() => openSettings(app));
+      await tester.pumpWidget(
+        appFor(
+          app,
+          child: const GlassHost(
+            mode: GlassMode.standard,
+            child: SettingsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final blur = find.byWidgetPredicate(
+        (w) => w is AppKitView && w.viewType == 'sonara/scroll-blur',
+      );
+      final scroll = tester
+          .widget<NativeGlassFade>(find.byType(NativeGlassFade))
+          .controller;
+      expect(find.byKey(const ValueKey('accent-custom')), findsOneWidget);
+      expect(blur, findsNothing);
+      scroll.jumpTo(80);
+      await tester.pumpAndSettle();
+      expect(blur, findsOneWidget);
+      await tester.tap(find.byType(ExperimentalGlyph).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(ExperimentalSettingsSection), findsOneWidget);
+      expect(scroll.offset, 0);
+      expect(blur, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('settings text fades within the top 40 pt over native glass', (
+    tester,
+  ) async {
+    _mockGlass(tester, fades: []);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    const label = ValueKey('foreground');
+    Future<void> show(bool enabled) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: NativeGlassFade(
+            controller: scroll,
+            enabled: enabled,
+            child: SingleChildScrollView(
+              controller: scroll,
+              child: NativeGlass(
+                tint: const Color(0xff202020),
+                dark: true,
+                cornerRadius: 16,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 50),
+                    RepaintBoundary(
+                      key: label,
+                      child: tx('主题色 Accent', 15, c: white),
+                    ),
+                    const SizedBox(height: 800),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // Sample only the Flutter glyphs, independent of AppKit and font metrics.
+    Future<int> alphaAt(double top) async {
+      scroll.jumpTo(50 - top);
+      await tester.pumpAndSettle();
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(label),
+      );
+      return (await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        try {
+          final pixels = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          var sum = 0;
+          for (var i = 3; i < pixels.lengthInBytes; i += 4) {
+            sum += pixels.getUint8(i);
+          }
+          return sum;
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    await show(true);
+    final full = await alphaAt(50);
+    final lower = await alphaAt(26);
+    final middle = await alphaAt(13);
+    final edge = await alphaAt(1);
+    expect(lower, inExclusiveRange(0, full));
+    expect(middle, inExclusiveRange(0, lower));
+    expect(edge, lessThan(middle));
+    expect(await alphaAt(50), full);
+    await alphaAt(1);
+    await show(false);
+    expect(await alphaAt(1), full);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets(
@@ -180,6 +374,7 @@ void main() {
 void _mockGlass(
   WidgetTester tester, {
   List<MethodCall>? calls,
+  List<Object?>? fades,
   List<Map<Object?, Object?>>? configurations,
 }) {
   debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -192,10 +387,17 @@ void _mockGlass(
     calls?.add(call);
     if (call.method == 'create') {
       final args = call.arguments as Map<Object?, Object?>;
+      if (args['viewType'] == 'sonara/scroll-blur' && fades != null) {
+        return null;
+      }
       expect(args['viewType'], 'sonara/native-glass');
       final channel = MethodChannel('sonara/native-glass/${args['id']}');
       channels.add(channel);
       messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'fade' && fades != null) {
+          fades.add(call.arguments);
+          return null;
+        }
         expect(call.method, 'configure');
         configurations?.add(call.arguments as Map<Object?, Object?>);
         return null;
