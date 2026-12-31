@@ -16,6 +16,7 @@ import '../ui/misc.dart' show showToast;
 import '../ui/liquid_glass.dart';
 import '../ui/toggle.dart';
 import '../ui/tap.dart';
+import 'desktop_lyrics_controller.dart';
 import 'ext_settings_widgets.dart';
 
 ExtStrings _extStrings() => ExtStrings.of(currentLocale.languageCode);
@@ -519,6 +520,14 @@ class DesktopLyricsMainCard extends StatelessWidget {
               ),
               const ExtDivider(),
               ExtSettingRow(
+                label: s.desktopLyricsHideOnPause,
+                trailing: _ProSwitch(
+                  value: lyrics.hideOnPause,
+                  onChanged: (v) => lyrics.setHideOnPause(v),
+                ),
+              ),
+              const ExtDivider(),
+              ExtSettingRow(
                 label: s.desktopLyricsLock,
                 trailing: _ProSwitch(
                   value: lyrics.locked,
@@ -907,6 +916,76 @@ class TrackBannerSettingsCard extends StatelessWidget {
                 onChanged: (v) => lyrics.setTrackBannerEnabled(v),
               ),
             ),
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.trackBannerLockPosition,
+              hint: s.trackBannerPositionHint,
+              trailing: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 6,
+                children: [
+                  ExtActionChip(
+                    label: s.trackBannerResetPosition,
+                    onTap: lyrics.resetTrackBannerPosition,
+                  ),
+                  _ProSwitch(
+                    value: lyrics.trackBannerPositionLocked,
+                    onChanged: lyrics.setTrackBannerPositionLocked,
+                  ),
+                ],
+              ),
+            ),
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.trackBannerAnimation,
+              trailing: LiquidGlassSiblings(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final animation in TrackBannerAnimation.values)
+                      ExtActionChip(
+                        label: switch (animation) {
+                          TrackBannerAnimation.pop => s.trackBannerPop,
+                          TrackBannerAnimation.fade => s.trackBannerFade,
+                        },
+                        active: lyrics.trackBannerAnimation == animation,
+                        onTap: () =>
+                            lyrics.setTrackBannerMotion(animation: animation),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (lyrics.trackBannerAnimation == TrackBannerAnimation.pop) ...[
+              const ExtDivider(),
+              ExtSettingRow(
+                label: s.trackBannerDirection,
+                trailing: LiquidGlassSiblings(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final direction in TrackBannerDirection.values)
+                        ExtActionChip(
+                          label: switch (direction) {
+                            TrackBannerDirection.top => s.trackBannerFromTop,
+                            TrackBannerDirection.bottom =>
+                              s.trackBannerFromBottom,
+                            TrackBannerDirection.left => s.trackBannerFromLeft,
+                            TrackBannerDirection.right =>
+                              s.trackBannerFromRight,
+                          },
+                          active: lyrics.trackBannerDirection == direction,
+                          onTap: () =>
+                              lyrics.setTrackBannerMotion(direction: direction),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const ExtDivider(),
             ExtSettingRow(
               label: s.trackBannerAlwaysShow,

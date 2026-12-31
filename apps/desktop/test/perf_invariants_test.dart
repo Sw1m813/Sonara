@@ -20,9 +20,9 @@ class _TimedLyricsApp extends AppState {
   int lookups = 0;
 
   @override
-  int get lyricIndex {
+  int get lyricAnchorIndex {
     lookups++;
-    return 0;
+    return super.lyricAnchorIndex;
   }
 
   @override

@@ -309,6 +309,7 @@ class MainFlutterWindow: NSWindow {
       case "setCover": overlay.setCover((args["bytes"] as? FlutterStandardTypedData)?.data)
       case "show": overlay.setVisible(true)
       case "hide": overlay.setVisible(false)
+      case "setHiddenForPause": overlay.setHiddenForPause(call.arguments as? Bool ?? false)
       case "setLocked": overlay.setLocked(args["locked"] as? Bool ?? false)
       default: return result(FlutterMethodNotImplemented)
       }

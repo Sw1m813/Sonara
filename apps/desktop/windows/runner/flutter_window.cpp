@@ -548,6 +548,10 @@ bool FlutterWindow::OnCreate() {
           desktop_lyrics_->SetVisible(true);
         } else if (method == "hide") {
           desktop_lyrics_->SetVisible(false);
+        } else if (method == "setHiddenForPause") {
+          if (const auto* hidden = std::get_if<bool>(call.arguments())) {
+            desktop_lyrics_->SetHiddenForPause(*hidden);
+          }
         } else if (method == "setLocked") {
           bool locked = false;
           if (const auto* args =
@@ -733,8 +737,22 @@ bool FlutterWindow::OnCreate() {
               if (const auto* v = Lookup(*args, "showArtist")) {
                 if (const auto* b = std::get_if<bool>(v)) bcfg.show_artist = *b;
               }
-              if (const auto* v = Lookup(*args, "locked")) {
-                if (const auto* b = std::get_if<bool>(v)) bcfg.locked = *b;
+              if (const auto* v = Lookup(*args, "positionLocked")) {
+                if (const auto* b = std::get_if<bool>(v)) bcfg.position_locked = *b;
+              }
+              if (const auto* v = Lookup(*args, "animation")) {
+                if (const auto* s = std::get_if<std::string>(v); s && *s == "fade") {
+                  bcfg.animation = TrackBannerWindow::Animation::kFade;
+                }
+              }
+              if (const auto* v = Lookup(*args, "direction")) {
+                if (const auto* s = std::get_if<std::string>(v)) {
+                  using Direction = TrackBannerWindow::Direction;
+                  if (*s == "top") bcfg.direction = Direction::kTop;
+                  if (*s == "bottom") bcfg.direction = Direction::kBottom;
+                  if (*s == "left") bcfg.direction = Direction::kLeft;
+                  if (*s == "right") bcfg.direction = Direction::kRight;
+                }
               }
               bcfg.duration_sec = read_double(*args, "durationSec", 4.5);
               bcfg.cover_radius =
@@ -805,6 +823,8 @@ bool FlutterWindow::OnCreate() {
               }
             }
           }
+        } else if (method == "resetBannerPosition") {
+          if (track_banner_) track_banner_->ResetPosition();
         } else if (method == "hideBanner") {
           if (track_banner_) track_banner_->Hide();
         } else {

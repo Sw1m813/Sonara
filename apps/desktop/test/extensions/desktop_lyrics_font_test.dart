@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sonara/data.dart' show Track;
+import 'package:sonara/data.dart' show LyricLine, LyricWordSpan, Track;
 import 'package:sonara/extensions/desktop_lyrics_controller.dart';
 import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/state.dart';
@@ -22,8 +22,292 @@ class _Overlay extends DesktopLyricsController {
   bool get supportsTrackBanner => true;
 }
 
+class _LyricsApp extends AppState {
+  List<LyricLine> lines = const [];
+
+  @override
+  List<LyricLine> get lyricLines => lines;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'pause hides only the overlay and resumes with the latest line',
+    () async {
+      const channel = MethodChannel('sonara/desktop_lyrics');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final saved = AppState.readExtPref('desktopLyrics');
+      AppState.saveExtPref('desktopLyrics', null);
+      addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+      final app = _LyricsApp()
+        ..clearQueue()
+        ..lines = const [LyricLine('First', '', 0), LyricLine('Next', '', 3000)]
+        ..position = 0
+        ..playing = true;
+      addTearDown(app.dispose);
+      final lyrics = _Overlay(app)..attach();
+      await lyrics.setVisible(true);
+      expect(lyrics.hideOnPause, isFalse);
+      await lyrics.setHideOnPause(true);
+      calls.clear();
+      app.update(() => app.playing = false);
+      expect(lyrics.visible, isTrue);
+      expect(calls.single.method, 'setHiddenForPause');
+      expect(calls.single.arguments, isTrue);
+      app.position = 4;
+      app.update(() {});
+      expect(calls, hasLength(1));
+      await lyrics.setLocked(true);
+      calls.clear();
+      app.update(() => app.playing = true);
+      final update = calls.firstWhere((c) => c.method == 'update');
+      expect(update.arguments['primary'], 'Next');
+      expect(calls.last.method, 'setHiddenForPause');
+      expect(calls.last.arguments, isFalse);
+      expect(lyrics.locked, isTrue);
+
+      app.update(() => app.playing = false);
+      await lyrics.setHideOnPause(false);
+      expect(calls.last.arguments, isFalse);
+      await lyrics.setHideOnPause(true);
+      expect(calls.last.arguments, isTrue);
+      await lyrics.toggleVisible();
+      expect(lyrics.visible, isFalse);
+      expect(calls.last.method, 'hide');
+      calls.clear();
+      app.update(() => app.playing = true);
+      expect(
+        calls.where((c) => c.method == 'show' || c.method == 'update'),
+        isEmpty,
+      );
+      lyrics.dispose();
+
+      app.update(() => app.playing = false);
+      calls.clear();
+      final restored = _Overlay(app)..attach();
+      addTearDown(restored.dispose);
+      expect(restored.hideOnPause, isTrue);
+      expect(calls.first.method, 'setHiddenForPause');
+      expect(calls.first.arguments, isTrue);
+      await restored.setVisible(true);
+      expect(calls.where((c) => c.method == 'update'), isEmpty);
+      await restored.setHideOnPause(false);
+      expect(calls.last.method, 'setHiddenForPause');
+      expect(calls.last.arguments, isFalse);
+    },
+  );
+
+  test('banner has its own position lock, direction and transition', () async {
+    const channel = MethodChannel('sonara/desktop_lyrics');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final saved = AppState.readExtPref('desktopLyrics');
+    AppState.saveExtPref('desktopLyrics', {
+      'trackBannerDirection': 'invalid',
+      'trackBannerAnimation': 8,
+    });
+    addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    final lyrics = _Overlay(app)..attach();
+    Map config() =>
+        calls.lastWhere((c) => c.method == 'configureBanner').arguments as Map;
+    expect(config()['positionLocked'], isTrue);
+    expect(config()['animation'], 'pop');
+    expect(config()['direction'], 'right');
+    await lyrics.setLocked(true);
+    await lyrics.setTrackBannerPositionLocked(false);
+    expect(lyrics.locked, isTrue);
+    expect(config()['positionLocked'], isFalse);
+    expect(config().containsKey('locked'), isFalse);
+    expect(
+      calls.lastWhere((c) => c.method == 'triggerBanner').arguments['preview'],
+      isTrue,
+    );
+    for (final direction in TrackBannerDirection.values.reversed) {
+      await lyrics.setTrackBannerMotion(direction: direction);
+      expect(config()['direction'], direction.name);
+    }
+    await lyrics.setTrackBannerMotion(animation: TrackBannerAnimation.fade);
+    expect(config()['animation'], 'fade');
+    await lyrics.resetTrackBannerPosition();
+    expect(calls.map((c) => c.method), contains('resetBannerPosition'));
+    expect(lyrics.trackBannerEnabled, isFalse);
+    lyrics.dispose();
+    final restored = _Overlay(app)..attach();
+    addTearDown(restored.dispose);
+    expect(restored.trackBannerPositionLocked, isFalse);
+    expect(restored.trackBannerAnimation, TrackBannerAnimation.fade);
+    expect(restored.trackBannerDirection, TrackBannerDirection.top);
+    await restored.setTrackBannerPositionLocked(true);
+    expect(config()['positionLocked'], isTrue);
+    expect(restored.locked, isFalse);
+  });
+
+  test(
+    'overlay holds the last sung line across gaps, seeks and track changes',
+    () async {
+      const channel = MethodChannel('sonara/desktop_lyrics');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final frame = <Object?, Object?>{};
+      var sends = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'update') {
+          frame.addAll(call.arguments as Map<Object?, Object?>);
+          sends++;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final saved = AppState.readExtPref('desktopLyrics');
+      AppState.saveExtPref('desktopLyrics', null);
+      addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+      final app = _LyricsApp()
+        ..clearQueue()
+        ..queue = [
+          for (final name in ['First', 'Instrumental'])
+            Track.of(
+              m.Track(id: name, source: 'local', name: name, duration: 60000),
+            ),
+        ]
+        ..index = 0
+        ..playing = false
+        ..lines = const [
+          LyricLine('AB', 'Translation', 1000, 2000, 2000, [
+            LyricWordSpan('A', 1000, 1500),
+            LyricWordSpan('B', 1500, 2000),
+          ]),
+          LyricLine('Next', '', 8000, 9000, 9000),
+        ]
+        ..position = 0;
+      addTearDown(app.dispose);
+      final overlay = _Overlay(app)..attach();
+      addTearDown(overlay.dispose);
+      overlay.showProgress = false;
+      await overlay.setVisible(true);
+      expect(frame['primary'], 'First');
+      app.position = 1.25;
+      expect(frame['primary'], 'AB');
+      app.position = 2;
+      expect(app.lyricIndex, -1);
+      expect(frame['primary'], 'AB');
+      expect(frame['translation'], 'Translation');
+      if (!Platform.isMacOS) {
+        expect(frame['wordFracs'], [1.0, 1.0]);
+        expect(frame['karaokeProgress'], 1.0);
+      }
+      app.position = 5;
+      final settled = sends;
+      app.position = 7.99;
+      if (!Platform.isMacOS) expect(sends, settled);
+      app.position = 8;
+      expect(frame['primary'], 'Next');
+      expect(frame['translation'], isEmpty);
+      app.position = 12;
+      expect(frame['primary'], 'Next');
+      app.position = 5;
+      expect(frame['primary'], 'AB');
+      expect(frame['translation'], 'Translation');
+      app.position = 0;
+      expect(frame['primary'], 'First');
+      app.position = 5;
+      app.update(() {
+        app.index = 1;
+        app.lines = const [];
+      });
+      expect(frame['primary'], 'Instrumental');
+      expect(frame['translation'], isEmpty);
+    },
+  );
+
+  test(
+    'Windows karaoke refreshes identical refrains on track or timing changes',
+    () async {
+      const channel = MethodChannel('sonara/desktop_lyrics');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final sent = <Map<Object?, Object?>>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'update') {
+          sent.add(call.arguments as Map<Object?, Object?>);
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final saved = AppState.readExtPref('desktopLyrics');
+      AppState.saveExtPref('desktopLyrics', null);
+      addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+
+      Track track(String id) => Track.of(
+        m.Track(id: id, source: 'local', name: 'Same title', duration: 120000),
+      );
+      LyricLine refrain(int split) => LyricLine('AB', '', 0, null, 1000, [
+        LyricWordSpan('A', 0, split),
+        LyricWordSpan('B', split, 1000),
+      ]);
+      final app = _LyricsApp()
+        ..clearQueue()
+        ..queue = [track('one'), track('two')]
+        ..index = 0
+        ..playing = false
+        ..simulateKaraokeLrc = false
+        ..karaokeWordFloat = true
+        ..karaokeGlowEnabled = true
+        ..lines = [refrain(500)]
+        ..position = 0.25;
+      addTearDown(app.dispose);
+      final overlay = _Overlay(app)..attach();
+      addTearDown(overlay.dispose);
+      await overlay.setVisible(true);
+      expect(sent.last['wordTexts'], ['A', 'B']);
+      expect(sent.last['wordFracs'], [0.5, 0.0]);
+      expect(sent.last['karaokeProgress'], 0.25);
+      expect((sent.last['wordLifts'] as List).first, lessThan(0));
+      expect((sent.last['wordGlows'] as List).first, greaterThan(0));
+      sent.clear();
+      app.update(() {});
+      expect(sent, isEmpty);
+
+      app.update(() {
+        app.index = 1;
+        app.lines = [refrain(250)];
+      });
+      expect(sent.single['wordFracs'], [1.0, 0.0]);
+      app.update(() => app.lines = [refrain(750)]);
+      expect(sent.last['wordFracs'], [1 / 3, 0.0]);
+      app.update(() {
+        app.lines.single.words[0] = const LyricWordSpan('A', 0, 1000);
+      });
+      expect(sent.last['wordFracs'], [0.25, 0.0]);
+
+      app.position = 0.875;
+      expect(sent.last['wordFracs'], [0.875, 0.5]);
+      app.position = 0.25;
+      expect(sent.last['wordFracs'], [0.25, 0.0]);
+      app.update(() => app.lines = const [LyricLine('AB', '', 0, null, 1000)]);
+      expect(sent.last.containsKey('wordTexts'), isFalse);
+      expect(sent.last['karaokeProgress'], -1.0);
+      app.update(() => app.simulateKaraokeLrc = true);
+      expect(sent.last['wordTexts'], ['AB']);
+      expect(sent.last['karaokeProgress'], 0.25);
+    },
+    skip: Platform.isMacOS,
+  );
 
   test(
     'desktop lyrics follows UI, lyric and CJK choices while open or hidden',

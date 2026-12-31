@@ -18,12 +18,17 @@ class Bitmap;
 // outside fullscreen playback saves the position in HKCU.
 class TrackBannerWindow {
  public:
+  enum class Animation { kPop, kFade };
+  enum class Direction { kTop, kBottom, kLeft, kRight };
+
   struct Config {
     bool enabled = false;
     bool always_show = false;
     bool show_title = true;
     bool show_artist = true;
-    bool locked = false;
+    bool position_locked = true;
+    Animation animation = Animation::kPop;
+    Direction direction = Direction::kRight;
     double duration_sec = 4.5;
     double cover_radius = 0.0;
     double panel_radius = 7.0;
@@ -50,8 +55,10 @@ class TrackBannerWindow {
                bool preview, bool clear_cover = false);
   void SetCoverBytes(const uint8_t* data, size_t len);
   void Hide();
+  void ResetPosition();
 
  private:
+  friend struct TrackBannerWindowTest;
   enum class Phase { kHidden = 0, kFadeIn, kHold, kFadeOut };
 
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp,
@@ -62,15 +69,18 @@ class TrackBannerWindow {
   bool EnsureTextEngine();
   void LoadPosition();
   void SavePosition();
-  void ResetPosition();
+  void PlaceInWorkArea(float scale);
   void ClearCoverBitmap();
   void ClearFontCache();
   void ReleaseSurface();
   void StartTimer(UINT interval_ms);
   void StopTimer();
+  UINT HoldDurationMs() const;
+  void BeginHold();
   void TickAnimation();
   bool RebuildSurface();
-  void CommitFrame(BYTE alpha, int offset_x, bool upload_surface);
+  POINT AnimationOffset(int distance) const;
+  void CommitFrame(BYTE alpha, int distance, bool upload_surface);
 
   static constexpr wchar_t kClassName[] = L"SonaraTrackBannerWindow";
   static constexpr UINT_PTR kAnimTimerId = 1;
@@ -87,6 +97,7 @@ class TrackBannerWindow {
   bool timer_active_ = false;
   UINT timer_interval_ms_ = 0;
   bool dragging_ = false;
+  POINT drag_origin_{};
 
   Config cfg_;
   std::wstring title_;
@@ -99,6 +110,7 @@ class TrackBannerWindow {
   int base_x_ = -1;
   int base_y_ = -1;
   bool has_saved_pos_ = false;
+  POINT saved_position_{};
   int win_w_ = 208;
   int win_h_ = 204;
 
@@ -109,7 +121,7 @@ class TrackBannerWindow {
   HGDIOBJ surface_old_bmp_ = nullptr;
   bool surface_uploaded_ = false;
   BYTE last_alpha_ = 0;
-  int last_offset_x_ = 0;
+  int last_distance_ = 0;
 
   struct TextEngine;
   struct FontFace;

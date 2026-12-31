@@ -313,6 +313,53 @@ void main() {
     },
   );
 
+  test(
+    'desktop lyrics hold the previous line only on the current track',
+    () async {
+      final local = app.sources['local'] as _Local;
+      local.ops.add(Op.lyrics);
+      local.sidecars['interlude'] = const m.Lyrics(
+        lines: [
+          m.LyricLine(
+            start: 1000,
+            text: '灯',
+            translation: 'Light',
+            words: [m.LyricWord(start: 1000, end: 2000, text: '灯')],
+          ),
+          m.LyricLine(start: 2000),
+          m.LyricLine(start: 3000),
+          m.LyricLine(start: 4000, text: '风'),
+          m.LyricLine(start: 6000),
+        ],
+      );
+      await start(['interlude']);
+      await waitForLyrics();
+      final overlay = app.desktopLyrics;
+      const empty = (primary: '', translation: '');
+      const first = (primary: '灯', translation: 'Light');
+      expect(overlay.currentLyric, empty);
+      engine.at(1);
+      expect(overlay.currentLyric, first);
+      engine.at(2);
+      expect(app.lyricIndex, -1);
+      expect(overlay.currentLyric, first);
+      engine.at(4);
+      expect(overlay.currentLyric, (primary: '风', translation: ''));
+      app.seekTo(3.5);
+      expect(overlay.currentLyric, first);
+      overlay.showTranslation = false;
+      expect(overlay.currentLyric, (primary: '灯', translation: ''));
+      app.seekTo(0);
+      expect(overlay.currentLyric, empty);
+      app.seekTo(7);
+      expect(overlay.currentLyric, (primary: '风', translation: ''));
+      await start(['instrumental']);
+      await waitForLyrics();
+      engine.at(7);
+      expect(overlay.currentLyric, empty);
+    },
+  );
+
   test('native lyric clock waits for real samples on open and seek', () async {
     var samePositionSamples = 0;
     app.onLyricClockReady = () => samePositionSamples++;

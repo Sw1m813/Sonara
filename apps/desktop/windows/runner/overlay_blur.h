@@ -11,7 +11,12 @@ inline void ApplySeparableBoxBlurRaw(uint32_t* pixels_buf, int w, int h,
                                      int radius, std::vector<uint32_t>& tmp) {
   if (!pixels_buf || w <= 1 || h <= 1 || radius <= 0) return;
   const int r = std::clamp(radius, 1, 28);
-  const int win = r * 2 + 1;
+  const uint32_t win = r * 2 + 1;
+  // One reciprocal for both passes. With win <= 57, each sum <= 255 * 57,
+  // so the product fits in 32 bits and the error is < 1/win. Truncating
+  // therefore gives exactly the same value as integer division.
+  const uint32_t inverse = ((1u << 24) + win - 1) / win;
+  const auto mean = [inverse](uint32_t sum) { return (sum * inverse) >> 24; };
   const size_t pixels = static_cast<size_t>(w) * h;
   if (tmp.size() < pixels) tmp.resize(pixels);
 
@@ -31,8 +36,8 @@ inline void ApplySeparableBoxBlurRaw(uint32_t* pixels_buf, int w, int h,
         }
       }
       for (int x = 0; x < w; ++x) {
-        dst[x] = ((sa / win) << 24) | ((sr / win) << 16) | ((sg / win) << 8) |
-                 (sb / win);
+        dst[x] = (mean(sa) << 24) | (mean(sr) << 16) | (mean(sg) << 8) |
+                 mean(sb);
         const int remove_x = x - r;
         const int add_x = x + r + 1;
         if (remove_x >= 0) {
@@ -66,8 +71,8 @@ inline void ApplySeparableBoxBlurRaw(uint32_t* pixels_buf, int w, int h,
       }
       for (int y = 0; y < h; ++y) {
         uint32_t* dst = pixels_buf + static_cast<size_t>(y) * w;
-        dst[x] = ((sa / win) << 24) | ((sr / win) << 16) | ((sg / win) << 8) |
-                 (sb / win);
+        dst[x] = (mean(sa) << 24) | (mean(sr) << 16) | (mean(sg) << 8) |
+                 mean(sb);
         const int remove_y = y - r;
         const int add_y = y + r + 1;
         if (remove_y >= 0) {

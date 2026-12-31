@@ -23,6 +23,8 @@ final class DesktopLyrics: NSObject {
   private var windowScale: CGFloat = 1
   private(set) var locked: Bool
   private(set) var visible = false
+  private var hiddenForPause = false
+  private var displaying: Bool { visible && !hiddenForPause }
   var send: ((String, [String: Any]) -> Void)?
 
   init(defaults: UserDefaults = .standard) {
@@ -53,7 +55,7 @@ final class DesktopLyrics: NSObject {
       windowScale = Self.clampScale(CGFloat(scale.doubleValue))
     }
     surface.configure(values, labels: labels)
-    if visible && !surface.resizing { positionPanel() }
+    if displaying && !surface.resizing { positionPanel() }
     if first { reportState() }
   }
 
@@ -83,7 +85,18 @@ final class DesktopLyrics: NSObject {
 
   func setVisible(_ value: Bool) {
     visible = value
-    if value {
+    applyVisibility()
+    reportState()
+  }
+
+  func setHiddenForPause(_ hidden: Bool) {
+    guard hiddenForPause != hidden else { return }
+    hiddenForPause = hidden
+    if visible { applyVisibility() }
+  }
+
+  private func applyVisibility() {
+    if displaying {
       if panel == nil {
         let p = LyricsPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -114,8 +127,7 @@ final class DesktopLyrics: NSObject {
     } else {
       panel?.orderOut(nil)
     }
-    surface.setVisible(value)
-    reportState()
+    surface.setVisible(displaying)
   }
 
   @objc func close(_ notification: Notification? = nil) {
@@ -135,13 +147,13 @@ final class DesktopLyrics: NSObject {
 
   @objc private func activeSpaceChanged(_ notification: Notification) {
     // Reorder once after a full-screen transition without activating Sonara.
-    guard visible, !NSApp.isHidden else { return }
+    guard displaying, !NSApp.isHidden else { return }
     panel?.orderFrontRegardless()
   }
 
   @objc private func screensChanged() {
     surface.finishResize()
-    if visible { positionPanel() }
+    if displaying { positionPanel() }
   }
 
   @objc private func panelMoved() {

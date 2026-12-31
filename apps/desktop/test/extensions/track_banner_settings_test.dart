@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/extensions/audio_pro_ui.dart';
+import 'package:sonara/extensions/desktop_lyrics_controller.dart';
 import 'package:sonara/extensions/ext_settings_widgets.dart';
 import 'package:sonara/state.dart';
 import 'package:sonara/ui/scrubber.dart';
@@ -14,6 +15,49 @@ import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
 void main() {
   setUpAll(prepareEnv);
+
+  for (final locale in ['zh', 'en']) {
+    testWidgets('banner placement and motion at 340px ($locale)', (t) async {
+      setTestViewport(t, 340, 800);
+      final saved = AppState.readExtPref('desktopLyrics');
+      AppState.saveExtPref('desktopLyrics', null);
+      addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+      final app = createTestApp();
+      final lyrics = app.desktopLyrics;
+      final s = ExtStrings.of(locale);
+      await t.pumpWidget(
+        appFor(
+          app,
+          locale: Locale(locale),
+          child: SingleChildScrollView(
+            child: TrackBannerSettingsCard(app: app),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      final row = find.byWidgetPredicate(
+        (w) => w is ExtSettingRow && w.label == s.trackBannerLockPosition,
+      );
+      await t.tap(find.descendant(of: row, matching: find.byType(Tap)).last);
+      await t.pumpAndSettle();
+      expect(lyrics.trackBannerPositionLocked, isFalse);
+      await t.tap(find.text(s.trackBannerFromBottom));
+      await t.pumpAndSettle();
+      expect(lyrics.trackBannerDirection, TrackBannerDirection.bottom);
+      await t.tap(find.text(s.trackBannerFade));
+      await t.pumpAndSettle();
+      expect(find.text(s.trackBannerDirection), findsNothing);
+      await t.tap(find.text(s.trackBannerPop));
+      await t.pumpAndSettle();
+      expect(find.text(s.trackBannerDirection), findsOneWidget);
+      expect(lyrics.trackBannerDirection, TrackBannerDirection.bottom);
+      await t.tap(find.text(s.trackBannerResetPosition));
+      await t.pumpAndSettle();
+      expect(lyrics.trackBannerPositionLocked, isFalse);
+      expect(t.takeException(), isNull);
+    }, skip: !Platform.isWindows);
+  }
 
   testWidgets(
     'narrow banner card adjusts artwork and text independently and resets only appearance',
