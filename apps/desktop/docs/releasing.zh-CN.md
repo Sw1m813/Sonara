@@ -28,7 +28,7 @@
 | 平台 | 附件名 | 发布要求 |
 | --- | --- | --- |
 | macOS | `Sonara-X.Y.Z-macos-{arm64,x64}.dmg` | 卷根目录为 `Sonara.app`，版本与标签一致，标识为 `com.sw1m813.sonara`，通过代码签名检查。使用 Developer ID 的旧版要求同一开发团队签名。 |
-| Windows 安装版 | `Sonara-X.Y.Z-windows-{x64,arm64}-setup.exe` | 用 `scripts/build-windows.ps1 -Arch x64 -WithSetup` 或相应 ARM64 命令生成，沿用同一 Inno Setup AppId。 |
+| Windows 安装版 | `Sonara-X.Y.Z-windows-{x64,arm64}-setup.exe` | 用 `scripts/build-windows.ps1 -Arch x64 -WithSetup` 或相应 ARM64 命令通过 `windows/installer/` 原生安装器生成，沿用同一 AppId 并支持覆盖安装旧版 Inno Setup（保留配置）。 |
 | Windows 便携版 | `Sonara-X.Y.Z-windows-{arm64,x64}-portable.zip` | 根目录包含 `Sonara.exe`、`SonaraUpdater.exe`、原生 DLL 和 `data`。 |
 | Linux | `Sonara-X.Y.Z-linux-{x64,arm64}.tar.gz` | 从编译出的 bundle 目录打包，包含 `sonara`、`lib` 和 `data`。归档中不要包含链接。 |
 | Android | `Sonara-X.Y.Z-android-arm64.apk` | 用原发布密钥签名，保持应用 ID 不变，递增 versionCode，versionName 与标签一致。不要用临时调试签名替代正式签名。 |

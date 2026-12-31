@@ -476,51 +476,40 @@ class _ThemeSettingsSectionState extends State<ThemeSettingsSection> {
                                       c: P.ink,
                                     ),
                                   ),
-                                  if (Platform.isMacOS)
-                                    Toggle(
-                                      value:
-                                          prefs.effectiveGlassMode !=
-                                          GlassMode.off,
-                                      onChanged: (enabled) => save(
-                                        prefs.copyWith(
-                                          glassMode: enabled
-                                              ? GlassMode.standard
-                                              : GlassMode.off,
-                                        ),
+                                  Toggle(
+                                    value:
+                                        prefs.effectiveGlassMode !=
+                                        GlassMode.off,
+                                    onChanged: (enabled) => save(
+                                      prefs.copyWith(
+                                        reducedBlurMode: enabled
+                                            ? false
+                                            : prefs.reducedBlurMode,
+                                        glassMode: enabled
+                                            ? (Platform.isMacOS
+                                                  ? GlassMode.standard
+                                                  : GlassMode.ultra)
+                                            : GlassMode.off,
                                       ),
                                     ),
+                                  ),
                                 ],
                               ),
                               if (prefs.reducedBlurMode)
                                 tx(s.reducedBlurLabel, 12, c: P.muted),
-                              if (!Platform.isMacOS) ...[
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    for (final mode in GlassMode.values)
-                                      ExtActionChip(
-                                        label: switch (mode) {
-                                          GlassMode.off =>
-                                            context.l10n.liquidGlassOff,
-                                          GlassMode.standard =>
-                                            context.l10n.liquidGlassStandard,
-                                          GlassMode.ultra =>
-                                            context.l10n.liquidGlassUltra,
-                                        },
-                                        active:
-                                            mode == prefs.effectiveGlassMode,
-                                        onTap: () => save(
-                                          prefs.copyWith(
-                                            glassMode: mode,
-                                            reducedBlurMode:
-                                                mode == GlassMode.off &&
-                                                prefs.reducedBlurMode,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
+                              if (!Platform.isMacOS &&
+                                  prefs.effectiveGlassMode !=
+                                      GlassMode.off) ...[
+                                const SizedBox(height: 6),
+                                ExtSliderRow(
+                                  label: s.liquidGlassIntensity,
+                                  value: prefs.glassIntensity,
+                                  min: minGlassIntensity,
+                                  max: maxGlassIntensity,
+                                  valueText:
+                                      '${(prefs.glassIntensity * 100).round()}%',
+                                  onChanged: (v) =>
+                                      save(prefs.copyWith(glassIntensity: v)),
                                 ),
                               ],
                             ],

@@ -28,7 +28,7 @@ By default, the client compares `appVersion` against newer stable `vX.Y.Z` relea
 | Platform | Asset name | Packaging requirements |
 | --- | --- | --- |
 | macOS | `Sonara-X.Y.Z-macos-{arm64,x64}.dmg` | Put a signed `Sonara.app` at the volume root. Keep the ID `com.sw1m813.sonara` and match the tag version. Existing Developer ID installs require the same signing team. |
-| Windows setup | `Sonara-X.Y.Z-windows-{x64,arm64}-setup.exe` | Run `scripts/build-windows.ps1 -Arch x64 -WithSetup` or the ARM64 equivalent. Keep the same Inno Setup AppId. |
+| Windows setup | `Sonara-X.Y.Z-windows-{x64,arm64}-setup.exe` | Run `scripts/build-windows.ps1 -Arch x64 -WithSetup` or the ARM64 equivalent to build with the native installer under `windows/installer/`. Keeps the same AppId and overwrites legacy Inno Setup installs while preserving settings. |
 | Windows portable | `Sonara-X.Y.Z-windows-{arm64,x64}-portable.zip` | Include `Sonara.exe`, `SonaraUpdater.exe`, native DLLs and `data` at the archive root. |
 | Linux | `Sonara-X.Y.Z-linux-{x64,arm64}.tar.gz` | Archive the bundle contents including `sonara`, `lib` and `data`. Dereference all links. |
 | Android | `Sonara-X.Y.Z-android-arm64.apk` | Use the original release key and application ID, increment versionCode and match versionName to the tag. A debug-signed CI build cannot replace a production-signed app. |

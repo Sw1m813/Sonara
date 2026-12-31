@@ -30,6 +30,12 @@ const forkReleaseTag = String.fromEnvironment(
   defaultValue: 'v$appVersion',
 );
 
+/// Detects whether [dir] belongs to an installed Windows copy (either the
+/// native Liquid Glass installer or a legacy Inno Setup installation).
+bool isWindowsInstalledDirectory(Directory dir) =>
+    File(p.join(dir.path, 'SonaraUninstall.exe')).existsSync() ||
+    File(p.join(dir.path, 'unins000.exe')).existsSync();
+
 class Updater extends ChangeNotifier {
   Updater._();
   static final instance = Updater._();
@@ -40,8 +46,7 @@ class Updater extends ChangeNotifier {
     target: updateTarget(
       Abi.current(),
       windowsInstalled:
-          Platform.isWindows &&
-          File(p.join(_executable.parent.path, 'unins000.exe')).existsSync(),
+          Platform.isWindows && isWindowsInstalledDirectory(_executable.parent),
     ),
     client: () => GitHubUpdates(
       currentTag: forkReleaseTag,

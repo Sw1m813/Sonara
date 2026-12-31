@@ -84,18 +84,13 @@ jobs:
         if: matrix.arch == 'x64'
         timeout-minutes: 5
         run: ./scripts/test-windows-overlays.ps1
-      - name: Check Windows bundles and in-use file handling during upgrades
-        working-directory: apps/desktop/test
-        run: python -X utf8 -m unittest windows_bundle_test windows_installer_test
-      - name: Ensure Inno Setup is available
-        if: matrix.arch == 'x64'
-        run: |
-          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (!(Test-Path $compiler) -and !(Get-Command iscc -ErrorAction SilentlyContinue)) {
-            choco install innosetup -y --no-progress
-          }
+      - name: Test Windows packaging checks
+        run: python -m unittest discover -s test -p 'windows_bundle_test.py'
       - name: Build and verify native Windows package
         run: ./scripts/build-windows.ps1 -Arch '${{ matrix.arch }}' -WithSetup:('${{ matrix.arch }}' -eq 'x64')
+      - name: Test native Windows installer end-to-end
+        if: matrix.arch == 'x64'
+        run: python -m unittest test/windows_installer_test.py -v
       - name: Exercise Windows update staging, installation and rollback
         run: |
           $arch = '${{ matrix.arch }}'

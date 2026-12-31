@@ -2,6 +2,7 @@
 
 export 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
 
+export 'ui/app_icon_anim.dart';
 export 'ui/buttons.dart';
 export 'ui/dialog.dart';
 export 'ui/frame_clock.dart';

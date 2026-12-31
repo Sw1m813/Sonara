@@ -1,0 +1,2301 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sonara Setup</title>
+<style>
+  :root {
+    --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    --radius-card: 10px;
+    --radius-ctl: 7px;
+  }
+
+  /* Style C + native Acrylic: charcoal-navy glass with restrained warm-gold accent */
+  html[data-theme="dark"] {
+    --surface: rgba(18, 22, 31, 0.80);
+    --surface-border: rgba(160, 190, 235, 0.14);
+    --card-bg: rgba(255, 255, 255, 0.045);
+    --card-hover: rgba(255, 255, 255, 0.07);
+    --card-border: rgba(170, 198, 240, 0.12);
+    --divider: rgba(255, 255, 255, 0.07);
+    --text: #F2F4F8;
+    --text-2: #A6B0C0;
+    --text-3: #707B8E;
+    --tag-bg: rgba(145, 175, 225, 0.12);
+    --tag-border: rgba(155, 185, 235, 0.18);
+    --tag-text: #C6D2E6;
+    --input-text: #E6EAF0;
+    --accent: #4C82D4;
+    --accent-hover: #5A8FDD;
+    --accent-active: #3F72BF;
+    --accent-gold: #E8B954;
+    --check-bg: rgba(0, 0, 0, 0.24);
+    --check-border: rgba(185, 208, 245, 0.34);
+    --seg-bg: rgba(255, 255, 255, 0.05);
+    --seg-active: rgba(255, 255, 255, 0.13);
+    --toggle-off: rgba(255, 255, 255, 0.14);
+    --toggle-on: #4C82D4;
+    --knob: #F5F7FA;
+    --btn-sec-bg: rgba(255, 255, 255, 0.07);
+    --btn-sec-hover: rgba(255, 255, 255, 0.12);
+    --btn-sec-border: rgba(170, 198, 240, 0.16);
+    --danger-bg: #C42B1C;
+    --danger-hover: #D43B2C;
+    --danger-text: #FF8E84;
+    --warn-text: #F0C46B;
+    --ok-text: #6CCB7A;
+    --win-hover: rgba(255, 255, 255, 0.08);
+    --win-close-hover: #C42B1C;
+    --contour: rgba(145, 178, 232, 0.14);
+    --modal-backdrop: rgba(10, 13, 20, 0.72);
+    --modal-bg: #171B24;
+  }
+
+  /* Light counterpart: misty slate-white Acrylic */
+  html[data-theme="light"] {
+    --surface: rgba(246, 249, 253, 0.78);
+    --surface-border: rgba(40, 72, 120, 0.10);
+    --card-bg: rgba(255, 255, 255, 0.58);
+    --card-hover: rgba(255, 255, 255, 0.80);
+    --card-border: rgba(45, 76, 124, 0.11);
+    --divider: rgba(40, 70, 115, 0.08);
+    --text: #1A2230;
+    --text-2: #526074;
+    --text-3: #7A8698;
+    --tag-bg: rgba(66, 108, 172, 0.09);
+    --tag-border: rgba(66, 108, 172, 0.16);
+    --tag-text: #3B557B;
+    --input-text: #1F2A3A;
+    --accent: #3B6DB8;
+    --accent-hover: #3260A6;
+    --accent-active: #2A5391;
+    --accent-gold: #D49D2A;
+    --check-bg: rgba(255, 255, 255, 0.78);
+    --check-border: rgba(45, 76, 124, 0.32);
+    --seg-bg: rgba(40, 72, 120, 0.07);
+    --seg-active: rgba(255, 255, 255, 0.96);
+    --toggle-off: rgba(45, 72, 112, 0.20);
+    --toggle-on: #3B6DB8;
+    --knob: #FFFFFF;
+    --btn-sec-bg: rgba(255, 255, 255, 0.70);
+    --btn-sec-hover: rgba(255, 255, 255, 0.96);
+    --btn-sec-border: rgba(45, 76, 124, 0.14);
+    --danger-bg: #C42B1C;
+    --danger-hover: #B1271A;
+    --danger-text: #C42B1C;
+    --warn-text: #9B6106;
+    --ok-text: #157F47;
+    --win-hover: rgba(0, 0, 0, 0.06);
+    --win-close-hover: #C42B1C;
+    --contour: rgba(70, 110, 172, 0.12);
+    --modal-backdrop: rgba(232, 238, 246, 0.72);
+    --modal-bg: #FFFFFF;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    color: var(--text);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .window {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--surface-border);
+    overflow: hidden;
+  }
+
+  /* Subtle concentric acoustic rings */
+  .contour-bg {
+    position: absolute;
+    top: -8px;
+    left: -12px;
+    width: 240px;
+    height: 200px;
+    pointer-events: none;
+    z-index: 0;
+    transition: opacity 180ms ease;
+  }
+  .contour-bg.hidden { opacity: 0; }
+  .contour-center {
+    position: absolute;
+    left: 50%;
+    top: 44%;
+    transform: translate(-50%, -50%);
+    width: 340px;
+    height: 300px;
+    pointer-events: none;
+    z-index: 0;
+    display: none;
+  }
+  .contour-center.show { display: block; }
+
+  .contour-bg circle,
+  .contour-center circle {
+    transform-box: view-box;
+    animation: rippleOut 7.2s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+    will-change: transform, opacity;
+  }
+  .contour-bg circle { transform-origin: 52px 70px; }
+  .contour-center circle { transform-origin: 170px 126px; }
+
+  .contour-bg circle:nth-child(1),
+  .contour-center circle:nth-child(1) { animation-delay: 0s; }
+  .contour-bg circle:nth-child(2),
+  .contour-center circle:nth-child(2) { animation-delay: -1.8s; }
+  .contour-bg circle:nth-child(3),
+  .contour-center circle:nth-child(3) { animation-delay: -3.6s; }
+  .contour-bg circle:nth-child(4),
+  .contour-center circle:nth-child(4) { animation-delay: -5.4s; }
+
+  /* Faster subtle cadence while actively installing / uninstalling */
+  .contour-center.fast circle {
+    animation-duration: 4.0s;
+  }
+  .contour-center.fast circle:nth-child(1) { animation-delay: 0s; }
+  .contour-center.fast circle:nth-child(2) { animation-delay: -1.0s; }
+  .contour-center.fast circle:nth-child(3) { animation-delay: -2.0s; }
+  .contour-center.fast circle:nth-child(4) { animation-delay: -3.0s; }
+
+  .contour-bg.hidden circle,
+  .contour-center:not(.show) circle {
+    animation-play-state: paused;
+  }
+
+  @keyframes rippleOut {
+    0% {
+      transform: scale(0.24);
+      opacity: 0;
+    }
+    18% {
+      opacity: 1;
+    }
+    78% {
+      opacity: 0.42;
+    }
+    100% {
+      transform: scale(1.08);
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .contour-bg circle,
+    .contour-center circle {
+      animation: none;
+    }
+    .contour-bg circle:nth-child(1), .contour-center circle:nth-child(1) { transform: scale(0.36); opacity: 0.85; }
+    .contour-bg circle:nth-child(2), .contour-center circle:nth-child(2) { transform: scale(0.58); opacity: 0.65; }
+    .contour-bg circle:nth-child(3), .contour-center circle:nth-child(3) { transform: scale(0.80); opacity: 0.45; }
+    .contour-bg circle:nth-child(4), .contour-center circle:nth-child(4) { transform: scale(1.00); opacity: 0.25; }
+    .progress-text-overlay,
+    .progress-fs-hud {
+      transition: none;
+    }
+  }
+
+  /* Welcome step */
+  .welcome-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding-bottom: 10px;
+  }
+  .welcome-icon {
+    width: 84px;
+    height: 84px;
+    border-radius: 20px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26);
+    margin-bottom: 16px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .welcome-icon svg,
+  .progress-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .welcome-title {
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .welcome-tags {
+    margin-top: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .welcome-status {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--text-2);
+    line-height: 1.35;
+  }
+  .welcome-status:empty { display: none; }
+
+  .view.active {
+    display: flex;
+    animation: viewFade 160ms ease-out;
+  }
+  @keyframes viewFade {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Minimal titlebar */
+  .titlebar {
+    position: relative;
+    z-index: 10;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 2px;
+    flex-shrink: 0;
+  }
+  .drag-region { position: absolute; inset: 0; z-index: 0; }
+  .win-tools {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    height: 100%;
+  }
+  .tb-ctl {
+    height: 26px;
+    min-width: 28px;
+    padding: 0 7px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 100ms ease, color 100ms ease;
+  }
+  .tb-ctl:hover { background: var(--win-hover); color: var(--text); }
+  .win-btn {
+    width: 40px;
+    height: 34px;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 100ms ease, color 100ms ease;
+  }
+  .win-btn:hover { background: var(--win-hover); color: var(--text); }
+  .win-btn.close:hover { background: var(--win-close-hover); color: #FFFFFF; }
+
+  /* Views */
+  .view {
+    position: relative;
+    z-index: 2;
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    padding: 2px 24px 0;
+    min-height: 0;
+  }
+  .view.active { display: flex; }
+
+  /* Compact Step 2 Header & Balanced Form Layout */
+  .step-header {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 0 0 18px;
+  }
+  .step-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.20);
+    flex-shrink: 0;
+    object-fit: cover;
+  }
+  .step-title {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+  }
+  .step-sub {
+    margin-top: 1px;
+    font-size: 11.5px;
+    color: var(--text-3);
+    line-height: 1.3;
+  }
+  .form-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-bottom: 4px;
+  }
+  .section-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+    padding: 0 2px;
+  }
+  .section-label {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .form-section + .form-section {
+    margin-top: 18px;
+  }
+
+  /* Studio Header (used by uninstall view) */
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 2px 0 18px;
+  }
+  .app-icon {
+    width: 54px;
+    height: 54px;
+    border-radius: 13px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+    flex-shrink: 0;
+    object-fit: cover;
+  }
+  .header-meta { min-width: 0; flex: 1; }
+  .title-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .app-name {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .meta-tag {
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--tag-bg);
+    border: 1px solid var(--tag-border);
+    color: var(--tag-text);
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+  }
+  .status-desc {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--text-2);
+    line-height: 1.35;
+  }
+  .status-desc:empty { display: none; }
+
+  /* Directory Card */
+  .dir-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    padding: 0 7px 0 13px;
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+  }
+  .dir-icon {
+    color: var(--text-3);
+    flex-shrink: 0;
+    display: flex;
+  }
+  .dir-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--input-text);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    outline: none;
+    text-overflow: ellipsis;
+  }
+  .dir-space {
+    font-size: 11px;
+    color: var(--text-3);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    padding-right: 4px;
+  }
+  .btn-change {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: var(--radius-ctl);
+    border: 1px solid var(--btn-sec-border);
+    background: var(--btn-sec-bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 110ms ease;
+  }
+  .btn-change:hover { background: var(--btn-sec-hover); }
+
+  /* Scope segmented control & disk space row */
+  .scope-row {
+    margin-top: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .seg-group {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: var(--radius-ctl);
+    background: var(--seg-bg);
+    border: 1px solid var(--card-border);
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active {
+    background: var(--seg-active);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  }
+  .seg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .space-text {
+    font-size: 11.5px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* 2-column Checkbox Cards */
+  .grid-2 {
+    margin-top: 11px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .opt-card {
+    height: 42px;
+    padding: 0 12px;
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    cursor: pointer;
+    transition: background 120ms ease;
+    min-width: 0;
+  }
+  .opt-card:hover { background: var(--card-hover); }
+  .opt-label {
+    font-size: 12.5px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Modern Checkbox */
+  .chk {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 4.5px;
+    border: 1.5px solid var(--check-border);
+    background: var(--check-bg);
+    cursor: pointer;
+    flex-shrink: 0;
+    display: grid;
+    place-content: center;
+    transition: background 130ms ease, border-color 130ms ease;
+  }
+  .chk:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .chk:checked::after {
+    content: "";
+    width: 8px;
+    height: 4.5px;
+    border-left: 2px solid #FFFFFF;
+    border-bottom: 2px solid #FFFFFF;
+    transform: rotate(-45deg) translateY(-1px);
+  }
+  .chk:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  .inline-hint {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--danger-text);
+    display: none;
+    line-height: 1.35;
+  }
+  .inline-hint.show { display: block; }
+
+  .spacer { flex: 1; }
+
+  /* Bottom Bar */
+  .action-bar {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 24px 18px;
+    flex-shrink: 0;
+    gap: 12px;
+  }
+  .muted-link {
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    padding: 2px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .muted-link:hover { color: var(--text-2); background: var(--win-hover); }
+
+  .btn-group { display: flex; align-items: center; gap: 8px; }
+  .btn-primary {
+    min-width: 102px;
+    height: 36px;
+    padding: 0 22px;
+    border-radius: var(--radius-ctl);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: var(--accent);
+    color: #FFFFFF;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background 110ms ease;
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-primary:active { background: var(--accent-active); }
+  .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  .btn-secondary {
+    min-width: 82px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: var(--radius-ctl);
+    border: 1px solid var(--btn-sec-border);
+    background: var(--btn-sec-bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: background 110ms ease;
+  }
+  .btn-secondary:hover { background: var(--btn-sec-hover); }
+
+  .btn-danger {
+    min-width: 92px;
+    height: 36px;
+    padding: 0 18px;
+    border-radius: var(--radius-ctl);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--danger-bg);
+    color: #FFFFFF;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn-danger:hover { background: var(--danger-hover); }
+
+  .uac-shield { width: 13px; height: 13px; display: none; flex-shrink: 0; }
+  .uac-shield.show { display: inline-block; }
+
+  /* Result & Uninstall */
+  .result-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding-bottom: 10px;
+  }
+  .result-title { font-size: 20px; font-weight: 600; }
+  .result-desc {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--text-2);
+    line-height: 1.45;
+    max-width: 400px;
+    word-break: break-word;
+  }
+  .result-desc:empty { display: none; }
+  .result-icon {
+    width: 56px; height: 56px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    margin-bottom: 16px;
+    flex-shrink: 0;
+  }
+  .result-icon.ok {
+    color: var(--ok-text);
+    border-color: rgba(108, 203, 122, 0.28);
+    background: rgba(108, 203, 122, 0.10);
+  }
+  .result-icon.err {
+    color: var(--danger-text);
+    border-color: rgba(255, 142, 132, 0.28);
+    background: rgba(196, 43, 28, 0.10);
+  }
+
+  .purge-card {
+    margin-top: 4px;
+    padding: 11px 14px;
+    border-radius: var(--radius-card);
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .purge-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    cursor: pointer;
+  }
+  .purge-warn {
+    font-size: 11.5px;
+    color: var(--warn-text);
+    display: none;
+  }
+  .purge-warn.show { display: block; }
+
+  /* Fullscreen progress window titlebar contrast */
+  .window.progress-fs .titlebar .tb-ctl,
+  .window.progress-fs .titlebar .win-btn {
+    color: rgba(242, 248, 255, 0.88);
+  }
+  .window.progress-fs .titlebar .tb-ctl:hover,
+  .window.progress-fs .titlebar .win-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #FFFFFF;
+  }
+  .window.progress-fs .titlebar .win-btn.close:hover {
+    background: var(--win-close-hover);
+    color: #FFFFFF;
+  }
+
+  /* Dedicated Progress View (fullscreen drawing -> shrinks into centered logo) */
+  #viewProgress {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    padding: 0;
+  }
+  .progress-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  .progress-icon {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  .progress-logo-shadow {
+    position: absolute;
+    pointer-events: none;
+    border-radius: 23px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.30);
+    opacity: 0;
+  }
+  .progress-fs-hud {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 28px 24px 12px;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    color: #FFFFFF;
+    background: linear-gradient(to top, rgba(14, 24, 42, 0.62) 0%, rgba(14, 24, 42, 0.28) 55%, rgba(14, 24, 42, 0) 100%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease;
+  }
+  #viewProgress.is-fullscreen .progress-fs-hud {
+    opacity: 1;
+  }
+  .progress-fs-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: #FFFFFF;
+    text-shadow: 0 1px 4px rgba(10, 18, 34, 0.8), 0 2px 10px rgba(10, 18, 34, 0.45);
+  }
+  .progress-fs-meta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    max-width: 420px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.94);
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 4px rgba(10, 18, 34, 0.8), 0 2px 10px rgba(10, 18, 34, 0.45);
+  }
+  .progress-fs-pct {
+    color: #FFDB80;
+    font-weight: 600;
+    flex-shrink: 0;
+    text-shadow: 0 1px 4px rgba(10, 18, 34, 0.8), 0 2px 10px rgba(10, 18, 34, 0.45);
+  }
+  .progress-text-overlay {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    top: calc(50% + 40px);
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    opacity: 0;
+    transform: translateY(6px);
+    pointer-events: none;
+    transition: opacity 260ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #viewProgress.is-settled .progress-text-overlay {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .progress-title {
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .progress-meta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    max-width: 380px;
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    min-height: 18px;
+  }
+  .progress-pct {
+    color: var(--text-3);
+    flex-shrink: 0;
+  }
+  .progress-stage-text {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* License Modal */
+  .modal-backdrop {
+    position: absolute; inset: 0; z-index: 40;
+    background: var(--modal-backdrop);
+    display: none; align-items: center; justify-content: center;
+    padding: 18px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    width: 100%; height: 100%;
+    border-radius: var(--radius-card);
+    background: var(--modal-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 6px 8px 14px;
+    border-bottom: 1px solid var(--divider);
+    font-size: 12.5px; font-weight: 600;
+  }
+  .modal-body {
+    flex: 1; overflow-y: auto;
+    padding: 12px 14px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 10.5px; line-height: 1.5;
+    color: var(--text-2);
+    white-space: pre-wrap;
+    user-select: text;
+  }
+</style>
+</head>
+<body>
+<div class="window">
+  <!-- Subtle concentric acoustic rings -->
+  <svg class="contour-bg hidden" id="contourCorner" viewBox="0 0 240 200" fill="none" aria-hidden="true">
+    <circle cx="52" cy="70" r="132" stroke="var(--contour)" stroke-width="1"/>
+    <circle cx="52" cy="70" r="132" stroke="var(--contour)" stroke-width="1"/>
+    <circle cx="52" cy="70" r="132" stroke="var(--contour)" stroke-width="1"/>
+    <circle cx="52" cy="70" r="132" stroke="var(--contour)" stroke-width="1"/>
+  </svg>
+  <svg class="contour-center show" id="contourCenter" viewBox="0 0 340 300" fill="none" aria-hidden="true">
+    <circle cx="170" cy="126" r="145" stroke="var(--contour)" stroke-width="1"/>
+    <circle cx="170" cy="126" r="145" stroke="var(--contour)" stroke-width="1"/>
+    <circle cx="170" cy="126" r="145" stroke="var(--contour)" stroke-width="1"/>
+    <circle cx="170" cy="126" r="145" stroke="var(--contour)" stroke-width="1"/>
+  </svg>
+
+  <div class="titlebar">
+    <div class="drag-region" id="dragRegion"></div>
+    <div class="win-tools">
+      <button class="tb-ctl" id="langToggle" type="button">EN</button>
+      <button class="tb-ctl" id="themeToggle" type="button" title="Theme">
+        <svg id="themeIconSun" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg id="themeIconMoon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+      <button class="win-btn" id="minBtn" type="button" aria-label="Minimize">
+        <svg width="10" height="10" viewBox="0 0 10 10"><line x1="1" y1="5" x2="9" y2="5" stroke="currentColor" stroke-width="1"/></svg>
+      </button>
+      <button class="win-btn close" id="closeBtn" type="button" aria-label="Close">
+        <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- STEP 1: WELCOME -->
+  <section class="view active" id="viewWelcome">
+    <div class="welcome-body">
+      <div class="welcome-icon" id="welcomeIcon" role="img" aria-label="Sonara"></div>
+      <h1 class="welcome-title">Sonara</h1>
+      <div class="welcome-tags">
+        <span class="meta-tag" id="welcomeVerTag">v1.7.6</span>
+        <span class="meta-tag" id="welcomeArchTag">Windows x64</span>
+      </div>
+      <div class="welcome-status" id="welcomeStatus"></div>
+    </div>
+  </section>
+
+  <!-- STEP 2: OPTIONS -->
+  <section class="view" id="viewHome">
+    <div class="form-body">
+      <div class="step-header">
+        <img class="step-icon" src="https://sonara.installer/app_icon.png" alt="Sonara" />
+        <div class="header-meta">
+          <div class="step-title" id="stepOptionsTitle">安装选项</div>
+          <div class="step-sub" id="stepOptionsSub">Sonara v1.7.6</div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="section-label-row">
+          <span class="section-label" id="lblLocation">安装位置</span>
+          <span class="space-text" id="spaceInfo"></span>
+        </div>
+        <div class="dir-card" style="height:42px;">
+          <span class="dir-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          </span>
+          <input class="dir-input" id="installDirInput" type="text" spellcheck="false" />
+          <button class="btn-change" id="browseBtn" type="button">更改目录</button>
+        </div>
+        <div class="scope-row" style="margin-top:10px;">
+          <div class="seg-group">
+            <button class="seg-btn" id="scopeUserBtn" type="button">当前用户</button>
+            <button class="seg-btn" id="scopeAllBtn" type="button">所有用户</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="section-label-row">
+          <span class="section-label" id="lblExtraOptions">附加选项</span>
+        </div>
+        <div class="grid-2" id="optGrid" style="margin-top:0;">
+          <label class="opt-card" style="height:44px;">
+            <input class="chk" type="checkbox" id="chkDesktop" />
+            <span class="opt-label" id="lblDesktop">桌面快捷方式</span>
+          </label>
+
+          <label class="opt-card" style="height:44px;">
+            <input class="chk" type="checkbox" id="chkAutostart" />
+            <span class="opt-label" id="lblAutostart">开机自启</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="inline-hint" id="homeHint"></div>
+    </div>
+  </section>
+
+  <!-- STEP 3: DEDICATED PROGRESS VIEW -->
+  <section class="view" id="viewProgress">
+    <div class="progress-body">
+      <div class="progress-logo-shadow" id="progressLogoShadow" aria-hidden="true"></div>
+      <div class="progress-icon" id="progressIcon" role="img" aria-label="Sonara"></div>
+      <div class="progress-fs-hud">
+        <div class="progress-fs-title" id="progressFsTitle">正在安装 Sonara</div>
+        <div class="progress-fs-meta">
+          <span class="progress-stage-text" id="progressFsStage"></span>
+          <span class="progress-fs-pct" id="progressFsPct">0%</span>
+        </div>
+      </div>
+      <div class="progress-text-overlay">
+        <div class="progress-title" id="progressTitle">正在安装 Sonara</div>
+        <div class="progress-meta">
+          <span class="progress-stage-text" id="progressStage"></span>
+          <span class="progress-pct" id="progressPct">0%</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DONE -->
+  <section class="view" id="viewDone">
+    <div class="result-body">
+      <div class="result-icon ok">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      </div>
+      <div class="result-title" id="doneTitle">安装完成</div>
+      <div class="result-desc" id="doneDesc"></div>
+    </div>
+  </section>
+
+  <!-- UNINSTALL -->
+  <section class="view" id="viewUninstall">
+    <div class="header" style="padding-bottom:14px;">
+      <img class="app-icon" src="https://sonara.installer/app_icon.png" alt="Sonara" style="width:48px;height:48px;border-radius:11px;" />
+      <div class="header-meta">
+        <div class="result-title" id="uninstTitle">卸载 Sonara</div>
+        <div class="result-desc" id="uninstPathLabel"></div>
+      </div>
+    </div>
+    <div class="purge-card">
+      <label class="purge-row">
+        <input class="chk" type="checkbox" id="chkPurgeData" />
+        <span class="opt-label" id="lblPurgeData">同时删除本地配置与数据</span>
+      </label>
+      <div class="purge-warn" id="purgeWarn">将永久删除 %APPDATA%\Sonara</div>
+    </div>
+    <div class="inline-hint" id="uninstHint"></div>
+    <div class="spacer"></div>
+  </section>
+
+  <!-- ERROR -->
+  <section class="view" id="viewError">
+    <div class="result-body">
+      <div class="result-icon err">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>
+      </div>
+      <div class="result-title" id="errTitle">操作失败</div>
+      <div class="result-desc" id="errDesc"></div>
+    </div>
+  </section>
+
+  <!-- Bottom Action Bar -->
+  <div class="action-bar" id="actionBar">
+    <button class="muted-link" id="licenseLink" type="button">GPL-3.0 开源协议</button>
+
+    <div class="btn-group" id="welcomeBtns">
+      <button class="btn-primary" id="nextBtn" type="button">下一步</button>
+    </div>
+    <div class="btn-group" id="homeBtns" style="display:none;">
+      <button class="btn-secondary" id="prevBtn" type="button">上一步</button>
+      <button class="btn-primary" id="primaryBtn" type="button">
+        <svg class="uac-shield" id="uacShield" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3zm0 2.2l6 2.25V11c0 4.4-2.5 8.5-6 9.8V4.2z"/></svg>
+        <span id="primaryBtnText">安装</span>
+      </button>
+    </div>
+    <div class="btn-group" id="doneBtns" style="display:none;">
+      <button class="btn-secondary" id="doneCloseBtn" type="button">完成</button>
+      <button class="btn-primary" id="launchBtn" type="button">启动 Sonara</button>
+    </div>
+    <div class="btn-group" id="uninstallBtns" style="display:none;">
+      <button class="btn-secondary" id="cancelUninstallBtn" type="button">取消</button>
+      <button class="btn-danger" id="confirmUninstallBtn" type="button">卸载</button>
+    </div>
+    <div class="btn-group" id="errorBtns" style="display:none;">
+      <button class="btn-secondary" id="errCloseBtn" type="button">关闭</button>
+      <button class="btn-primary" id="errBackBtn" type="button">返回</button>
+    </div>
+  </div>
+
+  <!-- License Modal -->
+  <div class="modal-backdrop" id="licenseModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span id="licenseModalTitle">GPL-3.0 开源协议</span>
+        <button class="win-btn" id="closeLicenseBtn" type="button" style="width:32px;height:28px;">
+          <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.2"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="licenseText">Loading...</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const I18N = {
+    zh: {
+      langBtn: "EN",
+      existingStatus: "已检测到现有版本，将覆盖安装并保留配置",
+      stepOptionsTitle: "安装选项",
+      stepOptionsSubExisting: (v) => `Sonara v${v} · 覆盖安装并保留配置`,
+      lblLocation: "安装位置",
+      lblExtraOptions: "附加选项",
+      browse: "更改目录",
+      chkDesktop: "桌面快捷方式",
+      chkAutostart: "开机自启",
+      scopeUser: "当前用户",
+      scopeAll: "所有用户",
+      space: (need, free) => free ? `需 ${need} · 余 ${free}` : `需 ${need}`,
+      installBtn: "安装",
+      nextBtn: "下一步",
+      prevBtn: "上一步",
+      progressInstallTitle: "正在安装 Sonara",
+      progressUninstallTitle: "正在卸载 Sonara",
+      doneInstallTitle: "安装完成",
+      doneUninstallTitle: "已卸载",
+      doneUninstallDesc: "Sonara 已从当前电脑移除。",
+      launchBtn: "启动 Sonara",
+      doneBtn: "完成",
+      closeBtn: "关闭",
+      cancelBtn: "取消",
+      backBtn: "返回",
+      uninstTitle: "卸载 Sonara",
+      chkPurgeData: "同时删除本地配置与数据",
+      purgeWarn: "将永久删除 %APPDATA%\\Sonara",
+      confirmUninstall: "卸载",
+      errTitle: "操作失败",
+      uacCancelled: "已取消管理员授权。",
+      licenseLink: "GPL-3.0 开源协议",
+      stages: {
+        closing_app: "正在关闭旧实例…",
+        verifying: "正在校验安装包…",
+        extracting: "正在解压文件…",
+        finalizing: "正在写入卸载程序…",
+        migrating: "正在迁移旧配置…",
+        shortcuts: "正在创建快捷方式…",
+        registering: "正在写入安装信息…",
+        firewall: "正在配置防火墙…",
+        removing_shortcuts: "正在移除快捷方式…",
+        removing_registry: "正在清理注册表…",
+        removing_files: "正在删除文件…",
+        removing_data: "正在删除用户数据…",
+        done: "完成"
+      }
+    },
+    en: {
+      langBtn: "中",
+      existingStatus: "Existing install detected. Overwrites in place and keeps settings.",
+      stepOptionsTitle: "Install options",
+      stepOptionsSubExisting: (v) => `Sonara v${v} · Overwrites in place`,
+      lblLocation: "Install location",
+      lblExtraOptions: "Options",
+      browse: "Change",
+      chkDesktop: "Desktop shortcut",
+      chkAutostart: "Auto-start",
+      scopeUser: "Current user",
+      scopeAll: "All users",
+      space: (need, free) => free ? `${need} req · ${free} free` : `${need} req`,
+      installBtn: "Install",
+      nextBtn: "Next",
+      prevBtn: "Back",
+      progressInstallTitle: "Installing Sonara",
+      progressUninstallTitle: "Uninstalling Sonara",
+      doneInstallTitle: "Installed",
+      doneUninstallTitle: "Uninstalled",
+      doneUninstallDesc: "Sonara has been removed.",
+      launchBtn: "Launch",
+      doneBtn: "Done",
+      closeBtn: "Close",
+      cancelBtn: "Cancel",
+      backBtn: "Back",
+      uninstTitle: "Uninstall Sonara",
+      chkPurgeData: "Also remove local settings & data",
+      purgeWarn: "Permanently deletes %APPDATA%\\Sonara",
+      confirmUninstall: "Uninstall",
+      errTitle: "Failed",
+      uacCancelled: "Administrator authorization was cancelled.",
+      licenseLink: "GPL-3.0 License",
+      stages: {
+        closing_app: "Closing running instance…",
+        verifying: "Verifying package…",
+        extracting: "Extracting files…",
+        finalizing: "Writing uninstaller…",
+        migrating: "Migrating settings…",
+        shortcuts: "Creating shortcuts…",
+        registering: "Registering app…",
+        firewall: "Configuring firewall…",
+        removing_shortcuts: "Removing shortcuts…",
+        removing_registry: "Removing registry entries…",
+        removing_files: "Removing files…",
+        removing_data: "Removing user data…",
+        done: "Done"
+      }
+    }
+  };
+
+  const state = {
+    lang: "zh",
+    theme: "dark",
+    mode: "install",
+    version: "1.7.6",
+    arch: "x64",
+    isExisting: false,
+    isAdmin: false,
+    allUsers: false,
+    defaultUserDir: "C:\\Users\\User\\AppData\\Local\\Programs\\Sonara",
+    defaultAllDir: "C:\\Program Files\\Sonara",
+    installDir: "",
+    requiredBytes: 150 * 1024 * 1024,
+    freeBytes: 0,
+    busy: false,
+    activeView: "home",
+    licenseLoaded: false,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  // Solid-only compose loading animation matching apps/desktop/assets/app_icon.svg
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const BASE_WAVE_D = "M -68 77 L -68 -88 A 34 34 0 0 1 0 -88 L 0 88 A 34 34 0 0 0 68 88 L 68 -52";
+  const LEFT_CY = 17.5;
+  const DOT_CY = -34;
+  const COMPOSE_PERIOD = 2.55;
+  const COMPOSE_HOLD_T = 0.76;
+
+  function svgEl(tag, attrs = {}) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    return node;
+  }
+  const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+  const easeInOutCubic = (t) => {
+    t = clamp01(t);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
+  const easeInOutQuart = (t) => {
+    t = clamp01(t);
+    return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+  };
+  const easeInCubic = (t) => Math.pow(clamp01(t), 3);
+  const springOut = (t) => {
+    t = clamp01(t);
+    if (t === 0 || t === 1) return t;
+    const c1 = 1.95;
+    return 1 + (c1 + 1) * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  };
+
+  function createSonaraComposeIcon(container, uid) {
+    const svg = svgEl("svg", { xmlns: SVG_NS, viewBox: "0 0 512 512", "aria-hidden": "true" });
+    const defs = svgEl("defs");
+
+    const sky = svgEl("linearGradient", { id: `${uid}-sky`, x1: "0.35", y1: "0", x2: "0.65", y2: "1" });
+    sky.appendChild(svgEl("stop", { "stop-color": "#95B7DD" }));
+    sky.appendChild(svgEl("stop", { offset: "1", "stop-color": "#648BBB" }));
+    defs.appendChild(sky);
+
+    const bevel = svgEl("linearGradient", { id: `${uid}-bevel`, x1: "0", y1: "0", x2: "0", y2: "1" });
+    bevel.appendChild(svgEl("stop", { "stop-color": "#FFFFFF", "stop-opacity": "0.46" }));
+    bevel.appendChild(svgEl("stop", { offset: "0.61", "stop-color": "#FFFFFF", "stop-opacity": "0" }));
+    bevel.appendChild(svgEl("stop", { offset: "0.62", "stop-color": "#26385A", "stop-opacity": "0" }));
+    bevel.appendChild(svgEl("stop", { offset: "1", "stop-color": "#26385A", "stop-opacity": "0.08" }));
+    defs.appendChild(bevel);
+    svg.appendChild(defs);
+
+    svg.appendChild(svgEl("rect", { width: "512", height: "512", rx: "122", fill: `url(#${uid}-sky)` }));
+    svg.appendChild(svgEl("rect", { x: "3", y: "3", width: "506", height: "506", rx: "119", fill: "none", stroke: `url(#${uid}-bevel)`, "stroke-width": "6" }));
+
+    const glyph = svgEl("g", { transform: "matrix(1 0 -0.21255656 1 256 256)" });
+    const leftPath = svgEl("path", { d: "M -135 -4 L -135 39", fill: "none", stroke: "#F2F8FF", "stroke-width": "50", "stroke-linecap": "round" });
+    const wavePath = svgEl("path", { d: BASE_WAVE_D, fill: "none", stroke: "#F2F8FF", "stroke-width": "50", "stroke-linecap": "round", "stroke-linejoin": "round", pathLength: "100" });
+    const dotPath = svgEl("path", { d: "M 137 -48 L 137 -20", fill: "none", stroke: "#FFDB80", "stroke-width": "54", "stroke-linecap": "round" });
+    glyph.appendChild(leftPath);
+    glyph.appendChild(wavePath);
+    glyph.appendChild(dotPath);
+    svg.appendChild(glyph);
+
+    container.textContent = "";
+    container.appendChild(svg);
+
+    let rafId = 0;
+    let startTs = null;
+
+    function renderFrame(t, holdOnly) {
+      const p = holdOnly ? Math.min(t, COMPOSE_HOLD_T) : ((t % 1) + 1) % 1;
+
+      let lScale = 0, lY = 0;
+      if (p < 0.18) {
+        lScale = Math.max(0, springOut(p / 0.18));
+        lY = (1 - lScale) * 16;
+      } else if (holdOnly || p < 0.84) {
+        lScale = 1;
+      } else if (p < 0.94) {
+        const out = easeInCubic((p - 0.84) / 0.10);
+        lScale = 1 - out;
+        lY = -12 * out;
+      }
+      leftPath.setAttribute("opacity", lScale > 0.02 ? "1" : "0");
+      leftPath.setAttribute("transform", `translate(-135 ${(LEFT_CY + lY).toFixed(2)}) scale(${lScale.toFixed(3)}) translate(135 ${-LEFT_CY})`);
+
+      const wIn = easeInOutQuart((p - 0.12) / 0.44);
+      const wTail = holdOnly ? 0 : easeInOutCubic((p - 0.84) / 0.14);
+      const len = Math.max(0, (wIn - wTail) * 100);
+      const waveW = 50 * Math.min(1, len / 4);
+      wavePath.setAttribute("stroke-width", waveW.toFixed(2));
+      wavePath.setAttribute("opacity", waveW > 0.6 ? "1" : "0");
+      wavePath.setAttribute("stroke-dasharray", `${len.toFixed(2)} 200`);
+      wavePath.setAttribute("stroke-dashoffset", `${(-wTail * 100).toFixed(2)}`);
+
+      let dScale = 0, dY = 0;
+      if (p >= 0.46 && p < 0.68) {
+        dScale = Math.max(0, springOut((p - 0.46) / 0.22));
+        dY = (1 - dScale) * -12;
+      } else if (p >= 0.68 && (holdOnly || p < 0.89)) {
+        dScale = 1;
+      } else if (p >= 0.89 && p < 0.99) {
+        const out = easeInCubic((p - 0.89) / 0.10);
+        dScale = 1 - out;
+        dY = -12 * out;
+      }
+      dotPath.setAttribute("opacity", dScale > 0.02 ? "1" : "0");
+      dotPath.setAttribute("transform", `translate(137 ${(DOT_CY + dY).toFixed(2)}) scale(${dScale.toFixed(3)}) translate(-137 ${-DOT_CY})`);
+    }
+
+    function stop() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      startTs = null;
+    }
+
+    function setStatic() {
+      stop();
+      renderFrame(COMPOSE_HOLD_T, true);
+    }
+
+    function playOnce() {
+      stop();
+      renderFrame(0, true);
+      const step = (ts) => {
+        if (startTs === null) startTs = ts;
+        const t = (ts - startTs) / 1000 / COMPOSE_PERIOD;
+        if (t >= COMPOSE_HOLD_T) {
+          renderFrame(COMPOSE_HOLD_T, true);
+          rafId = 0;
+          startTs = null;
+          return;
+        }
+        renderFrame(t, true);
+        rafId = requestAnimationFrame(step);
+      };
+      rafId = requestAnimationFrame(step);
+    }
+
+    function startLoop() {
+      if (rafId) return;
+      startTs = null;
+      const step = (ts) => {
+        if (startTs === null) startTs = ts;
+        const t = ((ts - startTs) / 1000 / COMPOSE_PERIOD) % 1;
+        renderFrame(t, false);
+        rafId = requestAnimationFrame(step);
+      };
+      rafId = requestAnimationFrame(step);
+    }
+
+    return { playOnce, startLoop, stop, setStatic };
+  }
+
+  // Progress-driven fullscreen -> shrink-to-logo animation (1:1 app_icon.svg geometry, solid strokes only)
+  function createSonaraProgressIcon(container, uid, shadowEl) {
+    const SHEAR_X = -0.21255656;
+    const LOGO_SIZE = 96;
+    const LOGO_RX = 23;
+    const LOGO_Y_OFFSET = -26;
+    const LOGO_WORLD_SCALE = LOGO_SIZE / 512;
+    const FINISH_PAUSE_MS = 100;
+    const OUTRO_MS = 1020;
+    const SETTLED_HOLD_MS = 560;
+    const DEMO_INSTALL_MS = 2600;
+    const DEMO_HOLD_MS = 1150;
+
+    const svg = svgEl("svg", {
+      xmlns: SVG_NS,
+      viewBox: "0 0 540 368",
+      preserveAspectRatio: "none",
+      "aria-hidden": "true"
+    });
+    const defs = svgEl("defs");
+
+    const sky = svgEl("linearGradient", { id: `${uid}-sky`, x1: "0.35", y1: "0", x2: "0.65", y2: "1" });
+    sky.appendChild(svgEl("stop", { "stop-color": "#95B7DD" }));
+    sky.appendChild(svgEl("stop", { offset: "1", "stop-color": "#648BBB" }));
+    defs.appendChild(sky);
+
+    const bevel = svgEl("linearGradient", { id: `${uid}-bevel`, x1: "0", y1: "0", x2: "0", y2: "1" });
+    bevel.appendChild(svgEl("stop", { "stop-color": "#FFFFFF", "stop-opacity": "0.46" }));
+    bevel.appendChild(svgEl("stop", { offset: "0.61", "stop-color": "#FFFFFF", "stop-opacity": "0" }));
+    bevel.appendChild(svgEl("stop", { offset: "0.62", "stop-color": "#26385A", "stop-opacity": "0" }));
+    bevel.appendChild(svgEl("stop", { offset: "1", "stop-color": "#26385A", "stop-opacity": "0.08" }));
+    defs.appendChild(bevel);
+
+    const clip = svgEl("clipPath", { id: `${uid}-clip` });
+    const clipRect = svgEl("rect", { x: "0", y: "0", width: "540", height: "368", rx: "0" });
+    clip.appendChild(clipRect);
+    defs.appendChild(clip);
+    svg.appendChild(defs);
+
+    const clipped = svgEl("g", { "clip-path": `url(#${uid}-clip)` });
+    const bgRect = svgEl("rect", { x: "0", y: "0", width: "540", height: "368", rx: "0", fill: `url(#${uid}-sky)` });
+    clipped.appendChild(bgRect);
+
+    const cameraGroup = svgEl("g");
+    const glyphGroup = svgEl("g", { transform: "matrix(1 0 -0.21255656 1 256 256)" });
+    const leftPath = svgEl("path", { d: "M -135 39 L -135 -4", fill: "none", stroke: "#F2F8FF", "stroke-width": "50", "stroke-linecap": "round" });
+    const wavePath = svgEl("path", { d: BASE_WAVE_D, fill: "none", stroke: "#F2F8FF", "stroke-width": "50", "stroke-linecap": "round", "stroke-linejoin": "round" });
+    const dotPath = svgEl("path", { d: "M 137 -20 L 137 -48", fill: "none", stroke: "#FFDB80", "stroke-width": "54", "stroke-linecap": "round" });
+    glyphGroup.appendChild(leftPath);
+    glyphGroup.appendChild(wavePath);
+    glyphGroup.appendChild(dotPath);
+    cameraGroup.appendChild(glyphGroup);
+    clipped.appendChild(cameraGroup);
+
+    const bevelRect = svgEl("rect", {
+      x: "0",
+      y: "0",
+      width: "540",
+      height: "368",
+      rx: "0",
+      fill: "none",
+      stroke: `url(#${uid}-bevel)`,
+      "stroke-width": "1.125",
+      opacity: "0"
+    });
+    clipped.appendChild(bevelRect);
+    svg.appendChild(clipped);
+
+    container.textContent = "";
+    container.appendChild(svg);
+
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const easeOutCubic = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+    const toWorld = (pt) => ({ x: 256 + pt.x + SHEAR_X * pt.y, y: 256 + pt.y });
+
+    let viewW = 540;
+    let viewH = 368;
+    let fullWorldScale = (Math.min(viewW, viewH) / 512) * 1.85;
+    let measured = false;
+    let lenL = 43, lenW = 600, lenR = 28;
+    let startWorld = { x: 256 - 135 + SHEAR_X * 39, y: 256 + 39 };
+
+    function syncViewport() {
+      const w = container.clientWidth || 540;
+      const h = container.clientHeight || 368;
+      if (w > 0 && h > 0) {
+        viewW = w;
+        viewH = h;
+      }
+      fullWorldScale = (Math.min(viewW, viewH) / 512) * 1.85;
+      svg.setAttribute("viewBox", `0 0 ${viewW} ${viewH}`);
+    }
+
+    function ensureMeasured() {
+      if (measured) return;
+      if (typeof leftPath.getTotalLength === "function") {
+        lenL = leftPath.getTotalLength();
+        lenW = wavePath.getTotalLength();
+        lenR = dotPath.getTotalLength();
+        leftPath.style.strokeDasharray = `${lenL}`;
+        wavePath.style.strokeDasharray = `${lenW}`;
+        dotPath.style.strokeDasharray = `${lenR}`;
+        startWorld = toWorld(leftPath.getPointAtLength(0));
+        measured = true;
+      }
+    }
+
+    function logoBox() {
+      const x = (viewW - LOGO_SIZE) / 2;
+      const y = (viewH - LOGO_SIZE) / 2 + LOGO_Y_OFFSET;
+      return { x, y, cx: x + LOGO_SIZE / 2, cy: y + LOGO_SIZE / 2 };
+    }
+
+    function applyFrameGeometry(m) {
+      const clamped = clamp01(m);
+      const box = logoBox();
+      const rx = lerp(0, LOGO_RX, clamped);
+      const x = lerp(0, box.x, clamped);
+      const y = lerp(0, box.y, clamped);
+      const w = lerp(viewW, LOGO_SIZE, clamped);
+      const h = lerp(viewH, LOGO_SIZE, clamped);
+
+      clipRect.setAttribute("x", x.toFixed(2));
+      clipRect.setAttribute("y", y.toFixed(2));
+      clipRect.setAttribute("width", w.toFixed(2));
+      clipRect.setAttribute("height", h.toFixed(2));
+      clipRect.setAttribute("rx", rx.toFixed(2));
+
+      bgRect.setAttribute("x", x.toFixed(2));
+      bgRect.setAttribute("y", y.toFixed(2));
+      bgRect.setAttribute("width", w.toFixed(2));
+      bgRect.setAttribute("height", h.toFixed(2));
+      bgRect.setAttribute("rx", rx.toFixed(2));
+
+      const bevelInset = lerp(0, 3 * LOGO_WORLD_SCALE, clamped);
+      bevelRect.setAttribute("x", (x + bevelInset).toFixed(2));
+      bevelRect.setAttribute("y", (y + bevelInset).toFixed(2));
+      bevelRect.setAttribute("width", Math.max(0, w - bevelInset * 2).toFixed(2));
+      bevelRect.setAttribute("height", Math.max(0, h - bevelInset * 2).toFixed(2));
+      bevelRect.setAttribute("rx", Math.max(0, rx - bevelInset).toFixed(2));
+      bevelRect.setAttribute("opacity", clamped > 0.25 ? "1" : "0");
+
+      if (shadowEl) {
+        shadowEl.style.left = `${x.toFixed(1)}px`;
+        shadowEl.style.top = `${y.toFixed(1)}px`;
+        shadowEl.style.width = `${w.toFixed(1)}px`;
+        shadowEl.style.height = `${h.toFixed(1)}px`;
+        shadowEl.style.borderRadius = `${rx.toFixed(1)}px`;
+        shadowEl.style.opacity = clamped > 0.72 ? "1" : "0";
+      }
+    }
+
+    function applyCamera(screenCx, screenCy, worldScale, camX, camY) {
+      cameraGroup.setAttribute(
+        "transform",
+        `translate(${screenCx.toFixed(2)}, ${screenCy.toFixed(2)}) scale(${worldScale.toFixed(4)}) translate(${(-camX).toFixed(2)}, ${(-camY).toFixed(2)})`
+      );
+    }
+
+    function applySolidStroke(el, totalLen, baseW, ratio) {
+      const r = clamp01(ratio);
+      const drawn = r * totalLen;
+      const w = baseW * Math.min(1, drawn / 18);
+      if (r <= 0.002 || w <= 0.6) {
+        el.setAttribute("opacity", "0");
+        el.setAttribute("stroke-width", "0");
+        el.style.strokeDashoffset = `${totalLen}`;
+      } else {
+        el.setAttribute("opacity", "1");
+        el.setAttribute("stroke-width", w.toFixed(2));
+        el.style.strokeDashoffset = `${(totalLen * (1 - r)).toFixed(2)}`;
+      }
+    }
+
+    function applyProgressStrokes(p) {
+      ensureMeasured();
+      const prog = clamp01(p);
+      const rL = clamp01(prog / 0.14);
+      const rW = clamp01((prog - 0.14) / 0.72);
+      const rR = clamp01((prog - 0.86) / 0.14);
+      applySolidStroke(leftPath, lenL, 50, rL);
+      applySolidStroke(wavePath, lenW, 50, rW);
+      applySolidStroke(dotPath, lenR, 54, rR);
+
+      let tipLocal;
+      if (prog <= 0.14) tipLocal = leftPath.getPointAtLength(rL * lenL);
+      else if (prog <= 0.86) tipLocal = wavePath.getPointAtLength(rW * lenW);
+      else tipLocal = dotPath.getPointAtLength(rR * lenR);
+      const tipWorld = toWorld(tipLocal);
+      return { x: tipWorld.x, y: lerp(256, tipWorld.y, 0.42) };
+    }
+
+    function setChromeMode(mode) {
+      const win = document.querySelector(".window");
+      const view = document.getElementById("viewProgress");
+      const isFs = mode === "fullscreen";
+      const isSettled = mode === "settled";
+      if (win) win.classList.toggle("progress-fs", isFs);
+      if (view) {
+        view.classList.toggle("is-fullscreen", isFs);
+        view.classList.toggle("is-settled", isSettled);
+      }
+    }
+
+    let rafId = 0;
+    let lastTs = null;
+    let pauseTimer = 0;
+    let phase = 0; // 0: settled/idle, 2: fullscreen progress draw, 3: finishing & shrinking, 4: settled hold
+    let phaseStart = 0;
+    let camX = 256, camY = 256;
+    let targetX = 256, targetY = 256;
+    let fromCamX = 256, fromCamY = 256;
+    let lastOutroU = 0;
+    let targetProgress = 0;
+    let displayProgress = 0;
+    let finishCallback = null;
+    let finishSub = "catch"; // "catch" -> "outro"
+    let demoMode = false;
+    let demoCallback = null;
+
+    function clearTimers() {
+      if (pauseTimer) {
+        clearTimeout(pauseTimer);
+        pauseTimer = 0;
+      }
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      lastTs = null;
+    }
+
+    function ensureRunning() {
+      if (!rafId) {
+        lastTs = null;
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    function stop() {
+      clearTimers();
+      phase = 0;
+      demoMode = false;
+      demoCallback = null;
+      finishCallback = null;
+      finishSub = "catch";
+      lastOutroU = 0;
+      setChromeMode("none");
+    }
+
+    function setStatic() {
+      stop();
+      syncViewport();
+      ensureMeasured();
+      const box = logoBox();
+      displayProgress = 1;
+      targetProgress = 1;
+      camX = 256; camY = 256; targetX = 256; targetY = 256;
+      applySolidStroke(leftPath, lenL, 50, 1);
+      applySolidStroke(wavePath, lenW, 50, 1);
+      applySolidStroke(dotPath, lenR, 54, 1);
+      applyFrameGeometry(1);
+      applyCamera(box.cx, box.cy, LOGO_WORLD_SCALE, 256, 256);
+      setChromeMode("settled");
+    }
+
+    function renderOutroAt(u) {
+      lastOutroU = clamp01(u);
+      const camE = easeOutCubic(clamp01(lastOutroU / 0.50));
+      camX = lerp(fromCamX, 256, camE);
+      camY = lerp(fromCamY, 256, camE);
+
+      const s = easeInOutCubic(lastOutroU);
+      const worldScale = fullWorldScale * Math.pow(LOGO_WORLD_SCALE / fullWorldScale, s);
+
+      const m = lastOutroU <= 0.36 ? 0 : easeInOutCubic(clamp01((lastOutroU - 0.36) / 0.64));
+      const box = logoBox();
+      applyFrameGeometry(m);
+      applyCamera(
+        lerp(viewW / 2, box.cx, m),
+        lerp(viewH / 2 - 20, box.cy, m),
+        worldScale,
+        camX,
+        camY
+      );
+
+      if (m >= 0.72) setChromeMode("settled");
+      else if (lastOutroU >= 0.36) setChromeMode("none");
+    }
+
+    function startOutro(now) {
+      finishSub = "outro";
+      phaseStart = now;
+      fromCamX = camX;
+      fromCamY = camY;
+      lastOutroU = 0;
+      applySolidStroke(leftPath, lenL, 50, 1);
+      applySolidStroke(wavePath, lenW, 50, 1);
+      applySolidStroke(dotPath, lenR, 54, 1);
+      renderOutroAt(0);
+    }
+
+    function resetToFullscreenStart(now) {
+      syncViewport();
+      ensureMeasured();
+      targetProgress = 0;
+      displayProgress = 0;
+      camX = startWorld.x;
+      camY = lerp(256, startWorld.y, 0.42);
+      targetX = camX;
+      targetY = camY;
+      finishSub = "catch";
+      lastOutroU = 0;
+      phase = 2;
+      phaseStart = now;
+      applyFrameGeometry(0);
+      applyProgressStrokes(0);
+      applyCamera(viewW / 2, viewH / 2 - 20, fullWorldScale, camX, camY);
+      setChromeMode("fullscreen");
+    }
+
+    function tick(now) {
+      if (lastTs === null) lastTs = now;
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+
+      if (phase === 2) {
+        if (demoMode) {
+          const raw = clamp01((now - phaseStart) / DEMO_INSTALL_MS);
+          const organic = raw + 0.024 * Math.sin(raw * Math.PI * 3);
+          targetProgress = raw >= 1 ? 1 : clamp01(organic);
+          displayProgress = targetProgress;
+          if (demoCallback) demoCallback(Math.round(displayProgress * 100), 2);
+          const pt = applyProgressStrokes(displayProgress);
+          targetX = pt.x; targetY = pt.y;
+          if (raw >= 1) {
+            phase = 3;
+            finishSub = "catch";
+            pauseTimer = setTimeout(() => {
+              pauseTimer = 0;
+              startOutro(performance.now());
+            }, FINISH_PAUSE_MS);
+          }
+        } else {
+          const catchRate = 1 - Math.exp(-8.5 * dt);
+          displayProgress += (targetProgress - displayProgress) * catchRate;
+          if (Math.abs(targetProgress - displayProgress) < 0.002) displayProgress = targetProgress;
+          const pt = applyProgressStrokes(displayProgress);
+          targetX = pt.x; targetY = pt.y;
+        }
+
+        const damp = 1 - Math.exp(-9.5 * dt);
+        camX = lerp(camX, targetX, damp);
+        camY = lerp(camY, targetY, damp);
+        applyFrameGeometry(0);
+        applyCamera(viewW / 2, viewH / 2 - 20, fullWorldScale, camX, camY);
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      if (phase === 3) {
+        if (finishSub === "catch") {
+          const catchRate = 1 - Math.exp(-15.0 * dt);
+          displayProgress += (1 - displayProgress) * catchRate;
+          if (displayProgress > 0.996) displayProgress = 1;
+          const pt = applyProgressStrokes(displayProgress);
+          targetX = pt.x; targetY = pt.y;
+          const damp = 1 - Math.exp(-10.0 * dt);
+          camX = lerp(camX, targetX, damp);
+          camY = lerp(camY, targetY, damp);
+          applyFrameGeometry(0);
+          applyCamera(viewW / 2, viewH / 2 - 20, fullWorldScale, camX, camY);
+          if (displayProgress >= 1 && !pauseTimer) {
+            pauseTimer = setTimeout(() => {
+              pauseTimer = 0;
+              startOutro(performance.now());
+            }, FINISH_PAUSE_MS);
+          }
+          rafId = requestAnimationFrame(tick);
+          return;
+        }
+
+        const u = clamp01((now - phaseStart) / OUTRO_MS);
+        renderOutroAt(u);
+
+        if (u >= 1) {
+          const box = logoBox();
+          applyFrameGeometry(1);
+          applyCamera(box.cx, box.cy, LOGO_WORLD_SCALE, 256, 256);
+          setChromeMode("settled");
+          phase = 4;
+          phaseStart = now;
+          if (demoMode && demoCallback) demoCallback(100, 3);
+        }
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      if (phase === 4) {
+        const hold = demoMode ? DEMO_HOLD_MS : SETTLED_HOLD_MS;
+        if (now - phaseStart >= hold) {
+          if (demoMode) {
+            resetToFullscreenStart(now);
+            rafId = requestAnimationFrame(tick);
+            return;
+          }
+          const cb = finishCallback;
+          clearTimers();
+          phase = 0;
+          finishCallback = null;
+          if (cb) cb();
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      rafId = 0;
+      lastTs = null;
+    }
+
+    function begin() {
+      if (isReducedMotion()) {
+        setStatic();
+        return;
+      }
+      if (phase === 2) return;
+      stop();
+      resetToFullscreenStart(performance.now());
+      ensureRunning();
+    }
+
+    function setProgress(p) {
+      if (isReducedMotion()) {
+        setStatic();
+        return;
+      }
+      targetProgress = clamp01(p);
+      if (phase === 0) {
+        resetToFullscreenStart(performance.now());
+      }
+      ensureRunning();
+    }
+
+    function finish(onComplete) {
+      if (isReducedMotion() || phase === 0) {
+        setStatic();
+        if (onComplete) onComplete();
+        return;
+      }
+      if (pauseTimer) {
+        clearTimeout(pauseTimer);
+        pauseTimer = 0;
+      }
+      demoMode = false;
+      demoCallback = null;
+      finishCallback = onComplete || null;
+      targetProgress = 1;
+      phase = 3;
+      finishSub = "catch";
+      if (displayProgress >= 0.996) {
+        pauseTimer = setTimeout(() => {
+          pauseTimer = 0;
+          startOutro(performance.now());
+        }, FINISH_PAUSE_MS);
+      }
+      ensureRunning();
+    }
+
+    function startPreviewDemo(onTick) {
+      if (isReducedMotion()) {
+        setStatic();
+        if (onTick) onTick(100, 3);
+        return;
+      }
+      stop();
+      demoMode = true;
+      demoCallback = onTick || null;
+      resetToFullscreenStart(performance.now());
+      ensureRunning();
+    }
+
+    window.addEventListener("resize", () => {
+      if (phase === 0) return;
+      syncViewport();
+      if (phase === 2 || (phase === 3 && finishSub === "catch")) {
+        applyFrameGeometry(0);
+        applyCamera(viewW / 2, viewH / 2 - 20, fullWorldScale, camX, camY);
+      } else if (phase === 3 && finishSub === "outro") {
+        renderOutroAt(lastOutroU);
+      } else if (phase === 4) {
+        const box = logoBox();
+        applyFrameGeometry(1);
+        applyCamera(box.cx, box.cy, LOGO_WORLD_SCALE, 256, 256);
+      }
+    });
+
+    return { begin, setProgress, finish, startPreviewDemo, stop, setStatic };
+  }
+
+  const reducedMotionMq = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const isReducedMotion = () => !!(reducedMotionMq && reducedMotionMq.matches);
+  const welcomeIconAnim = createSonaraComposeIcon($("welcomeIcon"), "snr-welcome");
+  const progressIconAnim = createSonaraProgressIcon($("progressIcon"), "snr-progress", $("progressLogoShadow"));
+  let welcomePlayed = false;
+  welcomeIconAnim.setStatic();
+  progressIconAnim.setStatic();
+
+  if (reducedMotionMq && reducedMotionMq.addEventListener) {
+    reducedMotionMq.addEventListener("change", (ev) => {
+      if (ev.matches) {
+        welcomeIconAnim.setStatic();
+        progressIconAnim.setStatic();
+      }
+    });
+  }
+
+  const send = (msg) => {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(msg);
+    }
+  };
+
+  function fmtBytes(bytes) {
+    if (!bytes || bytes <= 0) return "";
+    const mb = bytes / (1024 * 1024);
+    if (mb >= 1024) return (mb / 1024).toFixed(1) + " GB";
+    return Math.max(1, Math.round(mb)) + " MB";
+  }
+
+  function resizeForCurrentView() {
+    let w = 540, h = 368;
+    if (state.activeView === "uninstall") {
+      w = 500; h = $("chkPurgeData").checked ? 326 : 298;
+    }
+    send({ type: "resize", width: w, height: h });
+  }
+
+  function showView(name) {
+    state.activeView = name;
+    document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+    const map = { welcome: "viewWelcome", home: "viewHome", progress: "viewProgress", done: "viewDone", uninstall: "viewUninstall", error: "viewError" };
+    $(map[name]).classList.add("active");
+    const centered = (name === "welcome" || name === "progress" || name === "done" || name === "error");
+    $("contourCenter").classList.toggle("show", centered);
+    $("contourCenter").classList.toggle("fast", name === "progress");
+    $("contourCorner").classList.toggle("hidden", name !== "home" && name !== "uninstall");
+    $("actionBar").style.display = (name === "progress") ? "none" : "flex";
+    $("welcomeBtns").style.display = (name === "welcome") ? "flex" : "none";
+    $("homeBtns").style.display = (name === "home") ? "flex" : "none";
+    $("doneBtns").style.display = (name === "done") ? "flex" : "none";
+    $("uninstallBtns").style.display = (name === "uninstall") ? "flex" : "none";
+    $("errorBtns").style.display = (name === "error") ? "flex" : "none";
+    $("licenseLink").style.visibility = (name === "welcome" || name === "home" || name === "uninstall") ? "visible" : "hidden";
+    if (name === "progress") {
+      welcomeIconAnim.stop();
+      if (isReducedMotion()) progressIconAnim.setStatic();
+    } else if (name === "welcome") {
+      progressIconAnim.stop();
+      if (isReducedMotion()) {
+        welcomeIconAnim.setStatic();
+      } else if (!welcomePlayed) {
+        welcomePlayed = true;
+        welcomeIconAnim.playOnce();
+      } else {
+        welcomeIconAnim.setStatic();
+      }
+    } else {
+      progressIconAnim.stop();
+      welcomeIconAnim.stop();
+    }
+    resizeForCurrentView();
+  }
+
+  function updateUacShield() {
+    $("uacShield").classList.toggle("show", !state.isAdmin && !state.busy);
+  }
+
+  function applyTheme(theme, notifyNative = false) {
+    state.theme = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    $("themeIconSun").style.display = state.theme === "dark" ? "none" : "block";
+    $("themeIconMoon").style.display = state.theme === "dark" ? "block" : "none";
+    if (notifyNative) send({ type: "setTheme", theme: state.theme });
+  }
+
+  function setControlsDisabled(disabled) {
+    state.busy = disabled;
+    $("installDirInput").disabled = disabled;
+    $("browseBtn").disabled = disabled;
+    $("chkDesktop").disabled = disabled;
+    $("chkAutostart").disabled = disabled;
+    $("scopeUserBtn").disabled = disabled;
+    $("scopeAllBtn").disabled = disabled;
+    $("prevBtn").disabled = disabled;
+    $("primaryBtn").disabled = disabled;
+    $("confirmUninstallBtn").disabled = disabled;
+    $("cancelUninstallBtn").disabled = disabled;
+    $("chkPurgeData").disabled = disabled;
+    $("primaryBtnText").textContent = I18N[state.lang].installBtn;
+    updateUacShield();
+  }
+
+  function syncProgressLabels(title, stage, pct) {
+    if (title !== null && title !== undefined) {
+      $("progressTitle").textContent = title;
+      $("progressFsTitle").textContent = title;
+    }
+    if (stage !== null && stage !== undefined) {
+      $("progressStage").textContent = stage;
+      $("progressFsStage").textContent = stage;
+    }
+    if (pct !== null && pct !== undefined) {
+      $("progressPct").textContent = pct + "%";
+      $("progressFsPct").textContent = pct + "%";
+    }
+  }
+
+  function setProgressVisual(pct, stageText, detailText) {
+    const clamped = Math.max(0, Math.min(100, pct || 0));
+    const entered = state.activeView !== "progress";
+    const t = I18N[state.lang];
+    const titleText = state.mode === "uninstall"
+      ? t.progressUninstallTitle
+      : t.progressInstallTitle;
+    if (entered) {
+      syncProgressLabels(titleText, null, null);
+      showView("progress");
+      progressIconAnim.begin();
+    }
+    progressIconAnim.setProgress(clamped / 100);
+    const label = stageText || "";
+    const detail = detailText || "";
+    syncProgressLabels(titleText, detail ? `${label} · ${detail}` : label, clamped);
+  }
+
+  function startProgressPreviewDemo() {
+    const t = I18N[state.lang];
+    syncProgressLabels(t.progressInstallTitle, "", 0);
+    showView("progress");
+    progressIconAnim.startPreviewDemo((pct, ph) => {
+      const tt = I18N[state.lang];
+      let st = tt.stages.verifying;
+      let dt = "";
+      if (ph === 3 || pct >= 100) {
+        st = tt.stages.done;
+      } else if (ph === 1 || pct < 15) {
+        st = tt.stages.verifying;
+      } else if (pct < 86) {
+        st = tt.stages.extracting;
+        dt = "Sonara.exe";
+      } else {
+        st = tt.stages.shortcuts;
+      }
+      syncProgressLabels(tt.progressInstallTitle, dt ? `${st} · ${dt}` : st, pct);
+    });
+  }
+
+  function renderStrings() {
+    const t = I18N[state.lang];
+    document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
+    $("langToggle").textContent = t.langBtn;
+    $("stepOptionsTitle").textContent = t.stepOptionsTitle;
+    $("stepOptionsSub").textContent = state.isExisting
+      ? t.stepOptionsSubExisting(state.version)
+      : `Sonara v${state.version}`;
+    $("lblLocation").textContent = t.lblLocation;
+    $("lblExtraOptions").textContent = t.lblExtraOptions;
+    $("welcomeVerTag").textContent = `v${state.version}`;
+    $("welcomeArchTag").textContent = `Windows ${state.arch}`;
+    $("welcomeStatus").textContent = state.isExisting ? t.existingStatus : "";
+    $("nextBtn").textContent = t.nextBtn;
+    $("prevBtn").textContent = t.prevBtn;
+    $("browseBtn").textContent = t.browse;
+    $("lblDesktop").textContent = t.chkDesktop;
+    $("lblAutostart").textContent = t.chkAutostart;
+    $("scopeUserBtn").textContent = t.scopeUser;
+    $("scopeAllBtn").textContent = t.scopeAll;
+    $("scopeUserBtn").classList.toggle("active", !state.allUsers);
+    $("scopeAllBtn").classList.toggle("active", state.allUsers);
+    $("spaceInfo").textContent = t.space(fmtBytes(state.requiredBytes) || "150 MB", fmtBytes(state.freeBytes));
+    $("primaryBtnText").textContent = t.installBtn;
+    const progressTitleText = state.mode === "uninstall"
+      ? t.progressUninstallTitle
+      : t.progressInstallTitle;
+    $("progressTitle").textContent = progressTitleText;
+    $("progressFsTitle").textContent = progressTitleText;
+    $("launchBtn").textContent = t.launchBtn;
+    $("doneCloseBtn").textContent = t.doneBtn;
+    $("cancelUninstallBtn").textContent = t.cancelBtn;
+    $("confirmUninstallBtn").textContent = t.confirmUninstall;
+    $("errBackBtn").textContent = t.backBtn;
+    $("errCloseBtn").textContent = t.closeBtn;
+    $("uninstTitle").textContent = t.uninstTitle;
+    $("uninstPathLabel").textContent = state.installDir;
+    $("lblPurgeData").textContent = t.chkPurgeData;
+    $("purgeWarn").textContent = t.purgeWarn;
+    $("errTitle").textContent = t.errTitle;
+    $("licenseLink").textContent = t.licenseLink;
+    $("licenseModalTitle").textContent = t.licenseLink;
+    updateUacShield();
+  }
+
+  $("nextBtn").addEventListener("click", () => showView("home"));
+  $("prevBtn").addEventListener("click", () => {
+    if (!state.busy) showView("welcome");
+  });
+
+  $("dragRegion").addEventListener("mousedown", (e) => {
+    if (e.button === 0) send({ type: "dragWindow" });
+  });
+  $("minBtn").addEventListener("click", () => send({ type: "minimize" }));
+  $("closeBtn").addEventListener("click", () => send({ type: "close" }));
+  $("doneCloseBtn").addEventListener("click", () => send({ type: "close" }));
+  $("cancelUninstallBtn").addEventListener("click", () => send({ type: "close" }));
+  $("errCloseBtn").addEventListener("click", () => send({ type: "close" }));
+  $("errBackBtn").addEventListener("click", () => {
+    setControlsDisabled(false);
+    showView(state.mode === "uninstall" ? "uninstall" : "home");
+  });
+
+  $("langToggle").addEventListener("click", () => {
+    state.lang = state.lang === "zh" ? "en" : "zh";
+    renderStrings();
+  });
+  $("themeToggle").addEventListener("click", () => {
+    applyTheme(state.theme === "light" ? "dark" : "light", true);
+  });
+
+  function setScope(allUsers) {
+    if (state.allUsers === allUsers) return;
+    state.allUsers = allUsers;
+    if (!state.isExisting) {
+      const next = state.allUsers ? state.defaultAllDir : state.defaultUserDir;
+      if (state.installDir === state.defaultAllDir || state.installDir === state.defaultUserDir) {
+        state.installDir = next;
+        $("installDirInput").value = next;
+      }
+    }
+    renderStrings();
+  }
+  $("scopeUserBtn").addEventListener("click", () => setScope(false));
+  $("scopeAllBtn").addEventListener("click", () => setScope(true));
+
+  $("browseBtn").addEventListener("click", () => {
+    send({ type: "browseDir", currentDir: $("installDirInput").value });
+  });
+  $("installDirInput").addEventListener("input", () => {
+    state.installDir = $("installDirInput").value;
+    $("homeHint").classList.remove("show");
+  });
+
+  $("primaryBtn").addEventListener("click", () => {
+    if (state.mode === "preview") {
+      setControlsDisabled(true);
+      const t = I18N[state.lang];
+      let p = 0;
+      setProgressVisual(0, t.stages.verifying);
+      const timer = setInterval(() => {
+        p = Math.min(100, p + 6);
+        const st = p < 20 ? t.stages.verifying : (p < 85 ? t.stages.extracting : t.stages.shortcuts);
+        const dt = p < 85 && p >= 20 ? "Sonara.exe" : "";
+        setProgressVisual(p, st, dt);
+        if (p >= 100) {
+          clearInterval(timer);
+          setProgressVisual(100, t.stages.done);
+          progressIconAnim.finish(() => {
+            setControlsDisabled(false);
+            $("doneTitle").textContent = t.doneInstallTitle;
+            $("doneDesc").textContent = state.installDir;
+            showView("done");
+          });
+        }
+      }, 80);
+      return;
+    }
+    const dir = $("installDirInput").value.trim();
+    if (!dir) return;
+    $("homeHint").classList.remove("show");
+    setControlsDisabled(true);
+    setProgressVisual(2, I18N[state.lang].stages.closing_app);
+    send({
+      type: "startInstall",
+      installDir: dir,
+      allUsers: state.allUsers,
+      desktopIcon: $("chkDesktop").checked,
+      firewall: true,
+      autoStart: $("chkAutostart").checked,
+      lang: state.lang,
+      theme: state.theme
+    });
+  });
+
+  $("launchBtn").addEventListener("click", () => send({ type: "launchApp" }));
+
+  $("chkPurgeData").addEventListener("change", () => {
+    $("purgeWarn").classList.toggle("show", $("chkPurgeData").checked);
+    resizeForCurrentView();
+  });
+  $("confirmUninstallBtn").addEventListener("click", () => {
+    $("uninstHint").classList.remove("show");
+    setControlsDisabled(true);
+    setProgressVisual(5, I18N[state.lang].stages.closing_app);
+    send({
+      type: "startUninstall",
+      purgeData: $("chkPurgeData").checked,
+      lang: state.lang,
+      theme: state.theme
+    });
+  });
+
+  $("licenseLink").addEventListener("click", () => {
+    $("licenseModal").classList.add("open");
+    if (!state.licenseLoaded) send({ type: "getLicense" });
+  });
+  $("closeLicenseBtn").addEventListener("click", () => {
+    $("licenseModal").classList.remove("open");
+  });
+
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener("message", (ev) => {
+      const msg = ev.data || {};
+      const t = I18N[state.lang];
+      switch (msg.type) {
+        case "initState":
+          state.lang = msg.lang === "en" ? "en" : "zh";
+          state.mode = msg.mode || "install";
+          state.version = msg.version || "1.7.6";
+          state.arch = msg.arch || "x64";
+          state.isExisting = !!msg.isUpgrade;
+          state.isAdmin = !!msg.isAdmin;
+          state.allUsers = !!msg.allUsers;
+          state.defaultUserDir = msg.defaultUserDir || state.defaultUserDir;
+          state.defaultAllDir = msg.defaultAllDir || state.defaultAllDir;
+          state.installDir = msg.installDir || state.defaultUserDir;
+          state.requiredBytes = msg.requiredBytes || state.requiredBytes;
+          state.freeBytes = msg.freeBytes || 0;
+          $("installDirInput").value = state.installDir;
+          $("chkDesktop").checked = !!msg.desktopIcon;
+          $("chkAutostart").checked = !!msg.autoStart;
+          applyTheme(msg.theme || "dark", false);
+          renderStrings();
+          if (msg.startProgress) {
+            setControlsDisabled(true);
+            setProgressVisual(2, I18N[state.lang].stages.closing_app);
+          } else if (msg.previewProgress) {
+            startProgressPreviewDemo();
+          } else if (msg.previewDone) {
+            $("doneTitle").textContent = I18N[state.lang].doneInstallTitle;
+            $("doneDesc").textContent = state.installDir;
+            $("launchBtn").style.display = "inline-flex";
+            showView("done");
+          } else if (state.mode === "uninstall") {
+            showView("uninstall");
+          } else if (msg.expandCustom) {
+            showView("home");
+          } else {
+            showView("welcome");
+          }
+          break;
+        case "dirSelected":
+          if (msg.dir) {
+            state.installDir = msg.dir;
+            $("installDirInput").value = msg.dir;
+            state.freeBytes = msg.freeBytes || state.freeBytes;
+            renderStrings();
+          }
+          break;
+        case "progress": {
+          const st = I18N[state.lang].stages[msg.stage] || "";
+          setProgressVisual(msg.percent || 0, st, msg.detail || "");
+          break;
+        }
+        case "done": {
+          const tt = I18N[state.lang];
+          const showDoneView = () => {
+            setControlsDisabled(false);
+            if (state.mode === "uninstall") {
+              $("doneTitle").textContent = tt.doneUninstallTitle;
+              $("doneDesc").textContent = tt.doneUninstallDesc;
+              $("launchBtn").style.display = "none";
+            } else {
+              $("doneTitle").textContent = tt.doneInstallTitle;
+              $("doneDesc").textContent = state.installDir;
+              $("launchBtn").style.display = "inline-flex";
+            }
+            showView("done");
+          };
+          if (state.activeView === "progress") {
+            syncProgressLabels(null, tt.stages.done, 100);
+            progressIconAnim.finish(showDoneView);
+          } else {
+            showDoneView();
+          }
+          break;
+        }
+        case "error":
+          progressIconAnim.stop();
+          setControlsDisabled(false);
+          if (msg.code === "uac_cancelled") {
+            const el = state.mode === "uninstall" ? $("uninstHint") : $("homeHint");
+            el.textContent = t.uacCancelled;
+            el.classList.add("show");
+            showView(state.mode === "uninstall" ? "uninstall" : "home");
+          } else {
+            $("errDesc").textContent = msg.message || "Error";
+            showView("error");
+          }
+          break;
+        case "licenseText":
+          state.licenseLoaded = true;
+          $("licenseText").textContent = msg.text || "";
+          break;
+        case "systemThemeChanged":
+          applyTheme(msg.theme || "dark", false);
+          break;
+      }
+    });
+  }
+
+  if (window.chrome && window.chrome.webview) {
+    send({ type: "ready" });
+  } else if (!isReducedMotion()) {
+    welcomePlayed = true;
+    welcomeIconAnim.playOnce();
+  }
+})();
+</script>
+</body>
+</html>

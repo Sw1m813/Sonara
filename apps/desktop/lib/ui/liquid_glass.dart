@@ -8,8 +8,14 @@ import 'tap.dart';
 
 /// Keep the widget tree stable when switching quality or pausing rendering.
 class GlassHost extends StatelessWidget {
-  const GlassHost({super.key, required this.mode, required this.child});
+  const GlassHost({
+    super.key,
+    required this.mode,
+    this.intensity = 1.0,
+    required this.child,
+  });
   final GlassMode mode;
+  final double intensity;
   final Widget child;
 
   @override
@@ -20,6 +26,7 @@ class GlassHost extends StatelessWidget {
       quality: mode == GlassMode.ultra
           ? LiquidGlassQuality.ultra
           : LiquidGlassQuality.standard,
+      intensity: intensity.clamp(0.0, 1.0),
       child: LiquidGlassHost(
         paused: appRenderPaused,
         // AppKit samples the live native backdrop directly on macOS.
@@ -380,6 +387,27 @@ class GlassCard extends StatelessWidget {
   }
 }
 
+LiquidGlassStyle _applyGlassIntensity(
+  LiquidGlassStyle style,
+  double intensity,
+) {
+  final k = intensity.clamp(0.0, 1.0);
+  if (k >= 0.999) return style;
+  return style.copyWith(
+    contrast: style.contrast * (0.40 + 0.60 * k),
+    blur: style.blur * (1.40 - 0.40 * k),
+    haze: style.haze * k,
+    refraction: style.refraction * (0.15 + 0.85 * k),
+    saturation: 1.0 + (style.saturation - 1.0) * k,
+    rim: style.rim * (0.25 + 0.75 * k),
+    rimAdded: style.rimAdded * (0.20 + 0.80 * k),
+    hairlineSide: style.hairlineSide == null
+        ? null
+        : style.hairlineSide! * (0.35 + 0.65 * k),
+    dispersion: style.dispersion * k,
+  );
+}
+
 class _GlassSurfaceState extends State<GlassSurface> {
   int? _pointer;
 
@@ -392,12 +420,13 @@ class _GlassSurfaceState extends State<GlassSurface> {
     if (!GlassSurface.enabled(context)) return widget.child;
     final ultra =
         LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
+    final intensity = LiquidGlassScope.intensityOf(context);
     final pressed =
         _pointer != null &&
         !MediaQuery.disableAnimationsOf(context) &&
         (activeTheme.isDefault || activeTheme.motionSpeed > .01);
     final opacity = activeTheme.isDefault ? 1.0 : activeTheme.glassOpacity;
-    final style =
+    final baseStyle =
         widget.style ??
         LiquidGlassStyle(
           tint: widget.tint.withValues(
@@ -417,6 +446,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
           hairlineSide: .65,
           dispersion: 1.6,
         );
+    final style = _applyGlassIntensity(baseStyle, intensity);
     final pane = TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: style.tint),
       duration: appRenderPaused || MediaQuery.disableAnimationsOf(context)

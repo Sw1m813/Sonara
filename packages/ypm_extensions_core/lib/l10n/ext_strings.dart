@@ -85,6 +85,7 @@ class ExtStrings {
     '播放时自动提取专辑封面主色调作为界面点缀色',
     'Extract dominant accent color from the playing track cover',
   );
+  String get liquidGlassIntensity => _t('液态玻璃强度', 'Liquid Glass Intensity');
   String get reducedBlurLabel => _t('低功耗模糊模式', 'Reduced Blur Mode');
   String get reducedBlurHint => _t(
     '关闭实时高斯模糊以降低 GPU 占用并延长续航',
