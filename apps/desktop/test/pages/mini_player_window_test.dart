@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/data.dart';
 import 'package:sonara/extensions/mini_player_view.dart';
+import 'package:sonara/shell.dart' show DragWindow;
 import 'package:sonara/state.dart';
 import 'package:sonara/ui/icons.dart';
 
@@ -71,6 +72,7 @@ void main() {
     await t.pump();
     final mini = find.byType(MiniPlayerWindowView);
     expect(mini, findsOneWidget);
+    expect(find.text(title), findsOneWidget);
     expect(find.text('Artist'), findsOneWidget);
     expect(t.takeException(), isNull);
     app.position = 60;
@@ -90,7 +92,12 @@ void main() {
     expect(t.widget<Positioned>(progress).width, 190);
 
     if (native) {
-      await t.drag(find.text(title), const Offset(45, 0));
+      // macOS reserves a title bar for dragging. Windows uses the mini content.
+      final dragHandle = Platform.isMacOS
+          ? find.byType(DragWindow)
+          : find.text(title);
+      await t.drag(dragHandle, const Offset(45, 0));
+      expect(calls, hasLength(2));
       expect(calls.last.method, 'startDrag');
     }
     await t.tap(find.text('TOP'));

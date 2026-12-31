@@ -851,10 +851,7 @@ void main() {
       app.themeEngine.prefs = ThemeEnginePrefs(glassMode: mode);
       final previous = activeTheme;
       addTearDown(() => activeTheme = previous);
-      activeTheme = const ActiveThemeStyle(
-        isDefault: false,
-        radiusScale: 0,
-      );
+      activeTheme = const ActiveThemeStyle(isDefault: false, radiusScale: 0);
       await t.pumpWidget(
         appFor(app, locale: const Locale('en'), child: const NowPlayingPage()),
       );
@@ -872,12 +869,21 @@ void main() {
           ),
         );
         expect(vol.radius, 0.0);
+      } else if (mode == GlassMode.ultra && Platform.isMacOS) {
+        // macOS passes the panel radius through GlassSurface to the renderer.
+        for (final panel in [seek, find.byType(VolumeSeg)]) {
+          final surface = t.widget<GlassSurface>(
+            find.descendant(of: panel, matching: find.byType(GlassSurface)),
+          );
+          expect(surface.cornerRadius, 0.0);
+        }
       } else {
         final box = t.widget<DecoratedBox>(
           find.descendant(of: seek, matching: find.byType(DecoratedBox)).first,
         );
-        final shape = (box.decoration as ShapeDecoration).shape
-            as RoundedSuperellipseBorder;
+        final shape =
+            (box.decoration as ShapeDecoration).shape
+                as RoundedSuperellipseBorder;
         expect(shape.borderRadius.resolve(TextDirection.ltr).topLeft.x, 0.0);
       }
     });
