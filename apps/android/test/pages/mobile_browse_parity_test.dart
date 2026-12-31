@@ -1,6 +1,7 @@
 import 'dart:async';
 
 // Run with --dart-define=SONARA_TEST_PHONE=true to exercise the Android layout.
+import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/liquid_glass.dart' show LiquidGlassDebug;
@@ -10,6 +11,7 @@ import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/music/source.dart';
 import 'package:sonara/pages/home_sections.dart'
     show CategoryCards, PlaysPill, Shelf;
+import 'package:sonara/pages/remote.dart' show RemoteHomePage;
 import 'package:sonara/shell.dart'
     show MobileMiniPlayer, MobileNavBar, PageHost, Shell;
 import 'package:sonara/state.dart';
@@ -349,6 +351,160 @@ void main() {
       expect(find.text('Home item 0'), findsOneWidget);
       expectPlayer();
       expect(t.takeException(), isNull);
+    },
+    skip: !mobileLayout,
+  );
+
+  testWidgets(
+    'Home and Discover paint content throughout repeated phone tab changes',
+    (t) async {
+      setTestViewport(t, 390, 844);
+      final source = _GridSource(extraTabs: 8);
+      final app = createTestApp(sources: [source])
+        ..setSource(source.id)
+        ..open('/home')
+        ..queue = [fakeTrack('mini')];
+      await app.getData(DataReq.browse(source.id, ''));
+      final frame = GlobalKey();
+      await t.pumpWidget(
+        appFor(
+          app,
+          child: RepaintBoundary(
+            key: frame,
+            child: const GlassHost(mode: GlassMode.standard, child: Shell()),
+          ),
+        ),
+      );
+      await pumpFrames(t);
+      final home = find.text('Home item 0');
+      final discover = find.text('Picks item 0');
+
+      // A mounted page can still be transparent. Sample the composited pixels
+      // at each page's first caption, excluding the persistent player and tabs.
+      Future<void> checkFrame(String phase) async {
+        expect(t.takeException(), isNull, reason: phase);
+        final boundary = t.renderObject<RenderRepaintBoundary>(
+          find.byKey(frame),
+        );
+        final layer = boundary.debugLayer! as OffsetLayer;
+        final viewport = t.getRect(find.byType(PageHost));
+        var contrast = 0;
+        for (final caption in [home, discover]) {
+          if (caption.evaluate().isEmpty) continue;
+          expect(caption, findsOneWidget, reason: phase);
+          final rect = t.getRect(caption).intersect(viewport);
+          if (rect.isEmpty) continue;
+          final image = layer.toImageSync(
+            rect.shift(-boundary.localToGlobal(Offset.zero)),
+          );
+          try {
+            final bytes = (await t.runAsync(image.toByteData))!;
+            var low = 255, high = 0;
+            for (var i = 0; i < bytes.lengthInBytes; i += 4) {
+              final value =
+                  (bytes.getUint8(i) +
+                      bytes.getUint8(i + 1) +
+                      bytes.getUint8(i + 2)) ~/
+                  3;
+              if (value < low) low = value;
+              if (value > high) high = value;
+            }
+            if (high - low > contrast) contrast = high - low;
+          } finally {
+            image.dispose();
+          }
+        }
+        // Leave room for crossfading and font antialiasing while rejecting
+        // uniform backgrounds and faint gradients behind missing captions.
+        expect(contrast, greaterThan(40), reason: 'Blank page at $phase');
+      }
+
+      expect(home, findsOneWidget);
+      await checkFrame('initial Home');
+      for (final (tab, reverseEarly) in [
+        ('compass', true),
+        ('home', false),
+        ('compass', false),
+        ('home', false),
+        ('compass', false),
+      ]) {
+        await t.tap(find.byKey(ValueKey('mnav-$tab')));
+        await t.pump();
+        expect(app.path, tab == 'home' ? '/home' : '/discover');
+        await checkFrame('$tab tap');
+        var elapsed = 0;
+        for (final ms in [16, 80, 160, 240, 304, 336]) {
+          await t.pump(Duration(milliseconds: ms - elapsed));
+          await checkFrame('$tab at ${ms}ms');
+          elapsed = ms;
+          if (reverseEarly && ms == 160) break;
+        }
+        if (reverseEarly) continue;
+        expect(tab == 'home' ? home : discover, findsOneWidget);
+        expect(tab == 'home' ? discover : home, findsNothing);
+      }
+
+      if (const bool.fromEnvironment('SONARA_STRESS')) {
+        final nav = find.byType(MobileNavBar, skipOffstage: false);
+        final player = find.byType(MobileMiniPlayer, skipOffstage: false);
+        final pages = find.byType(RemoteHomePage, skipOffstage: false);
+        final fill = find.descendant(
+          of: find.byKey(const ValueKey('mmini-progress')),
+          matching: find.byType(FractionallySizedBox),
+        );
+        final originalNav = t.element(nav);
+        final originalPlayer = t.element(player);
+        final playerBounds = t.getRect(player);
+        // Reverse before either endpoint of the 320 ms animation, then
+        // let each destination settle once per cycle. The shortest gap is 8 ms.
+        const settleMs = 336;
+        const toHomeMs = [160, 16, 88, 144, 176, 248, 180, 112, settleMs];
+        const toDiscoverMs = [
+          32,
+          8,
+          240,
+          64,
+          104,
+          256,
+          128,
+          96,
+          176,
+          32,
+          settleMs,
+        ];
+        const holds = [...toHomeMs, ...toDiscoverMs];
+        for (var i = 0; i < 100; i++) {
+          final toHome = i.isEven;
+          final tab = toHome ? 'home' : 'compass';
+          final hold = holds[i % holds.length];
+          final phase = 'tap ${i + 1} on $tab';
+          await t.tap(find.byKey(ValueKey('mnav-$tab')));
+          await t.pump();
+          expect(app.path, toHome ? '/home' : '/discover', reason: phase);
+          await checkFrame(phase);
+
+          // Change the progress independently while both pages are moving.
+          app.position = i + 1.0;
+          await t.pump(Duration(milliseconds: hold));
+          await checkFrame('$phase at ${hold}ms');
+          expect(t.element(nav), same(originalNav), reason: phase);
+          expect(t.element(player), same(originalPlayer), reason: phase);
+          expect(t.getRect(player), playerBounds, reason: phase);
+          expect(
+            t.widget<FractionallySizedBox>(fill).widthFactor,
+            closeTo((i + 1) / app.playbackDuration, 1e-9),
+            reason: phase,
+          );
+          final settled = hold == settleMs;
+          expect(pages, findsNWidgets(settled ? 1 : 2), reason: phase);
+          expect(toHome ? home : discover, findsOneWidget, reason: phase);
+          expect(
+            toHome ? discover : home,
+            settled ? findsNothing : findsOneWidget,
+            reason: phase,
+          );
+        }
+      }
     },
     skip: !mobileLayout,
   );

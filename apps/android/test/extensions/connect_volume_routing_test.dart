@@ -366,6 +366,36 @@ void main() {
   );
 
   test(
+    'rapid output switches ignore late volume events from the previous peer',
+    () async {
+      const handoffs = bool.fromEnvironment('SONARA_STRESS') ? 200 : 4;
+      await snapshot(desktop);
+      for (var i = 0; i < handoffs; i++) {
+        final stale = i.isEven ? desktop : phone;
+        final active = i.isEven ? phone : desktop;
+        connect.debugSetClientConnection(true, active);
+        await snapshot(stale, volume: .9, revision: i + 2);
+        expect(connect.shouldInterceptAndroidVolume, isFalse);
+        await snapshot(active, volume: .4);
+        expect(modes.last['peerId'], active.deviceId);
+        await native('onRemoteVolumeDelta', -5, peerId: stale.deviceId);
+        await native('onRemoteMuteChanged', true, peerId: stale.deviceId);
+        expect(connect.commands, hasLength(i));
+        expect(connect.remoteEffectiveVolume, .4);
+        await native('onRemoteVolumeDelta', 5, peerId: active.deviceId);
+        expect(connect.commands, hasLength(i + 1));
+        expect(connect.commands.last, (ConnectCommandAction.volumeDelta, .05));
+        // The idle phone drops the previous session's gain on peer change.
+        expect((app.volume, app.muted), (1.0, false));
+      }
+      connect.debugSetClientConnection(false, null);
+      await native('onRemoteVolumeChanged', 99, peerId: desktop.deviceId);
+      expect(connect.commands, hasLength(handoffs));
+      expect(modes.last['enabled'], false);
+    },
+  );
+
+  test(
     'switching back immediately notifies listeners and releases the keys',
     () async {
       await snapshot(desktop);

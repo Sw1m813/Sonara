@@ -48,11 +48,15 @@ void main() {
     final hiddenMini = t.widget(miniContent);
     final full = control(NowPlayingPage, Scrubber);
     final width = t.getSize(full).width;
+    // Keep the same ten seconds of playback and the same pixel budget even
+    // when position updates arrive twelve times more often.
+    const ticksPerSecond = bool.fromEnvironment('SONARA_STRESS') ? 120 : 10;
+    const ticks = ticksPerSecond * 10;
     var updates = 0;
-    for (var i = 1; i <= 100; i++) {
+    for (var i = 1; i <= ticks; i++) {
       final before = t.widget(full);
       final previous = app.position;
-      app.position = 10 + i / 10;
+      app.position = 10 + i / ticksPerSecond;
       await t.pump();
       final updated = !identical(t.widget(full), before);
       if (updated) updates++;
@@ -74,7 +78,9 @@ void main() {
       expect(t.widget(miniContent), same(hiddenMini));
     }
     if (const bool.fromEnvironment('REPORT_PROGRESS_BUILDS')) {
-      debugPrint('Progress bar at ${width}px: $updates rebuilds / 100 ticks');
+      debugPrint(
+        'Progress bar at ${width}px: $updates rebuilds / $ticks ticks',
+      );
     }
     expect(updates, inInclusiveRange(10, 50));
     expect(app.position, 20);
