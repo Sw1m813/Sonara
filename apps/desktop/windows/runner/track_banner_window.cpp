@@ -1,5 +1,7 @@
 #include "track_banner_window.h"
 
+#include "overlay_blur.h"
+
 #include <d2d1.h>
 #include <dwrite_3.h>
 #include <gdiplus.h>
@@ -66,6 +68,15 @@ void AddBannerRoundedRect(Gdiplus::GraphicsPath& path, Gdiplus::RectF r,
   path.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0.0f, 90.0f);
   path.AddArc(r.X, r.Y + r.Height - d, d, d, 90.0f, 90.0f);
   path.CloseFigure();
+}
+
+// Apply opacity once to the entire layer, including any artwork tint.
+void SetBannerOpacity(Gdiplus::ImageAttributes& attrs, float opacity) {
+  const Gdiplus::ColorMatrix colors = {{
+      {1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0},
+      {0, 0, 0, opacity, 0}, {0, 0, 0, 0, 1}}};
+  attrs.SetColorMatrix(&colors);
+  attrs.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
 }
 
 bool BannerContainsCjk(const std::wstring& text) {
@@ -152,7 +163,7 @@ struct TrackBannerWindow::TextEngine {
         !fmt) {
       return nullptr;
     }
-    fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     Microsoft::WRL::ComPtr<IDWriteInlineObject> ellipsis;
@@ -297,6 +308,7 @@ const TrackBannerWindow::FontFace* TrackBannerWindow::FontFaceFor(bool cjk) {
 }
 
 void TrackBannerWindow::ClearCoverBitmap() {
+  scaled_cover_.reset();
   if (cover_bitmap_) {
     delete cover_bitmap_;
     cover_bitmap_ = nullptr;
@@ -366,10 +378,10 @@ void TrackBannerWindow::ResetPosition() {
   const RECT clamped = ClampBannerToWorkArea(base_x_, base_y_, win_w_, win_h_);
   base_x_ = clamped.left;
   base_y_ = clamped.top;
+  SetWindowPos(hwnd_, nullptr, base_x_, base_y_, 0, 0,
+               SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
   SavePosition();
-  if (phase_ != Phase::kHidden) {
-    CommitFrame(255, 0, !surface_uploaded_);
-  }
+  overlay_.Refresh(cfg_.locked);
 }
 
 bool TrackBannerWindow::Create() {
@@ -427,9 +439,12 @@ bool TrackBannerWindow::Create() {
 
 void TrackBannerWindow::Destroy() {
   destroying_ = true;
+  overlay_.Stop();
   StopTimer();
   if (hwnd_) {
-    if (has_saved_pos_) SavePosition();
+    // Normal drags are already persisted on WM_EXITSIZEMOVE. Do not save
+    // the slide animation's temporary offset when closing or hidden.
+    if (dragging_) SavePosition();
     DestroyWindow(hwnd_);
     hwnd_ = nullptr;
   }
@@ -446,20 +461,6 @@ void TrackBannerWindow::Destroy() {
     gdiplus_token_ = 0;
     gdiplus_ready_ = false;
   }
-}
-
-void TrackBannerWindow::ApplyExtendedStyles() {
-  if (!hwnd_) return;
-  LONG_PTR ex = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
-  ex |= WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-  if (cfg_.locked) {
-    ex |= WS_EX_TRANSPARENT;
-  } else {
-    ex &= ~static_cast<LONG_PTR>(WS_EX_TRANSPARENT);
-  }
-  SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
-  SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
-               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
 void TrackBannerWindow::ReleaseSurface() {
@@ -500,35 +501,59 @@ void TrackBannerWindow::StopTimer() {
 
 void TrackBannerWindow::Configure(const Config& cfg) {
   Config next = cfg;
-  next.duration_sec = std::clamp(next.duration_sec, 1.5, 15.0);
+  const auto clamp = [](double v, double min, double max, double fallback) {
+    return std::isfinite(v) ? std::clamp(v, min, max) : fallback;
+  };
+  const Config defaults;
+  next.duration_sec = clamp(cfg.duration_sec, 1.5, 15.0, defaults.duration_sec);
+  next.cover_radius = clamp(cfg.cover_radius, 0, 47, defaults.cover_radius);
+  next.panel_radius = clamp(cfg.panel_radius, 0, 42, defaults.panel_radius);
+  next.panel_opacity = clamp(cfg.panel_opacity, 0, 1, defaults.panel_opacity);
+  next.shadow_opacity = clamp(cfg.shadow_opacity, 0, 1, defaults.shadow_opacity);
   const bool font_changed =
       cfg_.font_family != next.font_family ||
       cfg_.font_path != next.font_path ||
       cfg_.cjk_font_family != next.cjk_font_family ||
       cfg_.cjk_font_path != next.cjk_font_path;
   const bool lock_changed = cfg_.locked != next.locked;
+  const bool timing_changed = cfg_.always_show != next.always_show ||
+                              cfg_.duration_sec != next.duration_sec;
+  const bool appearance_changed =
+      cfg_.cover_radius != next.cover_radius ||
+      cfg_.panel_radius != next.panel_radius ||
+      cfg_.panel_opacity != next.panel_opacity ||
+      cfg_.shadow_opacity != next.shadow_opacity;
   const bool visual_changed =
-      font_changed || cfg_.show_title != next.show_title ||
+      appearance_changed || font_changed || cfg_.show_title != next.show_title ||
       cfg_.show_artist != next.show_artist || cfg_.bg_argb != next.bg_argb ||
-      cfg_.border_argb != next.border_argb || cfg_.text_argb != next.text_argb ||
-      cfg_.secondary_argb != next.secondary_argb ||
       cfg_.accent_argb != next.accent_argb || cfg_.is_dark != next.is_dark;
   cfg_ = std::move(next);
   if (font_changed) ClearFontCache();
-  if (lock_changed && hwnd_) ApplyExtendedStyles();
+  if (lock_changed) overlay_.Refresh(cfg_.locked);
 
   if (!cfg_.enabled && !preview_run_) {
     Hide();
     return;
   }
   if (phase_ != Phase::kHidden && hwnd_) {
+    // Keep an explicit preview on screen while the user drags a slider.
+    // Ordinary track changes still respect the configured timeout.
+    if (preview_run_ && appearance_changed && phase_ != Phase::kFadeIn) {
+      phase_ = Phase::kHold;
+      phase_start_ms_ = GetTickCount64();
+      last_alpha_ = 255;
+      last_offset_x_ = 0;
+      StartTimer(static_cast<UINT>(std::lround(cfg_.duration_sec * 1000.0)));
+    }
     if (visual_changed && RebuildSurface()) {
       CommitFrame(last_alpha_ > 0 ? last_alpha_ : 255, last_offset_x_, true);
     }
-    if (cfg_.always_show && !preview_run_ && phase_ == Phase::kHold) {
+    // A theme or lock change must not restart the banner's hide timer.
+    if (!timing_changed || preview_run_ || phase_ != Phase::kHold) return;
+    if (cfg_.always_show) {
       StopTimer();
       CommitFrame(255, 0, !surface_uploaded_);
-    } else if (!cfg_.always_show && !preview_run_ && phase_ == Phase::kHold) {
+    } else {
       phase_start_ms_ = GetTickCount64();
       const UINT hold_ms =
           static_cast<UINT>(std::lround(cfg_.duration_sec * 1000.0));
@@ -539,13 +564,14 @@ void TrackBannerWindow::Configure(const Config& cfg) {
 }
 
 void TrackBannerWindow::Trigger(const std::wstring& title,
-                                const std::wstring& artist, bool preview) {
+                                const std::wstring& artist, bool preview,
+                                bool clear_cover) {
   if (!preview && !cfg_.enabled) return;
+  if (clear_cover) ClearCoverBitmap();
   title_ = title;
   artist_ = artist;
   preview_run_ = preview;
   if (!hwnd_ && !Create()) return;
-  ApplyExtendedStyles();
 
   // Render the complete banner surface ONCE before fading in.
   if (!RebuildSurface()) return;
@@ -555,17 +581,14 @@ void TrackBannerWindow::Trigger(const std::wstring& title,
   last_alpha_ = 0;
   last_offset_x_ = 0;
 
-  // Initial upload with alpha=1 so DWM caches the bitmap once; subsequent
-  // fade-in/out frames only update DWM alpha + position (hdcSrc=nullptr).
   CommitFrame(1, 0, true);
-  ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-  SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
-               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+  overlay_.Show(hwnd_, cfg_.locked);
   StartTimer(kAnimIntervalMs);
   TickAnimation();
 }
 
 void TrackBannerWindow::Hide() {
+  overlay_.Stop();
   StopTimer();
   phase_ = Phase::kHidden;
   preview_run_ = false;
@@ -600,12 +623,23 @@ void TrackBannerWindow::SetCoverBytes(const uint8_t* data, size_t len) {
   if (SUCCEEDED(CreateStreamOnHGlobal(hmem, TRUE, &stream)) && stream) {
     Gdiplus::Bitmap* decoded = Gdiplus::Bitmap::FromStream(stream);
     if (decoded && decoded->GetLastStatus() == Gdiplus::Ok) {
-      auto* cached = new Gdiplus::Bitmap(128, 128, PixelFormat32bppARGB);
-      Gdiplus::Graphics cg(cached);
-      cg.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-      cg.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-      cg.DrawImage(decoded, Gdiplus::Rect(0, 0, 128, 128));
-      cover_bitmap_ = cached;
+      const int width = static_cast<int>(decoded->GetWidth());
+      const int height = static_cast<int>(decoded->GetHeight());
+      const int side = std::min(width, height);
+      if (side > 0) {
+        const int edge = std::min(256, side);
+        auto cached = std::make_unique<Gdiplus::Bitmap>(
+            edge, edge, PixelFormat32bppPARGB);
+        Gdiplus::Graphics cg(cached.get());
+        cg.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        Gdiplus::ImageAttributes attrs;
+        attrs.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+        if (cg.DrawImage(decoded, Gdiplus::Rect(0, 0, edge, edge),
+                         (width - side) / 2, (height - side) / 2, side, side,
+                         Gdiplus::UnitPixel, &attrs) == Gdiplus::Ok) {
+          cover_bitmap_ = cached.release();
+        }
+      }
     }
     delete decoded;
     stream->Release();
@@ -658,7 +692,7 @@ void TrackBannerWindow::TickAnimation() {
       if (pinned) {
         StopTimer();
       } else {
-        // Zero wakeups during the entire hold duration (0% CPU under load).
+        // No animation ticks or bitmap uploads during the hold.
         StartTimer(static_cast<UINT>(std::lround(hold_ms)));
       }
     }
@@ -717,19 +751,15 @@ void TrackBannerWindow::CommitFrame(BYTE alpha, int offset_x,
   blend.SourceConstantAlpha = alpha;
   blend.AlphaFormat = AC_SRC_ALPHA;
 
-  if (upload_surface && surface_dc_) {
-    HDC screen_dc = GetDC(nullptr);
-    SIZE win_size{win_w_, win_h_};
-    POINT src_pos{0, 0};
-    UpdateLayeredWindow(hwnd_, screen_dc, &dst_pos, &win_size, surface_dc_,
-                        &src_pos, 0, &blend, ULW_ALPHA);
-    ReleaseDC(nullptr, screen_dc);
-    surface_uploaded_ = true;
-  } else {
-    // Fast DWM-only opacity & transform update: zero pixel upload or redraw.
-    UpdateLayeredWindow(hwnd_, nullptr, &dst_pos, nullptr, nullptr, nullptr, 0,
-                        &blend, ULW_ALPHA);
-  }
+  // ULW_ALPHA requires a source DC even for a change in constant alpha.
+  // Reuse the rendered DIB and cache only successfully committed frames.
+  if (!surface_dc_) return;
+  SIZE win_size{win_w_, win_h_};
+  POINT src_pos{0, 0};
+  surface_uploaded_ = UpdateLayeredWindow(hwnd_, nullptr, &dst_pos, &win_size,
+                                          surface_dc_, &src_pos, 0, &blend,
+                                          ULW_ALPHA) != FALSE;
+  if (!surface_uploaded_) return;
   last_alpha_ = alpha;
   last_offset_x_ = offset_x;
 }
@@ -739,8 +769,15 @@ bool TrackBannerWindow::RebuildSurface() {
   const UINT dpi = GetDpiForWindow(hwnd_);
   const float scale = dpi > 0 ? static_cast<float>(dpi) / 96.0f : 1.0f;
 
-  const int w = std::max(280, static_cast<int>(std::round(344.0f * scale)));
-  const int h = std::max(68, static_cast<int>(std::round(84.0f * scale)));
+  const bool show_title = cfg_.show_title && !title_.empty();
+  const bool show_artist = cfg_.show_artist && !artist_.empty();
+  const bool two_lines = show_title && show_artist;
+  const bool has_text = show_title || show_artist;
+  const float panel_y = 112.0f * scale;
+  const float panel_h = (two_lines ? 84.0f : 56.0f) * scale;
+  const int w = static_cast<int>(std::round(208.0f * scale));
+  const int h = static_cast<int>(std::round(
+      has_text ? panel_y + panel_h + 8.0f * scale : 110.0f * scale));
   if (w != win_w_ || h != win_h_) {
     win_w_ = w;
     win_h_ = h;
@@ -784,184 +821,204 @@ bool TrackBannerWindow::RebuildSurface() {
   std::memset(bits, 0, static_cast<size_t>(win_w_) * win_h_ * 4);
   surface_old_bmp_ = SelectObject(surface_dc_, surface_dib_);
 
-  const float pad = 4.0f * scale;
-  const float card_x = pad;
-  const float card_y = pad;
-  const float card_w = static_cast<float>(win_w_) - pad * 2.0f;
-  const float card_h = static_cast<float>(win_h_) - pad * 2.0f;
-  const float radius = 14.0f * scale;
-  const float cov_size = 54.0f * scale;
-  const float cov_x = card_x + 15.0f * scale;
-  const float cov_y = card_y + (card_h - cov_size) * 0.5f;
-
-  {
-    Gdiplus::Graphics g(surface_dc_);
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-    g.Clear(Gdiplus::Color(0, 0, 0, 0));
-
-    // Soft outer drop shadow.
-    Gdiplus::GraphicsPath shadow_path;
-    AddBannerRoundedRect(
-        shadow_path,
-        Gdiplus::RectF(card_x, card_y + 2.5f * scale, card_w, card_h), radius);
-    Gdiplus::SolidBrush drop(Gdiplus::Color(cfg_.is_dark ? 88 : 38, 0, 0, 0));
-    g.FillPath(&drop, &shadow_path);
-
-    // Main Forza Horizon Radio HUD body.
-    Gdiplus::GraphicsPath card_path;
-    AddBannerRoundedRect(card_path,
-                         Gdiplus::RectF(card_x, card_y, card_w, card_h),
-                         radius);
-    Gdiplus::SolidBrush bg_brush(
-        BannerGdiColor(cfg_.bg_argb, cfg_.is_dark ? 228 : 238));
-    g.FillPath(&bg_brush, &card_path);
-
-    // Clipped signature left accent bar, soft ambient sheen & bottom underline.
-    {
-      Gdiplus::GraphicsState saved = g.Save();
-      g.SetClip(&card_path);
-
-      Gdiplus::SolidBrush stripe(BannerGdiColor(cfg_.accent_argb, 240));
-      g.FillRectangle(&stripe, card_x, card_y, 4.0f * scale, card_h);
-
-      Gdiplus::LinearGradientBrush ambient(
-          Gdiplus::PointF(card_x, card_y),
-          Gdiplus::PointF(card_x + card_w * 0.42f, card_y),
-          BannerGdiColor(cfg_.accent_argb, cfg_.is_dark ? 42 : 28),
-          BannerGdiColor(cfg_.accent_argb, 0));
-      g.FillRectangle(&ambient, card_x, card_y, card_w * 0.42f, card_h);
-
-      // Subtle horizon accent bottom hairline (static -> zero per-frame redraw).
-      const float bar_h = 2.0f * scale;
-      Gdiplus::LinearGradientBrush underline(
-          Gdiplus::PointF(card_x + 4.0f * scale, card_y + card_h - bar_h),
-          Gdiplus::PointF(card_x + card_w, card_y + card_h - bar_h),
-          BannerGdiColor(cfg_.accent_argb, 190),
-          BannerGdiColor(cfg_.accent_argb, 25));
-      g.FillRectangle(&underline, card_x + 4.0f * scale,
-                      card_y + card_h - bar_h, card_w - 4.0f * scale, bar_h);
-
-      g.Restore(saved);
-    }
-
-    Gdiplus::Pen border(
-        BannerGdiColor(cfg_.border_argb, cfg_.is_dark ? 62 : 42), 1.0f * scale);
-    g.DrawPath(&border, &card_path);
-
-    // Rounded album artwork on left.
-    const Gdiplus::RectF cov_rect(cov_x, cov_y, cov_size, cov_size);
-    Gdiplus::GraphicsPath cov_path;
-    AddBannerRoundedRect(cov_path, cov_rect, 10.0f * scale);
-    {
-      Gdiplus::GraphicsState saved = g.Save();
-      g.SetClip(&cov_path);
-      if (cover_bitmap_) {
-        g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-        g.DrawImage(cover_bitmap_, cov_rect);
-      } else {
-        Gdiplus::SolidBrush ph(
-            BannerGdiColor(cfg_.accent_argb, cfg_.is_dark ? 58 : 42));
-        g.FillRectangle(&ph, cov_rect);
-        Gdiplus::FontFamily sym(L"Segoe UI Symbol");
-        const Gdiplus::FontFamily* sf =
-            sym.IsAvailable() ? &sym : Gdiplus::FontFamily::GenericSansSerif();
-        Gdiplus::Font nf(sf, 22.0f * scale, Gdiplus::FontStyleRegular,
-                         Gdiplus::UnitPixel);
-        Gdiplus::StringFormat cf;
-        cf.SetAlignment(Gdiplus::StringAlignmentCenter);
-        cf.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-        Gdiplus::SolidBrush nb(BannerGdiColor(cfg_.accent_argb, 235));
-        g.DrawString(L"\u266B", -1, &nf, cov_rect, &cf, &nb);
+  const float width = static_cast<float>(win_w_);
+  const float side = std::round(94.0f * scale);
+  const Gdiplus::RectF art(std::round((width - side) / 2.0f),
+                           std::round(7.0f * scale), side, side);
+  const Gdiplus::RectF panel(8.0f * scale, panel_y, width - 16.0f * scale,
+                             panel_h);
+  const float cover_radius = static_cast<float>(cfg_.cover_radius) * scale;
+  const float panel_radius = static_cast<float>(cfg_.panel_radius) * scale;
+  const float shadow_opacity = static_cast<float>(cfg_.shadow_opacity);
+  // Reuse each DirectWrite layout for the soft shadow and sharp foreground.
+  struct Label {
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    D2D1_POINT_2F origin;
+    float opacity;
+  };
+  std::vector<Label> labels;
+  if (has_text && EnsureTextEngine()) {
+    auto add_label = [&](std::wstring line, float center_y, float px,
+                         DWRITE_FONT_WEIGHT weight, float opacity) {
+      std::replace_if(line.begin(), line.end(), [](wchar_t c) {
+        return c == L'\r' || c == L'\n' || c == L'\t';
+      }, L' ');
+      const auto* face = FontFaceFor(BannerContainsCjk(line));
+      if (!face) return;
+      auto fmt = text_engine_->CreateFormat(
+          face->family_name, face->collection.Get(), px * scale, weight);
+      if (!fmt) return;
+      const float inset = std::max(10.0f * scale, panel_radius * 0.36f);
+      const float line_h = 32.0f * scale;
+      Label label{};
+      if (FAILED(text_engine_->dwrite_factory->CreateTextLayout(
+              line.c_str(), static_cast<UINT32>(line.size()), fmt.Get(),
+              panel.Width - 2 * inset, line_h, &label.layout))) {
+        return;
       }
-      g.Restore(saved);
+      label.origin = D2D1::Point2F(panel.X + inset,
+                                   panel.Y + center_y - line_h / 2);
+      label.opacity = opacity;
+      labels.push_back(std::move(label));
+    };
+    if (show_title) {
+      add_label(title_, two_lines ? 26.0f * scale : panel_h / 2, 18.5f,
+                DWRITE_FONT_WEIGHT_BOLD, 1.0f);
     }
-    Gdiplus::Pen cov_border(
-        Gdiplus::Color(cfg_.is_dark ? 45 : 30, 255, 255, 255), 0.75f * scale);
-    g.DrawPath(&cov_border, &cov_path);
-
-    // Glowing live radio indicator dot next to eyebrow.
-    const float dot_sz = 5.5f * scale;
-    const float dot_x = cov_x + cov_size + 13.0f * scale;
-    const float dot_y = card_y + 13.0f * scale;
-    Gdiplus::SolidBrush dot_brush(BannerGdiColor(cfg_.accent_argb, 245));
-    g.FillEllipse(&dot_brush, dot_x, dot_y, dot_sz, dot_sz);
+    if (show_artist) {
+      add_label(artist_, two_lines ? 57.0f * scale : panel_h / 2,
+                two_lines ? 14.0f : 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                two_lines ? 0.80f : 1.0f);
+    }
   }
 
-  // Draw crisp DirectWrite text ONCE into surface_dc_.
-  if (EnsureTextEngine()) {
-    const float text_x = cov_x + cov_size + 13.0f * scale;
-    const float text_w =
-        std::max(80.0f * scale, (card_x + card_w) - text_x - 14.0f * scale);
-    const bool show_title = cfg_.show_title && !title_.empty();
-    const bool show_artist = cfg_.show_artist && !artist_.empty();
-
-    auto* dw = text_engine_->dwrite_factory.Get();
+  auto draw_labels = [&](bool shadow) {
+    if (labels.empty() || !text_engine_) return false;
     auto* rt = text_engine_->dc_target.Get();
     const RECT win_rc{0, 0, win_w_, win_h_};
-    if (SUCCEEDED(rt->BindDC(surface_dc_, &win_rc))) {
-      rt->BeginDraw();
-
-      auto draw_line = [&](const std::wstring& s, const FontFace* face,
-                           float px, DWRITE_FONT_WEIGHT weight, float x,
-                           float y, float w_lim, float h_lim, uint32_t argb,
-                           float a_override) {
-        if (s.empty() || !face) return;
-        auto fmt = text_engine_->CreateFormat(
-            face->family_name, face->collection.Get(), px, weight);
-        if (!fmt) return;
-        Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-        if (FAILED(dw->CreateTextLayout(s.c_str(),
-                                        static_cast<UINT32>(s.size()),
-                                        fmt.Get(), w_lim, h_lim, &layout)) ||
-            !layout) {
-          return;
+    if (FAILED(rt->BindDC(surface_dc_, &win_rc))) return false;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(rt->CreateSolidColorBrush(BannerD2DColor(0xFF06102A), &brush))) {
+      return false;
+    }
+    rt->BeginDraw();
+    for (const auto& label : labels) {
+      const auto origin = label.origin;
+      if (shadow) {
+        // Widen the mask slightly before blurring so thin fonts stay legible.
+        for (float dx : {-1.0f, 0.0f, 1.0f}) {
+          rt->DrawTextLayout(
+              D2D1::Point2F(origin.x + dx * scale, origin.y + scale),
+              label.layout.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
         }
-        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(
-                BannerD2DColor(argb, a_override), &brush)) &&
-            brush) {
-          rt->DrawTextLayout(D2D1::Point2F(x, y), layout.Get(), brush.Get(),
-                             D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
-        }
-      };
-
-      const FontFace* eyebrow_face = FontFaceFor(false);
-      draw_line(L"NOW PLAYING", eyebrow_face, 9.8f * scale,
-                DWRITE_FONT_WEIGHT_SEMI_BOLD, text_x + 10.0f * scale,
-                card_y + 9.0f * scale, text_w - 10.0f * scale, 14.0f * scale,
-                cfg_.accent_argb, 0.92f);
-
-      if (show_title && show_artist) {
-        draw_line(title_, FontFaceFor(BannerContainsCjk(title_)),
-                  16.0f * scale, DWRITE_FONT_WEIGHT_BOLD, text_x,
-                  card_y + 25.0f * scale, text_w, 24.0f * scale, cfg_.text_argb,
-                  0.98f);
-        draw_line(artist_, FontFaceFor(BannerContainsCjk(artist_)),
-                  12.5f * scale, DWRITE_FONT_WEIGHT_NORMAL, text_x,
-                  card_y + 49.0f * scale, text_w, 20.0f * scale,
-                  cfg_.secondary_argb, 0.90f);
-      } else if (show_title) {
-        draw_line(title_, FontFaceFor(BannerContainsCjk(title_)),
-                  17.5f * scale, DWRITE_FONT_WEIGHT_BOLD, text_x,
-                  card_y + 30.0f * scale, text_w, 32.0f * scale, cfg_.text_argb,
-                  0.98f);
-      } else if (show_artist) {
-        draw_line(artist_, FontFaceFor(BannerContainsCjk(artist_)),
-                  16.0f * scale, DWRITE_FONT_WEIGHT_SEMI_BOLD, text_x,
-                  card_y + 30.0f * scale, text_w, 32.0f * scale, cfg_.text_argb,
-                  0.94f);
       } else {
-        draw_line(L"SONARA RADIO", eyebrow_face, 15.0f * scale,
-                  DWRITE_FONT_WEIGHT_BOLD, text_x, card_y + 30.0f * scale,
-                  text_w, 30.0f * scale, cfg_.text_argb, 0.90f);
-      }
-
-      if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
-        text_engine_.reset();
+        if (shadow_opacity > 0) {
+          brush->SetColor(BannerD2DColor(0xFF06102A, 0.35f * shadow_opacity));
+          rt->DrawTextLayout(D2D1::Point2F(origin.x, origin.y + scale),
+                             label.layout.Get(), brush.Get());
+        }
+        brush->SetColor(BannerD2DColor(0xFFFFFFFF, label.opacity));
+        rt->DrawTextLayout(origin, label.layout.Get(), brush.Get(),
+                           D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
       }
     }
+    const HRESULT result = rt->EndDraw();
+    if (result == D2DERR_RECREATE_TARGET) text_engine_.reset();
+    return SUCCEEDED(result);
+  };
+
+  const int shadow_top = static_cast<int>(panel_y);
+  const int shadow_height = win_h_ - shadow_top;
+  std::vector<uint32_t> shadow_pixels;
+  if (shadow_opacity > 0 && draw_labels(true)) {
+    auto* pixels = static_cast<uint32_t*>(bits) + shadow_top * win_w_;
+    ApplySeparableBoxBlurRaw(pixels, win_w_, shadow_height,
+                             static_cast<int>(std::round(4.0f * scale)),
+                             shadow_pixels);
+    // Reuse the blur scratch space for the shadow. Composite it above the
+    // plate so changing the plate's opacity does not erase the shadow.
+    std::copy_n(pixels, shadow_pixels.size(), shadow_pixels.data());
+    std::fill_n(pixels, shadow_pixels.size(), 0u);
   }
+
+  {
+    // Keep the gap around the artwork completely transparent. Draw into the
+    // DIB directly so GDI+ preserves premultiplied alpha on light desktops.
+    Gdiplus::Bitmap surface(win_w_, win_h_, win_w_ * 4, PixelFormat32bppPARGB,
+                            static_cast<BYTE*>(bits));
+    Gdiplus::Graphics g(&surface);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+    for (int i = 6; i >= 1; --i) {
+      const float spread = static_cast<float>(i) * scale;
+      Gdiplus::SolidBrush shadow(
+          Gdiplus::Color(static_cast<BYTE>(4 * (7 - i)), 6, 11, 27));
+      Gdiplus::GraphicsPath path;
+      AddBannerRoundedRect(
+          path, Gdiplus::RectF(art.X - spread, art.Y + 2.0f * scale - spread,
+                               side + 2 * spread, side + 2 * spread),
+          cover_radius + spread);
+      g.FillPath(&shadow, &path);
+    }
+
+    Gdiplus::GraphicsPath art_path;
+    AddBannerRoundedRect(art_path, art, cover_radius);
+    if (cover_bitmap_) {
+      // TextureBrush alone aliases fine details when shrinking album art.
+      // Filter once per cover and DPI, then reuse it as the radius changes.
+      const int size = static_cast<int>(side);
+      if (!scaled_cover_ ||
+          scaled_cover_->GetWidth() != static_cast<UINT>(size)) {
+        auto scaled = std::make_unique<Gdiplus::Bitmap>(
+            size, size, PixelFormat32bppPARGB);
+        Gdiplus::Graphics resize(scaled.get());
+        resize.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        Gdiplus::ImageAttributes attrs;
+        attrs.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+        const int edge = static_cast<int>(cover_bitmap_->GetWidth());
+        if (resize.DrawImage(cover_bitmap_, Gdiplus::Rect(0, 0, size, size),
+                             0, 0, edge, edge, Gdiplus::UnitPixel, &attrs) ==
+            Gdiplus::Ok) {
+          scaled_cover_ = std::move(scaled);
+        }
+      }
+      auto* source = scaled_cover_ ? scaled_cover_.get() : cover_bitmap_;
+      Gdiplus::TextureBrush image(source, Gdiplus::WrapModeTileFlipXY);
+      image.TranslateTransform(art.X, art.Y);
+      const float ratio = side / static_cast<float>(source->GetWidth());
+      image.ScaleTransform(ratio, ratio);
+      g.FillPath(&image, &art_path);
+    } else {
+      Gdiplus::LinearGradientBrush bg(
+          art, BannerGdiColor(cfg_.accent_argb, 255),
+          Gdiplus::Color(255, 30, 40, 71), 65.0f);
+      g.FillPath(&bg, &art_path);
+      Gdiplus::Font font(L"Segoe UI Symbol", 36.0f * scale,
+                         Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+      Gdiplus::StringFormat center;
+      center.SetAlignment(Gdiplus::StringAlignmentCenter);
+      center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+      Gdiplus::SolidBrush ink(Gdiplus::Color(225, 255, 255, 255));
+      g.DrawString(L"\u266B", -1, &font, art, &center, &ink);
+    }
+
+    if (has_text && cfg_.panel_opacity > 0) {
+      Gdiplus::GraphicsPath plate;
+      AddBannerRoundedRect(plate, panel, panel_radius);
+      // Diffuse a small sample of the cover over an opaque, dark base.
+      const uint32_t shade_color = cfg_.is_dark ? cfg_.bg_argb : 0xFF18213D;
+      Gdiplus::Bitmap tint(4, 3, PixelFormat32bppPARGB);
+      {
+        Gdiplus::Graphics mini(&tint);
+        mini.Clear(BannerGdiColor(shade_color, 255));
+        if (cover_bitmap_) {
+          Gdiplus::ImageAttributes wash;
+          SetBannerOpacity(wash, 0.45f);
+          const int edge = static_cast<int>(cover_bitmap_->GetWidth());
+          mini.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+          mini.DrawImage(cover_bitmap_, Gdiplus::Rect(0, 0, 4, 3), 0, 0, edge,
+                         edge, Gdiplus::UnitPixel, &wash);
+        }
+      }
+      Gdiplus::ImageAttributes attrs;
+      SetBannerOpacity(attrs, static_cast<float>(cfg_.panel_opacity));
+      Gdiplus::TextureBrush shade(&tint, Gdiplus::Rect(0, 0, 4, 3), &attrs);
+      shade.TranslateTransform(panel.X, panel.Y);
+      shade.ScaleTransform(panel.Width / 4, panel.Height / 3);
+      g.FillPath(&shade, &plate);
+    }
+    if (!shadow_pixels.empty()) {
+      Gdiplus::Bitmap shadow(win_w_, shadow_height, win_w_ * 4,
+                             PixelFormat32bppPARGB,
+                             reinterpret_cast<BYTE*>(shadow_pixels.data()));
+      Gdiplus::ImageAttributes attrs;
+      SetBannerOpacity(attrs, shadow_opacity);
+      g.DrawImage(&shadow, Gdiplus::Rect(0, shadow_top, win_w_, shadow_height),
+                  0, 0, win_w_, shadow_height, Gdiplus::UnitPixel, &attrs);
+    }
+  }
+
+  draw_labels(false);
   surface_uploaded_ = false;
   return true;
 }
@@ -984,6 +1041,7 @@ LRESULT CALLBACK TrackBannerWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp,
 
 LRESULT TrackBannerWindow::HandleMessage(UINT msg, WPARAM wp,
                                          LPARAM lp) noexcept {
+  if (overlay_.HandleMessage(msg, wp, cfg_.locked)) return 0;
   switch (msg) {
     case WM_TIMER:
       if (wp == kAnimTimerId) {
@@ -998,7 +1056,7 @@ LRESULT TrackBannerWindow::HandleMessage(UINT msg, WPARAM wp,
       }
       return 0;
     case WM_NCHITTEST:
-      return cfg_.locked ? HTTRANSPARENT : HTCAPTION;
+      return (cfg_.locked || overlay_.fullscreen()) ? HTTRANSPARENT : HTCAPTION;
     case WM_ENTERSIZEMOVE:
       dragging_ = true;
       return 0;
@@ -1006,8 +1064,8 @@ LRESULT TrackBannerWindow::HandleMessage(UINT msg, WPARAM wp,
       dragging_ = false;
       SavePosition();
       if (phase_ != Phase::kHidden) {
-        phase_start_ms_ = GetTickCount64();
-        if (!(cfg_.always_show && !preview_run_)) {
+        if (phase_ == Phase::kHold && !(cfg_.always_show && !preview_run_)) {
+          phase_start_ms_ = GetTickCount64();
           const UINT hold_ms = static_cast<UINT>(
               std::lround(std::clamp(cfg_.duration_sec, 1.5, 15.0) * 1000.0));
           StartTimer(std::max<UINT>(200, hold_ms));
@@ -1016,7 +1074,7 @@ LRESULT TrackBannerWindow::HandleMessage(UINT msg, WPARAM wp,
       return 0;
     case WM_NCRBUTTONUP:
     case WM_RBUTTONUP: {
-      if (cfg_.locked) break;
+      if (cfg_.locked || overlay_.fullscreen()) break;
       POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
       if (msg == WM_RBUTTONUP) ClientToScreen(hwnd_, &pt);
       HMENU menu = CreatePopupMenu();
@@ -1035,6 +1093,20 @@ LRESULT TrackBannerWindow::HandleMessage(UINT msg, WPARAM wp,
       }
       return 0;
     }
+    case WM_DISPLAYCHANGE: {
+      const RECT rc = ClampBannerToWorkArea(base_x_, base_y_, win_w_, win_h_);
+      if (rc.left != base_x_ || rc.top != base_y_) {
+        base_x_ = rc.left;
+        base_y_ = rc.top;
+        SetWindowPos(hwnd_, nullptr, base_x_, base_y_, 0, 0,
+                     SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+      }
+      if (phase_ != Phase::kHidden) {
+        CommitFrame(last_alpha_, last_offset_x_, true);
+      }
+      overlay_.Refresh(cfg_.locked);
+      return 0;
+    }
     case WM_DPICHANGED:
       if (lp) {
         const auto* suggested = reinterpret_cast<const RECT*>(lp);
@@ -1048,6 +1120,7 @@ LRESULT TrackBannerWindow::HandleMessage(UINT msg, WPARAM wp,
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
     case WM_NCDESTROY:
+      overlay_.Stop();
       SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
       hwnd_ = nullptr;
       return 0;

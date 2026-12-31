@@ -41,15 +41,28 @@ class DesktopLyricsController extends ChangeNotifier {
   /// Horizontal text alignment in text-only (classic) mode: 'left', 'center', or 'right'.
   String textAlign = 'center';
 
-  /// Forza Horizon radio-style track change banner settings (Windows).
+  /// Floating album art and track details (Windows).
   bool trackBannerEnabled = false;
   double trackBannerDurationSec = 4.5;
   bool trackBannerAlwaysShow = false;
   bool trackBannerShowTitle = true;
   bool trackBannerShowArtist = true;
+  static const defaultBannerAppearance = (
+    coverRadius: 0.0,
+    panelRadius: 7.0,
+    panelOpacity: 0.20,
+    shadowOpacity: 1.0,
+  );
+  var _bannerAppearance = defaultBannerAppearance;
+  Timer? _bannerSaveTimer;
+  double get trackBannerCoverRadius => _bannerAppearance.coverRadius;
+  double get trackBannerPanelRadius => _bannerAppearance.panelRadius;
+  double get trackBannerPanelOpacity => _bannerAppearance.panelOpacity;
+  double get trackBannerShadowOpacity => _bannerAppearance.shadowOpacity;
   String _lastBannerTrackKey = '';
   String _lastBannerCoverKey = '';
   int _bannerCoverGen = 0;
+  (int, bool)? _bannerTheme;
 
   _OverlayFont? _fontOverride;
   int _fontRequest = 0;
@@ -175,6 +188,12 @@ class DesktopLyricsController extends ChangeNotifier {
     if (raw['trackBannerShowArtist'] is bool) {
       trackBannerShowArtist = raw['trackBannerShowArtist'] as bool;
     }
+    _applyBannerAppearance(
+      coverRadius: raw['trackBannerCoverRadius'],
+      panelRadius: raw['trackBannerPanelRadius'],
+      panelOpacity: raw['trackBannerPanelOpacity'],
+      shadowOpacity: raw['trackBannerShadowOpacity'],
+    );
     if (supportsResize) windowScale = _scale(raw['windowScale']) ?? 1.0;
     if (raw['style'] is String) {
       userStyleOverride = ThemeDesktopLyricsStyle.fromWire(
@@ -200,6 +219,8 @@ class DesktopLyricsController extends ChangeNotifier {
   }
 
   void _persistPrefs() {
+    _bannerSaveTimer?.cancel();
+    _bannerSaveTimer = null;
     AppState.saveExtPref('desktopLyrics', {
       'showTranslation': showTranslation,
       'showCover': showCover,
@@ -220,6 +241,10 @@ class DesktopLyricsController extends ChangeNotifier {
       'trackBannerAlwaysShow': trackBannerAlwaysShow,
       'trackBannerShowTitle': trackBannerShowTitle,
       'trackBannerShowArtist': trackBannerShowArtist,
+      'trackBannerCoverRadius': trackBannerCoverRadius,
+      'trackBannerPanelRadius': trackBannerPanelRadius,
+      'trackBannerPanelOpacity': trackBannerPanelOpacity,
+      'trackBannerShadowOpacity': trackBannerShadowOpacity,
       if (supportsResize) 'windowScale': windowScale,
       if (userStyleOverride != null) 'style': userStyleOverride!.name,
       if (userOpacityOverride != null) 'opacity': userOpacityOverride,
@@ -313,9 +338,7 @@ class DesktopLyricsController extends ChangeNotifier {
 
   void _onAppChanged() {
     if (supportsTrackBanner) {
-      final themeOrColorChanged =
-          app.themeRevision != _lastThemeRev || P.dark != _lastDark;
-      if (themeOrColorChanged && trackBannerEnabled) {
+      if (trackBannerEnabled && _bannerTheme != (app.themeRevision, P.dark)) {
         unawaited(_syncBannerConfig());
       }
       final currentKey = app.hasQueue ? app.track.key : '';
@@ -324,9 +347,7 @@ class DesktopLyricsController extends ChangeNotifier {
         if (trackBannerEnabled && currentKey.isNotEmpty) {
           unawaited(_triggerTrackBanner(preview: false));
         } else if (currentKey.isEmpty && trackBannerEnabled) {
-          unawaited(
-            _channel.invokeMethod<void>('hideBanner').catchError((_) {}),
-          );
+          unawaited(_hideTrackBanner());
         }
       }
     }
@@ -562,7 +583,7 @@ class DesktopLyricsController extends ChangeNotifier {
     notifyListeners();
     await _syncBannerConfig();
     if (!enabled) {
-      await _channel.invokeMethod<void>('hideBanner').catchError((_) {});
+      await _hideTrackBanner();
     } else if (trackBannerAlwaysShow && app.hasQueue) {
       _lastBannerTrackKey = app.track.key;
       await _triggerTrackBanner(preview: false);
@@ -606,6 +627,64 @@ class DesktopLyricsController extends ChangeNotifier {
     await _syncBannerConfig();
   }
 
+  bool _applyBannerAppearance({
+    Object? coverRadius,
+    Object? panelRadius,
+    Object? panelOpacity,
+    Object? shadowOpacity,
+  }) {
+    double read(Object? value, double current, double max) =>
+        value is num && value.isFinite
+        ? value.toDouble().clamp(0.0, max)
+        : current;
+
+    final next = (
+      coverRadius: read(coverRadius, trackBannerCoverRadius, 47),
+      panelRadius: read(panelRadius, trackBannerPanelRadius, 42),
+      panelOpacity: read(panelOpacity, trackBannerPanelOpacity, 1),
+      shadowOpacity: read(shadowOpacity, trackBannerShadowOpacity, 1),
+    );
+    if (_bannerAppearance == next) return false;
+    _bannerAppearance = next;
+    return true;
+  }
+
+  Future<void> setTrackBannerAppearance({
+    double? coverRadius,
+    double? panelRadius,
+    double? panelOpacity,
+    double? shadowOpacity,
+  }) async {
+    if (!supportsTrackBanner || _disposed) return;
+    final changed = _applyBannerAppearance(
+      coverRadius: coverRadius,
+      panelRadius: panelRadius,
+      panelOpacity: panelOpacity,
+      shadowOpacity: shadowOpacity,
+    );
+    if (!changed) return;
+    // Update the overlay immediately, but avoid synchronous disk writes on
+    // every pointer event while dragging a slider.
+    if (_bannerAppearance == defaultBannerAppearance) {
+      _persistPrefs();
+    } else {
+      _bannerSaveTimer?.cancel();
+      _bannerSaveTimer = Timer(
+        const Duration(milliseconds: 160),
+        _persistPrefs,
+      );
+    }
+    notifyListeners();
+    await _syncBannerConfig();
+  }
+
+  Future<void> resetTrackBannerAppearance() => setTrackBannerAppearance(
+    coverRadius: defaultBannerAppearance.coverRadius,
+    panelRadius: defaultBannerAppearance.panelRadius,
+    panelOpacity: defaultBannerAppearance.panelOpacity,
+    shadowOpacity: defaultBannerAppearance.shadowOpacity,
+  );
+
   Future<void> previewTrackBanner() async {
     if (!supportsTrackBanner || _disposed) return;
     await _syncBannerConfig();
@@ -614,10 +693,9 @@ class DesktopLyricsController extends ChangeNotifier {
 
   Future<void> _syncBannerConfig() async {
     if (!supportsTrackBanner || _disposed) return;
+    // The banner can be running while the lyrics window is hidden.
+    _bannerTheme = (app.themeRevision, P.dark);
     final themeBg = P.floating;
-    final themeBorder = P.border ?? P.line;
-    final themeText = P.ink;
-    final themeSecondary = P.muted;
     final themeAccent = accent;
     final baseBg = customColorsEnabled && customBgColor != null
         ? Color(customBgColor!)
@@ -638,12 +716,13 @@ class DesktopLyricsController extends ChangeNotifier {
         'alwaysShow': trackBannerAlwaysShow,
         'showTitle': trackBannerShowTitle,
         'showArtist': trackBannerShowArtist,
+        'coverRadius': trackBannerCoverRadius,
+        'panelRadius': trackBannerPanelRadius,
+        'panelOpacity': trackBannerPanelOpacity,
+        'shadowOpacity': trackBannerShadowOpacity,
         'locked': locked,
         'durationSec': trackBannerDurationSec,
         'bgArgb': baseBg.toARGB32(),
-        'borderArgb': themeBorder.toARGB32(),
-        'textArgb': themeText.toARGB32(),
-        'secondaryArgb': themeSecondary.toARGB32(),
         'accentArgb': baseAccent.toARGB32(),
         'isDark': P.dark,
         'fontFamily': font.family,
@@ -652,6 +731,12 @@ class DesktopLyricsController extends ChangeNotifier {
         'cjkFontPath': cjkFont.path,
       });
     } catch (_) {}
+  }
+
+  Future<void> _hideTrackBanner() async {
+    ++_bannerCoverGen;
+    _lastBannerCoverKey = '';
+    await _channel.invokeMethod<void>('hideBanner').catchError((_) {});
   }
 
   Future<void> _triggerTrackBanner({required bool preview}) async {
@@ -663,31 +748,25 @@ class DesktopLyricsController extends ChangeNotifier {
     final artist = hasTrack && app.track.artist.trim().isNotEmpty
         ? app.track.artist.trim()
         : 'Sonara Radio';
-    await _syncBannerCoverIfNeeded(force: preview);
+    final coverKey = hasTrack ? app.track.cover.trim() : '';
+    final clearCover = coverKey.isEmpty || coverKey != _lastBannerCoverKey;
+    final gen = ++_bannerCoverGen;
+    if (clearCover) _lastBannerCoverKey = '';
+    // Show the new title and discard stale artwork in one native frame.
+    // A slow download must never delay a track change or replay an old title.
     try {
       await _channel.invokeMethod<void>('triggerBanner', {
         'title': title,
         'artist': artist,
         'preview': preview,
+        'clearCover': clearCover,
       });
-    } catch (_) {}
-  }
-
-  Future<void> _syncBannerCoverIfNeeded({bool force = false}) async {
-    if (!supportsTrackBanner || _disposed) return;
-    final coverKey = app.hasQueue ? app.track.cover.trim() : '';
-    if (!force && coverKey == _lastBannerCoverKey) return;
-    _lastBannerCoverKey = coverKey;
-    final gen = ++_bannerCoverGen;
-    if (coverKey.isEmpty) {
-      unawaited(
-        _channel
-            .invokeMethod<void>('setBannerCover', {'bytes': Uint8List(0)})
-            .catchError((_) {}),
-      );
-      return;
-    }
-    try {
+      if (_disposed ||
+          gen != _bannerCoverGen ||
+          coverKey.isEmpty ||
+          (!clearCover && !preview)) {
+        return;
+      }
       Uint8List? bytes;
       final localFile = coverKey.startsWith('file://')
           ? File.fromUri(Uri.parse(coverKey))
@@ -701,18 +780,16 @@ class DesktopLyricsController extends ChangeNotifier {
           coverKey.startsWith('https://')) {
         bytes = await ImageDiskCache.instance.bytes(coverKey);
       }
-      if (_disposed || gen != _bannerCoverGen) return;
-      await _channel
-          .invokeMethod<void>('setBannerCover', {
-            'bytes': (bytes != null && bytes.isNotEmpty) ? bytes : Uint8List(0),
-          })
-          .catchError((_) {});
-    } catch (_) {
-      if (_disposed || gen != _bannerCoverGen) return;
-      await _channel
-          .invokeMethod<void>('setBannerCover', {'bytes': Uint8List(0)})
-          .catchError((_) {});
-    }
+      if (_disposed ||
+          gen != _bannerCoverGen ||
+          bytes == null ||
+          bytes.isEmpty ||
+          bytes.length > 4 * 1024 * 1024) {
+        return;
+      }
+      await _channel.invokeMethod<void>('setBannerCover', {'bytes': bytes});
+      if (gen == _bannerCoverGen) _lastBannerCoverKey = coverKey;
+    } catch (_) {}
   }
 
   /// Enumerate installed system/user font families reported by DirectWrite.
@@ -1292,6 +1369,7 @@ class DesktopLyricsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (_bannerSaveTimer != null) _persistPrefs();
     _stopSmoothTimer();
     if (_attached) {
       app.removeListener(_onAppChanged);

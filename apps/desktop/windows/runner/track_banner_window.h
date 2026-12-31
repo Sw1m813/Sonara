@@ -7,15 +7,15 @@
 #include <memory>
 #include <string>
 
+#include "fullscreen_overlay.h"
+
 namespace Gdiplus {
 class Bitmap;
 }
 
-// Forza Horizon Radio-style floating track change banner (Win32 layered topmost
-// window). Fades & slides in on track change, holds for a configurable duration
-// with a sleek countdown sweep, then fades out — or stays pinned when
-// always_show is enabled. Supports DirectWrite custom/system fonts and drag-to-
-// reposition (persisted in HKCU).
+// Floating album artwork with centered track details. The layered window
+// fades and slides on track changes, then hides unless pinned. Dragging
+// outside fullscreen playback saves the position in HKCU.
 class TrackBannerWindow {
  public:
   struct Config {
@@ -25,10 +25,11 @@ class TrackBannerWindow {
     bool show_artist = true;
     bool locked = false;
     double duration_sec = 4.5;
+    double cover_radius = 0.0;
+    double panel_radius = 7.0;
+    double panel_opacity = 0.20;
+    double shadow_opacity = 1.0;
     uint32_t bg_argb = 0xFF18181B;
-    uint32_t border_argb = 0x2EFFFFFF;
-    uint32_t text_argb = 0xFFF7F7F8;
-    uint32_t secondary_argb = 0xFFA1A1AA;
     uint32_t accent_argb = 0xFFD6B0FA;
     bool is_dark = true;
     std::wstring font_family;
@@ -46,7 +47,7 @@ class TrackBannerWindow {
   void Destroy();
   void Configure(const Config& cfg);
   void Trigger(const std::wstring& title, const std::wstring& artist,
-               bool preview);
+               bool preview, bool clear_cover = false);
   void SetCoverBytes(const uint8_t* data, size_t len);
   void Hide();
 
@@ -59,7 +60,6 @@ class TrackBannerWindow {
 
   bool Create();
   bool EnsureTextEngine();
-  void ApplyExtendedStyles();
   void LoadPosition();
   void SavePosition();
   void ResetPosition();
@@ -74,11 +74,12 @@ class TrackBannerWindow {
 
   static constexpr wchar_t kClassName[] = L"SonaraTrackBannerWindow";
   static constexpr UINT_PTR kAnimTimerId = 1;
-  static constexpr UINT kAnimIntervalMs = 24;
+  static constexpr UINT kAnimIntervalMs = USER_TIMER_MINIMUM;
   static constexpr UINT kCmdResetPos = 2001;
   static constexpr UINT kCmdHide = 2002;
 
   HWND hwnd_ = nullptr;
+  FullscreenOverlay overlay_{FullscreenOverlay::Kind::kBanner};
   ULONG_PTR gdiplus_token_ = 0;
   bool gdiplus_ready_ = false;
   bool class_registered_ = false;
@@ -98,12 +99,11 @@ class TrackBannerWindow {
   int base_x_ = -1;
   int base_y_ = -1;
   bool has_saved_pos_ = false;
-  int win_w_ = 340;
-  int win_h_ = 82;
+  int win_w_ = 208;
+  int win_h_ = 204;
 
   // Cached 32bpp premultiplied DIB built ONCE per track/style change.
-  // Fade-in/out only updates DWM alpha + position with hdcSrc=nullptr (zero
-  // GDI+/DirectWrite/bitmap upload work under heavy foreground load).
+  // Fade frames reuse these pixels without rerunning GDI+ or DirectWrite.
   HDC surface_dc_ = nullptr;
   HBITMAP surface_dib_ = nullptr;
   HGDIOBJ surface_old_bmp_ = nullptr;
@@ -117,6 +117,7 @@ class TrackBannerWindow {
   std::unique_ptr<FontFace> primary_font_;
   std::unique_ptr<FontFace> cjk_font_;
   Gdiplus::Bitmap* cover_bitmap_ = nullptr;
+  std::unique_ptr<Gdiplus::Bitmap> scaled_cover_;
 
   const FontFace* FontFaceFor(bool cjk);
 };

@@ -737,10 +737,15 @@ bool FlutterWindow::OnCreate() {
                 if (const auto* b = std::get_if<bool>(v)) bcfg.locked = *b;
               }
               bcfg.duration_sec = read_double(*args, "durationSec", 4.5);
+              bcfg.cover_radius =
+                  read_double(*args, "coverRadius", bcfg.cover_radius);
+              bcfg.panel_radius =
+                  read_double(*args, "panelRadius", bcfg.panel_radius);
+              bcfg.panel_opacity =
+                  read_double(*args, "panelOpacity", bcfg.panel_opacity);
+              bcfg.shadow_opacity =
+                  read_double(*args, "shadowOpacity", bcfg.shadow_opacity);
               bcfg.bg_argb = read_u32(*args, "bgArgb", 0xFF18181B);
-              bcfg.border_argb = read_u32(*args, "borderArgb", 0x2EFFFFFF);
-              bcfg.text_argb = read_u32(*args, "textArgb", 0xFFF7F7F8);
-              bcfg.secondary_argb = read_u32(*args, "secondaryArgb", 0xFFA1A1AA);
               bcfg.accent_argb = read_u32(*args, "accentArgb", 0xFFD6B0FA);
               if (const auto* v = Lookup(*args, "isDark")) {
                 if (const auto* b = std::get_if<bool>(v)) bcfg.is_dark = *b;
@@ -765,6 +770,7 @@ bool FlutterWindow::OnCreate() {
             std::wstring title;
             std::wstring artist;
             bool preview = false;
+            bool clear_cover = false;
             if (const auto* args =
                     std::get_if<flutter::EncodableMap>(call.arguments())) {
               if (const auto* v = Lookup(*args, "title")) {
@@ -780,8 +786,11 @@ bool FlutterWindow::OnCreate() {
               if (const auto* v = Lookup(*args, "preview")) {
                 if (const auto* b = std::get_if<bool>(v)) preview = *b;
               }
+              if (const auto* v = Lookup(*args, "clearCover")) {
+                if (const auto* b = std::get_if<bool>(v)) clear_cover = *b;
+              }
             }
-            track_banner_->Trigger(title, artist, preview);
+            track_banner_->Trigger(title, artist, preview, clear_cover);
           }
         } else if (method == "setBannerCover") {
           if (track_banner_) {

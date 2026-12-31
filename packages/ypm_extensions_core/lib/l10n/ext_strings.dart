@@ -587,6 +587,10 @@ class ExtStrings {
   String get trackBannerAlwaysShow => _t('一直显示', 'Always Show');
   String get trackBannerShowTitle => _t('显示歌名', 'Show Track Title');
   String get trackBannerShowArtist => _t('显示歌曲作者', 'Show Artist');
+  String get trackBannerAppearance => _t('提示窗外观', 'Banner Appearance');
+  String get trackBannerPanelRadius => _t('文字底板圆角', 'Panel Radius');
+  String get trackBannerPanelOpacity => _t('文字底板不透明度', 'Panel Opacity');
+  String get trackBannerShadowOpacity => _t('文字阴影强度', 'Text Shadow Strength');
   String get desktopLyricsOpacity => _t('背景透明度', 'Background Opacity');
   String get lyricsSimulateKaraoke => _t('普通歌词平滑扫过', 'Smooth LRC Sweep');
   String get lyricsSimulateKaraokeHint =>

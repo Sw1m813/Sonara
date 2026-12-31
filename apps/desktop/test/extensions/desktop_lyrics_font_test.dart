@@ -483,6 +483,157 @@ void main() {
     expect(sent.last['textAlign'], 'center');
   });
 
+  test('banner opens before artwork and follows rapid skips with the main view paused', () async {
+    const channel = MethodChannel('sonara/desktop_lyrics');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final events = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'triggerBanner') {
+        final args = call.arguments as Map;
+        events.add('${args['title']} clear=${args['clearCover']}');
+      } else if (call.method == 'setBannerCover') {
+        events.add('artwork');
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final saved = AppState.readExtPref('desktopLyrics');
+    AppState.saveExtPref('desktopLyrics', null);
+    addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+
+    Track track(String name, String image) =>
+        Track.of(m.Track(id: name, source: 'local', name: name))
+            .copy(cover: image);
+    final cover = File('assets/app_icon.png').absolute.uri.toString();
+    final app = AppState()
+      ..clearQueue()
+      ..queue = [
+        track('Preview', cover),
+        track('Same album', cover),
+        track('Skipped', 'assets/app_icons/1.png'),
+        track('No cover', ''),
+      ]
+      ..index = 0;
+    addTearDown(app.dispose);
+    final overlay = _Overlay(app)..attach();
+    addTearDown(overlay.dispose);
+    await overlay.previewTrackBanner();
+    expect(events, ['Preview clear=true', 'artwork']);
+
+    await overlay.setTrackBannerEnabled(true);
+    appRenderPause.setWindowHidden(true);
+    addTearDown(() => appRenderPause.setWindowHidden(false));
+    events.clear();
+    for (var i = 1; i < app.queue.length; ++i) {
+      app.update(() => app.index = i);
+    }
+    await pumpEventQueue();
+    expect(events, [
+      'Same album clear=false',
+      'Skipped clear=true',
+      'No cover clear=true',
+    ]);
+  });
+
+  test(
+    'banner appearance updates previews in place, persists and resets',
+    () async {
+      const channel = MethodChannel('sonara/desktop_lyrics');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final configs = <Map<Object?, Object?>>[];
+      var triggers = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'configureBanner') {
+          configs.add(call.arguments as Map<Object?, Object?>);
+        } else if (call.method == 'triggerBanner') {
+          triggers++;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final saved = AppState.readExtPref('desktopLyrics');
+      AppState.saveExtPref('desktopLyrics', {'trackBannerDurationSec': 6});
+      addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+
+      Object appearance() => (
+        configs.last['coverRadius'],
+        configs.last['panelRadius'],
+        configs.last['panelOpacity'],
+        configs.last['shadowOpacity'],
+      );
+      const defaults = (0.0, 7.0, 0.2, 1.0);
+      final overlay = _Overlay(app)..attach();
+      await overlay.previewTrackBanner();
+      expect(appearance(), defaults);
+      await overlay.setTrackBannerAppearance(
+        coverRadius: 15,
+        panelRadius: 12,
+        panelOpacity: 0.65,
+        shadowOpacity: 0.4,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final savedStyle = AppState.readExtPref('desktopLyrics') as Map;
+      expect(savedStyle['trackBannerPanelOpacity'], 0.65);
+      // Disposing during a drag must still flush the last value.
+      await overlay.setTrackBannerAppearance(panelOpacity: 0);
+      expect(appearance(), (15.0, 12.0, 0.0, 0.4));
+      expect(triggers, 1);
+      expect(configs.last['enabled'], isFalse);
+      overlay.dispose();
+
+      final restored = _Overlay(app)..attach();
+      addTearDown(restored.dispose);
+      await restored.previewTrackBanner();
+      expect(appearance(), (15.0, 12.0, 0.0, 0.4));
+      await restored.setTrackBannerAppearance(
+        coverRadius: 70,
+        panelRadius: 100,
+        panelOpacity: 1.5,
+        shadowOpacity: -1,
+      );
+      expect(appearance(), (47.0, 42.0, 1.0, 0.0));
+      final count = configs.length;
+      await restored.setTrackBannerAppearance(
+        coverRadius: double.nan,
+        panelOpacity: double.infinity,
+        shadowOpacity: 0,
+      );
+      expect(configs, hasLength(count));
+      await restored.resetTrackBannerAppearance();
+      expect(appearance(), defaults);
+      expect(configs.last['durationSec'], 6.0);
+      expect(triggers, 2);
+      final prefs = AppState.readExtPref('desktopLyrics') as Map;
+      expect(prefs['trackBannerCoverRadius'], 0.0);
+      expect(prefs['trackBannerPanelRadius'], 7.0);
+      expect(prefs['trackBannerPanelOpacity'], 0.2);
+      expect(prefs['trackBannerShadowOpacity'], 1.0);
+    },
+  );
+
+  test('invalid stored banner values fall back or clamp independently', () {
+    final saved = AppState.readExtPref('desktopLyrics');
+    AppState.saveExtPref('desktopLyrics', {
+      'trackBannerCoverRadius': -10,
+      'trackBannerPanelRadius': 'oops',
+      'trackBannerPanelOpacity': 2,
+      'trackBannerShadowOpacity': 0.5,
+    });
+    addTearDown(() => AppState.saveExtPref('desktopLyrics', saved));
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    final overlay = _Overlay(app)..attach();
+    addTearDown(overlay.dispose);
+    expect(overlay.trackBannerCoverRadius, 0);
+    expect(overlay.trackBannerPanelRadius, 7);
+    expect(overlay.trackBannerPanelOpacity, 1);
+    expect(overlay.trackBannerShadowOpacity, 0.5);
+  });
+
   test(
     'track change banner triggers on track change, previews, and persists',
     () async {

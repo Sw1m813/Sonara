@@ -1,5 +1,7 @@
 #include "desktop_lyrics_window.h"
 
+#include "overlay_blur.h"
+
 #include <d2d1.h>
 #include <dwrite_3.h>
 #include <gdiplus.h>
@@ -74,90 +76,6 @@ RECT ToRectPx(float x, float y, float w, float h) {
               static_cast<LONG>(std::ceil(y + h))};
 }
 
-// Fast 2-pass separable box blur on premultiplied 32-bit BGRA pixels (O(W*H))
-// producing a smooth Gaussian-like diffuse glow with zero hard edges.
-void ApplySeparableBoxBlurRaw(uint32_t* pixels_buf, int w, int h, int radius,
-                              std::vector<uint32_t>& tmp) {
-  if (!pixels_buf || w <= 1 || h <= 1 || radius <= 0) return;
-  const int r = std::clamp(radius, 1, 28);
-  const int win = r * 2 + 1;
-  const size_t pixels = static_cast<size_t>(w) * h;
-  if (tmp.size() < pixels) tmp.resize(pixels);
-
-  for (int pass = 0; pass < 2; ++pass) {
-    // Horizontal pass: pixels_buf -> tmp
-    for (int y = 0; y < h; ++y) {
-      const uint32_t* src = pixels_buf + static_cast<size_t>(y) * w;
-      uint32_t* dst = tmp.data() + static_cast<size_t>(y) * w;
-      uint32_t sa = 0, sr = 0, sg = 0, sb = 0;
-      for (int k = 0; k <= r; ++k) {
-        if (k < w) {
-          const uint32_t p = src[k];
-          sa += (p >> 24) & 0xFF;
-          sr += (p >> 16) & 0xFF;
-          sg += (p >> 8) & 0xFF;
-          sb += p & 0xFF;
-        }
-      }
-      for (int x = 0; x < w; ++x) {
-        dst[x] = ((sa / win) << 24) | ((sr / win) << 16) | ((sg / win) << 8) |
-                 (sb / win);
-        const int remove_x = x - r;
-        const int add_x = x + r + 1;
-        if (remove_x >= 0) {
-          const uint32_t p = src[remove_x];
-          sa -= (p >> 24) & 0xFF;
-          sr -= (p >> 16) & 0xFF;
-          sg -= (p >> 8) & 0xFF;
-          sb -= p & 0xFF;
-        }
-        if (add_x < w) {
-          const uint32_t p = src[add_x];
-          sa += (p >> 24) & 0xFF;
-          sr += (p >> 16) & 0xFF;
-          sg += (p >> 8) & 0xFF;
-          sb += p & 0xFF;
-        }
-      }
-    }
-
-    // Vertical pass: tmp -> pixels_buf
-    for (int x = 0; x < w; ++x) {
-      uint32_t sa = 0, sr = 0, sg = 0, sb = 0;
-      for (int k = 0; k <= r; ++k) {
-        if (k < h) {
-          const uint32_t p = tmp[static_cast<size_t>(k) * w + x];
-          sa += (p >> 24) & 0xFF;
-          sr += (p >> 16) & 0xFF;
-          sg += (p >> 8) & 0xFF;
-          sb += p & 0xFF;
-        }
-      }
-      for (int y = 0; y < h; ++y) {
-        uint32_t* dst = pixels_buf + static_cast<size_t>(y) * w;
-        dst[x] = ((sa / win) << 24) | ((sr / win) << 16) | ((sg / win) << 8) |
-                 (sb / win);
-        const int remove_y = y - r;
-        const int add_y = y + r + 1;
-        if (remove_y >= 0) {
-          const uint32_t p = tmp[static_cast<size_t>(remove_y) * w + x];
-          sa -= (p >> 24) & 0xFF;
-          sr -= (p >> 16) & 0xFF;
-          sg -= (p >> 8) & 0xFF;
-          sb -= p & 0xFF;
-        }
-        if (add_y < h) {
-          const uint32_t p = tmp[static_cast<size_t>(add_y) * w + x];
-          sa += (p >> 24) & 0xFF;
-          sr += (p >> 16) & 0xFF;
-          sg += (p >> 8) & 0xFF;
-          sb += p & 0xFF;
-        }
-      }
-    }
-  }
-}
-
 // Premultiplied BGRA SrcOver composite of a glow buffer onto the main DIB.
 void BlendPremulOver(uint32_t* dst_buf, int dst_w, int dst_h,
                      const uint32_t* src_buf, int src_w, int src_h, int ox,
@@ -168,23 +86,25 @@ void BlendPremulOver(uint32_t* dst_buf, int dst_w, int dst_h,
   const int x1 = std::min(src_w, dst_w - ox);
   const int y1 = std::min(src_h, dst_h - oy);
   for (int sy = y0; sy < y1; ++sy) {
-    uint32_t* drow = dst_buf + static_cast<size_t>(oy + sy) * dst_w + ox;
+    uint32_t* drow = dst_buf + static_cast<size_t>(oy + sy) * dst_w;
     const uint32_t* srow = src_buf + static_cast<size_t>(sy) * src_w;
     for (int sx = x0; sx < x1; ++sx) {
       const uint32_t sp = srow[sx];
       const uint32_t sa = (sp >> 24) & 0xFF;
       if (sa == 0) continue;
+      // A leading full-width glyph can put the glow buffer left of the DIB.
+      uint32_t& pixel = drow[ox + sx];
       if (sa == 255) {
-        drow[sx] = sp;
+        pixel = sp;
         continue;
       }
-      const uint32_t dp = drow[sx];
+      const uint32_t dp = pixel;
       const uint32_t inv = 255 - sa;
       const uint32_t oa = std::min<uint32_t>(255, sa + (((dp >> 24) & 0xFF) * inv + 127) / 255);
       const uint32_t or_ = std::min<uint32_t>(255, ((sp >> 16) & 0xFF) + (((dp >> 16) & 0xFF) * inv + 127) / 255);
       const uint32_t og = std::min<uint32_t>(255, ((sp >> 8) & 0xFF) + (((dp >> 8) & 0xFF) * inv + 127) / 255);
       const uint32_t ob = std::min<uint32_t>(255, (sp & 0xFF) + ((dp & 0xFF) * inv + 127) / 255);
-      drow[sx] = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+      pixel = (oa << 24) | (or_ << 16) | (og << 8) | ob;
     }
   }
 }
@@ -196,6 +116,35 @@ D2D1_COLOR_F ToD2DColor(uint32_t argb, float override_alpha = -1.0f) {
   return D2D1::ColorF(static_cast<float>((argb >> 16) & 0xFF) / 255.0f,
                       static_cast<float>((argb >> 8) & 0xFF) / 255.0f,
                       static_cast<float>(argb & 0xFF) / 255.0f, a);
+}
+
+int GlowBlurRadius(const DesktopLyricsWindow::Config& cfg, float scale) {
+  if (!cfg.glow || cfg.glow_radius <= 0.5 || cfg.glow_intensity <= 0.01) {
+    return 0;
+  }
+  return std::clamp(
+      static_cast<int>(std::lround(cfg.glow_radius * 0.55 * scale)), 2, 24);
+}
+
+// DirectWrite aligns the advance box. Full-width punctuation can have more
+// than half an em of empty space inside that box, different for each font.
+struct InkBounds {
+  float left = 0;
+  float right = 0;
+
+  float Offset(float width, DesktopLyricsWindow::TextAlign align) const {
+    if (right <= left) return 0;
+    using Align = DesktopLyricsWindow::TextAlign;
+    if (align == Align::kLeft) return -left;
+    if (align == Align::kRight) return width - right;
+    return (width - left - right) * 0.5f;
+  }
+};
+
+InkBounds LayoutInk(IDWriteTextLayout* layout) {
+  DWRITE_OVERHANG_METRICS ink{};
+  if (!layout || FAILED(layout->GetOverhangMetrics(&ink))) return {};
+  return {-ink.left, layout->GetMaxWidth() + ink.right};
 }
 
 DWRITE_TEXT_ALIGNMENT ToDWriteAlignment(DesktopLyricsWindow::TextAlign align) {
@@ -677,6 +626,7 @@ bool DesktopLyricsWindow::Create() {
 
 void DesktopLyricsWindow::Destroy() {
   destroying_ = true;
+  overlay_.Stop();
   if (hwnd_) {
     EndMenu();
     SavePosition();
@@ -697,20 +647,6 @@ void DesktopLyricsWindow::Destroy() {
   }
 }
 
-void DesktopLyricsWindow::ApplyExtendedStyles() {
-  if (!hwnd_) return;
-  LONG_PTR ex = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
-  ex |= WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-  if (locked_) {
-    ex |= WS_EX_TRANSPARENT;
-  } else {
-    ex &= ~static_cast<LONG_PTR>(WS_EX_TRANSPARENT);
-  }
-  SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
-  SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
-               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-}
-
 void DesktopLyricsWindow::SetVisible(bool visible) {
   if (visible && !hwnd_) {
     if (!Create()) return;
@@ -718,12 +654,10 @@ void DesktopLyricsWindow::SetVisible(bool visible) {
   visible_ = visible;
   if (!hwnd_) return;
   if (visible_) {
-    ApplyExtendedStyles();
     Render();
-    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    overlay_.Show(hwnd_, locked_);
   } else {
+    overlay_.Stop();
     SavePosition();
     ShowWindow(hwnd_, SW_HIDE);
     std::vector<uint32_t>().swap(blur_scratch_);
@@ -740,7 +674,7 @@ void DesktopLyricsWindow::SetLocked(bool locked) {
     tracking_nc_mouse_ = false;
     tracking_client_mouse_ = false;
   }
-  ApplyExtendedStyles();
+  overlay_.Refresh(locked_);
   SavePosition();
   Render();
   NotifyState();
@@ -966,6 +900,7 @@ void DesktopLyricsWindow::DrawSingleLineText(
       !layout) {
     return;
   }
+  left += LayoutInk(layout.Get()).Offset(width, align);
   auto* rt = text_engine_->dc_target.Get();
   const RECT win_rc{0, 0, win_w_, win_h_};
   if (FAILED(rt->BindDC(mem_dc, &win_rc))) return;
@@ -992,25 +927,13 @@ void DesktopLyricsWindow::DrawSingleLineText(
 
 void DesktopLyricsWindow::DrawKaraokeText(
     HDC mem_dc, uint32_t* canvas_bits, const std::wstring& text,
-    const FontFace& face, float font_px, bool bold, float left, float top,
-    float width, float height, uint32_t active_argb, uint32_t inactive_argb,
-    double karaoke_progress, bool glow, float scale, TextAlign align,
+    const FontFace& face, float font_px, bool bold, float rect_x, float top,
+    float rect_w, float height, uint32_t active_argb, uint32_t inactive_argb,
+    double karaoke_progress, int blur_r, float scale, TextAlign align,
     float lift_scale) {
   if (text.empty() || !EnsureTextEngine()) return;
-  const bool can_glow =
-      glow && cfg_.glow_radius > 0.5 && cfg_.glow_intensity > 0.01;
-  const int blur_r = std::clamp(
-      static_cast<int>(std::lround(cfg_.glow_radius * 0.55 * scale)), 2, 24);
+  const bool can_glow = blur_r > 0;
   const int glow_pad = blur_r * 2 + static_cast<int>(std::ceil(10.0f * scale));
-
-  float rect_x = left;
-  float rect_w = width;
-  if (can_glow) {
-    const float inset = 2.0f * blur_r + 2.0f * scale;
-    const float right = std::min(left + width, win_w_ - inset);
-    rect_x = std::max(left, inset);
-    rect_w = std::max(1.0f, right - rect_x);
-  }
 
   auto* dw = text_engine_->dwrite_factory.Get();
   auto* rt = text_engine_->dc_target.Get();
@@ -1130,21 +1053,34 @@ void DesktopLyricsWindow::DrawKaraokeText(
       const auto& widths = word_widths_;
       float total_w = 0.0f;
       float glow_left = 0.0f, glow_right = 0.0f;
+      InkBounds ink;
       for (size_t i = 0; i < words_.size(); ++i) {
+        if (measure && layouts[i] &&
+            words_[i].text.find_first_not_of(L" \t\r\n\u3000") !=
+                std::wstring::npos) {
+          const auto run = LayoutInk(layouts[i].Get());
+          if (run.right > run.left) {
+            if (ink.right <= ink.left) ink.left = total_w + run.left;
+            ink.right = total_w + run.right;
+          }
+        }
         if (words_[i].glow > 0.015f && !words_[i].text.empty()) {
           if (glow_right == 0.0f) glow_left = total_w;
           glow_right = total_w + widths[i];
         }
         total_w += widths[i];
       }
+      if (measure) {
+        word_ink_left_ = ink.left;
+        word_ink_right_ = ink.right;
+      }
 
       if (total_w > 1.0f && total_w <= rect_w + 2.0f) {
-        float start_x = rect_x;
-        if (align == TextAlign::kCenter) {
-          start_x = rect_x + (rect_w - total_w) * 0.5f;
-        } else if (align == TextAlign::kRight) {
-          start_x = rect_x + (rect_w - total_w);
-        }
+        // Shift the entire run once, preserving word spacing and the sweep.
+        const InkBounds bounds = word_ink_right_ > word_ink_left_
+                                     ? InkBounds{word_ink_left_, word_ink_right_}
+                                     : InkBounds{0.0f, total_w};
+        const float start_x = rect_x + bounds.Offset(rect_w, align);
 
         if (can_glow && glow_right > glow_left) {
           const int ox =
@@ -1247,6 +1183,7 @@ void DesktopLyricsWindow::DrawKaraokeText(
       !layout) {
     return;
   }
+  rect_x += LayoutInk(layout.Get()).Offset(rect_w, align);
   DWRITE_TEXT_METRICS metrics{};
   float meas_x = rect_x;
   float meas_w = rect_w;
@@ -1364,7 +1301,9 @@ void DesktopLyricsWindow::RenderClassicText(HDC mem_dc, uint32_t* canvas_bits,
 
   const float main_px = static_cast<float>(cfg_.font_size) * scale;
   const float sub_px = std::max(12.0f * scale, main_px * 0.56f);
-  const float pad_x = 22.0f * scale;
+  // Reserve the same glow margin for both lines, even when only one glows.
+  const int blur_r = GlowBlurRadius(cfg_, scale);
+  const float pad_x = std::max(22.0f * scale, 2.0f * blur_r + 2.0f * scale);
   const float main_y =
       (has_trans ? 10.0f * scale : 6.0f * scale) +
       (cfg_.word_float ? 2.0f * scale : 0.0f);
@@ -1377,7 +1316,7 @@ void DesktopLyricsWindow::RenderClassicText(HDC mem_dc, uint32_t* canvas_bits,
           : ((cfg_.text_argb & 0x00FFFFFF) | (0x90u << 24));
   DrawKaraokeText(mem_dc, canvas_bits, primary_, *main_face, main_px,
                   cfg_.bold_font, pad_x, main_y, line_w, main_h,
-                  cfg_.accent_argb, inactive_argb, karaoke_progress_, cfg_.glow,
+                  cfg_.accent_argb, inactive_argb, karaoke_progress_, blur_r,
                   scale, cfg_.text_align, 1.0f);
 
   if (has_trans && sub_face) {
@@ -1573,12 +1512,16 @@ void DesktopLyricsWindow::RenderCardText(HDC mem_dc, uint32_t* canvas_bits,
   const float cov_y = cfg_.show_progress
                           ? (card_y + 12.0f * scale)
                           : (card_y + (card_h - cov_size) * 0.5f);
-  const float text_x = cfg_.show_cover ? (cov_x + cov_size + 14.0f * scale)
-                                       : (card_x + 16.0f * scale);
-  const float controls_reserve =
-      (!locked_ && hovered_) ? (152.0f * scale) : (16.0f * scale);
-  const float text_w =
-      std::max(80.0f * scale, (card_x + card_w) - text_x - 16.0f * scale);
+  const int blur_r = GlowBlurRadius(cfg_, scale);
+  const float inset = 2.0f * blur_r + 2.0f * scale;
+  const float text_x = cfg_.show_cover
+                           ? cov_x + cov_size + 14.0f * scale
+                           : std::max(card_x + 16.0f * scale, inset);
+  const float text_right = std::min(card_x + card_w - 16.0f * scale,
+                                    win_w_ - inset);
+  const float text_w = std::max(80.0f * scale, text_right - text_x);
+  // The hover controls are 144 DIPs wide, with a 12 DIP outer margin.
+  const float controls_reserve = (144.0f + 12.0f + 8.0f) * scale;
   const float top_line_w =
       (!locked_ && hovered_)
           ? std::max(80.0f * scale,
@@ -1610,7 +1553,7 @@ void DesktopLyricsWindow::RenderCardText(HDC mem_dc, uint32_t* canvas_bits,
              (cfg_.is_dark ? (0x88u << 24) : (0x66u << 24)));
   DrawKaraokeText(mem_dc, canvas_bits, primary_, *main_face, main_px,
                   cfg_.bold_font, text_x, main_y, top_line_w, main_h,
-                  cfg_.accent_argb, inactive_argb, karaoke_progress_, cfg_.glow,
+                  cfg_.accent_argb, inactive_argb, karaoke_progress_, blur_r,
                   scale, TextAlign::kLeft, 0.78f);
 
   if (has_second && sub_face) {
@@ -1693,7 +1636,8 @@ void DesktopLyricsWindow::Render() {
       ConfigEquals(last_render_.cfg, cfg_)) {
     return;
   }
-  last_render_.valid = true;
+  // A failed upload during a display mode switch must not suppress a retry.
+  last_render_.valid = false;
   last_render_.dpi = dpi;
   last_render_.win_w = win_w_;
   last_render_.win_h = win_h_;
@@ -1758,8 +1702,9 @@ void DesktopLyricsWindow::Render() {
   blend.BlendOp = AC_SRC_OVER;
   blend.SourceConstantAlpha = 255;
   blend.AlphaFormat = AC_SRC_ALPHA;
-  UpdateLayeredWindow(hwnd_, screen_dc, &dst_pos, &win_size, mem_dc, &src_pos,
-                      0, &blend, ULW_ALPHA);
+  last_render_.valid = UpdateLayeredWindow(hwnd_, screen_dc, &dst_pos,
+                                           &win_size, mem_dc, &src_pos, 0,
+                                           &blend, ULW_ALPHA) != FALSE;
 
   SelectObject(mem_dc, old_bmp);
   DeleteObject(dib);
@@ -1785,6 +1730,16 @@ LRESULT CALLBACK DesktopLyricsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp,
 
 LRESULT DesktopLyricsWindow::HandleMessage(UINT msg, WPARAM wp,
                                            LPARAM lp) noexcept {
+  if (overlay_.HandleMessage(msg, wp, locked_)) {
+    if (overlay_.fullscreen() && hovered_) {
+      hovered_ = false;
+      hover_zone_ = HitZone::kNone;
+      tracking_nc_mouse_ = false;
+      tracking_client_mouse_ = false;
+      Render();
+    }
+    return 0;
+  }
   switch (msg) {
     case WM_FONTCHANGE:
       // Installed fonts can change while the selected family name stays put.
@@ -1792,11 +1747,11 @@ LRESULT DesktopLyricsWindow::HandleMessage(UINT msg, WPARAM wp,
       if (visible_) Render();
       return 0;
     case WM_NCHITTEST:
-      if (locked_) return HTTRANSPARENT;
+      if (locked_ || overlay_.fullscreen()) return HTTRANSPARENT;
       // Card style handles client-area buttons & progress seek directly.
       return cfg_.style == Style::kCard ? HTCLIENT : HTCAPTION;
     case WM_LBUTTONDOWN: {
-      if (locked_) break;
+      if (locked_ || overlay_.fullscreen()) break;
       const int cx = GET_X_LPARAM(lp);
       const int cy = GET_Y_LPARAM(lp);
       double seek_frac = 0.0;
@@ -1832,6 +1787,7 @@ LRESULT DesktopLyricsWindow::HandleMessage(UINT msg, WPARAM wp,
     }
     case WM_NCRBUTTONUP:
     case WM_RBUTTONUP: {
+      if (locked_ || overlay_.fullscreen()) break;
       POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
       if (msg == WM_RBUTTONUP) ClientToScreen(hwnd_, &pt);
       ShowContextMenu(pt);
@@ -1839,7 +1795,7 @@ LRESULT DesktopLyricsWindow::HandleMessage(UINT msg, WPARAM wp,
     }
     case WM_NCMOUSEMOVE:
     case WM_MOUSEMOVE: {
-      if (!locked_) {
+      if (!locked_ && !overlay_.fullscreen()) {
         bool need_render = false;
         if (!hovered_) {
           hovered_ = true;
@@ -1901,6 +1857,17 @@ LRESULT DesktopLyricsWindow::HandleMessage(UINT msg, WPARAM wp,
     case WM_EXITSIZEMOVE:
       SavePosition();
       break;
+    case WM_DISPLAYCHANGE: {
+      const RECT rc = ClampToWorkArea(win_x_, win_y_, win_w_, win_h_);
+      if (rc.left != win_x_ || rc.top != win_y_) {
+        SetWindowPos(hwnd_, nullptr, rc.left, rc.top, 0, 0,
+                     SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+      }
+      last_render_.valid = false;
+      if (visible_) Render();
+      overlay_.Refresh(locked_);
+      return 0;
+    }
     case WM_DPICHANGED:
       if (lp) {
         const auto* suggested = reinterpret_cast<const RECT*>(lp);
@@ -1912,6 +1879,8 @@ LRESULT DesktopLyricsWindow::HandleMessage(UINT msg, WPARAM wp,
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
     case WM_NCDESTROY:
+      overlay_.Stop();
+      last_render_.valid = false;
       SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
       hwnd_ = nullptr;
       return 0;

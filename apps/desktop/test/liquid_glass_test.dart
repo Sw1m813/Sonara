@@ -1502,7 +1502,7 @@ void main() {
   });
 
   testWidgets(
-    'IconBtn, RoundBtn, and CategoryCards follow radiusScale=0',
+    'radiusScale=0 squares controls while Discover categories stay pills',
     (tester) async {
       setTestViewport(tester, 800, 300);
       final app = createTestApp();
@@ -1539,12 +1539,22 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final pills = {
+        for (final label in ['All', 'Pop'])
+          tester.widget<GlassSurface>(
+            find.ancestor(
+              of: find.text(label),
+              matching: find.byType(GlassSurface),
+            ),
+          ),
+      };
+      expect(pills, hasLength(2));
       final surfaces = tester.widgetList<GlassSurface>(
         find.byType(GlassSurface),
       );
-      expect(surfaces, isNotEmpty);
+      expect(surfaces.length, greaterThan(pills.length));
       for (final s in surfaces) {
-        expect(s.cornerRadius, 0.0);
+        expect(s.cornerRadius, pills.contains(s) ? CategoryCards.h / 2 : 0.0);
       }
       await tester.pumpWidget(const SizedBox());
       expect(LiquidGlassDebug.heldCaptures, 0);
