@@ -1,5 +1,6 @@
 import re
 import unittest
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 INSTALLER = Path(__file__).parents[1] / "windows" / "packaging" / "installer.iss"
@@ -106,12 +107,30 @@ class WindowsInstallerTest(unittest.TestCase):
         text = preprocess_installer({})
         self.assertIn('AppId={{B7A8E4D2-3C91-4F6E-9A25-8D41F2C6E901}', text)
         self.assertIn('AppName=Sonara', text)
-        self.assertIn('CloseApplicationsFilter=Sonara.exe,YesPlayMusic.exe', text)
         self.assertIn(r'Name: "{app}\YesPlayMusic.exe"; Check: IsUpgrade', text)
         self.assertIn('UsePreviousAppDir=yes', text)
         self.assertEqual(text.count('AppUserModelID: "Sw1m813.Sonara"'), 2)
         self.assertIn(r'UninstallDisplayIcon={app}\Sonara.exe', text)
         self.assertIn(r'Name: "{autoprograms}\Sonara"; Filename: "{app}\Sonara.exe"', text)
+
+    def test_upgrade_checks_runtime_files_without_forcing_apps_closed(self):
+        for arch in ("x64", "arm64"):
+            with self.subTest(arch=arch):
+                text = preprocess_installer({"AppArch": arch})
+                setup = text.split("[Setup]", 1)[1].split("\n[", 1)[0]
+                settings = dict(re.findall(r"^(\w+)=(.+)$", setup, re.MULTILINE))
+                self.assertEqual(settings["CloseApplications"], "yes")
+                self.assertEqual(settings["SetupLogging"], "yes")
+                patterns = settings["CloseApplicationsFilter"].lower().split(",")
+                for name in (
+                    "Sonara.exe", "YesPlayMusic.exe", "SonaraUpdater.exe",
+                    "flutter_windows.dll", "libmpv-2.dll", "ypm_qjs.dll",
+                    "app.so", "icudtl.dat",
+                ):
+                    self.assertTrue(
+                        any(fnmatchcase(name.lower(), pattern) for pattern in patterns),
+                        f"Restart Manager filter misses {name}",
+                    )
 
     def test_unknown_architecture_is_a_compile_time_error(self):
         with self.assertRaises(AssertionError):
