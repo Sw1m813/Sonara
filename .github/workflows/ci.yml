@@ -70,8 +70,9 @@ jobs:
       - run: flutter analyze
       - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/pages_smoke_test.dart test/pages/plugin_dialog_layer_test.dart test/updater_test.dart test/pages/online_update_test.dart
       - name: Check player interactions, desktop lyrics and tray rendering
+        timeout-minutes: 10
         run: >-
-          flutter test --no-pub --dart-define=REPORT_PROGRESS_BUILDS=true
+          flutter test --no-pub --dart-define=SONARA_STRESS=true --dart-define=REPORT_PROGRESS_BUILDS=true
           test/app/scrubber_test.dart test/app/scrubber_cancel_test.dart
           test/pages/foreground_progress_test.dart test/pages/lyrics_glow_test.dart
           test/perf_invariants_test.dart test/ui/frame_clock_test.dart
@@ -114,6 +115,11 @@ jobs:
 
   desktop-macos:
     name: Desktop (macOS ARM64 Release)
+    env:
+      MACOS_ARTIFACTS: |
+        apps/desktop/build/macos/packages/*/*.zip
+        apps/desktop/build/macos/packages/*/*.dmg
+        apps/desktop/build/macos/packages/*/*.sha256
     # Avoid the saturated hosted ARM pool; Xcode cross-compiles native ARM64.
     # build-macos.sh verifies the executable and every Mach-O framework.
     runs-on: macos-26-intel
@@ -134,21 +140,33 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - name: Full macOS regression suite
-        run: flutter test
+        run: flutter test --no-pub --dart-define=SONARA_STRESS=true --dart-define=REPORT_PROGRESS_BUILDS=true
       - name: Install DMG packaging tools
         run: |
           python3 -m venv .dart_tool/dmg-tools
           .dart_tool/dmg-tools/bin/pip install -r scripts/dmg-requirements.txt
       - name: Build and package macOS app
         run: bash scripts/build-macos.sh arm64
-      - uses: actions/upload-artifact@v4
+      - name: Upload macOS packages
+        id: mac_upload
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: macos-release
           if-no-files-found: error
-          path: |
-            apps/desktop/build/macos/packages/*/*.zip
-            apps/desktop/build/macos/packages/*/*.dmg
-            apps/desktop/build/macos/packages/*/*.sha256
+          path: ${{ env.MACOS_ARTIFACTS }}
+      # A transient artifact service outage should not require rebuilding Xcode.
+      - name: Wait for the artifact service before retrying
+        if: steps.mac_upload.outcome == 'failure'
+        run: sleep 30
+      - name: Retry macOS package upload
+        if: steps.mac_upload.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          if-no-files-found: error
+          overwrite: true
+          path: ${{ env.MACOS_ARTIFACTS }}
 
   desktop-linux:
     name: Desktop (Linux Release)
@@ -172,7 +190,7 @@ jobs:
       - run: flutter test test/extensions test/music/images_test.dart test/version_test.dart test/pages/cache_settings_test.dart test/pages/pages_smoke_test.dart test/pages/plugin_dialog_layer_test.dart test/updater_test.dart test/pages/online_update_test.dart
       - name: Check progress, lyrics, text and background rendering
         run: >-
-          flutter test --no-pub --dart-define=REPORT_PROGRESS_BUILDS=true
+          flutter test --no-pub --dart-define=SONARA_STRESS=true --dart-define=REPORT_PROGRESS_BUILDS=true
           test/app/scrubber_test.dart test/app/scrubber_cancel_test.dart
           test/pages/foreground_progress_test.dart test/pages/lyrics_glow_test.dart
           test/perf_invariants_test.dart test/ui/frame_clock_test.dart
@@ -216,16 +234,19 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - name: Check Android audio output, Connect volume, cache and idle rendering
+        timeout-minutes: 10
         run: >-
-          flutter test --no-pub test/extensions test/music/images_test.dart test/version_test.dart
+          flutter test --no-pub --dart-define=SONARA_STRESS=true
+          test/extensions test/music/images_test.dart test/version_test.dart
           test/pages/cache_settings_test.dart test/pages/dock_art_settings_test.dart
           test/music/android_audio_output_test.dart test/perf_invariants_test.dart
           test/ui/frame_clock_test.dart test/ui/render_pause_test.dart
           test/app/scrubber_test.dart test/app/scrubber_cancel_test.dart
           test/cache/cache_management_test.dart
       - name: Exercise phone navigation, gestures, playlists and playback
+        timeout-minutes: 10
         run: >-
-          flutter test --no-pub --dart-define=SONARA_TEST_PHONE=true
+          flutter test --no-pub --dart-define=SONARA_TEST_PHONE=true --dart-define=SONARA_STRESS=true
           --dart-define=REPORT_PROGRESS_BUILDS=true --file-reporter=json:build/phone-tests.json
           test/updater_test.dart test/pages/online_update_test.dart
           test/pages/audit_phone_ui_regressions_test.dart test/pages/foreground_progress_test.dart

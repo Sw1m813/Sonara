@@ -52,10 +52,13 @@ def main():
         with subprocess.Popen([binary], env=env) as app:
             try:
                 window = wait_for_frame(app)
-                subprocess.run(["xdotool", "windowsize", window, "1280", "800"],
-                               check=True, timeout=5)
-                time.sleep(1)
-                wait_for_frame(app, (1280, 800))
+                for width, height in [(1280, 800), (1440, 900)] * 10:
+                    subprocess.run(
+                        ["xdotool", "windowsize", window, str(width), str(height)],
+                        check=True, timeout=5,
+                    )
+                    time.sleep(0.2)
+                    wait_for_frame(app, (width, height))
             finally:
                 app.terminate()
                 try:

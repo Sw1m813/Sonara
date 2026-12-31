@@ -62,6 +62,52 @@ void main() {
   );
 
   testWidgets(
+    'overlapping visibility changes publish only the newest playback tick',
+    (tester) async {
+      final app = createTestApp();
+      addTearDown(() {
+        appRenderPause
+          ..setWindowHidden(false)
+          ..lifecycle(AppLifecycleState.resumed);
+      });
+      app.position = 0;
+      var received = 0;
+      var published = 0;
+      app.pos.addListener(() => received++);
+      app.uiPos.addListener(() => published++);
+      const stress = bool.fromEnvironment('SONARA_STRESS');
+      const cycles = stress ? 120 : 4;
+      const batch = stress ? 3000 : 30;
+      // Replay position events at 10 Hz, wrapping after each four-minute track.
+      for (var cycle = 0; cycle < cycles; cycle++) {
+        final before = app.uiPos.value;
+        appRenderPause
+          ..lifecycle(AppLifecycleState.paused)
+          ..setWindowHidden(true);
+        for (var i = 1; i <= batch; i++) {
+          if (i == batch ~/ 2) {
+            if (cycle.isEven) {
+              appRenderPause.setWindowHidden(false);
+            } else {
+              appRenderPause.lifecycle(AppLifecycleState.resumed);
+            }
+          }
+          app.position = ((cycle * batch + i) % 2400) / 10;
+        }
+        await tester.pump();
+        expect(received, (cycle + 1) * batch);
+        expect(published, cycle, reason: 'Hidden UI updated in cycle $cycle');
+        expect(app.uiPos.value, before);
+        appRenderPause
+          ..setWindowHidden(false)
+          ..lifecycle(AppLifecycleState.resumed);
+        expect(published, cycle + 1);
+        expect(app.uiPos.value, app.position);
+      }
+    },
+  );
+
+  testWidgets(
     'MediaSession skips drift wakeups when idle/paused and uses 3s interval while playing',
     (tester) async {
       useFakeEngine(FakePlaybackEngine());

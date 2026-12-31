@@ -11,6 +11,7 @@ import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/music/source.dart';
 import 'package:sonara/pages/home_sections.dart'
     show CategoryCards, PlaysPill, Shelf;
+import 'package:sonara/pages/remote.dart' show RemoteHomePage;
 import 'package:sonara/shell.dart'
     show MobileMiniPlayer, MobileNavBar, PageHost, Shell;
 import 'package:sonara/state.dart';
@@ -441,6 +442,68 @@ void main() {
         if (reverseEarly) continue;
         expect(tab == 'home' ? home : discover, findsOneWidget);
         expect(tab == 'home' ? discover : home, findsNothing);
+      }
+
+      if (const bool.fromEnvironment('SONARA_STRESS')) {
+        final nav = find.byType(MobileNavBar, skipOffstage: false);
+        final player = find.byType(MobileMiniPlayer, skipOffstage: false);
+        final pages = find.byType(RemoteHomePage, skipOffstage: false);
+        final fill = find.descendant(
+          of: find.byKey(const ValueKey('mmini-progress')),
+          matching: find.byType(FractionallySizedBox),
+        );
+        final originalNav = t.element(nav);
+        final originalPlayer = t.element(player);
+        final playerBounds = t.getRect(player);
+        // Reverse before either endpoint of the 320 ms animation, then
+        // let each destination settle once per cycle. The shortest gap is 8 ms.
+        const settleMs = 336;
+        const toHomeMs = [160, 16, 88, 144, 176, 248, 180, 112, settleMs];
+        const toDiscoverMs = [
+          32,
+          8,
+          240,
+          64,
+          104,
+          256,
+          128,
+          96,
+          176,
+          32,
+          settleMs,
+        ];
+        const holds = [...toHomeMs, ...toDiscoverMs];
+        for (var i = 0; i < 100; i++) {
+          final toHome = i.isEven;
+          final tab = toHome ? 'home' : 'compass';
+          final hold = holds[i % holds.length];
+          final phase = 'tap ${i + 1} on $tab';
+          await t.tap(find.byKey(ValueKey('mnav-$tab')));
+          await t.pump();
+          expect(app.path, toHome ? '/home' : '/discover', reason: phase);
+          await checkFrame(phase);
+
+          // Change the progress independently while both pages are moving.
+          app.position = i + 1.0;
+          await t.pump(Duration(milliseconds: hold));
+          await checkFrame('$phase at ${hold}ms');
+          expect(t.element(nav), same(originalNav), reason: phase);
+          expect(t.element(player), same(originalPlayer), reason: phase);
+          expect(t.getRect(player), playerBounds, reason: phase);
+          expect(
+            t.widget<FractionallySizedBox>(fill).widthFactor,
+            closeTo((i + 1) / app.playbackDuration, 1e-9),
+            reason: phase,
+          );
+          final settled = hold == settleMs;
+          expect(pages, findsNWidgets(settled ? 1 : 2), reason: phase);
+          expect(toHome ? home : discover, findsOneWidget, reason: phase);
+          expect(
+            toHome ? discover : home,
+            settled ? findsNothing : findsOneWidget,
+            reason: phase,
+          );
+        }
       }
     },
     skip: !mobileLayout,
