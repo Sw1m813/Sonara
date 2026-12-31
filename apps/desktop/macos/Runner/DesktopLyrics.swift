@@ -41,6 +41,9 @@ final class DesktopLyrics: NSObject {
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(accessibilityChanged),
       name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(activeSpaceChanged(_:)),
+      name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
   }
 
   func configure(_ values: [String: Any]) {
@@ -86,7 +89,13 @@ final class DesktopLyrics: NSObject {
                             backing: .buffered, defer: false)
         p.isFloatingPanel = true
         p.level = .floating
-        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        var behavior: NSWindow.CollectionBehavior = [
+          .canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle
+        ]
+        if #available(macOS 13.0, *) {
+          behavior.insert(.canJoinAllApplications)
+        }
+        p.collectionBehavior = behavior
         p.isOpaque = false
         p.backgroundColor = .clear
         p.isReleasedWhenClosed = false
@@ -122,6 +131,12 @@ final class DesktopLyrics: NSObject {
 
   @objc private func accessibilityChanged() {
     surface.refreshAppearance()
+  }
+
+  @objc private func activeSpaceChanged(_ notification: Notification) {
+    // Reorder once after a full-screen transition without activating Sonara.
+    guard visible, !NSApp.isHidden else { return }
+    panel?.orderFrontRegardless()
   }
 
   @objc private func screensChanged() {

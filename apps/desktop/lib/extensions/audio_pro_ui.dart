@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
@@ -874,7 +875,7 @@ class DesktopLyricsTypographyCard extends StatelessWidget {
   }
 }
 
-/// Forza Horizon radio-style track change banner settings card.
+/// Appearance and timing of the Windows track change banner.
 class TrackBannerSettingsCard extends StatelessWidget {
   const TrackBannerSettingsCard({super.key, required this.app});
 
@@ -884,6 +885,9 @@ class TrackBannerSettingsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = _extStrings();
     final lyrics = app.desktopLyrics;
+    final locale = currentLocale.toLanguageTag();
+    final pixels = NumberFormat("0'px'", locale);
+    final percent = NumberFormat.percentPattern(locale);
     return ListenableBuilder(
       listenable: lyrics,
       builder: (_, _) => ExtSectionCard(
@@ -964,6 +968,60 @@ class TrackBannerSettingsCard extends StatelessWidget {
                 onChanged: (v) => lyrics.setTrackBannerShowArtist(v),
               ),
             ),
+            const ExtDivider(),
+            ExtSettingRow(
+              label: s.trackBannerAppearance,
+              trailing: ExtActionChip(
+                label: s.actionReset,
+                onTap: lyrics.resetTrackBannerAppearance,
+              ),
+            ),
+            ExtSliderRow(
+              label: s.coverRadiusLabel,
+              value: lyrics.trackBannerCoverRadius,
+              min: 0,
+              max: 47,
+              valueText: pixels.format(lyrics.trackBannerCoverRadius),
+              onChanged: (v) => lyrics.setTrackBannerAppearance(
+                coverRadius: v.roundToDouble(),
+              ),
+            ),
+            if (lyrics.trackBannerShowTitle ||
+                lyrics.trackBannerShowArtist) ...[
+              const ExtDivider(),
+              ExtSliderRow(
+                label: s.trackBannerPanelRadius,
+                value: lyrics.trackBannerPanelRadius,
+                min: 0,
+                max: 42,
+                valueText: pixels.format(lyrics.trackBannerPanelRadius),
+                onChanged: (v) => lyrics.setTrackBannerAppearance(
+                  panelRadius: v.roundToDouble(),
+                ),
+              ),
+              const ExtDivider(),
+              ExtSliderRow(
+                label: s.trackBannerPanelOpacity,
+                value: lyrics.trackBannerPanelOpacity * 100,
+                min: 0,
+                max: 100,
+                valueText: percent.format(lyrics.trackBannerPanelOpacity),
+                onChanged: (v) => lyrics.setTrackBannerAppearance(
+                  panelOpacity: v.round() / 100,
+                ),
+              ),
+              const ExtDivider(),
+              ExtSliderRow(
+                label: s.trackBannerShadowOpacity,
+                value: lyrics.trackBannerShadowOpacity * 100,
+                min: 0,
+                max: 100,
+                valueText: percent.format(lyrics.trackBannerShadowOpacity),
+                onChanged: (v) => lyrics.setTrackBannerAppearance(
+                  shadowOpacity: v.round() / 100,
+                ),
+              ),
+            ],
           ],
         ),
       ),

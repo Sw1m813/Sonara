@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "fullscreen_overlay.h"
+
 namespace Gdiplus {
 class Bitmap;
 class Font;
@@ -139,7 +141,7 @@ class DesktopLyricsWindow {
                        float font_px, bool bold, float left, float top,
                        float width, float height, uint32_t active_argb,
                        uint32_t inactive_argb, double karaoke_progress,
-                       bool glow, float scale, TextAlign align,
+                       int blur_radius, float scale, TextAlign align,
                        float lift_scale);
   void DrawSingleLineText(HDC mem_dc, const std::wstring& text,
                           const FontFace& face, float font_px, bool bold,
@@ -150,7 +152,6 @@ class DesktopLyricsWindow {
   void SavePosition();
   void ShowContextMenu(POINT screen_pt);
   void NotifyState();
-  void ApplyExtendedStyles();
   void ClearCoverBitmap();
 
   static constexpr wchar_t kClassName[] = L"SonaraDesktopLyricsWindow";
@@ -159,6 +160,7 @@ class DesktopLyricsWindow {
   static constexpr UINT kCmdHide = 1002;
 
   HWND hwnd_ = nullptr;
+  FullscreenOverlay overlay_{FullscreenOverlay::Kind::kLyrics};
   ULONG_PTR gdiplus_token_ = 0;
   bool gdiplus_ready_ = false;
   bool class_registered_ = false;
@@ -181,6 +183,8 @@ class DesktopLyricsWindow {
   double karaoke_progress_ = -1.0;
   std::vector<WordSlice> words_;
   std::vector<float> word_widths_;
+  float word_ink_left_ = 0.0f;
+  float word_ink_right_ = 0.0f;
   float word_scale_ = 0;
   std::vector<uint32_t> blur_scratch_;
 
