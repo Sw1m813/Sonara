@@ -30,7 +30,8 @@ import '../plugin/locale.dart';
 import '../plugin/manifest.dart';
 import '../plugin/plugin_source.dart';
 import '../state.dart';
-import '../theme.dart' show activeTheme;
+import '../theme.dart' show activeTheme, appRenderPause;
+import '../ui/frame_clock.dart';
 import '../ui/misc.dart' show toast;
 import 'lyric_cues.dart';
 import 'mac_calibration.dart';
@@ -70,10 +71,10 @@ Future<void> startIOS() async {
     AppState.activateIOSAudio = () =>
         _channel.invokeMethod<void>('activateAudio');
     Directory(docs).createSync(recursive: true);
+    AppLog.start(p.join(AppState.supportDir(), 'logs'));
     final storage = IOSStorage(p.dirname(docs), AppState.supportDir());
     storage.prepare();
     storage.read();
-    AppLog.init(p.join(AppState.supportDir(), 'logs'));
     _applyLanguage(config['language'] ?? 'system');
     await initializeDateFormatting();
     CoverColors.instance.initDiskCache(
@@ -142,6 +143,9 @@ class _IOSHost {
         if (call.method == 'watchLibrary') {
           return jsonEncode(await watchLibrary(app, a));
         }
+        if (call.method == 'logs.export') {
+          return jsonEncode(await AppLog.exportText());
+        }
         if (call.method == 'artwork') {
           final url = ImageVariants.resolve(
             a['url'] as String,
@@ -158,7 +162,8 @@ class _IOSHost {
           final value = a['value'];
           if (value is num &&
               !app.connect.isControllingRemote &&
-              app.hasQueue) {
+              app.hasQueue &&
+              _matchesPlaybackTarget(a)) {
             app.scrub(value.toDouble());
           } else {
             app.cancelScrub();
@@ -277,6 +282,7 @@ class _IOSHost {
       'volume': remote ? c.remoteVolume : app.volume,
       'muted': remote ? c.remoteMuted : app.muted,
       'remote': remote ? c.remoteDeviceLabel : '',
+      'peer': remote ? c.connectedPeerId : null,
       'offset': app.lyricOffsetMs,
       'loadingLyrics': app.lyricsLoading,
       'lyricMode': app.lyricMode.name,
@@ -342,13 +348,39 @@ class _IOSHost {
     return t;
   }
 
+  // The selected device can change between touch-down and release, even
+  // when the new device has the same display name as the previous one.
+  bool _matchesPlaybackTarget(_Json args) {
+    final c = app.connect;
+    if (c.isControllingRemote != c.shouldShowRemotePlayer) return false;
+    if (args['targetPeer'] case final String target) {
+      if (target != (c.isControllingRemote ? c.connectedPeerId : '')) {
+        return false;
+      }
+    }
+    if (args['targetTrack'] case final String target) {
+      if (c.shouldShowRemotePlayer) {
+        final t = c.remoteTrack!;
+        return target == '${t.sourceId}:${t.trackId}';
+      }
+      return app.hasQueue && target == app.track.key;
+    }
+    return true;
+  }
+
   Future<Object?> perform(String method, _Json args) async {
     final value = args['value'];
     final id = args['id'] as String? ?? '';
     switch (method) {
       case 'lifecycle':
         _background = value == 'background';
+        // The headless engine has no widget lifecycle listener. Relay the
+        // actual scene visibility so speculative downloads pause with the UI.
+        appRenderPause.setWindowHidden(_background);
+        CoverColors.instance.setPreloadPaused(_background);
+        FrameClock.instance.setPaused(_background);
         app.connect.setAppBackgrounded(_background);
+        if (_background) app.hintPluginsIdleGc();
         await app.roomAcoustics.iosEnvironmentChanged(background: _background);
         if (_background) {
           await macCalibration.cancel();
@@ -437,13 +469,22 @@ class _IOSHost {
       case 'repeat':
         app.toggleRepeat();
       case 'seek':
+        if (!_matchesPlaybackTarget(args)) {
+          app.cancelScrub();
+          sendPosition();
+          return null;
+        }
         app.seekTo((value as num).toDouble());
         sendPosition();
         _channel.invokeMethod<void>('watchChanged').ignore();
       case 'volume':
-        app.setVolume((value as num).toDouble());
       case 'mute':
-        app.toggleMute();
+        if (!_matchesPlaybackTarget(args)) return null;
+        if (method == 'mute') {
+          app.toggleMute();
+        } else {
+          app.setVolume((value as num).toDouble());
+        }
       case 'queueAt':
         final index = value as int;
         if (index >= 0 &&

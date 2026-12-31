@@ -111,7 +111,9 @@ struct PadPlayerBar: View {
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .contentShape(Rectangle())
         }
+        .modifier(MiniPlayerSwipe())
         .matchedTransitionSource(id: "playing", in: transition)
+        .accessibilityLabel(player.track.map { Text(verbatim: $0.title + ", " + (local ? $0.subtitle : player.remote)) } ?? Text("Not Playing"))
         .accessibilityHint(hasSong ? Text("Show Now Playing") : Text("Library"))
         .accessibilityIdentifier("mini.open")
     }

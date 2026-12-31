@@ -1,5 +1,70 @@
 import SwiftUI
 
+// A key alone can't distinguish two refreshes of the same query. Refresh tasks
+// and manual page requests can also outlive the SwiftUI task that started them.
+struct CatalogRequests<Key: Equatable> {
+    private var key: Key?
+    private var serial = 0
+
+    mutating func begin(_ key: Key) -> Int {
+        self.key = key
+        serial &+= 1
+        return serial
+    }
+
+    func accepts(_ token: Int, current: Key) -> Bool {
+        !Task.isCancelled && key == current && serial == token
+    }
+
+    mutating func invalidate() { key = nil }
+}
+
+// Offsets belong to the source. It may return overlapping rows or include
+// other categories on a page. A duplicate-only page requires an explicit retry.
+struct CatalogCursor {
+    private(set) var offset = 0
+    var stalled = false
+
+    mutating func append(_ incoming: CatalogPage, scope: String, to page: inout CatalogPage) {
+        let tracks = scope == "tracks" || scope == "shows"
+        let addedSongs = appendUnique(incoming.songs, to: &page.songs, by: \.id)
+        let addedCards = appendUnique(incoming.cards, to: &page.cards, by: \.identity)
+        let matches: (MusicItem) -> Bool = { $0.kind + "s" == scope }
+        offset += tracks ? incoming.songs.count : incoming.cards.count(where: matches)
+        let progressed = tracks ? !addedSongs.isEmpty : addedCards.contains(where: matches)
+        stalled = incoming.more && !progressed
+        page.more = incoming.more && progressed
+    }
+
+    mutating func append(_ incoming: CommentsPage, to page: inout CommentsPage) {
+        let added = appendUnique(incoming.comments, to: &page.comments, by: \.id)
+        offset += incoming.comments.count
+        page.total = incoming.total
+        stalled = incoming.more && added.isEmpty
+        page.more = incoming.more && !added.isEmpty
+    }
+
+    private func appendUnique<Row>(_ rows: [Row], to existing: inout [Row],
+                                   by key: KeyPath<Row, String>) -> [Row] {
+        var seen = Set(existing.map { $0[keyPath: key] })
+        let added = rows.filter { seen.insert($0[keyPath: key]).inserted }
+        existing.append(contentsOf: added)
+        return added
+    }
+}
+
+struct AdaptivePlayButtons: View {
+    let songs: [Song]
+    let name: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            PlayButtons(songs: songs, name: name).fixedSize()
+            PlayButtons(songs: songs, name: name).labelStyle(.iconOnly)
+        }
+    }
+}
+
 struct HeaderLink: View {
     let title: LocalizedStringKey
     var body: some View {
@@ -243,7 +308,7 @@ struct SongList: View {
         let items = songs
         List(selection: $selected) {
             if !items.isEmpty && !editing.isEditing {
-                PlayButtons(songs: items, name: title).listRowSeparator(.hidden).selectionDisabled()
+                AdaptivePlayButtons(songs: items, name: title).listRowSeparator(.hidden).selectionDisabled()
             }
             ForEach(Array(items.enumerated()), id: \.element.id) { index, song in
                 if editing.isEditing {
@@ -323,6 +388,16 @@ struct ItemDetail: View {
     @State private var editMode: EditMode = .inactive
     @State private var moving = false
     @State private var artistLink: MusicItem?
+    @State private var requests = CatalogRequests<DetailKey>()
+
+    private struct DetailKey: Equatable {
+        let source, identity, account: String
+        let reload: Int
+    }
+
+    private var key: DetailKey {
+        DetailKey(source: source, identity: item.identity, account: store.collection.account, reload: reload)
+    }
 
     private var title: String { page?.title.nilIfEmpty ?? item.title }
     private var canMove: Bool { item.editable && store.collection.ops.contains("movePlaylistTrack") }
@@ -354,7 +429,12 @@ struct ItemDetail: View {
         .navigationDestination(item: $artistLink) { artist in
             ItemDetail(item: artist, source: source)
         }
-        .task(id: reload) { await load() }
+        .onChange(of: [source, item.identity, store.collection.account]) { _, _ in
+            page = nil
+            error = ""
+        }
+        .task(id: key) { [request = key] in await load(request) }
+        .onDisappear { requests.invalidate() }
         .playlistName(isPresented: $rename, source: source, existing: item) { reload += 1 }
         .confirmationDialog("Delete this playlist?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete Playlist", role: .destructive) {
@@ -376,6 +456,7 @@ struct ItemDetail: View {
         let image = entity.cover.nilIfEmpty ?? item.cover.nilIfEmpty ?? value.songs.first?.cover ?? ""
         return List {
             Section {
+                if !error.isEmpty { LoadFailure(detail: error) { reload += 1 } }
                 if !editMode.isEditing {
                     CatalogHeader(title: title, item: item, source: source, page: value, cover: image,
                                   saved: Binding(get: { page?.saved }, set: { page?.saved = $0 }),
@@ -434,15 +515,19 @@ struct ItemDetail: View {
             let swatch = try? await store.fetch(CoverTone.self, "coverTone", ["id": image])
             if !Task.isCancelled { tone = swatch }
         }
-        .refreshable { await load() }
+        .refreshable { await load(key) }
     }
 
-    private func load() async {
+    private func load(_ request: DetailKey) async {
+        guard !Task.isCancelled, request == key else { return }
+        let token = requests.begin(request)
         error = ""
         do {
             let loaded = try await store.fetch(CatalogPage.self, "catalog." + item.kind, ["id": item.id, "source": source])
-            if !Task.isCancelled { page = loaded }
-        } catch { self.error = error.localizedDescription }
+            if requests.accepts(token, current: key) { page = loaded }
+        } catch {
+            if requests.accepts(token, current: key) { self.error = error.localizedDescription }
+        }
     }
 
     private func remove(_ song: Song) {
@@ -561,8 +646,19 @@ private struct CatalogHeader: View {
         }
     }
 
-    private var actions: some View {
-        let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
+    @ViewBuilder private var actions: some View {
+        if type.isAccessibilitySize {
+            actionButtons(stacked: true)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                actionButtons(stacked: false).fixedSize()
+                actionButtons(stacked: true)
+            }
+        }
+    }
+
+    private func actionButtons(stacked: Bool) -> some View {
+        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
             AnyLayout(HStackLayout(spacing: 10))
         return GlassEffectContainer(spacing: 6) {
             row {

@@ -25,6 +25,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if !files.isEmpty { store?.open(files) }
     }
 
-    func sceneDidBecomeActive(_ scene: UIScene) { store?.lifecycle(background: false) }
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        store?.sceneActive = true
+        store?.lifecycle(background: false)
+    }
+    func sceneWillResignActive(_ scene: UIScene) { store?.sceneActive = false }
     func sceneDidEnterBackground(_ scene: UIScene) { store?.lifecycle(background: true) }
 }

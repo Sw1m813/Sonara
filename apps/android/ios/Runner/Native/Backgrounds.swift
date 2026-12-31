@@ -4,22 +4,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension Appearance {
-    var hasBackdrop: Bool {
-        wallpaper != nil || lightImage != 0 || darkImage != 0 || !backGradient.isEmpty || !lightGradient.isEmpty
-    }
-    var hasPlayerBackdrop: Bool {
-        lyricWallpaper != nil || lyricImage != 0
-    }
-
-    func backdropSource(lyrics: Bool, dark: Bool) -> String {
-        if lyrics {
-            if let lyricWallpaper { return lyricWallpaper }
-            return lyricImage == 0 ? "" : "sonara-background:\(lyricImage):lyrics"
-        }
-        if let wallpaper { return wallpaper }
-        guard lightImage != 0 || darkImage != 0 else { return "" }
-        return "sonara-background:\(lightImage):\(darkImage):\(dark ? "dark" : "light")"
-    }
+    var hasBackdrop: Bool { wallpaper != nil }
+    var hasPlayerBackdrop: Bool { lyricWallpaper != nil }
 }
 
 struct ThemedBackground: View {
@@ -34,16 +20,12 @@ struct ThemedBackground: View {
     var body: some View {
         let theme = store.appearance
         let dark = scheme == .dark || lyrics
-        let source = theme.backdropSource(lyrics: lyrics, dark: dark)
+        let source = (lyrics ? theme.lyricWallpaper : theme.wallpaper) ?? ""
         let overlay = lyrics ? theme.lyricShade : theme.shade
         let shade = opaque || contrast == .increased ? max(overlay, 0.72) : overlay
         let blur = theme.reducedBlur ? 0 : (lyrics ? theme.lyricBlurRadius : theme.blurRadius)
-        let colors = (!dark && !theme.lightGradient.isEmpty ? theme.lightGradient : theme.backGradient)
         GeometryReader { geo in
             ZStack {
-                if !lyrics && colors.count > 1 {
-                    LinearGradient(colors: colors.map(Color.init(argb:)), startPoint: .topLeading, endPoint: .bottomTrailing)
-                }
                 if !source.isEmpty && source == loadedID, let bitmap {
                     Image(uiImage: bitmap)
                         .resizable().scaledToFill()
@@ -166,15 +148,13 @@ struct WallpaperPicker: View {
         }
     }
 
-    private func apply(_ file: URL?) async {
-        let previous = current
+    private func apply(_ staged: URL?) async {
+        // The bridge copies the JPEG into managed storage before returning.
+        // Discard only the temporary copy created by this picker.
+        defer { if let staged { BackgroundFile.discardPrivateCopy(staged) } }
         do {
-            try await store.request("theme.wallpaper", ["id": file?.path(percentEncoded: false) ?? "", "lyrics": lyrics])
-            if let previous, previous != (lyrics ? store.appearance.wallpaper : store.appearance.lyricWallpaper) {
-                BackgroundFile.discardPrivateCopy(URL(fileURLWithPath: previous))
-            }
+            try await store.request("theme.wallpaper", ["id": staged?.path(percentEncoded: false) ?? "", "lyrics": lyrics])
         } catch {
-            if let file { BackgroundFile.discardPrivateCopy(file) }
             store.report(error)
         }
     }

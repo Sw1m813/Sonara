@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sonara/cache/requests.dart';
 import 'package:sonara/data.dart';
+import 'package:sonara/log.dart';
 import 'package:sonara/mcp/config.dart';
 import 'package:sonara/mcp/resources.dart';
 import 'package:sonara/mcp/tool_registry.dart';
@@ -40,6 +41,7 @@ class _Local extends Source {
 
   final listens = <String>[];
   final sidecars = <String, m.Lyrics>{};
+  Completer<void>? resolving;
 
   @override
   Future<m.Lyrics> lyrics(String id) async => sidecars[id] ?? const m.Lyrics();
@@ -48,8 +50,10 @@ class _Local extends Source {
   Future<void> played(m.Track track) async => listens.add(track.id);
 
   @override
-  Future<m.AudioStream> stream(String id, {String quality = 'high'}) async =>
-      m.AudioStream(url: 'file:///music/$id.flac', type: 'flac', gain: -5);
+  Future<m.AudioStream> stream(String id, {String quality = 'high'}) async {
+    if (resolving != null) await resolving!.future;
+    return m.AudioStream(url: 'file:///music/$id.flac', type: 'flac', gain: -5);
+  }
 }
 
 class _Catalog extends _Local {
@@ -92,7 +96,10 @@ class _Engine implements PlaybackEngine {
   EqSettings eq = const EqSettings();
   Duration durationOnOpen = Duration.zero;
   Duration? loadedDuration;
+  Duration? startedAt;
   Duration? sought;
+  bool failSeek = false;
+  final firstOpen = Completer<void>();
   Completer<void>? opening;
 
   @override
@@ -139,10 +146,12 @@ class _Engine implements PlaybackEngine {
   }) async {
     opened.add(key);
     openedRg.add(rg);
+    startedAt = start;
     current = key;
     queuedKey = null;
     duration = durationOnOpen;
     onDuration?.call(duration);
+    if (!firstOpen.isCompleted) firstOpen.complete();
     if (opening != null) await opening!.future;
   }
 
@@ -168,7 +177,11 @@ class _Engine implements PlaybackEngine {
   @override
   Future<void> pause() async {}
   @override
-  Future<void> seek(Duration d) async => sought = d;
+  Future<void> seek(Duration d) async {
+    sought = d;
+    if (failSeek) throw StateError('private seek failure');
+  }
+
   @override
   Future<void> setVolume(double v) async {}
   @override
@@ -357,6 +370,125 @@ void main() {
       await waitForLyrics();
       engine.at(7);
       expect(overlay.currentLyric, empty);
+    },
+  );
+
+  test(
+    'opening a track preserves the latest released seek during another drag',
+    () async {
+      final opening = engine.opening = Completer<void>();
+      await start(['a']);
+      app.seekTo(18);
+      app.scrub(0.5);
+      app.seekTo(90.25);
+      app.scrub(0.75);
+      expect(engine.sought, isNull);
+      opening.complete();
+      await _tick();
+
+      expect(engine.sought, const Duration(milliseconds: 90250));
+      expect(app.position, 135);
+      app.cancelScrub();
+      expect(app.position, 90.25);
+      engine.at(91);
+      expect(app.position, 91);
+    },
+  );
+
+  test('online playback honors a paused seek during open', () async {
+    app.sources.add(_Catalog());
+    final opening = engine.opening = Completer<void>();
+    final song = Track.of(
+      const m.Track(
+        id: 'stream',
+        name: 'Test',
+        source: 'catalog',
+        duration: 180000,
+      ),
+    );
+    app.playList([song]);
+    await engine.firstOpen.future.timeout(const Duration(seconds: 3));
+    app.pause();
+    app.seekTo(36);
+    opening.complete();
+    expect(await app.waitForTrackOpened(song.key), isTrue);
+    expect(app.playing, isFalse);
+    expect(engine.sought, const Duration(seconds: 36));
+    expect(engine.opened, [song.key]);
+  });
+
+  test('opening a track never starts at an uncommitted preview', () async {
+    final local = app.sources['local'] as _Local;
+    final resolving = local.resolving = Completer<void>();
+    app.playList([_t('a')]);
+    await _tick();
+    expect(engine.opened, isEmpty);
+    app.scrub(0.5);
+    resolving.complete();
+    await _tick();
+
+    expect(engine.current, _key('a'));
+    expect(engine.startedAt ?? Duration.zero, Duration.zero);
+    expect(engine.sought, isNull);
+    expect(app.position, 90);
+    app.cancelScrub();
+    expect(app.position, 0);
+  });
+
+  test(
+    'opening a track drops its pending seek when the track changes',
+    () async {
+      final opening = engine.opening = Completer<void>();
+      await start(['a', 'b']);
+      app.seekTo(90);
+      app.next();
+      opening.complete();
+      await _tick();
+
+      expect(engine.current, _key('b'));
+      expect(engine.startedAt ?? Duration.zero, Duration.zero);
+      expect(engine.sought, isNull);
+      expect(app.position, 0);
+    },
+  );
+
+  test(
+    'seek logs report a confirmed sample without title or error data',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('sonara_seek_');
+      addTearDown(() {
+        AppLog.close();
+        dir.deleteSync(recursive: true);
+      });
+      AppLog.init(dir.path);
+      final opening = engine.opening = Completer<void>();
+      await start(['private-song']);
+      app.seekTo(21);
+      opening.complete();
+      await _tick();
+      engine.at(21);
+      engine.at(22);
+      engine.failSeek = true;
+      app.seekTo(36);
+      await _tick();
+      engine.at(23);
+      expect(app.position, 23);
+      engine.onError!('private error https://example.invalid/?token=my-secret');
+      final text = File(AppLog.path!).readAsStringSync();
+      expect(text, contains('track not ready'));
+      expect(text, contains('Playback seek 21000 ms (local, playing)'));
+      expect(text, contains('Playback position 21000 ms'));
+      expect(text, isNot(contains('Playback position 22000 ms')));
+      expect(text, contains('Playback seek failed'));
+      expect(text, contains('Playback error'));
+      for (final secret in [
+        'private-song',
+        'private error',
+        'private seek failure',
+        'my-secret',
+      ]) {
+        expect(text, isNot(contains(secret)));
+      }
     },
   );
 

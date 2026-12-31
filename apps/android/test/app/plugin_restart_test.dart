@@ -11,16 +11,21 @@ void main() {
 
   // A plugin stuck in an infinite loop is stopped: auto-restart once first; if it stops again within 60 seconds it goes to a failure card.
   test('crashed plugin restarts once, then goes to failed', () async {
-    final dir = writeFixture(AppState.pluginsDir(), id: 'restart-me');
+    const id = 'restart-me';
+    final dir = writeFixture(AppState.pluginsDir(), id: id);
     final app = AppState();
     addTearDown(() {
       app.dispose();
       Directory(dir).deleteSync(recursive: true);
     });
-    await app.loadPlugins();
+    await app.setPluginPermissionPolicy(
+      id,
+      app.policyForPlugin(id).copyWith(allowNetwork: false),
+    );
     PluginSource plugin() => app.plugins.singleWhere((s) => s.dir == dir);
 
     final first = plugin();
+    expect(first.allowNetwork, isFalse);
     var gaps = 0;
     // During the restart the plugin and music source stay present, with no flash
     void watch() {
@@ -41,6 +46,7 @@ void main() {
     expect(gaps, 0);
     final second = plugin();
     expect(second, isNot(same(first)));
+    expect(second.allowNetwork, isFalse);
     expect(app.sources[second.id], same(second));
     expect(app.pluginErrors, isNot(contains(dir)));
 

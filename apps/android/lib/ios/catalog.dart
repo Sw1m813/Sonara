@@ -1,6 +1,19 @@
 part of 'host.dart';
 
 extension _Catalog on _IOSHost {
+  List<T> _unique<T>(Iterable<T> rows, Object Function(T) keyOf) {
+    final seen = <Object>{};
+    return [
+      for (final row in rows)
+        if (seen.add(keyOf(row))) row,
+    ];
+  }
+
+  List<String> _terms(Iterable<String> values) => _unique(
+    values.map((term) => term.trim()).where((term) => term.isNotEmpty),
+    (term) => term.toLowerCase(),
+  );
+
   _Json searchHit(SearchHit hit) {
     final ref = hit.track;
     return {
@@ -159,14 +172,12 @@ extension _Catalog on _IOSHost {
     _Json? entity,
     bool? saved,
     bool more = false,
-  }) => {
-    'title': title,
-    'subtitle': subtitle,
-    'more': more,
-    'entity': ?entity,
-    'saved': ?saved,
-    'songs': [for (final t in tracks) song(Track.of(t.withSource(source)))],
-    'cards': [
+    bool distinct = false,
+  }) {
+    // Deduplicate recommendations within each shelf. Search needs raw page
+    // counts, and ordered album/playlist entries can intentionally repeat.
+    final songs = distinct ? _unique(tracks, (t) => t.id) : tracks;
+    final cards = [
       ...albums.map(album),
       ...artists.map(artist),
       ...playlists.map(playlist),
@@ -179,8 +190,17 @@ extension _Catalog on _IOSHost {
             mode.subtitle,
             mode.imageUrl,
           ),
-    ],
-  };
+    ];
+    return {
+      'title': title,
+      'subtitle': subtitle,
+      'more': more,
+      'entity': ?entity,
+      'saved': ?saved,
+      'songs': [for (final t in songs) song(Track.of(t.withSource(source)))],
+      'cards': distinct ? _unique(cards, (c) => (c['kind'], c['id'])) : cards,
+    };
+  }
 
   Future<Object?> catalogCommand(String method, _Json args) async {
     final id = args['id'] as String? ?? '';
@@ -203,12 +223,10 @@ extension _Catalog on _IOSHost {
           more: found.more,
         );
       case 'catalog.suggest':
-        return s.can(Op.suggest) ? await s.suggest(id) : <String>[];
+        return s.can(Op.suggest) ? _terms(await s.suggest(id)) : <String>[];
       case 'catalog.hot':
-        return [
-          if (s.can(Op.hotSearches))
-            for (final term in await app.hotSearches(source)) term.word,
-        ];
+        if (!s.can(Op.hotSearches)) return <String>[];
+        return _terms((await app.hotSearches(source)).map((term) => term.word));
       case 'catalog.browse':
         final data = await app.loadData(
           args['home'] == true
@@ -236,6 +254,7 @@ extension _Catalog on _IOSHost {
             for (final section in data.sections) ...[
               result(
                 source,
+                distinct: true,
                 title: section.title,
                 subtitle: section.subtitle,
                 tracks: section.tracks,
@@ -248,6 +267,7 @@ extension _Catalog on _IOSHost {
                 if (mode.tracks.isNotEmpty)
                   result(
                     source,
+                    distinct: true,
                     title: mode.title,
                     subtitle: mode.note,
                     tracks: mode.tracks,
@@ -272,6 +292,7 @@ extension _Catalog on _IOSHost {
         final page = await app.loadData(DataReq.artist(source, id));
         return result(
           source,
+          distinct: true,
           entity: artist(page.artist),
           saved: s.can(Op.followArtist) ? page.artist.following : null,
           title: page.artist.name,
@@ -329,6 +350,7 @@ extension _Catalog on _IOSHost {
         final t = trackFor(id);
         return result(
           source,
+          distinct: true,
           tracks: await app.getData(DataReq.similar(source, t.ref!.id)),
         );
       case 'catalog.comments':

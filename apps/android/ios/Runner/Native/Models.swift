@@ -120,6 +120,7 @@ struct PlayerState: Decodable {
     var volume = 0.72
     var muted = false
     var remote = ""
+    var peer: String?
     var offset = 0
     var loadingLyrics = false
     var lyricMode = "both"
@@ -168,21 +169,14 @@ struct SignalPath: Decodable {
 }
 
 struct Appearance: Decodable {
-    var ui = ""
-    var lyrics = ""
-    var installed: [String] = []
-    var builtins: [String] = []
     var darkAccent, lightAccent, darkBackground, lightBackground, accent: UInt32?
     var alignment, layout: String?
     var size, spacing, blur, corner: Double?
     var gradient: [UInt32]?
     var background, text, secondary, highlight: UInt32?
-    var safe = false
     var wallpaper, lyricWallpaper: String?
     var blurRadius = 0.0, shade = 0.55, glassOpacity = 1.0
     var lyricBlurRadius = 0.0, lyricShade = 0.45
-    var lightImage = 0, darkImage = 0, lyricImage = 0
-    var backGradient: [UInt32] = [], lightGradient: [UInt32] = []
     var reducedBlur = false
 }
 

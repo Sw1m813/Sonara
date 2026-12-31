@@ -16,6 +16,7 @@ struct LyricsView: View {
     private let defaultSize: CGFloat = 29
     private var style: Appearance { store.appearance }
     private var active: Int { store.playhead.line }
+    private var anchor: Int { store.playhead.lyricAnchor }
     private var alignment: TextAlignment {
         switch align == "theme" ? style.alignment : align {
         case "center": .center
@@ -24,9 +25,9 @@ struct LyricsView: View {
         }
     }
     private var fontSize: CGFloat { min(63, max(17, defaultSize * (style.size ?? 40) / 40 * scale)) }
-    private var lineSpacing: CGFloat { max(6, min(64, fontSize * ((style.spacing ?? 1.4) - 0.75) * spacing)) }
     private var softness: CGFloat {
-        blur && !reduceTransparency && contrast == .standard ? min(3, style.blur ?? 0) : 0
+        guard blur, !style.reducedBlur, !reduceTransparency, contrast == .standard else { return 0 }
+        return min(3, max(0, style.blur ?? 1.2))
     }
     private var hasColors: Bool {
         !style.hasPlayerBackdrop && style.text != nil && (style.background != nil || !(style.gradient ?? []).isEmpty)
@@ -55,6 +56,10 @@ struct LyricsView: View {
 
     private var lines: some View {
         GeometryReader { geo in
+            // Adapt to the lyric pane itself, including split views and folds.
+            let fit = max(0.8, min(1, geo.size.width / 300, geo.size.height / 260))
+            let size = max(17, fontSize * fit)
+            let lineSpacing = max(6, min(64, size * ((style.spacing ?? 1.4) - 0.75) * spacing))
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: lineSpacing) {
@@ -69,7 +74,7 @@ struct LyricsView: View {
                                 store.set("seek", seconds)
                                 center(reader, at: i, animate: true)
                             } label: {
-                                LyricLineView(line: line, mode: store.player.lyricMode, size: !timed || active == i ? fontSize : max(15, fontSize * 0.63),
+                                LyricLineView(line: line, mode: store.player.lyricMode, size: !timed || active == i ? size : max(15, size * 0.63),
                                               alignment: alignment, active: active == i,
                                               color: hasColors ? Color(argb: style.text!) : .primary,
                                               accent: hasColors ? style.highlight.map(Color.init(argb:)) : nil,
@@ -101,8 +106,17 @@ struct LyricsView: View {
                     if phase == .interacting { browsing = true; recenter += 1 }
                     if phase == .idle && browsing { recenter += 1 }
                 }
-                .onChange(of: active, initial: true) { previous, current in
+                .onChange(of: anchor, initial: true) { previous, current in
                     if visible && !browsing && current >= 0 { center(reader, at: current, animate: previous != current) }
+                }
+                .onChange(of: geo.size) { _, _ in
+                    if visible && !browsing { center(reader, at: store.playhead.lyricAnchor, animate: false) }
+                }
+                .onChange(of: [size, lineSpacing]) { _, _ in
+                    if visible && !browsing { center(reader, at: anchor, animate: false) }
+                }
+                .onChange(of: store.player.lyricMode) { _, _ in
+                    if visible && !browsing { center(reader, at: anchor, animate: false) }
                 }
                 .onChange(of: visible) { _, shown in
                     if shown { center(reader, at: store.playhead.lyricAnchor, animate: false) }
@@ -117,14 +131,14 @@ struct LyricsView: View {
                     try? await Task.sleep(for: .seconds(4))
                     if !Task.isCancelled {
                         browsing = false
-                        if visible && active >= 0 { center(reader, at: active, animate: true) }
+                        if visible && anchor >= 0 { center(reader, at: anchor, animate: true) }
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if browsing && active >= 0 {
+                    if browsing && anchor >= 0 {
                         Button("Follow Lyrics", systemImage: "waveform") {
                             browsing = false
-                            center(reader, at: active, animate: true)
+                            center(reader, at: anchor, animate: true)
                         }.buttonStyle(.glass).controlSize(.small).padding(10)
                     }
                 }
@@ -402,7 +416,7 @@ struct LyricStyleSection: View {
     var body: some View {
         Section("Lyrics Display") {
             Picker("Alignment", selection: $align) {
-                Text("Follow Theme").tag("theme")
+                Text("Automatic").tag("theme")
                 Text("Left").tag("left")
                 Text("Center").tag("center")
                 Text("Right").tag("right")
