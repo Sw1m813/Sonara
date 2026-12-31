@@ -2,17 +2,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
-    static let sonaraTheme = UTType(importedAs: "com.sw1m813.sonara.ypmtheme", conformingTo: .zip)
     static let sonaraLyrics = UTType(importedAs: "com.sw1m813.sonara.lrc", conformingTo: .plainText)
 }
 
 enum ImportKind {
-    case automatic, music, folder, theme, plugin, lyrics
+    case automatic, music, folder, plugin, lyrics
 
     var types: [UTType] {
         switch self {
         case .folder: return [.folder]
-        case .theme: return [.sonaraTheme, .zip, .data]
         case .plugin: return [.zip, .archive]
         case .lyrics: return [.sonaraLyrics, .plainText, .data]
         case .automatic, .music:
@@ -77,7 +75,7 @@ enum Importer {
         throw error ?? CocoaError(.fileReadUnknown)
     }
 
-    static func stage(_ url: URL, as kind: ImportKind) throws -> URL {
+    static func stage(_ url: URL) throws -> URL {
         try coordinated(url) { src in
             let values = try src.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
             guard values.isRegularFile == true, values.isSymbolicLink != true,
@@ -203,21 +201,16 @@ extension SonaraStore {
         guard let first = urls.first, importProgress == nil else { return }
         let ext = first.pathExtension.lowercased()
         let mode: ImportKind = kind == .automatic
-            ? (ext == "ypmtheme" ? .theme : ext == "zip" ? .plugin : .music) : kind
+            ? (ext == "zip" ? .plugin : .music) : kind
         importProgress = "Importing…".localized
         Task {
             defer { importProgress = nil }
             do {
-                if mode == .theme || mode == .plugin {
-                    let staged = try await Task.detached { try Importer.stage(first, as: mode) }.value
+                if mode == .plugin {
+                    let staged = try await Task.detached { try Importer.stage(first) }.value
                     defer { try? FileManager.default.removeItem(at: staged.deletingLastPathComponent()) }
                     let path = staged.path(percentEncoded: false)
-                    if mode == .theme {
-                        try await request("theme.import", ["id": path])
-                        show("Theme applied".localized)
-                    } else {
-                        try await stagePlugin(path, local: true)
-                    }
+                    try await stagePlugin(path, local: true)
                     return
                 }
                 let song: URL?

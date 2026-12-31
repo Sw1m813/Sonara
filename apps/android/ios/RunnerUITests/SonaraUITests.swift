@@ -100,6 +100,81 @@ final class SonaraUITests: XCTestCase {
         if control("mini.toggle").label == "Pause" { tap("mini.toggle") }
     }
 
+    func testMiniPlayerSwipeAndRememberLyrics() throws {
+        start()
+        tab("Library", shows: "library.songs")
+        tap("library.songs")
+        tap("sort.title")
+        try fixtureSong().tap()
+        let mini = control("mini.open")
+        wait(mini, "label CONTAINS 'Aurora 01'")
+        let right = mini.coordinate(withNormalizedOffset: .init(dx: 0.87, dy: 0.5))
+        let left = mini.coordinate(withNormalizedOffset: .init(dx: 0.13, dy: 0.5))
+        right.press(forDuration: 0.08, thenDragTo: left)
+        wait(mini, "label CONTAINS 'Aurora 02'")
+        XCTAssertFalse(control("player.seek").exists)
+        mini.tap()
+        let lyrics = control("player.lyrics")
+        XCTAssertTrue(lyrics.waitForExistence(timeout: 8))
+        if !lyrics.isSelected { lyrics.tap() }
+        XCTAssertTrue(control("lyrics.content").waitForExistence(timeout: 6))
+        let header = control("player.header")
+        XCTAssertTrue(header.waitForExistence(timeout: 4))
+        let origin = header.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        origin.press(forDuration: 0.08, thenDragTo: origin.withOffset(.init(dx: 0, dy: 250)))
+        XCTAssertTrue(mini.waitForExistence(timeout: 6))
+        mini.tap()
+        XCTAssertTrue(lyrics.waitForExistence(timeout: 7))
+        XCTAssertTrue(lyrics.isSelected)
+        lyrics.tap()
+        if control("player.toggle").label == "Pause" { tap("player.toggle") }
+        tap("player.close")
+    }
+
+    func testSeekByDragging() throws {
+        start()
+        tab("Library", shows: "library.songs")
+        tap("library.songs")
+        tap("sort.title")
+        try fixtureSong().tap()
+        wait(control("mini.open"), "label CONTAINS 'Aurora 01'")
+        tap("mini.open")
+        let slider = control("player.seek")
+        let time = control("player.time")
+        let toggle = control("player.toggle")
+        XCTAssertTrue(slider.waitForExistence(timeout: 8))
+        wait(toggle, "label == 'Pause'")
+        XCTAssertTrue(slider.isEnabled)
+        wait(time, "label != '0:00' AND label != ''", timeout: 12)
+
+        func drag(from start: CGFloat, to end: CGFloat) {
+            let origin = slider.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.5))
+            let target = slider.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5))
+            origin.press(forDuration: 0.10, thenDragTo: target)
+        }
+
+        // Aurora 01 lasts 90 seconds. A preview alone cannot advance the clock.
+        drag(from: 0.07, to: 0.72)
+        wait(time, "label MATCHES '1:(0[4-9]|1[0-5])'", timeout: 4)
+        let resumed = time.label
+        wait(time, "label != '\(resumed)' AND label BEGINSWITH '1:'", timeout: 4)
+        toggle.tap()
+        wait(toggle, "label == 'Play'")
+
+        // Start on the track, away from the thumb, and seek backwards while paused.
+        drag(from: 0.50, to: 0.20)
+        wait(time, "label MATCHES '0:1[7-9]'", timeout: 4)
+        XCTAssertEqual(toggle.label, "Play")
+        toggle.tap()
+        wait(toggle, "label == 'Pause'")
+        wait(time, "label BEGINSWITH '0:2'", timeout: 6)
+        toggle.tap()
+        wait(toggle, "label == 'Play'")
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        wait(time, "label MATCHES '0:4[4-6]'", timeout: 4)
+        XCTAssertEqual(toggle.label, "Play")
+    }
+
     func testPlayback() throws {
         start()
         tab("Library", shows: "library.songs")
@@ -366,6 +441,34 @@ final class SonaraUITests: XCTestCase {
             cancel.tap()
             XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
             XCTAssertTrue(control("music.add").isHittable)
+        }
+    }
+
+    func testExportLogsCanBeCancelledAndRetried() throws {
+        start()
+        tab("Settings", shows: "general.language")
+        // iOS can expose a clipped tab before it has a valid activation point.
+        // Scroll the visible category strip before interacting with its last tab.
+        let about = control("settings.about")
+        let row = control("settings.general").frame.midY / app.frame.height
+        let from = app.coordinate(withNormalizedOffset: .init(dx: 0.88, dy: row))
+        let to = app.coordinate(withNormalizedOffset: .init(dx: 0.10, dy: row))
+        for _ in 0..<3 {
+            if about.exists, !about.frame.isEmpty, app.frame.contains(about.frame) { break }
+            from.press(forDuration: 0.08, thenDragTo: to)
+        }
+        tap("settings.about")
+        let export = control("about.exportLogs")
+        XCTAssertTrue(export.waitForExistence(timeout: 6))
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@",
+            ["Cancel", "取消", "Annulla"])).firstMatch
+        for _ in 0..<2 {
+            XCTAssertTrue(export.isEnabled)
+            export.tap()
+            XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+            cancel.tap()
+            XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.alerts.firstMatch.exists)
         }
     }
 

@@ -30,7 +30,6 @@ import 'storage_permission.dart';
 import 'track_notification.dart';
 import 'ui/frame_clock.dart';
 import 'updater.dart';
-import 'version.dart';
 import 'theme.dart';
 import 'ui/liquid_glass.dart';
 
@@ -53,13 +52,7 @@ Future<void> main() async {
     AppState.androidCacheDir = (await getApplicationCacheDirectory()).path;
   }
   // Open the log first so errors during later initialization are recorded too
-  AppLog.init(p.join(AppState.supportDir(), 'logs'));
-  AppLog.captureErrors();
-  AppLog.write(
-    'I',
-    'Sonara $appVersion starting (${Platform.operatingSystem} '
-        '${Platform.operatingSystemVersion}）',
-  );
+  AppLog.start(p.join(AppState.supportDir(), 'logs'));
   // Network covers etc. also use the system proxy (HttpClient doesn't read macOS proxy settings itself).
   HttpOverrides.global = _AppHttpOverrides(systemProxy());
   AudioEngine.init();

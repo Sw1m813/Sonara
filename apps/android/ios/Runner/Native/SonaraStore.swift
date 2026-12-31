@@ -67,6 +67,9 @@ final class SonaraStore {
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
     @ObservationIgnored private var wasBackgrounded = false
 
+    // UIKit owns the scene. The SwiftUI environment of a presented hosting
+    // controller can report an inactive phase while the window is interactive.
+    var sceneActive = false
     var player = PlayerState()
     let playhead = Playhead()
     var library = Library()
@@ -296,11 +299,11 @@ final class SonaraStore {
     func set(_ method: String, _ value: Any) { command(method, ["value": value]) }
     func choose(_ method: String, _ id: String) { command(method, ["id": id]) }
 
-    func artworkData(_ url: String, width: Int, wallpaper: Bool = false) async -> Data? {
+    func artworkData(_ url: String, width: Int) async -> Data? {
         guard let channel else { return nil }
         return await withCheckedContinuation { continuation in
-            let args: [String: Any] = wallpaper ? ["id": url] : ["url": url, "width": width]
-            channel.invokeMethod(wallpaper ? "theme.image" : "artwork", arguments: args) { result in
+            let args: [String: Any] = ["url": url, "width": width]
+            channel.invokeMethod("artwork", arguments: args) { result in
                 continuation.resume(returning: (result as? FlutterStandardTypedData)?.data)
             }
         }

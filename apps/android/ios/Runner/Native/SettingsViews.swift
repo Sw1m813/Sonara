@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UserNotifications
 
 struct SettingsView: View {
@@ -9,7 +10,7 @@ struct SettingsView: View {
 
     private let choices: [SonaraTabs.Choice] = [
         .init(id: "general", label: "General", icon: "gearshape"),
-        .init(id: "appearance", label: "Appearance & Themes", icon: "paintpalette"),
+        .init(id: "appearance", label: "Appearance", icon: "paintpalette"),
         .init(id: "audio", label: "Playback & Audio", icon: "headphones"),
         .init(id: "lyrics", label: "Lyrics", icon: "music.note"),
         .init(id: "connect", label: "Connect", icon: "hifispeaker.2"),
@@ -465,6 +466,62 @@ struct AppIconGrid: View {
     }
 }
 
+private struct LogExportView: View {
+    @Environment(SonaraStore.self) private var store
+    @State private var preparing = false
+    @State private var exporting = false
+    @State private var snapshot: String?
+    @State private var filename = ""
+
+    var body: some View {
+        SonaraSection {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Button("Export Logs", systemImage: "square.and.arrow.up", action: prepare)
+                        .buttonStyle(.glass)
+                        .disabled(preparing || snapshot != nil)
+                        .accessibilityIdentifier("about.exportLogs")
+                    if preparing { ProgressView().controlSize(.small) }
+                }
+                Text("Review the file before sharing. Logs may contain song titles and plugin messages.")
+                    .font(.footnote).foregroundStyle(.sonaraMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 10)
+        }
+        .fileExporter(isPresented: $exporting, item: snapshot, contentTypes: [.utf8PlainText],
+                      defaultFilename: filename) { result in
+            snapshot = nil
+            switch result {
+            case .success: store.show("Logs saved".localized)
+            case .failure: store.report(SonaraError("Unable to export logs".localized))
+            }
+        } onCancellation: {
+            snapshot = nil
+        }
+    }
+
+    private func prepare() {
+        guard !preparing, snapshot == nil else { return }
+        preparing = true
+        Task {
+            defer { preparing = false }
+            do {
+                var text = try await store.fetch(String.self, "logs.export")
+                let end = text.firstIndex(where: \.isNewline) ?? text.endIndex
+                text.insert(contentsOf: " (build \(SonaraAppInfo.build))", at: end)
+                let stamp = Date().ISO8601Format().replacingOccurrences(of: ":", with: "-")
+                filename = "Sonara-Logs-\(stamp).txt"
+                snapshot = text
+                exporting = true
+            } catch {
+                // A bridge error may include a private path or a raw log excerpt.
+                store.report(SonaraError("Unable to export logs".localized))
+            }
+        }
+    }
+}
+
 private struct AboutView: View {
     @Environment(\.openURL) private var openURL
 
@@ -487,6 +544,7 @@ private struct AboutView: View {
                 Text(verbatim: SonaraAppInfo.authors).fixedSize(horizontal: false, vertical: true)
             }
         }
+        LogExportView()
         SonaraSection("Open Source Licenses") {
             license("Notices", "Third-Party Notices")
             Divider()

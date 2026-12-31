@@ -26,6 +26,7 @@ import 'extensions/room_acoustics_controller.dart';
 import 'extensions/theme_controller.dart';
 import 'l10n/l10n.dart';
 import 'library_pagination.dart';
+import 'log.dart';
 import 'music/local/local_index.dart';
 import 'music/local/local_source.dart';
 import 'music/lrc.dart' as lrc;
@@ -485,8 +486,7 @@ class AppState extends ChangeNotifier {
 
   /// Folders to scan for local music, stored in prefs; [defaultMusicFolders] when never set.
   late List<String> musicFolders = [
-    for (final x
-        in _asList(_prefs()['musicFolders']) ?? defaultMusicFolders())
+    for (final x in _asList(_prefs()['musicFolders']) ?? defaultMusicFolders())
       '$x',
   ];
 
@@ -1017,6 +1017,7 @@ class AppState extends ChangeNotifier {
         old.dir,
         dataRoot: p.join(supportDir(), 'plugin-data'),
         allowPrograms: allowPrograms.contains(old.id),
+        allowNetwork: policyForPlugin(old.id).allowNetwork,
         onLog: (level, msg) => _pluginConsole(old.dir, level, msg),
       );
     } catch (e) {
@@ -3427,6 +3428,9 @@ class AppState extends ChangeNotifier {
       final v = d.inMilliseconds / 1000;
       final first = _awaitingLyricPosition;
       _awaitingLyricPosition = false;
+      if (first) {
+        AppLog.write('I', 'Playback position ${d.inMilliseconds} ms');
+      }
       if (first && onLyricClockReady != null) {
         if (v == position) {
           onLyricClockReady!();
@@ -3469,6 +3473,8 @@ class AppState extends ChangeNotifier {
     };
     e.onAdvanced = _onAdvanced;
     e.onError = (msg) {
+      if (_disposed || !identical(_engine, e)) return;
+      AppLog.write('E', 'Playback error ($_playbackSource)');
       if (_tryRecoverTruncatedOrExpiredStream(reason: msg)) return;
       showToast(L.toastPlaybackError(msg));
     };
@@ -3866,9 +3872,12 @@ class AppState extends ChangeNotifier {
     final playbackErr = reason != 'truncated' && playing;
     if (!expired && !prematureTrunc && !playbackErr) return false;
     _retriedStreamTrackKey = t.key;
-    debugPrint(
-      'stream-recovery: retrying ${t.title} at ${position.toStringAsFixed(1)}s ($reason)',
-    );
+    final failure = expired
+        ? 'expired'
+        : prematureTrunc
+        ? 'truncated'
+        : 'error';
+    AppLog.write('W', 'Playback retry at $position s ($failure)');
     _evictAudioCacheKey = '${cacheSpace(ref.source)}/${ref.id}';
     _preloadedStreams.remove(t.key);
     _loadedKey = null;
@@ -3928,7 +3937,7 @@ class AppState extends ChangeNotifier {
       _armedSig = sig;
       _armedStream = s;
     } catch (e) {
-      debugPrint('gapless: $e');
+      AppLog.write('W', 'Playback gapless error: ${e.runtimeType}');
     }
   }
 
@@ -4211,7 +4220,7 @@ class AppState extends ChangeNotifier {
   Future<void> _enqueueEngine(Future<void> Function() action) {
     final run = _syncTail.then((_) => action());
     _syncTail = run.catchError((Object e, StackTrace st) {
-      debugPrint('sync: $e');
+      AppLog.write('E', 'Playback sync error: ${e.runtimeType}');
     });
     return run;
   }
@@ -4253,6 +4262,7 @@ class AppState extends ChangeNotifier {
         await activateIOSAudio?.call();
       } catch (error) {
         if (_disposed || generation != _syncGeneration) return;
+        AppLog.write('E', 'Playback audio session error: ${error.runtimeType}');
         playing = false;
         showToast(L.toastPlaybackError(error.toString()));
         notifyListeners();
@@ -4374,7 +4384,7 @@ class AppState extends ChangeNotifier {
           _loadedKey != activeTrack.key) {
         return;
       }
-      final at = position;
+      final at = _committedPosition;
       final rg = _rg;
       _engineSeconds = 0;
       await _enqueueEngine(() async {
@@ -4411,6 +4421,14 @@ class AppState extends ChangeNotifier {
         _unavailableLoadFailures = 0;
         _engineKey = activeTrack.key;
         _engineStream = s;
+        // A release during open only moved the playhead. Apply its latest
+        // committed target even if a new preview has since begun.
+        final target = _committedPosition;
+        if (target != at) {
+          unawaited(
+            _seekEngine(Duration(milliseconds: (target * 1000).round())),
+          );
+        }
         // The duration event can arrive before open finishes.
         _setEngineDuration(_eng.duration);
         _playbackSoon(force: true);
@@ -4434,6 +4452,7 @@ class AppState extends ChangeNotifier {
       }
     } on SourceError catch (e) {
       if (generation != _syncGeneration || _loadedKey != t.key) return;
+      AppLog.write('E', 'Playback source error: ${e.kind.name}');
       _loadedKey = null;
       // The direct-selection suppression covers one load only: it is consumed
       // when that load settles, so natural playback after it skips again.
@@ -4452,7 +4471,7 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       // Unexpected errors like the engine failing to open: drop this song too. Otherwise _loadedKey would stay on it,
       // and later pressing play would only play an empty engine, so this song could never play again; the error would also become uncaught.
-      debugPrint('play: $e');
+      AppLog.write('E', 'Playback open error: ${e.runtimeType}');
       if (generation != _syncGeneration || _loadedKey != t.key) return;
       _loadedKey = null;
       playing = false;
@@ -4521,6 +4540,7 @@ class AppState extends ChangeNotifier {
   }
 
   double _scrubFrom = 0;
+  double get _committedPosition => _scrubbing ? _scrubFrom : position;
 
   /// The drag was cancelled (no release): drop the preview, don't seek, and
   /// show the real position again.
@@ -4535,16 +4555,21 @@ class AppState extends ChangeNotifier {
 
   void seekTo(double seconds) {
     if (connect.isControllingRemote && !connect.suppressRemoteIntercept) {
+      AppLog.write('I', 'Playback seek forwarded to remote: $seconds s');
       connect.remoteSeek(seconds);
       return;
     }
     _scrubbing = false;
     final total = playbackDuration;
-    if (total <= 0) return;
+    if (total <= 0) {
+      AppLog.write('W', 'Playback seek ignored: unknown duration');
+      return;
+    }
     position = seconds.clamp(0.0, total);
     _playbackSoon(force: true);
     if (_engineOnTrack) {
       if (_isCurrentStreamExpired() && _retriedStreamTrackKey != track.key) {
+        AppLog.write('I', 'Playback seek at $position s: refreshing stream');
         _retriedStreamTrackKey = track.key;
         _loadedKey = null;
         _engineKey = null;
@@ -4552,14 +4577,30 @@ class AppState extends ChangeNotifier {
         _sync();
         return;
       }
-      _seekEngine(Duration(milliseconds: (position * 1000).round()));
+      unawaited(_seekEngine(Duration(milliseconds: (position * 1000).round())));
+    } else {
+      AppLog.write('I', 'Playback seek at $position s: track not ready');
     }
   }
 
-  void _seekEngine(Duration to) {
+  String get _playbackSource =>
+      track.ref?.source == 'local' ? 'local' : 'online';
+
+  Future<void> _seekEngine(Duration to) async {
+    AppLog.write(
+      'I',
+      'Playback seek ${to.inMilliseconds} ms '
+          '($_playbackSource, ${playing ? 'playing' : 'paused'})',
+    );
     _awaitingLyricPosition = true;
     _seeking++;
-    _eng.seek(to).whenComplete(() => _seeking--);
+    try {
+      await _eng.seek(to);
+    } catch (e) {
+      AppLog.write('E', 'Playback seek failed: ${e.runtimeType}');
+    } finally {
+      _seeking--;
+    }
   }
 
   /// Seeks forward / back [s] seconds.
@@ -4650,7 +4691,7 @@ class AppState extends ChangeNotifier {
       // After EOF the engine already restarts at zero on play.
       if (!completed && _engineOnTrack) {
         _scrubbing = false;
-        _seekEngine(Duration.zero);
+        unawaited(_seekEngine(Duration.zero));
         _playbackSoon(force: true);
       }
     }
@@ -4813,7 +4854,7 @@ class AppState extends ChangeNotifier {
     if (!_engineOnTrack) return;
     _scrubbing = false;
     _scrobbler.reset();
-    _seekEngine(Duration.zero);
+    unawaited(_seekEngine(Duration.zero));
     _playbackSoon(force: true);
   }
 
@@ -5949,8 +5990,8 @@ class AppState extends ChangeNotifier {
 
   /// Soft diffuse glow halo on active karaoke words (shared with desktop overlay).
   bool karaokeGlowEnabled = _prefs()['karaokeGlowEnabled'] != false;
-  double karaokeGlowRadius =
-      (_asDouble(_prefs()['karaokeGlowRadius']) ?? 16.0).clamp(4.0, 36.0);
+  double karaokeGlowRadius = (_asDouble(_prefs()['karaokeGlowRadius']) ?? 16.0)
+      .clamp(4.0, 36.0);
   double karaokeGlowIntensity =
       (_asDouble(_prefs()['karaokeGlowIntensity']) ?? 0.70).clamp(0.1, 1.0);
   bool karaokeWordFloat = _prefs()['karaokeWordFloat'] != false;

@@ -165,6 +165,7 @@ struct SonaraSection<Content: View>: View {
 }
 
 struct GlassPanel: ViewModifier {
+    @AppStorage("glassMode") private var glassMode = "standard"
     @Environment(SonaraStore.self) private var store
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
@@ -172,11 +173,15 @@ struct GlassPanel: ViewModifier {
     func body(content: Content) -> some View {
         let appearance = store.appearance
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        if opaque || appearance.reducedBlur {
+        if opaque || appearance.reducedBlur || glassMode == "off" {
             content.background(.sonaraSurface, in: shape)
         } else {
             let tint = contrast == .increased ? 0.88 : appearance.glassOpacity * (appearance.hasBackdrop ? 0.40 : 0.70)
-            content.glassEffect(.regular.tint(Color.sonaraSurface.opacity(tint)), in: shape)
+            if glassMode == "ultra" && contrast == .standard {
+                content.glassEffect(.clear.tint(Color.sonaraSurface.opacity(tint)), in: shape)
+            } else {
+                content.glassEffect(.regular.tint(Color.sonaraSurface.opacity(tint)), in: shape)
+            }
         }
     }
 }

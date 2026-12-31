@@ -39,10 +39,22 @@ struct SourceHome: View {
     @State private var failure: String?
     @State private var loading = false
     @State private var reload = 0
+    @State private var requests = CatalogRequests<BrowseKey>()
 
     private var canBrowse: Bool { store.collection.ops.contains("browse") }
     private var canHome: Bool { store.collection.ops.contains("home") }
-    private var home: Bool { canHome && !browse }
+    private var home: Bool { canHome && (!canBrowse || !browse) }
+
+    private struct BrowseKey: Equatable {
+        let source, account, route: String
+        let home, canBrowse: Bool
+        let reload: Int
+    }
+
+    private var key: BrowseKey {
+        BrowseKey(source: store.collection.source, account: store.collection.account, route: route,
+                  home: home, canBrowse: canBrowse, reload: reload)
+    }
 
     var body: some View {
         ScrollView {
@@ -101,13 +113,15 @@ struct SourceHome: View {
                 }
             }.padding(.vertical, 12)
         }
-        .refreshable { await load() }
-        .onChange(of: store.collection.account) { _, _ in
+        .refreshable { await load(key) }
+        .onChange(of: [store.collection.source, store.collection.account]) { _, _ in
+            requests.invalidate()
             route = ""
             content = BrowsePage()
             reload += 1
         }
-        .task(id: "\(home)-\(route)-\(reload)") { await load() }
+        .task(id: key) { [request = key] in await load(request) }
+        .onDisappear { requests.invalidate() }
     }
 
     private func choices(_ values: [BrowsePage.Choice]) -> some View {
@@ -140,17 +154,24 @@ struct SourceHome: View {
         }
     }
 
-    private func load() async {
-        guard canHome || canBrowse else { return }
+    private func load(_ request: BrowseKey) async {
+        guard !Task.isCancelled, request == key else { return }
+        let token = requests.begin(request)
+        guard canHome || canBrowse else {
+            content = BrowsePage()
+            loading = false
+            failure = nil
+            return
+        }
         loading = true
         failure = nil
-        defer { if !Task.isCancelled { loading = false } }
+        defer { if requests.accepts(token, current: key) { loading = false } }
         do {
             let incoming = try await store.fetch(BrowsePage.self, "catalog.browse", [
-                "source": store.collection.source, "id": route, "home": home
+                "source": request.source, "id": request.route, "home": request.home
             ])
-            if !Task.isCancelled { content = incoming }
-        } catch { if !Task.isCancelled { failure = error.localizedDescription } }
+            if requests.accepts(token, current: key) { content = incoming }
+        } catch { if requests.accepts(token, current: key) { failure = error.localizedDescription } }
     }
 }
 
@@ -162,7 +183,7 @@ private struct DiscoverySongs: View {
             if page.songs.count > 6 {
                 NavigationLink {
                     List {
-                        PlayButtons(songs: page.songs, name: page.title)
+                        AdaptivePlayButtons(songs: page.songs, name: page.title)
                         rows(page.songs.count)
                     }.listStyle(.plain).navigationTitle(page.title)
                 } label: { HeaderLink(title: "\(page.title)") }
@@ -184,7 +205,21 @@ private struct DiscoverySongs: View {
 struct CommentsView: View {
     @Environment(SonaraStore.self) private var store
     let song: Song
+
+    var body: some View {
+        SongComments(song: song).id([song.source, song.id, store.collection.account])
+    }
+}
+
+private struct SongComments: View {
+    @Environment(SonaraStore.self) private var store
+    let song: Song
     @State private var content = CommentsPage()
+    @State private var cursor = CatalogCursor()
+    @State private var requests = CatalogRequests<String>()
+    @State private var displayedSort = ""
+    @State private var liking = Set<String>()
+    @State private var revision = 0
     @State private var sort = "hot"
     @State private var writing = ""
     @State private var replying: CommentsPage.Comment?
@@ -201,16 +236,18 @@ struct CommentsView: View {
                 Text("Popular").tag("hot")
                 Text("Newest").tag("new")
             }.pickerStyle(.segmented).listRowSeparator(.hidden)
-            if let failure {
-                LoadFailure(detail: failure) { Task { await load() } }
-            } else if content.comments.isEmpty && !loading {
-                ContentUnavailableView("No Comments", systemImage: "bubble.left")
-            } else {
-                ForEach(Array(content.comments.enumerated()), id: \.offset) { _, row in
-                    comment(row)
-                }
-                if content.more && !loading {
-                    Button("Load More") { Task { await load(next: true) } }
+            if displayedSort == sort {
+                ForEach(content.comments) { row in comment(row) }
+                if let failure {
+                    LoadFailure(detail: failure) { Task { await load() } }
+                } else if !loading {
+                    if cursor.stalled {
+                        Button("Try Again") { Task { await load(next: true) } }
+                    } else if content.more {
+                        Button("Load More") { Task { await load(next: true) } }
+                    } else if content.comments.isEmpty {
+                        ContentUnavailableView("No Comments", systemImage: "bubble.left")
+                    }
                 }
             }
             if loading { ProgressView().frame(maxWidth: .infinity) }
@@ -224,6 +261,7 @@ struct CommentsView: View {
         }
         .task(id: sort) { await load() }
         .refreshable { await load() }
+        .onDisappear { requests.invalidate(); revision &+= 1 }
     }
 
     private func comment(_ row: CommentsPage.Comment) -> some View {
@@ -236,23 +274,39 @@ struct CommentsView: View {
                         .padding(9).background(.quaternary, in: .rect(cornerRadius: 10))
                 }
                 Text(verbatim: row.text).textSelection(.enabled)
-                HStack {
-                    if row.time > 0 {
-                        let time = Double(row.time) / (row.time > 100_000_000_000 ? 1000 : 1)
-                        Text(Date(timeIntervalSince1970: time), style: .relative).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        timestamp(row).fixedSize()
+                        Spacer(minLength: 8)
+                        actions(row).fixedSize()
                     }
-                    Spacer()
-                    if canPost {
-                        Button("Reply") { replying = row; focused = true }
+                    VStack(alignment: .leading, spacing: 8) {
+                        timestamp(row)
+                        actions(row)
                     }
-                    Button {
-                        Task { await like(row) }
-                    } label: {
-                        Label(String(row.likes), systemImage: row.liked ? "heart.fill" : "heart")
-                    }.disabled(!store.collection.ops.contains("likeComment"))
                 }.font(.caption).buttonStyle(.borderless)
             }
         }.padding(.vertical, 5)
+    }
+
+    @ViewBuilder private func timestamp(_ row: CommentsPage.Comment) -> some View {
+        if row.time > 0 {
+            let time = Double(row.time) / (row.time > 100_000_000_000 ? 1000 : 1)
+            Text(Date(timeIntervalSince1970: time), style: .relative).foregroundStyle(.secondary)
+        }
+    }
+
+    private func actions(_ row: CommentsPage.Comment) -> some View {
+        HStack(spacing: 16) {
+            if canPost {
+                Button("Reply") { replying = row; focused = true }.disabled(sending)
+            }
+            Button {
+                Task { await like(row) }
+            } label: {
+                Label(row.likes.formatted(), systemImage: row.liked ? "heart.fill" : "heart")
+            }.disabled(!store.collection.ops.contains("likeComment") || liking.contains(row.id))
+        }
     }
 
     private var editor: some View {
@@ -272,20 +326,24 @@ struct CommentsView: View {
                     .labelStyle(.iconOnly).buttonStyle(.glassProminent).buttonBorderShape(.circle).controlSize(.large)
                     .disabled(writing.trimmed.isEmpty || sending)
             }
-        }.padding(.horizontal).padding(.bottom, 6)
+        }.disabled(sending).padding(.horizontal).padding(.bottom, 6)
     }
 
     private func like(_ row: CommentsPage.Comment) async {
+        guard liking.insert(row.id).inserted else { return }
+        let current = revision
+        defer { liking.remove(row.id) }
         var args = query
         args["comment"] = row.id
         args["value"] = !row.liked
         do {
             try await store.request("catalog.likeComment", args)
+            guard current == revision, displayedSort == sort else { return }
             if let i = content.comments.firstIndex(where: { $0.id == row.id }), content.comments[i].liked == row.liked {
                 content.comments[i].liked.toggle()
                 content.comments[i].likes = max(0, row.likes + (row.liked ? -1 : 1))
             }
-        } catch { store.report(error) }
+        } catch { if current == revision { store.report(error) } }
     }
 
     private func post() async {
@@ -305,20 +363,39 @@ struct CommentsView: View {
     }
 
     private func load(next: Bool = false) async {
+        guard !Task.isCancelled else { return }
+        if next {
+            guard !loading, displayedSort == sort, content.more || cursor.stalled else { return }
+        } else {
+            revision &+= 1
+            if displayedSort != sort {
+                content = CommentsPage()
+                cursor = CatalogCursor()
+                displayedSort = sort
+            }
+        }
         let current = sort
+        let token = requests.begin(current)
         var args = query
         args["sort"] = current
-        args["offset"] = next ? content.comments.count : 0
+        args["offset"] = next ? cursor.offset : 0
         failure = nil
         loading = true
-        defer { if !Task.isCancelled && sort == current { loading = false } }
+        defer { if requests.accepts(token, current: sort) { loading = false } }
         do {
             let page = try await store.fetch(CommentsPage.self, "catalog.comments", args)
-            guard !Task.isCancelled, sort == current else { return }
+            guard requests.accepts(token, current: sort) else { return }
+            if !next {
+                content = CommentsPage()
+                cursor = CatalogCursor()
+            }
+            cursor.append(page, to: &content)
+        } catch {
+            guard requests.accepts(token, current: sort) else { return }
             if next {
-                content.comments.append(contentsOf: page.comments)
-                content.more = page.more && !page.comments.isEmpty
-            } else { content = page }
-        } catch { if !Task.isCancelled && sort == current { failure = error.localizedDescription } }
+                cursor.stalled = true
+                store.report(error)
+            } else { failure = error.localizedDescription }
+        }
     }
 }

@@ -195,6 +195,13 @@ struct PluginCenter: View {
     @ViewBuilder private var actions: some View {
         ImportButton(.plugin, "Import Plugin ZIP", "archivebox")
         Button("Install from URL", systemImage: "link") { address = ""; showAddress = true }
+        PasteButton(payloadType: String.self) { items in
+            guard !showAddress, !store.checkingPackage,
+                  let link = items.first?.trimmed, !link.isEmpty else { return }
+            address = link
+            showAddress = true
+        }
+        .accessibilityIdentifier("plugin.pasteURL")
     }
     private func stage(_ address: String) {
         Task {

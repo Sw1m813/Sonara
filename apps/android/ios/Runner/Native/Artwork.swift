@@ -19,19 +19,12 @@ final class ArtworkCache {
         if let task = work[key] { return await task.value }
         let task = Task<UIImage?, Never> {
             let remote = cover.hasPrefix("https://") || cover.hasPrefix("http://")
-            let background = cover.hasPrefix("sonara-background:")
-            let bytes: Data?
-            if background {
-                let part = String(cover.split(separator: ":").last ?? "")
-                bytes = await store.artworkData(part, width: dimension, wallpaper: true)
-            } else {
-                bytes = remote ? await store.artworkData(cover, width: dimension) : nil
-            }
+            let bytes = remote ? await store.artworkData(cover, width: dimension) : nil
             let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 let source: CGImageSource?
                 if let bytes {
                     source = CGImageSourceCreateWithData(bytes as CFData, nil)
-                } else if !remote && !background {
+                } else if !remote {
                     let url = cover.hasPrefix("file://") ? URL(string: cover) : URL(fileURLWithPath: cover)
                     guard let resolved = url?.resolvingSymlinksInPath(), resolved.isFileURL,
                           resolved.path.hasPrefix(URL.homeDirectory.resolvingSymlinksInPath().path + "/") else { return nil }

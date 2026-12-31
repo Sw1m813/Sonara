@@ -5,6 +5,8 @@ struct SearchView: View {
     @State private var query = ""
     @State private var kind = "tracks"
     @State private var page = CatalogPage()
+    @State private var cursor = CatalogCursor()
+    @State private var requests = CatalogRequests<RequestKey>()
     @State private var trending: [String] = []
     @State private var suggestions: [String] = []
     @State private var loading = false
@@ -14,11 +16,12 @@ struct SearchView: View {
     @State private var selection: MusicItem?
 
     private struct RequestKey: Equatable {
-        let term, scope, source: String
+        let term, scope, source, account: String
         let revision, library: Int
     }
     private var key: RequestKey {
-        RequestKey(term: query.trimmed, scope: kind, source: store.collection.source, revision: revision,
+        RequestKey(term: query.trimmed, scope: kind, source: store.collection.source,
+                   account: store.collection.account, revision: revision,
                    library: store.collection.local ? store.libraryGeneration : 0)
     }
     private var kinds: [String] { store.collection.searchKinds }
@@ -50,17 +53,21 @@ struct SearchView: View {
         .navigationDestination(item: $selection) { item in
             ItemDetail(item: item, source: store.collection.source)
         }
-        .onDisappear { active = false }
-        .task(id: store.collection.source) {
+        .onDisappear { active = false; requests.invalidate() }
+        .onChange(of: kinds, initial: true) { _, available in
+            if !available.contains(kind) { kind = available.first ?? "tracks" }
+        }
+        .task(id: [store.collection.source, store.collection.account]) {
+            let source = store.collection.source
             trending = []
-            if !kinds.contains(kind) { kind = kinds.first ?? "tracks" }
             guard store.collection.ops.contains("hotSearches") else { return }
-            if let items = try? await store.fetch([String].self, "catalog.hot"), !Task.isCancelled {
+            if let items = try? await store.fetch([String].self, "catalog.hot", ["source": source]),
+               !Task.isCancelled, store.collection.source == source {
                 trending = items
             }
         }
-        .task(id: key) { await search(key) }
-        .task(id: query) { await suggest(query.trimmed) }
+        .task(id: key) { [request = key] in await search(request) }
+        .task(id: key) { [request = key] in await suggest(request) }
     }
 
     private var searchControls: some View {
@@ -122,7 +129,7 @@ struct SearchView: View {
                         LoadFailure(detail: error) { revision += 1 }
                     } else if loading {
                         ProgressView().frame(maxWidth: .infinity)
-                    } else if !page.isEmpty {
+                    } else if !page.isEmpty || cursor.stalled {
                         results
                     } else {
                         ContentUnavailableView.search(text: query.trimmed)
@@ -150,12 +157,16 @@ struct SearchView: View {
                 VStack(alignment: .leading, spacing: 30) {
                     if !collection.queries.isEmpty {
                         VStack(alignment: .leading, spacing: 11) {
-                            HStack {
-                                heading("Recent Searches")
-                                Spacer()
-                                Button("Clear") { store.command("clearQueries") }
-                                    .font(.sonara(13, .bold)).foregroundStyle(.sonaraMuted)
-                                    .accessibilityIdentifier("search.clearHistory")
+                            ViewThatFits(in: .horizontal) {
+                                HStack {
+                                    heading("Recent Searches").fixedSize()
+                                    Spacer()
+                                    clearHistory.fixedSize()
+                                }
+                                VStack(alignment: .leading, spacing: 5) {
+                                    heading("Recent Searches")
+                                    clearHistory
+                                }
                             }
                             terms(collection.queries)
                         }
@@ -163,8 +174,9 @@ struct SearchView: View {
                     if !collection.hits.isEmpty {
                         VStack(alignment: .leading, spacing: 16) {
                             heading("Recent Results")
-                            LazyVGrid(columns: [.init(.adaptive(minimum: type.isAccessibilitySize ? 290 : 155),
-                                                              spacing: 18)], spacing: 21) {
+                            let column = type.isAccessibilitySize ? GridItem(.flexible(minimum: 0)) :
+                                GridItem(.adaptive(minimum: 155), spacing: 18)
+                            LazyVGrid(columns: [column], spacing: 21) {
                                 ForEach(collection.hits) { hit in
                                     resultLink(hit)
                                 }
@@ -183,6 +195,12 @@ struct SearchView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    private var clearHistory: some View {
+        Button("Clear") { store.command("clearQueries") }
+            .font(.sonara(13, .bold)).foregroundStyle(.sonaraMuted)
+            .accessibilityIdentifier("search.clearHistory")
     }
 
     private func heading(_ name: LocalizedStringKey) -> some View {
@@ -245,16 +263,15 @@ struct SearchView: View {
 
     @ViewBuilder private var results: some View {
         if !page.songs.isEmpty {
-            PlayButtons(songs: page.songs, name: query.trimmed)
-                .listRowSeparator(.hidden)
-            ForEach(Array(page.songs.enumerated()), id: \.offset) { index, song in
+            AdaptivePlayButtons(songs: page.songs, name: query.trimmed).listRowSeparator(.hidden)
+            ForEach(Array(page.songs.enumerated()), id: \.element.id) { index, song in
                 SongRow(song: song, libraryStyle: true) {
                     remember(song: song)
                     store.play(page.songs, at: index, name: query.trimmed)
                 }
             }
         }
-        ForEach(Array(page.cards.enumerated()), id: \.offset) { _, item in
+        ForEach(page.cards, id: \.identity) { item in
             Button {
                 remember(item: item)
                 selection = item
@@ -264,11 +281,13 @@ struct SearchView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("item." + item.kind)
         }
-        if page.more {
+        if page.more || cursor.stalled {
             Button {
-                Task { await loadMore(key) }
+                Task { [request = key] in await loadMore(request) }
             } label: {
-                if loadingMore { ProgressView() } else { Text("Load More") }
+                if loadingMore { ProgressView() }
+                else if cursor.stalled { Text("Try Again") }
+                else { Text("Load More") }
             }.disabled(loadingMore)
         }
     }
@@ -300,53 +319,63 @@ struct SearchView: View {
     }
 
     private func search(_ request: RequestKey) async {
+        guard !Task.isCancelled, key == request else { return }
+        let token = requests.begin(request)
         page = CatalogPage()
+        cursor = CatalogCursor()
         error = nil
         loading = !request.term.isEmpty
         loadingMore = false
         guard loading else { return }
-        defer { if !Task.isCancelled && key == request { loading = false } }
+        defer { if requests.accepts(token, current: key) { loading = false } }
         do {
             try await Task.sleep(for: .milliseconds(store.collection.local ? 110 : 380))
+            guard requests.accepts(token, current: key) else { return }
             if store.collection.local && request.scope == "playlists" {
-                page.cards = store.library.cards.filter {
+                let cards = store.library.cards.filter {
                     $0.kind == "playlist" && $0.title.localizedStandardContains(request.term)
                 }
+                cursor.append(CatalogPage(cards: cards), scope: request.scope, to: &page)
                 return
             }
             let found = try await store.fetch(CatalogPage.self, "catalog.search", [
                 "source": request.source, "id": request.term, "kind": request.scope
             ])
-            guard !Task.isCancelled, key == request else { return }
-            page = found
+            guard requests.accepts(token, current: key) else { return }
+            cursor.append(found, scope: request.scope, to: &page)
         } catch {
-            if !Task.isCancelled && key == request { self.error = error.localizedDescription }
+            if requests.accepts(token, current: key) { self.error = error.localizedDescription }
         }
     }
 
     private func loadMore(_ request: RequestKey) async {
-        guard !loadingMore else { return }
+        guard !loading, !loadingMore, request == key, page.more || cursor.stalled else { return }
+        let token = requests.begin(request)
         loadingMore = true
-        defer { if key == request { loadingMore = false } }
+        defer { if requests.accepts(token, current: key) { loadingMore = false } }
         do {
             let found = try await store.fetch(CatalogPage.self, "catalog.search", [
                 "source": request.source, "id": request.term, "kind": request.scope,
-                "offset": page.songs.count + page.cards.count
+                "offset": cursor.offset
             ])
-            guard key == request else { return }
-            page.songs.append(contentsOf: found.songs)
-            page.cards.append(contentsOf: found.cards)
-            page.more = found.more && !found.isEmpty
-        } catch { if key == request { store.report(error) } }
+            guard requests.accepts(token, current: key) else { return }
+            cursor.append(found, scope: request.scope, to: &page)
+        } catch {
+            guard requests.accepts(token, current: key) else { return }
+            cursor.stalled = true
+            store.report(error)
+        }
     }
 
-    private func suggest(_ term: String) async {
+    private func suggest(_ request: RequestKey) async {
+        guard !Task.isCancelled, key == request else { return }
         suggestions = []
-        guard !term.isEmpty, store.collection.ops.contains("suggest") else { return }
+        guard !request.term.isEmpty, store.collection.ops.contains("suggest") else { return }
         do {
             try await Task.sleep(for: .milliseconds(210))
-            let items = try await store.fetch([String].self, "catalog.suggest", ["id": term])
-            if !Task.isCancelled { suggestions = items }
+            let items = try await store.fetch([String].self, "catalog.suggest",
+                                              ["id": request.term, "source": request.source])
+            if !Task.isCancelled, key == request { suggestions = items }
         } catch { /* Suggestions are optional. Search remains available. */ }
     }
 }

@@ -94,6 +94,8 @@ def main():
     check(info["CFBundleSupportedPlatforms"] == [platform], "SDK")
     check("audio" in info["UIBackgroundModes"], "background playback")
     check_music_bridge(app, info)
+    check(b"ypmtheme" not in plistlib.dumps(info).lower(), "unexpected theme document type")
+    check(not list(app.rglob("*.ypmtheme")), "unexpected bundled theme packages")
     expected = {f"Pulse{i}" for i in range(1, 13) if i != 3}
     for key in ["CFBundleIcons", "CFBundleIcons~ipad"]:
         check(set(info[key]["CFBundleAlternateIcons"]) == expected, key)

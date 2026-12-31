@@ -1,192 +1,9 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct AppearanceView: View {
-    @Environment(SonaraStore.self) private var store
-    @AppStorage("appearance") private var mode = "system"
-    @State private var changing = false
-    @State private var exporting = false
-    @State private var document: ThemeFile?
-    @State private var deleting: String?
-    @State private var confirmDelete = false
-    private var appearance: Appearance { store.appearance }
-    private let colors: [(name: String, value: UInt32)] = [
-        ("Blue", 0xff007aff), ("Indigo", 0xff5856d6), ("Purple", 0xffaf52de),
-        ("Pink", 0xffff2d55), ("Orange", 0xffee7108), ("Teal", 0xff008c92)
-    ]
-
     var body: some View {
-        Form {
-            Section {
-                Picker("Appearance", selection: $mode) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }.pickerStyle(.segmented).accessibilityIdentifier("theme.mode")
-                colorOptions
-            }
-            if appearance.safe {
-                Section {
-                    Label("The last theme did not finish loading. Sonara restored the default appearance.",
-                          systemImage: "exclamationmark.triangle")
-                }
-            }
-            Section {
-                ForEach(appearance.builtins.filter { !$0.hasPrefix("theme-lyrics-") }, id: \.self) { id in
-                    themeRow(id)
-                }
-                if !appearance.ui.isEmpty || !appearance.lyrics.isEmpty || appearance.accent != nil {
-                    Button("Restore Default Theme") { apply("", scope: "full") }
-                        .accessibilityIdentifier("theme.reset")
-                }
-            } header: {
-                HStack { Text("Themes"); Spacer(); if changing { ProgressView().controlSize(.small) } }
-            } footer: {
-                Text("Themes adjust colors, artwork and lyrics. Navigation and playback controls use the system appearance.")
-            }
-            Section("Lyrics Themes") {
-                ForEach(appearance.builtins.filter { $0.hasPrefix("theme-lyrics-") }, id: \.self) { id in
-                    themeRow(id, lyrics: true)
-                }
-                if !appearance.lyrics.isEmpty { Button("Use Default Lyrics Style") { apply("", scope: "lyrics") } }
-                NavigationLink("Lyrics Options") { LyricsOptions() }
-            }
-            Section("Theme Files") {
-                ForEach(appearance.installed, id: \.self) { id in
-                    themeRow(id, installed: true)
-                        .swipeActions {
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                deleting = id; confirmDelete = true
-                            }
-                        }
-                }
-                ImportButton(.theme, "Import Theme", "square.and.arrow.down")
-                Menu {
-                    Button("Full Theme") { export("full") }
-                    Button("Interface Only") { export("ui") }
-                    Button("Lyrics Only") { export("lyrics") }
-                } label: { Label("Export Theme", systemImage: "square.and.arrow.up") }
-            }
-        }
-        .navigationTitle("Appearance")
-        .fileExporter(isPresented: $exporting, document: document, contentType: .sonaraTheme, defaultFilename: "Sonara") { result in
-            if case .failure(let error) = result { store.report(error) }
-            document = nil
-        }
-        .confirmationDialog("Delete Theme?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if let deleting { store.choose("theme.delete", deleting) } }
-        }
-    }
-
-    private var colorOptions: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                Text("Accent Color")
-                Spacer()
-                Button("Follow Theme") { store.command("theme.accent") }
-                    .font(.subheadline).disabled(appearance.accent == nil)
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 6), spacing: 5) {
-                ForEach(colors, id: \.value) { color in
-                    let selected = appearance.accent == color.value
-                    Button { store.set("theme.accent", Int(color.value)) } label: {
-                        Circle().fill(Color(argb: color.value).gradient).frame(width: 33, height: 33)
-                            .overlay { if selected { Image(systemName: "checkmark").font(.body.bold()).foregroundStyle(.white) } }
-                            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: color.name.localized))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("theme.tint.\(color.name)")
-                }
-            }
-        }.buttonStyle(.borderless)
-    }
-
-    private func themeRow(_ id: String, lyrics: Bool = false, installed: Bool = false) -> some View {
-        let interfaceActive = appearance.ui == id
-        let lyricsActive = appearance.lyrics == id
-        let info = themeInfo(id)
-        return Button {
-            apply(id, scope: lyrics ? "lyrics" : nil)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: info.1).font(.title3.bold())
-                    .foregroundStyle(info.3).frame(width: 50, height: 50)
-                    .background(info.2.gradient, in: .rect(cornerRadius: 13))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: info.0).foregroundStyle(.primary)
-                    if !lyrics && interfaceActive != lyricsActive {
-                        Text(interfaceActive ? "Interface Only" : "Lyrics Only")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if interfaceActive || lyricsActive { Image(systemName: "checkmark").foregroundStyle(.tint) }
-            }.contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).disabled(changing)
-        .accessibilityAddTraits(interfaceActive || lyricsActive ? .isSelected : [])
-        .accessibilityIdentifier("theme.\(id)")
-        .contextMenu {
-            if !lyrics && !installed {
-                Button("Full Theme") { apply(id, scope: "full") }
-                Button("Interface Only") { apply(id, scope: "ui") }
-                Button("Lyrics Only") { apply(id, scope: "lyrics") }
-            }
-            if installed {
-                Button("Delete", systemImage: "trash", role: .destructive) { deleting = id; confirmDelete = true }
-            }
-        }
-    }
-
-    private func themeInfo(_ id: String) -> (String, String, Color, Color) {
-        switch id {
-        case "theme-minimal-glass": ("Minimal Glass".localized, "circle.hexagongrid", Color(argb: 0xff15192d), Color(argb: 0xff8c7dff))
-        case "theme-warm-paper": ("Warm Paper".localized, "book.pages", Color(argb: 0xfff7f3eb), Color(argb: 0xffb85c38))
-        case "theme-vinyl-noir": ("Vinyl Noir".localized, "opticaldisc", Color(argb: 0xff161310), Color(argb: 0xfff2b84b))
-        case "theme-editorial-sharp": ("Editorial Sharp".localized, "textformat", Color(argb: 0xff242426), Color(argb: 0xffff4d4d))
-        case "theme-lyrics-vinyl-stage": ("Vinyl Stage".localized, "hifispeaker", Color(argb: 0xff1f160c), Color(argb: 0xfff2b84b))
-        case "theme-lyrics-neon-immersive": ("Neon Immersive".localized, "waveform", Color(argb: 0xff150e2e), Color(argb: 0xff67e8f9))
-        default: (id, "paintpalette.fill", .accentColor, .white)
-        }
-    }
-
-    private func apply(_ id: String, scope: String?) {
-        guard !changing else { return }
-        changing = true
-        var args: [String: Any] = ["id": id]
-        if let scope { args["scope"] = scope }
-        Task {
-            defer { changing = false }
-            do { try await store.request("theme.apply", args) } catch { store.report(error) }
-        }
-    }
-
-    private func export(_ scope: String) {
-        Task {
-            do {
-                let path = try await store.fetch(String.self, "theme.export", ["id": scope])
-                let file = URL(fileURLWithPath: path)
-                guard Importer.contained(file, in: .temporaryDirectory) else { throw CocoaError(.fileReadNoPermission) }
-                defer { try? FileManager.default.removeItem(at: file) }
-                document = ThemeFile(data: try Data(contentsOf: file))
-                exporting = true
-            } catch { store.report(error) }
-        }
-    }
-}
-
-private struct ThemeFile: FileDocument {
-    static var readableContentTypes: [UTType] { [.sonaraTheme] }
-    let data: Data
-    init(data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws {
-        guard let content = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
-        data = content
-    }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
+        ScrollView { AppearancePreferences().padding() }
+            .navigationTitle("Appearance")
     }
 }
 
@@ -194,7 +11,7 @@ struct AppearancePreferences: View {
     @Environment(SonaraStore.self) private var store
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance") private var mode = "system"
-    @State private var reset = false
+    @AppStorage("glassMode") private var glassMode = "standard"
     private var theme: Appearance { store.appearance }
     private var modes: [(String, String)] {
         [("system", "Follow System".localized), ("light", "Light".localized), ("dark", "Dark".localized)]
@@ -225,6 +42,11 @@ struct AppearancePreferences: View {
                 }
                 .padding(.vertical, 8).frame(minHeight: 62)
                 Divider()
+                if theme.accent != nil {
+                    Button("Reset") { store.command("theme.accent") }
+                        .buttonStyle(.glass).padding(.bottom, 8)
+                    Divider()
+                }
                 OptionLine(title: "Theme") {
                     SonaraChoice(title: "Theme", value: modes.first { $0.0 == mode }?.1 ?? "Follow System".localized) {
                         Picker("Theme", selection: $mode) {
@@ -247,6 +69,17 @@ struct AppearancePreferences: View {
                 Divider()
                 DisplaySlider(title: "Background Dimming", key: "shade", value: theme.shade, range: 0...0.9)
                 Divider()
+                OptionLine(title: "Liquid Glass") {
+                    let current = glassMode == "off" ? "Off" : glassMode == "ultra" ? "Ultra" : "Standard"
+                    SonaraChoice(title: "Liquid Glass", value: current.localized) {
+                        Picker("Liquid Glass", selection: $glassMode) {
+                            Text("Off").tag("off")
+                            Text("Standard").tag("standard")
+                            Text("Ultra").tag("ultra")
+                        }.pickerStyle(.inline)
+                    }.accessibilityIdentifier("appearance.glassMode")
+                }
+                Divider()
                 DisplaySlider(title: "Glass Opacity", key: "opacity", value: theme.glassOpacity, range: 0.35...1)
                 Divider()
                 Toggle("Reduce Blur", isOn: Binding(get: { theme.reducedBlur },
@@ -254,24 +87,6 @@ struct AppearancePreferences: View {
                     .frame(minHeight: 58)
                 Divider()
                 WallpaperPicker(lyrics: true)
-            }
-            SonaraSection("Themes") {
-                NavigationLink { AppearanceView() } label: {
-                    OptionLine(title: "Manage Themes") {
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.sonaraFaint)
-                    }.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("themes.manage")
-                Divider()
-                OptionLine(title: "Theme Files") {
-                    ImportButton(.theme, "Import Theme", "square.and.arrow.down").buttonStyle(.glass)
-                }
-                if theme.accent != nil {
-                    Divider()
-                    Button("Follow Theme") { store.command("theme.accent") }
-                        .buttonStyle(.glass).padding(.vertical, 10)
-                }
             }
         }
     }
@@ -281,7 +96,7 @@ struct AppearancePreferences: View {
             ForEach(colors.indices, id: \.self) { i in
                 let color = colors[i]
                 let value = scheme == .dark ? color.dark : color.light
-                let selected = theme.accent == nil ? (i == 0 && theme.ui.isEmpty) :
+                let selected = theme.accent == nil ? i == 0 :
                     (theme.accent == color.light || theme.accent == color.dark)
                 Button { store.set("theme.accent", Int(value)) } label: {
                     Circle().fill(Color(argb: value)).frame(width: 24, height: 24)

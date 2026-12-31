@@ -298,6 +298,16 @@ struct NativePlaybackTests {
         }
     }
 
+    @Test func exportLogs() async throws {
+        let session = try await getSession()
+        let text = try await session.fetch(String.self, "logs.export")
+        let lines = text.split(separator: "\n", maxSplits: 2)
+        try #require(lines.count >= 2)
+        #expect(lines[0].contains("Sonara"))
+        #expect(lines[1].lowercased().contains("ios"))
+        #expect(!text.contains(URL.documentsDirectory.path(percentEncoded: false)))
+    }
+
     @Test func playLocalFile() async throws {
         let session = try await getSession()
         let song = try #require(session.library.songs.first { $0.file == "Sonara QA/Aurora/Aurora 01.flac" })
@@ -315,8 +325,15 @@ struct NativePlaybackTests {
         #expect(signal.codec.lowercased().contains("flac"))
         try await session.request("pause")
         try await waitFor { !session.player.playing }
-        try await session.request("seek", ["value": 21.0])
+        try await session.request("seek", ["value": 21.0, "targetPeer": "", "targetTrack": song.id])
         try await waitFor { abs(session.playhead.position - 21) < 0.7 && session.playhead.line == 7 }
+        // A release from a previous track or output must not reposition this track.
+        try await session.request("seek", ["value": 54.0, "targetPeer": "old-peer", "targetTrack": song.id])
+        try await session.request("seek", ["value": 72.0, "targetPeer": "", "targetTrack": "old-song"])
+        let logs = try await session.fetch(String.self, "logs.export")
+        #expect(!logs.contains("Playback seek 54000 ms (local, paused)"))
+        #expect(!logs.contains("Playback seek 72000 ms (local, paused)"))
+        #expect(logs.contains("Playback seek 21000 ms (local, paused)"))
         try await session.request("play")
         try await waitFor { session.player.playing && session.playhead.position > 22 }
         try await session.request("pause")
@@ -526,27 +543,15 @@ struct NativePlaybackTests {
         try await waitFor { !session.plugins.items.contains { $0.id == fixture } && session.collection.local }
     }
 
-    @Test func builtInTheme() async throws {
+    @Test func appearancePreferences() async throws {
         let session = try await getSession()
-        let theme = "theme-vinyl-noir"
-        try #require(session.appearance.builtins.contains(theme))
-        let original = session.appearance
-        try #require(original.ui.isEmpty && original.lyrics.isEmpty && original.accent == nil)
-        do {
-            try await session.request("theme.apply", ["id": theme, "scope": "full"])
-            try await waitFor { session.appearance.layout == "vinyl" && session.appearance.ui == theme }
-            #expect(session.appearance.lyrics == theme)
-            let path = try await session.fetch(String.self, "theme.export", ["id": "full"])
-            let exported = URL(fileURLWithPath: path)
-            #expect(exported.pathExtension == "ypmtheme")
-            #expect(try Data(contentsOf: exported).count > 150)
-            try? FileManager.default.removeItem(at: exported)
-        } catch {
-            _ = try? await session.request("theme.apply", ["id": "", "scope": "full"])
-            throw error
-        }
-        try await session.request("theme.apply", ["id": "", "scope": "full"])
-        try await waitFor { session.appearance.ui.isEmpty && session.appearance.lyrics.isEmpty }
+        let previous = session.appearance.accent
+        let accent: UInt32 = previous == 0xff7c4fd6 ? 0xff2f7de1 : 0xff7c4fd6
+        defer { session.command("theme.accent", previous.map { ["value": Int($0)] } ?? [:]) }
+        try await session.request("theme.accent", ["value": Int(accent)])
+        try await waitFor { session.appearance.accent == accent }
+        try await session.request("theme.accent")
+        try await waitFor { session.appearance.accent == nil }
     }
 
     @Test func wallpaperAndSettingsWidths() async throws {

@@ -33,6 +33,12 @@ extension _Extensions on _IOSHost {
       'blurRadius': activeTheme.backgroundBlur,
       'shade': activeTheme.backgroundDim,
       'glassOpacity': activeTheme.glassOpacity,
+      'lyricShade': 0.45,
+      'lyricBlurRadius': 0.0,
+      'alignment': activeTheme.lyricsAlign.name,
+      'size': activeTheme.lyricsFontSize,
+      'blur': theme.prefs.inactiveLyricsBlurOverride,
+      'layout': activeTheme.nowPlayingLayout.name,
       'reducedBlur': theme.prefs.reducedBlurMode,
     });
     final dialog = app.pluginUi.active;

@@ -89,23 +89,6 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>com.sw1m813.sonara.ypmtheme</string>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.zip-archive</string>
-			</array>
-			<key>UTTypeDescription</key>
-			<string>Sonara Theme</string>
-			<key>UTTypeTagSpecification</key>
-			<dict>
-				<key>public.filename-extension</key>
-				<array>
-					<string>ypmtheme</string>
-				</array>
-			</dict>
-		</dict>
-		<dict>
-			<key>UTTypeIdentifier</key>
 			<string>com.sw1m813.sonara.lrc</string>
 			<key>UTTypeConformsTo</key>
 			<array>
@@ -124,18 +107,6 @@
 	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
-		<dict>
-			<key>CFBundleTypeName</key>
-			<string>Sonara Theme</string>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>LSHandlerRank</key>
-			<string>Alternate</string>
-			<key>LSItemContentTypes</key>
-			<array>
-				<string>com.sw1m813.sonara.ypmtheme</string>
-			</array>
-		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
 			<string>Synchronized Lyrics</string>

@@ -33,7 +33,7 @@ struct SonaraRoot: View {
         // Sheets can move to a single pane when a fold becomes active. Keep
         // Now Playing across both panes and let its arrangement follow the fold.
         .fullScreenCover(isPresented: $store.showingPlayer, onDismiss: { store.startWithLyrics = false }) {
-            PlayerView(lyrics: store.startWithLyrics)
+            PlayerView()
                 .tint(tint)
                 .navigationTransition(.zoom(sourceID: "playing", in: transition))
                 .sheet(item: $store.pendingPackage) { package in
@@ -157,6 +157,51 @@ struct StatusBanner: View {
     }
 }
 
+/// Only the now-playing label handles swipes. Keep the adjacent transport
+/// buttons independent, and make a tap and a completed drag mutually exclusive.
+struct MiniPlayerSwipe: ViewModifier {
+    @Environment(SonaraStore.self) private var store
+
+    private struct Target: Hashable {
+        let track: String?
+        let title: String?
+        let index: Int
+        let peer: String?
+    }
+
+    private var target: Target {
+        let player = store.player
+        return Target(track: player.track?.id, title: player.track?.title, index: player.index,
+                      peer: player.remote.isEmpty ? nil : store.connect.active)
+    }
+
+    func body(content: Content) -> some View {
+        let original = target
+        return content
+            .buttonStyle(.plain)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                    .onEnded { drag in
+                        guard original.track != nil, target == original else { return }
+                        let dx = drag.translation.width
+                        let speed = drag.velocity.width
+                        let flick = abs(speed) >= 480
+                        guard abs(dx) > abs(drag.translation.height) * 1.3,
+                              abs(dx) >= (flick ? 24 : 48), !flick || speed.sign == dx.sign else { return }
+                        store.command(dx < 0 ? "next" : "prev")
+                    }
+            )
+            .id(original)
+            .id(store.sceneActive)
+            .accessibilityActions {
+                if original.track != nil {
+                    Button("Previous") { store.command("prev") }
+                    Button("Next") { store.command("next") }
+                }
+            }
+    }
+}
+
 struct MiniPlayer: View {
     let transition: Namespace.ID
     @Environment(SonaraStore.self) private var store
@@ -183,7 +228,9 @@ struct MiniPlayer: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
+                .modifier(MiniPlayerSwipe())
                 .matchedTransitionSource(id: "playing", in: transition)
+                .accessibilityLabel(Text(verbatim: track.title + ", " + (store.player.remote.isEmpty ? track.subtitle : store.player.remote)))
                 .accessibilityIdentifier("mini.open")
                 .accessibilityHint("Show Now Playing")
                 Button(store.player.playing ? "Pause" : "Play", systemImage: store.player.playing ? "pause.fill" : "play.fill") {
