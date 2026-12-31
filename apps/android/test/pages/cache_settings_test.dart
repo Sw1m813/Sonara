@@ -284,10 +284,21 @@ void main() {
       await _flushIo(t, rounds: 35);
       await _pumpFrames(t);
 
-      expect(app.cacheRoot, p.normalize(customDir.path));
-      expect(find.text(p.normalize(customDir.path)), findsOneWidget);
+      final expectedManaged = p.join(
+        p.normalize(customDir.path),
+        AppState.customCacheFolderName,
+      );
+      expect(app.cacheRoot, expectedManaged);
+      expect(find.text(expectedManaged), findsOneWidget);
+      expect(AppState.isManagedCacheRoot(expectedManaged), isTrue);
+      expect(AppState.isManagedCacheRoot(customDir.path), isFalse);
       expect(oldImg.existsSync(), isFalse);
       expect(unrelated.existsSync(), isTrue);
+
+      final userImage = _writeFile(
+        p.join(customDir.path, 'images', 'photo.jpg'),
+        utf8.encode('keep me'),
+      );
 
       // Reset button appears after setting a custom folder
       final storageRow = find
@@ -304,6 +315,7 @@ void main() {
 
       expect(app.cacheRoot, AppState.defaultCacheRoot());
       expect(app.hasCustomCacheDir, isFalse);
+      expect(userImage.readAsStringSync(), 'keep me');
 
       // Drain the 1.8s toast timer before test teardown
       await t.pump(const Duration(seconds: 2));
