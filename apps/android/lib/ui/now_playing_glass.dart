@@ -21,6 +21,7 @@ class PhonePlaybackGlassHost extends StatelessWidget {
     }
     return GlassHost(
       mode: context.app.themeEngine.prefs.effectiveGlassMode,
+      intensity: context.app.themeEngine.prefs.glassIntensity,
       child: child,
     );
   }

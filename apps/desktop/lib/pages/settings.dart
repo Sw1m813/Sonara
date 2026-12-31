@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -36,7 +35,8 @@ import '../extensions/audio_pro_ui.dart';
 import '../extensions/connect_ui.dart';
 import '../extensions/ext_settings_widgets.dart';
 import '../extensions/room_acoustics_ui.dart';
-import '../extensions/theme_controller.dart' show GlassMode;
+import '../extensions/theme_controller.dart'
+    show GlassMode, minGlassIntensity, maxGlassIntensity;
 import '../extensions/theme_ui.dart';
 import 'plugin_install.dart';
 import 'plugin_settings.dart';
@@ -383,15 +383,6 @@ class _AppIconPicker extends StatelessWidget {
             Builder(
               builder: (context) {
                 final selected = app.appIcon == id;
-                final preview = ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(resolveRadius(11)),
-                  child: SvgPicture.asset(
-                    AppState.appIconAsset(id),
-                    width: size,
-                    height: size,
-                    excludeFromSemantics: true,
-                  ),
-                );
                 final number = id.toString().padLeft(2, '0');
                 final label =
                     '${l.settingsAppIcon} $number${id == 3 ? ' · ${l.sortDefault}' : ''}';
@@ -422,7 +413,20 @@ class _AppIconPicker extends StatelessWidget {
                                   : const Color(0x00000000),
                             ),
                           ),
-                          child: preview,
+                          child: Builder(
+                            builder: (_) {
+                              final iconRadius = resolveRadius(11);
+                              return ClipRSuperellipse(
+                                borderRadius: BorderRadius.circular(iconRadius),
+                                child: AppIconComposePreview(
+                                  iconId: id,
+                                  size: size,
+                                  animate: hover,
+                                  cornerRadius: iconRadius,
+                                ),
+                              );
+                            },
+                          ),
                         ),
                         const SizedBox(height: 4),
                         Row(
@@ -666,44 +670,32 @@ class _Appearance extends StatelessWidget {
               _rule(),
               ExtSettingRow(
                 label: l.liquidGlass,
-                trailing: Platform.isMacOS
-                    ? Toggle(
-                        value: prefs.effectiveGlassMode != GlassMode.off,
-                        onChanged: (enabled) => save(
-                          prefs.copyWith(
-                            reducedBlurMode: enabled
-                                ? false
-                                : prefs.reducedBlurMode,
-                            glassMode: enabled
+                trailing: Toggle(
+                  value: prefs.effectiveGlassMode != GlassMode.off,
+                  onChanged: (enabled) => save(
+                    prefs.copyWith(
+                      reducedBlurMode: enabled ? false : prefs.reducedBlurMode,
+                      glassMode: enabled
+                          ? (Platform.isMacOS
                                 ? GlassMode.standard
-                                : GlassMode.off,
-                          ),
-                        ),
-                      )
-                    : Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final mode in GlassMode.values)
-                            ExtActionChip(
-                              label: switch (mode) {
-                                GlassMode.off => l.liquidGlassOff,
-                                GlassMode.standard => l.liquidGlassStandard,
-                                GlassMode.ultra => l.liquidGlassUltra,
-                              },
-                              active: mode == prefs.effectiveGlassMode,
-                              onTap: () => save(
-                                prefs.copyWith(
-                                  glassMode: mode,
-                                  reducedBlurMode:
-                                      mode == GlassMode.off &&
-                                      prefs.reducedBlurMode,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                                : GlassMode.ultra)
+                          : GlassMode.off,
+                    ),
+                  ),
+                ),
               ),
+              if (!Platform.isMacOS &&
+                  prefs.effectiveGlassMode != GlassMode.off) ...[
+                _rule(),
+                ExtSliderRow(
+                  label: s.liquidGlassIntensity,
+                  value: prefs.glassIntensity,
+                  min: minGlassIntensity,
+                  max: maxGlassIntensity,
+                  valueText: '${(prefs.glassIntensity * 100).round()}%',
+                  onChanged: (v) => save(prefs.copyWith(glassIntensity: v)),
+                ),
+              ],
             ],
             _rule(),
             ExtSettingRow(
@@ -1733,14 +1725,19 @@ class _AboutTab extends StatelessWidget {
       child: FadeIn(
         child: Column(
           children: [
-            ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(22),
-              child: SvgPicture.asset(
-                AppState.appIconAsset(context.app.appIcon),
-                width: 96,
-                height: 96,
-                excludeFromSemantics: true,
-              ),
+            Builder(
+              builder: (_) {
+                final aboutRadius = resolveRadius(22);
+                return ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(aboutRadius),
+                  child: AppIconComposePreview(
+                    iconId: context.app.appIcon,
+                    size: 96,
+                    animate: false,
+                    cornerRadius: aboutRadius,
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 12),
             tx(context.l10n.appName, 24, w: w800, f: F.wide),

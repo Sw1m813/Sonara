@@ -16,6 +16,14 @@ import '../theme.dart';
 
 enum GlassMode { off, standard, ultra }
 
+const double defaultGlassIntensity = 0.70;
+const double minGlassIntensity = 0.10;
+const double maxGlassIntensity = 1.00;
+
+double _clampGlassIntensity(double v) => v.isFinite
+    ? v.clamp(minGlassIntensity, maxGlassIntensity).toDouble()
+    : defaultGlassIntensity;
+
 /// New Mac profiles use the system material; an explicit saved choice wins.
 GlassMode get defaultGlassMode => defaultTargetPlatform == TargetPlatform.macOS
     ? GlassMode.standard
@@ -26,6 +34,7 @@ class ThemeEnginePrefs {
   const ThemeEnginePrefs({
     this.reducedBlurMode = false,
     this.glassMode = GlassMode.off,
+    this.glassIntensity = defaultGlassIntensity,
     this.dynamicPaletteOverride,
     this.preferUserSwatch = false,
     this.userAccentColorValue,
@@ -65,8 +74,12 @@ class ThemeEnginePrefs {
 
   final bool reducedBlurMode;
   final GlassMode glassMode;
+  final double glassIntensity;
   GlassMode get effectiveGlassMode =>
       reducedBlurMode ? GlassMode.off : glassMode;
+  double get effectiveGlassIntensity => effectiveGlassMode == GlassMode.off
+      ? 0.0
+      : _clampGlassIntensity(glassIntensity);
   final bool? dynamicPaletteOverride;
   final bool preferUserSwatch;
   final int? userAccentColorValue;
@@ -158,6 +171,7 @@ class ThemeEnginePrefs {
   ThemeEnginePrefs copyWith({
     bool? reducedBlurMode,
     GlassMode? glassMode,
+    double? glassIntensity,
     bool? dynamicPaletteOverride,
     bool clearDynamicPalette = false,
     bool? preferUserSwatch,
@@ -226,6 +240,9 @@ class ThemeEnginePrefs {
   }) => ThemeEnginePrefs(
     reducedBlurMode: reducedBlurMode ?? this.reducedBlurMode,
     glassMode: glassMode ?? this.glassMode,
+    glassIntensity: glassIntensity == null
+        ? this.glassIntensity
+        : _clampGlassIntensity(glassIntensity),
     dynamicPaletteOverride: clearDynamicPalette
         ? null
         : (dynamicPaletteOverride ?? this.dynamicPaletteOverride),
@@ -346,6 +363,7 @@ class ThemeEnginePrefs {
   Map<String, Object?> toJson() => {
     'reducedBlurMode': reducedBlurMode,
     'glassMode': glassMode.name,
+    'glassIntensity': glassIntensity,
     'preferUserSwatch': preferUserSwatch,
     'backgroundBlur': backgroundBlur,
     'backgroundDim': backgroundDim,
@@ -402,10 +420,20 @@ class ThemeEnginePrefs {
   };
 
   factory ThemeEnginePrefs.fromJson(Map<String, Object?> j) {
+    final parsedMode =
+        GlassMode.values.asNameMap()[j['glassMode']] ?? defaultGlassMode;
+    final rawIntensity = j['glassIntensity'];
+    final parsedIntensity = rawIntensity is num && rawIntensity.isFinite
+        ? _clampGlassIntensity(rawIntensity.toDouble())
+        : switch (parsedMode) {
+            GlassMode.ultra => 1.0,
+            GlassMode.standard => 0.50,
+            GlassMode.off => defaultGlassIntensity,
+          };
     return ThemeEnginePrefs(
       reducedBlurMode: (j['reducedBlurMode'] as bool?) ?? false,
-      glassMode:
-          GlassMode.values.asNameMap()[j['glassMode']] ?? defaultGlassMode,
+      glassMode: parsedMode,
+      glassIntensity: parsedIntensity,
       dynamicPaletteOverride: j['dynamicPaletteOverride'] as bool?,
       preferUserSwatch: (j['preferUserSwatch'] as bool?) ?? false,
       userAccentColorValue: (j['userAccentColorValue'] as num?)?.toInt(),

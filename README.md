@@ -109,7 +109,7 @@ A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-
 
 ### 本地构建与测试
 
-环境要求：**Flutter `3.50.1`**、**Dart `3.14.0`**、Android 需 **JDK 17** 与 **Android SDK 36**，Windows 安装包需 **VS 2022 C++ Build Tools** 与 **Inno Setup 6**。
+环境要求：**Flutter `3.50.1`**、**Dart `3.14.0`**、Android 需 **JDK 17** 与 **Android SDK 36**，Windows 安装包仅需 **VS 2022 C++ Build Tools**（由 `apps/desktop/windows/installer/` 原生安装器工程编译，不再依赖 Inno Setup）。
 
 ```bash
 # 1. 共享核心包
@@ -197,7 +197,7 @@ Jump straight into the bundled developer/agent skill guide:
 
 ### Build Locally
 
-Requirements: **Flutter `3.50.1`**, **Dart `3.14.0`**, **JDK 17** & **Android SDK 36** (Android), **VS 2022 C++ Build Tools** & **Inno Setup 6** (Windows installer).
+Requirements: **Flutter `3.50.1`**, **Dart `3.14.0`**, **JDK 17** & **Android SDK 36** (Android), **VS 2022 C++ Build Tools** (Windows installer built from `apps/desktop/windows/installer/`, no Inno Setup required).
 
 ```bash
 cd packages/ypm_extensions_core && dart pub get && dart analyze && dart test

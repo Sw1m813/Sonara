@@ -16,7 +16,7 @@ const _invalid = UpdateIntegrityException();
 const _readOnly = InstallException(UpdatePhase.notWritable);
 const _limit = 512 * 1024 * 1024;
 
-/// Inno Setup handles elevation, previous install location and confirmation.
+/// The Windows installer handles elevation, previous install location and confirmation.
 /// Use the Windows shell API with a file path, never a command line.
 void openWindowsSetup(File setup) {
   final execute = DynamicLibrary.open('shell32.dll')

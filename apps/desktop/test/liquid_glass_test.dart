@@ -1593,4 +1593,139 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(LiquidGlassDebug.heldCaptures, 0);
   });
+
+  test('ThemeEnginePrefs glassIntensity round-trips, clamps, and migrates', () {
+    final custom = ThemeEnginePrefs.fromJson(
+      const ThemeEnginePrefs(
+        glassMode: GlassMode.ultra,
+        glassIntensity: 0.45,
+      ).toJson(),
+    );
+    expect(custom.glassIntensity, closeTo(0.45, 0.001));
+    expect(custom.effectiveGlassIntensity, closeTo(0.45, 0.001));
+    expect(
+      custom.copyWith(reducedBlurMode: true).effectiveGlassIntensity,
+      0.0,
+    );
+    expect(
+      custom.copyWith(glassIntensity: 9.0).glassIntensity,
+      maxGlassIntensity,
+    );
+    expect(
+      custom.copyWith(glassIntensity: -1.0).glassIntensity,
+      minGlassIntensity,
+    );
+    expect(
+      ThemeEnginePrefs.fromJson({'glassMode': 'ultra'}).glassIntensity,
+      1.0,
+    );
+    expect(
+      ThemeEnginePrefs.fromJson({'glassMode': 'standard'}).glassIntensity,
+      0.50,
+    );
+    expect(
+      ThemeEnginePrefs.fromJson({'glassMode': 'off'}).glassIntensity,
+      defaultGlassIntensity,
+    );
+  });
+
+  testWidgets('GlassHost intensity continuously scales LiquidGlass style', (
+    tester,
+  ) async {
+    final intensity = ValueNotifier<double>(0.2);
+    addTearDown(intensity.dispose);
+    await tester.pumpWidget(
+      appFor(
+        createTestApp(),
+        child: ValueListenableBuilder<double>(
+          valueListenable: intensity,
+          builder: (_, v, child) =>
+              GlassHost(mode: GlassMode.ultra, intensity: v, child: child!),
+          child: const Center(
+            child: GlassSurface(
+              tint: Color(0xFFFFFFFF),
+              dark: true,
+              cornerRadius: 18,
+              child: SizedBox(width: 80, height: 40),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final low = tester.widget<LiquidGlass>(find.byType(LiquidGlass)).style;
+    intensity.value = 1.0;
+    await tester.pumpAndSettle();
+    final high = tester.widget<LiquidGlass>(find.byType(LiquidGlass)).style;
+    expect(low.refraction, lessThan(high.refraction));
+    expect(low.dispersion, lessThan(high.dispersion));
+    expect(low.rim, lessThan(high.rim));
+    await tester.pumpWidget(const SizedBox());
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  });
+
+  testWidgets(
+    'SettingsPage Liquid Glass uses a Toggle and intensity slider instead of 3 tier chips',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final app = AppState();
+      addTearDown(app.dispose);
+      app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.off);
+      openSettings(app, SettingsTab.appearance);
+      await tester.pumpWidget(
+        appFor(
+          app,
+          locale: const Locale('en'),
+          child: const GlassHost(
+            mode: GlassMode.off,
+            child: ColoredBox(color: Color(0xff176888), child: SettingsPage()),
+          ),
+        ),
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      final row = find.widgetWithText(ExtSettingRow, 'Liquid Glass');
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.byType(ExtActionChip)),
+        findsNothing,
+      );
+      expect(
+        find.byWidgetPredicate((w) => w is ExtActionChip && w.label == 'Ultra'),
+        findsNothing,
+      );
+      final toggle = find.descendant(of: row, matching: find.byType(Toggle));
+      expect(toggle, findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is ExtSliderRow && w.label == 'Liquid Glass Intensity',
+        ),
+        findsNothing,
+      );
+
+      await tester.runAsync(
+        () => app.themeEngine.updatePrefs(
+          app.themeEngine.prefs.copyWith(glassMode: GlassMode.ultra),
+        ),
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      final slider = find.byWidgetPredicate(
+        (w) => w is ExtSliderRow && w.label == 'Liquid Glass Intensity',
+      );
+      expect(slider, findsOneWidget);
+      await tester.runAsync(
+        () => app.themeEngine.updatePrefs(
+          app.themeEngine.prefs.copyWith(glassIntensity: 0.35),
+        ),
+      );
+      await tester.pump();
+      expect(app.themeEngine.prefs.glassIntensity, closeTo(0.35, 0.001));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

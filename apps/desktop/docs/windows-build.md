@@ -39,7 +39,7 @@ Extract the whole ZIP before opening `Sonara.exe`. The DLLs and `data` directory
 
 The native QuickJS runtime is compiled for the selected Dart code-assets target. CMake selects the matching WebView2 loader and substitutes ARM64 WinSparkle when building ARM64. The pinned `media_kit_libs_windows_audio` dependency supplies ARM64 libmpv; `verify-media-kit-libmpv.py` validates its hashes and uses 7-Zip to avoid the ARM runner's CMake extraction issue. The final PE check covers these runtime dependencies, so an x64 DLL cannot silently ship in the ARM64 package.
 
-The existing Inno Setup installer also accepts `/DAppArch=arm64` or `/DAppArch=x64` and an absolute `/DSourceDir` pointing to the verified release directory. Portable CI packages are not signed or published as GitHub Releases automatically.
+The native Windows installer under `windows/installer/` replaces Inno Setup. Run `scripts/build-windows.ps1 -Arch arm64 -WithSetup` or `scripts/build-windows.ps1 -Arch x64 -WithSetup` (or call `scripts/build-installer.ps1` directly) to produce the single-file setup executable with the same AppId and seamless overwrite support for legacy Inno Setup installations. Portable CI packages are not signed or published as GitHub Releases automatically.
 
 ## 中文说明
 

@@ -223,6 +223,7 @@ class AppGlassOverlay extends StatelessWidget {
               (Platform.isWindows || Platform.isMacOS) && !prefs.reducedBlurMode
               ? prefs.glassMode
               : GlassMode.off,
+          intensity: prefs.glassIntensity,
           child: Offstage(offstage: paused, child: overlay),
         ),
       ),

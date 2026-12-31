@@ -358,6 +358,7 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
                     app: state,
                     child: GlassHost(
                       mode: state.themeEngine.prefs.effectiveGlassMode,
+                      intensity: state.themeEngine.prefs.glassIntensity,
                       child: Overlay(
                         initialEntries: [
                           OverlayEntry(builder: (_) => const Shell()),
