@@ -56,6 +56,9 @@ enum ConnectCapability {
   /// Allows a paired controller to page through playlists and start a song.
   playlistLibrary,
 
+  /// Allows a paired TV to browse/search enabled plugin sources and trigger relay playback.
+  pluginRelay,
+
   /// Calibrate a speaker using a separately paired microphone.
   roomCalibration,
 
@@ -458,6 +461,35 @@ class HandoffL3Track {
   );
 }
 
+/// Per-queue-entry L1 direct HTTPS audio route for TV/peer direct playback.
+class HandoffL1Track {
+  const HandoffL1Track({
+    required this.queueIndex,
+    required this.url,
+    this.mimeType = '',
+    this.durationMs = 0,
+  });
+
+  final int queueIndex;
+  final String url;
+  final String mimeType;
+  final int durationMs;
+
+  Map<String, Object?> toJson() => {
+    'queueIndex': queueIndex,
+    'url': url,
+    if (mimeType.isNotEmpty) 'mimeType': mimeType,
+    if (durationMs > 0) 'durationMs': durationMs,
+  };
+
+  factory HandoffL1Track.fromJson(Map<String, Object?> json) => HandoffL1Track(
+    queueIndex: (json['queueIndex'] as num?)?.toInt() ?? -1,
+    url: (json['url'] as String?) ?? '',
+    mimeType: (json['mimeType'] as String?) ?? '',
+    durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+  );
+}
+
 /// Payload carried inside `handoffRequest` messages.
 class HandoffRequestPayload {
   const HandoffRequestPayload({
@@ -468,6 +500,7 @@ class HandoffRequestPayload {
     this.l3ArtworkPath = '',
     this.l3LyricsPath = '',
     this.l3Tracks = const [],
+    this.l1Tracks = const [],
   });
 
   final String handoffId;
@@ -481,6 +514,9 @@ class HandoffRequestPayload {
   /// above remain populated for older peers and for the selected entry.
   final List<HandoffL3Track> l3Tracks;
 
+  /// Optional per-queue-entry L1 direct HTTPS audio routes.
+  final List<HandoffL1Track> l1Tracks;
+
   Map<String, Object?> toJson() => {
     'handoffId': handoffId,
     'snapshot': snapshot.toJson(),
@@ -490,6 +526,8 @@ class HandoffRequestPayload {
     if (l3LyricsPath.isNotEmpty) 'l3LyricsPath': l3LyricsPath,
     if (l3Tracks.isNotEmpty)
       'l3Tracks': l3Tracks.map((track) => track.toJson()).toList(),
+    if (l1Tracks.isNotEmpty)
+      'l1Tracks': l1Tracks.map((track) => track.toJson()).toList(),
   };
 
   factory HandoffRequestPayload.fromJson(Map<String, Object?> json) {
@@ -509,6 +547,17 @@ class HandoffRequestPayload {
               )
               .toList(growable: false)
         : const <HandoffL3Track>[];
+    final l1TracksRaw = json['l1Tracks'];
+    final l1Tracks = l1TracksRaw is List
+        ? l1TracksRaw
+              .whereType<Map>()
+              .map(
+                (entry) =>
+                    HandoffL1Track.fromJson(entry.cast<String, Object?>()),
+              )
+              .where((entry) => entry.queueIndex >= 0 && entry.url.isNotEmpty)
+              .toList(growable: false)
+        : const <HandoffL1Track>[];
     final snapRaw = json['snapshot'];
     if (snapRaw is! Map) {
       throw const FormatException('Missing handoff snapshot');
@@ -521,6 +570,7 @@ class HandoffRequestPayload {
       l3ArtworkPath: (json['l3ArtworkPath'] as String?) ?? '',
       l3LyricsPath: (json['l3LyricsPath'] as String?) ?? '',
       l3Tracks: l3Tracks,
+      l1Tracks: l1Tracks,
     );
   }
 }

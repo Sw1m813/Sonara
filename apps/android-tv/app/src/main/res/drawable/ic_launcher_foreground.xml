@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist Sonara pulse waveform mark -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M34,47h5v14h-5zM43,39h5v30h-5zM52,31h5v46h-5zM61,41h5v26h-5zM70,48h5v12h-5z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M52,31h5v46h-5z" />
+</vector>

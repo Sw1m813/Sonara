@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'local_media_registry.dart';
 import 'protocol.dart';
@@ -719,7 +720,10 @@ class ConnectServer {
       });
       return;
     }
-    final ws = await WebSocketTransformer.upgrade(req);
+    final ws = await WebSocketTransformer.upgrade(
+      req,
+      compression: CompressionOptions.compressionOff,
+    );
     // The unsolicited helloAck has no information about the remote role.
     // Wait for the peer's hello before enabling microphone traffic.
     final initial = NegotiatedSession(
@@ -867,6 +871,11 @@ class ConnectServer {
     }
     final entry = mediaWhitelist.lookup(decoded);
     if (entry == null) {
+      final proxy = mediaWhitelist.lookupProxy(decoded);
+      if (proxy != null) {
+        await _handleProxyStream(req, proxy);
+        return;
+      }
       await _writeJson(req.response, HttpStatus.notFound, {
         'error': 'not_found',
       });
@@ -913,6 +922,129 @@ class ConnectServer {
     await res.close();
   }
 
+  static const int _maxRelayBytes = 256 * 1024 * 1024;
+  static const int _maxArtworkBytes = 8 * 1024 * 1024;
+  static const int _maxLyricsBytes = 512 * 1024;
+
+  Future<void> _writeRelayError(
+    HttpResponse res,
+    int status,
+    String category,
+  ) async {
+    res.headers.set('X-Sonara-Relay-Error', category);
+    await _writeJson(res, status, {'error': category});
+  }
+
+  Future<void> _handleProxyStream(
+    HttpRequest req,
+    ProxyMediaEntry entry,
+  ) async {
+    final res = req.response;
+    ProxyAudioResolution resolved;
+    try {
+      resolved = await entry.resolveAudio().timeout(
+        const Duration(seconds: 10),
+      );
+    } on TimeoutException {
+      await _writeRelayError(res, HttpStatus.gatewayTimeout, 'source');
+      return;
+    } catch (_) {
+      await _writeRelayError(res, HttpStatus.unsupportedMediaType, 'source');
+      return;
+    }
+    final rawUrl = resolved.url.trim();
+    final uri = Uri.tryParse(rawUrl);
+    final scheme = uri?.scheme.toLowerCase();
+    if (uri == null || (scheme != 'http' && scheme != 'https')) {
+      await _writeRelayError(
+        res,
+        HttpStatus.unsupportedMediaType,
+        'unsupported',
+      );
+      return;
+    }
+    if (rawUrl.toLowerCase().contains('.m3u8')) {
+      await _writeRelayError(
+        res,
+        HttpStatus.unsupportedMediaType,
+        'unsupported',
+      );
+      return;
+    }
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 12)
+      ..autoUncompress = false;
+    try {
+      final upstreamReq = await client
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 12));
+      resolved.headers.forEach((k, v) {
+        final lk = k.toLowerCase();
+        if (lk == 'host' || lk == 'content-length') return;
+        upstreamReq.headers.set(k, v);
+      });
+      final upstreamRes = await upstreamReq.close().timeout(
+        const Duration(seconds: 12),
+      );
+      if (upstreamRes.statusCode < 200 || upstreamRes.statusCode >= 300) {
+        await upstreamRes.drain<void>();
+        await _writeRelayError(res, HttpStatus.unsupportedMediaType, 'source');
+        return;
+      }
+      final upstreamLen = upstreamRes.contentLength;
+      if (upstreamLen > _maxRelayBytes) {
+        await upstreamRes.drain<void>();
+        await _writeRelayError(res, HttpStatus.requestEntityTooLarge, 'source');
+        return;
+      }
+      final upstreamCt =
+          upstreamRes.headers.contentType?.mimeType.toLowerCase() ?? '';
+      if (upstreamCt == 'text/html' ||
+          upstreamCt == 'application/json' ||
+          upstreamCt == 'text/plain' ||
+          upstreamCt.contains('mpegurl')) {
+        await upstreamRes.drain<void>();
+        await _writeRelayError(res, HttpStatus.unsupportedMediaType, 'source');
+        return;
+      }
+      final outMime = upstreamCt.startsWith('audio/')
+          ? upstreamCt
+          : (resolved.mimeType.isNotEmpty
+                ? resolved.mimeType
+                : 'application/octet-stream');
+      if (!outMime.startsWith('audio/')) {
+        await upstreamRes.drain<void>();
+        await _writeRelayError(res, HttpStatus.unsupportedMediaType, 'source');
+        return;
+      }
+      res.statusCode = HttpStatus.ok;
+      res.headers.set(HttpHeaders.contentTypeHeader, outMime);
+      if (upstreamLen > 0) {
+        res.contentLength = upstreamLen;
+      }
+      var written = 0;
+      await for (final chunk in upstreamRes) {
+        written += chunk.length;
+        if (written > _maxRelayBytes) {
+          await res.close();
+          return;
+        }
+        res.add(chunk);
+      }
+      await res.close();
+    } on TimeoutException {
+      try {
+        await _writeRelayError(res, HttpStatus.gatewayTimeout, 'source');
+      } catch (_) {}
+    } catch (_) {
+      try {
+        await _writeRelayError(res, HttpStatus.unsupportedMediaType, 'source');
+      } catch (_) {}
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<void> _handleArtwork(HttpRequest req, String streamId) async {
     final decoded = Uri.decodeComponent(streamId);
     if (!_isAuthorizedForMedia(req, decoded)) {
@@ -923,6 +1055,11 @@ class ConnectServer {
     }
     final entry = mediaWhitelist.lookup(decoded);
     if (entry == null) {
+      final proxy = mediaWhitelist.lookupProxy(decoded);
+      if (proxy != null) {
+        await _handleProxyArtwork(req, proxy);
+        return;
+      }
       await _writeJson(req.response, HttpStatus.notFound, {
         'error': 'not_found',
       });
@@ -959,6 +1096,96 @@ class ConnectServer {
     });
   }
 
+  Future<void> _handleProxyArtwork(
+    HttpRequest req,
+    ProxyMediaEntry entry,
+  ) async {
+    final cached = entry.artworkBytes;
+    if (cached != null && cached.isNotEmpty) {
+      req.response.statusCode = HttpStatus.ok;
+      req.response.headers.set(
+        HttpHeaders.contentTypeHeader,
+        entry.artworkMimeType,
+      );
+      req.response.contentLength = cached.length;
+      req.response.add(cached);
+      await req.response.close();
+      return;
+    }
+    final rawUrl = entry.artworkUrl?.trim() ?? '';
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null ||
+        (uri.scheme.toLowerCase() != 'http' &&
+            uri.scheme.toLowerCase() != 'https')) {
+      await _writeJson(req.response, HttpStatus.notFound, {
+        'error': 'no_artwork',
+      });
+      return;
+    }
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final upstreamReq = await client
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 12));
+      entry.artworkHeaders.forEach((k, v) {
+        if (k.toLowerCase() != 'host') upstreamReq.headers.set(k, v);
+      });
+      final upstreamRes = await upstreamReq.close().timeout(
+        const Duration(seconds: 12),
+      );
+      if (upstreamRes.statusCode < 200 || upstreamRes.statusCode >= 300) {
+        await upstreamRes.drain<void>();
+        await _writeJson(req.response, HttpStatus.notFound, {
+          'error': 'no_artwork',
+        });
+        return;
+      }
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in upstreamRes) {
+        if (builder.length + chunk.length > _maxArtworkBytes) {
+          await _writeJson(req.response, HttpStatus.requestEntityTooLarge, {
+            'error': 'artwork_too_large',
+          });
+          return;
+        }
+        builder.add(chunk);
+      }
+      final bytes = builder.takeBytes();
+      if (bytes.isEmpty) {
+        await _writeJson(req.response, HttpStatus.notFound, {
+          'error': 'no_artwork',
+        });
+        return;
+      }
+      final ct = upstreamRes.headers.contentType?.mimeType.toLowerCase() ?? '';
+      final mime = ct.startsWith('image/')
+          ? ct
+          : (bytes.length >= 4 &&
+                    bytes[0] == 0x89 &&
+                    bytes[1] == 0x50 &&
+                    bytes[2] == 0x4E &&
+                    bytes[3] == 0x47
+                ? 'image/png'
+                : 'image/jpeg');
+      entry.artworkBytes = bytes;
+      entry.artworkMimeType = mime;
+      req.response.statusCode = HttpStatus.ok;
+      req.response.headers.set(HttpHeaders.contentTypeHeader, mime);
+      req.response.contentLength = bytes.length;
+      req.response.add(bytes);
+      await req.response.close();
+    } catch (_) {
+      try {
+        await _writeJson(req.response, HttpStatus.notFound, {
+          'error': 'no_artwork',
+        });
+      } catch (_) {}
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<void> _handleLyrics(HttpRequest req, String streamId) async {
     final decoded = Uri.decodeComponent(streamId);
     if (!_isAuthorizedForMedia(req, decoded)) {
@@ -968,9 +1195,49 @@ class ConnectServer {
       return;
     }
     final entry = mediaWhitelist.lookup(decoded);
-    if (entry == null ||
-        entry.lyricsText == null ||
-        entry.lyricsText!.isEmpty) {
+    if (entry == null) {
+      final proxy = mediaWhitelist.lookupProxy(decoded);
+      if (proxy != null) {
+        var text = proxy.lyricsText ?? proxy.resolvedLyrics;
+        if ((text == null || text.isEmpty) && proxy.resolveLyrics != null) {
+          try {
+            text = await proxy.resolveLyrics!().timeout(
+              const Duration(seconds: 8),
+            );
+            proxy.resolvedLyrics = text;
+          } catch (_) {
+            text = null;
+          }
+        }
+        if (text == null || text.isEmpty) {
+          await _writeJson(req.response, HttpStatus.notFound, {
+            'error': 'no_lyrics',
+          });
+          return;
+        }
+        final bytes = utf8.encode(text);
+        if (bytes.length > _maxLyricsBytes) {
+          await _writeJson(req.response, HttpStatus.requestEntityTooLarge, {
+            'error': 'lyrics_too_large',
+          });
+          return;
+        }
+        req.response.statusCode = HttpStatus.ok;
+        req.response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'text/plain; charset=utf-8',
+        );
+        req.response.contentLength = bytes.length;
+        req.response.add(bytes);
+        await req.response.close();
+        return;
+      }
+      await _writeJson(req.response, HttpStatus.notFound, {
+        'error': 'no_lyrics',
+      });
+      return;
+    }
+    if (entry.lyricsText == null || entry.lyricsText!.isEmpty) {
       await _writeJson(req.response, HttpStatus.notFound, {
         'error': 'no_lyrics',
       });
