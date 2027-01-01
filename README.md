@@ -2,229 +2,214 @@
   <img src="./apps/desktop/assets/app_icons/3.png" alt="Sonara" width="112" height="112" />
 </p>
 <h1 align="center">Sonara</h1>
-<p align="center">1.7.6 · Sw1m813, Rhinemor &amp; 9mb-Project · <a href="./apps/android/ios/README.md">Apple Watch</a></p>
-
-> **上游原仓库 / Upstream Repositories**：基于 [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic)（`v3.1.1`，最后一个 Flutter 稳定版）与 [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic)（`v3.1.2`）构建，原项目版权归原作者所有。  
-> Built on [qier222/YesPlayMusic](https://github.com/qier222/YesPlayMusic) (`v3.1.1`, last Flutter release) and [zhuzhengjundev/JMusic](https://github.com/zhuzhengjundev/JMusic) (`v3.1.2`). All credit for the base players belongs to the original authors.
-
-跨设备 **Connect 无感接力** + **`.ypmtheme` 外观主题引擎** + **Plugin API v3.2 兼容** 的跨平台音乐播放器（Flutter 同构 Monorepo，GPL-3.0）。  
-A cross-device **Connect**, **`.ypmtheme` Theme Engine**, and **Plugin API v3.2-compatible** music player monorepo built on Flutter (GPL-3.0).
->上游插件链接/Plugin Link [yesplaymusic-plugin](https://github.com/topics/yesplaymusic-plugin)
-
 <p align="center">
-  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/latest">Releases</a> · <a href="./skills/sonara-theme-and-plugin/SKILL.md">Theme & Plugin Skill</a> · <a href="./CHANGELOG.md">Changelog</a>
+  在电脑和手机之间接着听，用 Apple Watch 控制播放。<br />
+  Pick up where you left off on your computer or phone. Control playback from Apple Watch.
 </p>
-
 <p align="center">
-  <img alt="Latest release" src="https://img.shields.io/github/v/release/Sw1m813/Sonara" />
-  <img alt="Theme Schema: v3" src="https://img.shields.io/badge/theme--schema-v3-ff7a59.svg" />
-  <img alt="Plugin API: 3.2.0" src="https://img.shields.io/badge/plugin--api-3.2.0-8A2BE2.svg" />
-  <img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" />
-  <img alt="Flutter 3.50.1" src="https://img.shields.io/badge/Flutter-3.50.1-02569B.svg?logo=flutter&logoColor=white" />
-  <img alt="Dart 3.14.0" src="https://img.shields.io/badge/Dart-3.14.0-0175C2.svg?logo=dart&logoColor=white" />
+  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/latest">Releases</a> · <a href="./CHANGELOG.md">Changelog</a>
 </p>
+<p align="center">
+  <a href="https://github.com/Sw1m813/Sonara/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Sw1m813/Sonara" /></a>
+  <a href="./skills/sonara-theme-and-plugin/references/plugin-api-3.2.md"><img alt="Plugin API 3.2.0" src="https://img.shields.io/badge/Plugin_API-3.2.0-8A2BE2.svg" /></a>
+  <a href="./LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" /></a>
+</p>
+<p align="center">Sw1m813, Rhinemor &amp; 9mb-Project</p>
 
----
+> **上游项目 / Upstream projects**<br />
+> Sonara 基于 [qier222/YesPlayMusic][ypm]（Flutter 版 `v3.1.1`）和 [zhuzhengjundev/JMusic][jmusic]（`v3.1.2`）开发。原项目版权归各自作者所有。<br />
+> Sonara builds on [qier222/YesPlayMusic][ypm] (Flutter `v3.1.1`) and [zhuzhengjundev/JMusic][jmusic] (`v3.1.2`). The original authors retain copyright in their work.
 
 ## 简体中文
 
-> **[v1.7.4 更新日志](./CHANGELOG.md)**　iPhone 与 iPad 版登场，Mac 改善跨行歌词高亮与 Dock 图标恢复，Windows 和 Android 更新播控与歌词交互。<br>
-> **AI 开发指南 / 统一主题与插件 Skill**：[`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
-
-### 液态玻璃 · Windows
-
-滚动歌单时，浮动播放器和侧栏会折射背后的封面与色彩，边缘带有细微的色散和高光。专辑卡片、歌单详情、搜索建议、菜单和设置开关也会随背景变化，封面和歌词保持清晰。
-
-在主题设置中找到 **液态玻璃**，默认关闭。选择 **标准** 可减轻多张卡片同时滚动时的渲染负担；选择 **超高** 可看见更多背景细节和柔和的雾化效果。如果开启了低功耗模糊模式，该设置会优先生效。[查看效果范围与实现说明](./apps/desktop/docs/liquid-glass.md)
+Sonara 可以播放本地音乐，也可以通过插件接入在线音源。用 **Sonara Connect** 把正在听的歌从手机接到电脑上，或用手机遥控音箱旁的电脑。应用不内置在线音源。
 
 ### 下载与安装
 
-前往 [GitHub Releases](https://github.com/Sw1m813/Sonara/releases/latest) 下载最新正式版：
+[**v1.7.7 更新日志**][release] · [全部版本][releases]
 
-- **Windows (x64)**：`Sonara-<版本号>-windows-x64-setup.exe`
-  - 自动检测旧版安装并原地升级，保留设置、已配对 Connect 设备与主题。
-  - 自动配置并卸载清理 Windows 防火墙入站规则（`profile=any`：TCP `37421`、UDP `37422`、UDP `5353`）。
-- **Android (arm64-v8a)**：`Sonara-<版本号>-android-arm64.apk`
-  - 应用标识为 `com.sw1m813.sonara`，可与原版 JMusic 并存安装。
-- **Windows ARM64** 使用 `Sonara-<版本号>-windows-arm64-portable.zip`。首次运行前请把整个压缩包解压到可写目录。
-- **macOS** 使用 `Sonara-<版本号>-macos-arm64.dmg` 或 `Sonara-<版本号>-macos-x64.dmg`。首次使用请先把 Sonara 拖进“应用程序”。
-- 各平台以发布页附件为准。手动下载时可对照同名 `.sha256` 文件校验。
+| 平台 | 安装包 | 安装说明 | 校验 |
+| --- | --- | --- | --- |
+| Windows x64 | [安装版 EXE][win] | 运行原生安装程序，可选择为当前用户或所有用户安装。 | [SHA-256][win-sha] |
+| Windows x64 | [便携版 ZIP][portable] | 完整解压到可写目录，再运行 `Sonara.exe`。 | [SHA-256][portable-sha] |
+| macOS 13+ | [通用 DMG][mac] | Apple Silicon 和 Intel 共用。退出 Sonara，将应用拖入「应用程序」，更新时选择「替换」。 | [SHA-256][mac-sha] |
+| Android 手机 ARM64 | [APK][android] | 应用标识为 `com.sw1m813.sonara`。更新时请确认安装来源和签名一致。 | [SHA-256][android-sha] |
+| iOS / iPadOS 26+ | [未签名 IPA][ios] | iPhone 和 iPad 共用，内含 watchOS 26+ 配套应用。安装前请阅读[签名指南][signing]。 | [SHA-256][ios-sha] |
 
-### 在线更新
+**Mac 更新提示**　通用 DMG 使用本地临时签名，未经 Apple 公证。旧版更新器可能找不到通用包。如果「关于」显示 1.7.7（33），但设置侧栏没有「实验性」，请手动安装上表的 DMG 并重新启动 Sonara。
 
-首次安装带更新器的构建后，在**设置 → 关于**检查更新。默认启动约 30 秒后检查一次，之后每天检查。发现匹配当前系统和架构的正式版时，设置入口会显示圆点。可以关闭自动检查、跳过当前版本或取消下载。手动检查可重新查看跳过的版本。
+带更新器的桌面版和 Android 版可在 **设置 → 关于** 检查更新。手动下载时，请将安装包的 SHA-256 与同一行的校验文件比对。[更新与签名说明](./apps/desktop/docs/releasing.zh-CN.md#在线更新)
 
-确认更新后，Sonara 从本仓库的 GitHub Releases 下载安装包，校验长度和 SHA-256。Mac 直接覆盖当前应用并重新启动，Windows 便携版与 Linux 更新当前目录，Windows 安装版与 Android 交给系统安装器确认。详见[发布包命名与签名](./apps/desktop/docs/releasing.zh-CN.md#在线更新)。
+### 播放与接力
 
-### 核心特性
+- **本地音乐与插件**　添加音乐文件夹，或在「设置 → 插件」中安装音源。安装前可以查看插件来源、功能和权限。[查找社区插件][community]
+- **播放接力**　在同一局域网内打开两端的 Sonara Connect，用六位 PIN 配对。选择另一台设备接着播放时，Sonara 保留播放进度和暂停状态。也可以只遥控对方的播放和音量。
+- **歌词与外观**　调整强调色、壁纸和歌词样式。Windows 与 Android 可在「外观」中把液态玻璃强度调到 10%–100%，还可分别通过悬停或轻点预览应用图标动效。Mac 可在「歌词与悬浮窗」中打开桌面歌词。
+- **iPhone 与 iPad**　在迷你播放器的封面或歌名上左右滑动切歌。轻点进度条跳转，拖动时预览，松手后定位。暂停时拖动会保持暂停。遇到问题可在 **设置 → 关于 → 导出日志** 保存诊断文件，分享前请检查歌名和插件消息。
+- **Apple Watch**　从手表控制 iPhone，或通过局域网直连已配对的 Mac，浏览歌单和专辑。初次同步后，直连 Mac 时手机可以锁屏。[配对和使用说明][watch]
+- **音频与信号链**　在桌面端按输出设备保存 10 段均衡器设置和音量上限。信号链会显示音源、解码、音效处理、重采样和输出。Windows 和 Mac 还可尝试独占输出。
 
-- **跨设备 Connect 无感接力**
-  - 零配置局域网自动发现（UDP `37422` 多网卡广播 + `5353` mDNS 兜底，过滤代理/虚拟网卡）。
-  - 6 位 PIN 码一次性配对，双向记住设备并自动刷新 DHCP IP。
-  - 自签 RSA-2048 TLS（`wss://` + `https://`）+ SHA-256 指纹钉扎 + Bearer Token 鉴权。
-  - L1 同音源直调 / L2 跨源匹配 / L3 本地无损 HTTP `Range 206` 串流，支持 Android 物理音量键遥控对端音量。
-- **`.ypmtheme` 双槽全域外观与主题引擎（Schema v3）**
-  - **界面主题槽（`scope: "ui"`）与歌词界面主题槽（`scope: "lyrics"`）彻底分离**：导入总主题（`scope: "full"`）时同时填入两个槽位，随后可单独替换、重置或导出任一槽位（总主题 / 仅界面主题 / 仅歌词主题）。
-  - **独立歌词视觉域**：歌词主题独立拥有专属背景（纯色、图片、渐变、模糊、压暗与颗粒）、歌词文字/次要文字/强调色、布局（经典/居中/黑胶/沉浸）、封面圆角、进度条、逐字高亮，不影响主界面配色与深浅模式。
-  - **中英文全字符集字体替换**：界面与歌词均提供主字体 + 独立中文/CJK 回落字体槽位，支持 `.ttf`/`.otf`/`.ttc` 字体文件导入与 10+ 常见中文预设（微软雅黑/等线/黑体/宋体/楷体/仿宋/思源黑体/思源宋体/更纱黑体/苹方），译文与歌词测量统一应用回落链。
-- **专业音频与信号链（Pro Audio & Signal Path）**
-  - 桌面端支持输出设备枚举与切换、WASAPI/CoreAudio 独占模式（失败自动回退共享模式）、可选 **Bit-Perfect 纯直通** 与最大音量保护上限。
-  - 双端支持 **参数均衡器（PEQ）** 与 **AutoEQ / EqualizerAPO 文本导入**，按输出设备独立保存配置，并展示实时 `音源 → 解码 → 音效处理 → 重采样 → 输出` 信号链卡片。
-- **桌面端效率三件套**
-  - Windows 原生独立透明置顶 **桌面悬浮歌词窗**（支持拖动、锁定点击穿透、双语译文与托盘常驻）。
-  - 紧凑置顶 **Mini 播控窗** 与全局 **`Ctrl/Cmd+K` 命令面板**。
-- **QuickJS 插件生态 & API `3.2.0` 兼容**
-  - 应用版本与插件 API 级别（`pluginApiVersion = '3.2.0'`）彻底解耦，正常兼容声明 `minAppVersion: "3.2.0"` 的上游插件。
-  - 已实现 `playEnded`、`lookupLyrics`、`host.player.play()` / `host.player.pause()`、`AudioStream.expiresAt` 自动续期、`contentRating`（显式 `E` 标记）与双端 **`ImageSet`** 按渲染像素宽度动态选图。
-  - 内置静态权限风险审计（`PluginPermissionAudit`）、单插件运行时权限开关、`ui`/`theme` 权限增量拦截与一键「插件安全模式」。
-- **移动端与桌面端体验**
-  - Android 手机端沉浸式歌词（支持靠左/居中/右对齐、字号/行距调节与非当前行渐进模糊，预览行同步对齐与双语显示）。
-  - 本地顶层文件夹听歌、Windows 单实例托盘唤醒、开机自启动与静默托盘启动、低功耗后台暂停模糊与采集。
+### 房间声学
 
-### 主题与插件开发
+在常听的位置测量音箱的频响，比较原声与校准效果。可在本机做单点或三点扫频，也可以按房间单独开启随音乐自动感知。
 
-请直接阅读本仓库内置的 Agent / 开发者 Skill 文档：
+| 设备 | 设置入口 |
+| --- | --- |
+| Mac、Windows、Android | 在 **设置 → 实验性** 打开 **启用实验性功能**。看到「房间声学」卡片后，再打开 **启用房间声学**。 |
+| iPhone、iPad | 打开 **设置 → 播放与音频 → 房间声学**。本机校准使用内置扬声器。 |
 
-- **[Sonara 统一主题与插件开发 Skill (`skills/sonara-theme-and-plugin/SKILL.md`)](./skills/sonara-theme-and-plugin/SKILL.md)**  
-  同目录包含：
-  - [`references/theme-v3-schema.md`](./skills/sonara-theme-and-plugin/references/theme-v3-schema.md)（Schema v3 全量字段表、60+ 图标名清单与安全限制）
-  - [`references/plugin-api-3.2.md`](./skills/sonara-theme-and-plugin/references/plugin-api-3.2.md)（Plugin API `3.2.0` 与权限/扩展接口完整说明）
-  - [`templates/`](./skills/sonara-theme-and-plugin/templates/)（`theme-v3` 与 `plugin-3.2` 最小起手模板）
-- 上游插件完整参考：[apps/desktop/docs/plugins.md](./apps/desktop/docs/plugins.md)
+**用 iPhone 校准 Mac 音箱**
 
-### 仓库结构
+1. 在 Sonara Connect 中配对并连接 Mac 和 iPhone。暂停手机上的本地播放，让 Sonara 保持在前台。
+2. 在 Mac 的「房间声学」卡片选择 **扫频校准**，在向导中选中已连接的 iPhone。
+3. 将手机放在听音位置，在手机的 **房间声学 → 为 Mac 校准** 中选择 **仅允许这一次**。测量完成后，在 Mac 上查看结果并决定是否保存。
 
-```text
-├── skills/sonara-theme-and-plugin/ # 主题与插件开发 Skill（SKILL.md）
-├── packages/ypm_extensions_core/   # 共享纯 Dart 核心（曲库、插件、Connect、主题）
-├── packages/sonara_flutter/        # 共用 Flutter 组件、缓存、歌词与插件绑定
-├── packages/sonara_native/         # 共用 QuickJS、频谱分析与窗口布局源码
-├── apps/desktop/                   # 桌面端（Windows / macOS 工程目录）
-├── apps/android/                   # Android 端与移动端共享核心
-│   └── ios/                        # iOS 和 iPadOS 的 SwiftUI 界面及 Xcode 工程
-├── docs/                           # 验收清单与排查规划文档
-├── CHANGELOG.md                    # 版本变更记录
-└── PATCHES.md                      # 相对 upstream-ref 修改的上游文件清单
-```
+通过 Connect 代测时仅支持单点测量。手机在内存中处理录音，只向 Mac 发送频响曲线和测量质量信息。若听不到校准前后的区别，请检查是否开启了 Bit-Perfect 直通或耳机自动旁路。
 
-### 本地构建与测试
+### 开发与构建
 
-环境要求：**Flutter `3.50.1`**、**Dart `3.14.0`**、Android 需 **JDK 17** 与 **Android SDK 36**，Windows 安装包仅需 **VS 2022 C++ Build Tools**（由 `apps/desktop/windows/installer/` 原生安装器工程编译，不再依赖 Inno Setup）。
+在线音源使用 QuickJS 插件。插件清单的 `minAppVersion` 与 **Plugin API 3.2.0** 比较。iOS 无法运行依赖桌面进程或外部可执行文件的插件功能。
+
+[桌面插件指南](./apps/desktop/docs/plugins.zh-CN.md) · [移动插件指南](./apps/android/docs/plugins.zh-CN.md) · [API 参考][plugin-api] · [插件模板][plugin-template]
+
+<details>
+<summary>查看源码目录、构建环境与测试命令</summary>
+
+各平台发布包的[对应源码版本][release]列在发行说明的下载区。以下命令从仓库根目录执行。CI 使用 Flutter 3.50.1 和 Dart 3.14.0。保留完整目录结构，各应用依赖 [共享核心][core]、[Flutter 组件][flutter-lib]、[原生代码][native] 和 [Prism UI][prism]。
 
 ```bash
-# 1. 共享核心包
-cd packages/ypm_extensions_core
-dart pub get && dart analyze && dart test
-
-# 2. 共用 Flutter 包
-cd ../sonara_flutter
-flutter pub get && flutter analyze
-
-# 3. Windows 桌面端
-cd ../../apps/desktop
-flutter pub get && flutter analyze
-flutter build windows --release
-
-# 4. Android 端
-cd ../android
-flutter pub get && flutter analyze
-flutter build apk --release --target-platform android-arm64
+(cd packages/ypm_extensions_core && dart pub get && dart analyze && dart test)
+(cd packages/sonara_flutter && flutter pub get && flutter analyze)
+(cd apps/desktop && flutter pub get && flutter analyze && flutter test)
+(cd apps/android && flutter pub get && flutter analyze && flutter test)
 ```
 
-### macOS 构建
+| 目标 | 构建方式 |
+| --- | --- |
+| [Windows][desktop] | 使用 Visual Studio 2022 的 C++ 桌面开发工具。按 [Windows 构建指南][windows-build] 生成 x64 或 ARM64 安装包。 |
+| [macOS][desktop] | 需要 Xcode、macOS SDK 26+ 和 CocoaPods。按 [Mac 构建指南][mac-build] 配置打包工具后，在 `apps/desktop` 运行 `bash scripts/build-macos.sh arm64`，Intel 使用 `x64`。 |
+| [Linux][linux] | 安装 [CI 中列出的依赖][ci]，在 `apps/desktop` 运行 `flutter build linux --release`。 |
+| [Android][mobile] | 使用 JDK 17 和 Android SDK，在 `apps/android` 运行 `flutter build apk --release --target-platform android-arm64`。 |
+| [iOS、iPadOS 与 watchOS][apple] | 在 Mac 上按 [Xcode 构建说明][ios-build] 安装依赖，从仓库根目录运行 `bash apps/android/ios/Tools/build.sh device` 生成未签名 IPA。 |
 
-macOS 12+ 可运行；macOS 26+ 使用系统 `NSGlassEffectView` 液态玻璃，旧版使用 AppKit 毛玻璃。窗口左上角保留系统红绿灯。构建需要 Flutter 3.50.1+、Xcode（macOS SDK 26+）和 CocoaPods。
+[相对上游的修改](./PATCHES.md) · [项目沿革](./yesplaymusic_jmusic_fork.md) · [持续集成][ci]
 
-在 `apps/desktop` 中运行 `bash scripts/build-macos.sh arm64`，生成 `build/macos/packages/arm64/Sonara.app`、ZIP、DMG 及相应的 SHA-256 校验文件。Intel 构建使用 `x64`。详见 [macOS 构建与验证](./apps/desktop/docs/macos.md)。
-
-**桌面歌词**　打开「设置 → 歌词与悬浮窗 → 显示悬浮歌词」即可使用桌面歌词。拖动右下角或用触控板双指捏合可调整整体大小，双击右下角恢复 100%。开启点击穿透后，可右键单击 Dock 栏中的 Sonara 图标，选择「悬浮窗大小」或「解锁拖动」。
-
-### iOS 与 iPadOS 下载与签名
-
-iPhone 和 iPad 共用 [v1.7.4 未签名 IPA](https://github.com/Sw1m813/Sonara/releases/tag/v1.7.4)，最低系统版本为 iOS 26 或 iPadOS 26。安装前需要自行签名。也可在 Mac 上按[构建说明](./apps/android/ios/README.md)和 [Xcode 签名指南](./apps/android/ios/SIGNING.md)从源码安装。默认 Bundle ID 为 `com.Fclosesource.sonara`。
-
-### 已知差异与说明
-
-- 尚未对齐的上游 v3.2 特性：`library` 彻底移除 `artists` 的行为切换（`contentRating` 与桌面端 `ImageSet` 动态选图已于 `v1.3.0` 对齐）。
-- 本仓库保留 Flutter 跨端同构架构（不跟进上游 `v3.2.0` 仅桌面端的 Go/MyGo 重写），详见 [yesplaymusic_jmusic_fork.md](./yesplaymusic_jmusic_fork.md)。
+</details>
 
 ---
 
 ## English
 
-> **[What's new in v1.7.4](./CHANGELOG.md)** — Sonara comes to iPhone and iPad. On Mac, highlights follow wrapped lyrics and the Dock remembers your icon. Windows and Android get new playback controls and lyrics gestures.<br>
-> **Theme & Plugin Development Skill**: [`skills/sonara-theme-and-plugin/SKILL.md`](./skills/sonara-theme-and-plugin/SKILL.md)
+Sonara plays local music and uses plugins for online services. With **Sonara Connect**, you can hand a track off from your phone to your computer or use the phone as a remote. You choose which online sources to install.
 
-### Liquid Glass for Windows
+### Download and install
 
-As you scroll through playlists, the floating player and sidebar refract the artwork behind them, with subtle color fringes and highlights along their edges. Album cards, playlist details, search suggestions, menus and settings switches also respond to the backdrop. Artwork and lyrics stay sharp.
+[**v1.7.7 release notes**][release] · [All releases][releases]
 
-Find **Liquid Glass** in theme settings. It’s off by default. Choose **Standard** for smoother scrolling through dense grids or **Ultra** for more background detail with a soft haze. Reduced blur takes priority over both modes. [See supported surfaces and implementation details](./apps/desktop/docs/liquid-glass.md).
+| Platform | Download | Installation | Verify |
+| --- | --- | --- | --- |
+| Windows x64 | [Setup EXE][win] | Run the native installer for the current user or all users. | [SHA-256][win-sha] |
+| Windows x64 | [Portable ZIP][portable] | Extract the entire archive to a writable folder and run `Sonara.exe`. | [SHA-256][portable-sha] |
+| macOS 13+ | [Universal DMG][mac] | For Apple Silicon and Intel. Quit Sonara, drag the app into Applications and choose Replace when updating. | [SHA-256][mac-sha] |
+| Android phones · ARM64 | [APK][android] | The app ID is `com.sw1m813.sonara`. Use an update from the same source with a matching signature. | [SHA-256][android-sha] |
+| iOS / iPadOS 26+ | [Unsigned IPA][ios] | One package for iPhone and iPad, including the watchOS 26+ companion. Follow the [signing guide][signing] before installing. | [SHA-256][ios-sha] |
 
-### Download & Install
+**Updating on Mac** — The universal build is ad hoc signed and has not been notarized by Apple. Older updaters may miss the universal DMG. If About shows 1.7.7 (33) but Experimental is missing from Settings, install the DMG above manually and relaunch Sonara.
 
-Download the latest stable build from [GitHub Releases](https://github.com/Sw1m813/Sonara/releases/latest):
+Desktop and Android builds with an updater can check for updates under **Settings → About**. For manual downloads, compare the SHA-256 of your file with the checksum in the same row. [Update and signing details](./apps/desktop/docs/releasing.md#in-app-updates)
 
-- **Windows (x64)**: `Sonara-<version>-windows-x64-setup.exe` (smart in-place upgrade, automatic `profile=any` firewall rules)
-- **Android (arm64-v8a)**: `Sonara-<version>-android-arm64.apk` (`com.sw1m813.sonara`, installs alongside upstream JMusic)
-- **Windows ARM64** uses `Sonara-<version>-windows-arm64-portable.zip`. Extract the entire archive into a writable folder.
-- **macOS** uses `Sonara-<version>-macos-arm64.dmg` or `Sonara-<version>-macos-x64.dmg`. Drag Sonara to Applications before first launch.
-- Availability depends on each release. For manual downloads, verify against the matching `.sha256` file.
+### Playback and handoff
 
-### In-app updates
+- **Music sources** — Add a local folder or install a source under **Settings → Plugins**. Review the plugin's origin, capabilities and permissions before installing. [Browse community plugins][community].
+- **Sonara Connect** — Open Connect on two devices on the same local network and pair them with a six-digit PIN. Handoff keeps your position and pause state. You can also control playback and volume remotely without moving the queue.
+- **Lyrics and appearance** — Customize the accent color, wallpaper and lyric styling. On Windows and Android, adjust Liquid Glass intensity from 10% to 100% in Appearance. Hover over an icon on Windows or tap one on Android to preview its animation. On Mac, enable desktop lyrics under Lyrics & Overlay.
+- **iPhone and iPad** — Swipe across the mini player's artwork or title to change tracks. Tap the progress bar to jump, or drag to preview and release to seek. Seeking while paused keeps playback paused. Save diagnostics under **Settings → About → Export Logs** and review song titles and plugin messages before sharing.
+- **Apple Watch** — Control an iPhone or connect directly to a paired Mac to browse playlists and albums. After the initial sync, the phone can stay locked while the watch controls the Mac. [Pairing and controls][watch].
+- **Audio and signal path** — On desktop, save 10-band EQ settings and volume limits per output device. Inspect the source, decoding, processing, resampling and output stages. Windows and Mac also offer exclusive output.
 
-Install a build with the updater once, then use **Settings → About**. By default Sonara checks about 30 seconds after launch and daily thereafter. A dot on Settings indicates a stable release for your platform and architecture. You can turn off automatic checks, skip a release or cancel a download. Checking manually shows skipped versions again.
+### Room acoustics
 
-After confirmation, Sonara downloads the matching package from this repository and verifies its size and SHA-256. macOS replaces and reopens the current app. Windows portable and Linux builds update the current installation directory. The Windows setup and Android builds open the system installer for confirmation. See the [package and signing requirements](./apps/desktop/docs/releasing.md#in-app-updates).
+Measure your speakers from your listening position and compare the original sound with the corrected result. Run a one- or three-position sweep locally, or opt into music-based sensing for each room.
 
-### Highlights
+| Device | Where to start |
+| --- | --- |
+| Mac, Windows, Android | Open **Settings → Experimental** and turn on **Enable Experimental Features**. When the Room Acoustics card appears, turn on **Enable Room Acoustics**. |
+| iPhone, iPad | Open **Settings → Playback & Audio → Room Acoustics**. Local calibration uses the built-in speakers. |
 
-- **Cross-Device Connect**: Zero-config LAN discovery (UDP `37422` + mDNS `5353`), 6-digit PIN pairing, pinned RSA-2048 TLS (`wss://` + `https://`), L1/L2/L3 handoff & lossless HTTP `Range 206` streaming, and Android hardware volume-key control.
-- **`.ypmtheme` Dual-Slot Theme Engine v3**: Separate **UI (`scope: "ui"`)** and **Lyrics (`scope: "lyrics"`)** theme slots (`scope: "full"` fills both on import), independent Lyrics backdrop/colors/layout/scrubber/fonts, full-charset Latin + Chinese/CJK font replacement (`.ttf`/`.otf`/`.ttc` + `cjkFamily`/`cjkWeights`/`fallback` + 10+ CJK system presets), and scoped export (`full`/`ui`/`lyrics`).
-- **QuickJS Plugins & API `3.2.0` Compatibility**:
-  - `appVersion` is decoupled from `pluginApiVersion` (`3.2.0`), so plugins declaring `minAppVersion: "3.2.0"` load cleanly on both desktop and Android.
-  - Supports `playEnded`, `lookupLyrics` (`text` / `lrc` / `elrc` / `ttml` / `yrc` / `qrc` and legacy `{lrc}`/`{lines}`), `host.player.play()` / `host.player.pause()`, `AudioStream.expiresAt`, and desktop `images` fallback.
-  - Includes static risk auditing (`PluginPermissionAudit`), per-plugin runtime permission toggles, and one-click Plugin Safe Mode.
-- **Refined Playback UX**: Immersive phone lyrics (customizable alignment, size, line height, progressive inactive-line blur, and synced translation preview), local top-level folder playback, Windows single-instance tray wake, and auto-start.
+**Calibrate Mac speakers with an iPhone**
 
-### Theme & Plugin Development
+1. Pair and connect both devices in Sonara Connect. Pause local playback on the iPhone and keep Sonara in the foreground.
+2. On the Mac, select **Sweep calibration** on the Room Acoustics card and choose the connected iPhone.
+3. Place the phone at your listening position. On the iPhone, select **Allow Once** under **Room Acoustics → Calibrate a Mac**. Review the measurement on the Mac before saving it.
 
-Jump straight into the bundled developer/agent skill guide:
+Connect supports a single measurement position. The iPhone processes microphone samples in memory and sends only the frequency response and quality metrics to the Mac. If you hear no difference, check whether Bit-Perfect mode or automatic headphone bypass is active.
 
-- **[Sonara Theme & Plugin Development Skill (`skills/sonara-theme-and-plugin/SKILL.md`)](./skills/sonara-theme-and-plugin/SKILL.md)**  
-  Unified directory containing [`references/theme-v3-schema.md`](./skills/sonara-theme-and-plugin/references/theme-v3-schema.md), [`references/plugin-api-3.2.md`](./skills/sonara-theme-and-plugin/references/plugin-api-3.2.md), and [`templates/`](./skills/sonara-theme-and-plugin/templates/).
-- Upstream plugin guide: [apps/desktop/docs/plugins.md](./apps/desktop/docs/plugins.md)
+### Development and builds
 
-### Build Locally
+Online sources use QuickJS plugins. Sonara checks the manifest's `minAppVersion` against **Plugin API 3.2.0**. Plugin features that require desktop processes or external executables are unavailable on iOS.
 
-Requirements: **Flutter `3.50.1`**, **Dart `3.14.0`**, **JDK 17** & **Android SDK 36** (Android), **VS 2022 C++ Build Tools** (Windows installer built from `apps/desktop/windows/installer/`, no Inno Setup required).
+[Desktop plugin guide](./apps/desktop/docs/plugins.md) · [Mobile plugin guide](./apps/android/docs/plugins.md) · [API reference][plugin-api] · [Starter template][plugin-template]
+
+<details>
+<summary>Source directories, build requirements and test commands</summary>
+
+The [release notes][release] link to the source revision for each platform. Run these commands from the repository root. CI uses Flutter 3.50.1 and Dart 3.14.0. Keep the repository layout intact so the apps can resolve the [shared core][core], [Flutter components][flutter-lib], [native code][native] and [Prism UI][prism].
 
 ```bash
-cd packages/ypm_extensions_core && dart pub get && dart analyze && dart test
-cd ../sonara_flutter && flutter pub get && flutter analyze
-cd ../../apps/desktop && flutter pub get && flutter analyze && flutter build windows --release
-cd ../android && flutter pub get && flutter analyze && flutter build apk --release --target-platform android-arm64
+(cd packages/ypm_extensions_core && dart pub get && dart analyze && dart test)
+(cd packages/sonara_flutter && flutter pub get && flutter analyze)
+(cd apps/desktop && flutter pub get && flutter analyze && flutter test)
+(cd apps/android && flutter pub get && flutter analyze && flutter test)
 ```
 
-### macOS Builds
+| Target | Build |
+| --- | --- |
+| [Windows][desktop] | Use Visual Studio 2022 with the Desktop development with C++ workload. Follow the [Windows build guide][windows-build] for x64 and ARM64 packages. |
+| [macOS][desktop] | Install Xcode with macOS SDK 26+ and CocoaPods. Set up the [DMG tools][mac-build], then run `bash scripts/build-macos.sh arm64` in `apps/desktop`. Use `x64` for Intel. |
+| [Linux][linux] | Install the [dependencies listed in CI][ci], then run `flutter build linux --release` in `apps/desktop`. |
+| [Android][mobile] | Install JDK 17 and the Android SDK, then run `flutter build apk --release --target-platform android-arm64` in `apps/android`. |
+| [iOS, iPadOS and watchOS][apple] | On Mac, follow the [Xcode build guide][ios-build]. Run `bash apps/android/ios/Tools/build.sh device` from the repository root to produce the unsigned IPA. |
 
-Runs on macOS 12+. macOS 26+ uses the system `NSGlassEffectView` Liquid Glass material; earlier releases use AppKit vibrancy. The window uses native traffic lights at the top left. Building requires Flutter 3.50.1+, Xcode with macOS SDK 26+, and CocoaPods.
+[Upstream changes](./PATCHES.md) · [Project history](./yesplaymusic_jmusic_fork.md) · [Continuous integration][ci]
 
-From `apps/desktop`, run `bash scripts/build-macos.sh arm64` to create `build/macos/packages/arm64/Sonara.app`, a ZIP, a DMG and their SHA-256 checksums. Use `x64` for Intel. See [macOS build and verification](./apps/desktop/docs/macos.md).
-
-**Desktop lyrics** · To enable desktop lyrics, open **Settings → Lyrics & Overlay → Show Desktop Lyrics**. Drag the lower-right corner or pinch on the trackpad to resize the overlay. Double-click the corner to return to 100%. When click-through is on, right-click Sonara in the Dock and choose **Overlay size** or **Unlock Dragging**.
-
-### Downloads and signing for iOS and iPadOS
-
-The [v1.7.4 unsigned IPA](https://github.com/Sw1m813/Sonara/releases/tag/v1.7.4) supports iPhone and iPad running iOS 26 or iPadOS 26 or later. Sign it before installation, or use the [build instructions](./apps/android/ios/README.md) and [Xcode signing guide](./apps/android/ios/SIGNING.md) to install from source on a Mac. The default bundle ID is `com.Fclosesource.sonara`.
-
-### Known Gaps
-
-- Not yet aligned with upstream v3.2: removal of `library({ kind: "artists" })` (`contentRating` explicit badges and desktop `ImageSet` tier selection landed in `v1.3.0`).
+</details>
 
 ---
 
 ## 开源协议 / License
 
-本项目遵循 [GPL-3.0](./LICENSE) 开源协议。所有新增模块版权归本项目作者所有，第三方组件许可证详见各应用目录下的 `THIRD_PARTY_NOTICES.md`。  
-Licensed under [GPL-3.0](./LICENSE). See `THIRD_PARTY_NOTICES.md` under each app directory for third-party licenses.
+本项目采用 [GPL-3.0](./LICENSE) 协议。第三方组件许可见[桌面端声明](./apps/desktop/THIRD_PARTY_NOTICES.zh-CN.md)和[移动端声明](./apps/android/THIRD_PARTY_NOTICES.zh-CN.md)。
+
+Licensed under [GPL-3.0](./LICENSE). See the [desktop](./apps/desktop/THIRD_PARTY_NOTICES.md) and [mobile](./apps/android/THIRD_PARTY_NOTICES.md) third-party notices.
+
+[release]: https://github.com/Sw1m813/Sonara/releases/tag/v1.7.7
+[releases]: https://github.com/Sw1m813/Sonara/releases
+[win]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-windows-x64-setup.exe
+[win-sha]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-windows-x64-setup.exe.sha256
+[portable]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-windows-x64-portable.zip
+[portable-sha]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-windows-x64-portable.zip.sha256
+[mac]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-macOS-Universal.dmg
+[mac-sha]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-macOS-Universal.dmg.sha256
+[android]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-android-arm64.apk
+[android-sha]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-android-arm64.apk.sha256
+[ios]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-ios-arm64-unsigned.ipa
+[ios-sha]: https://github.com/Sw1m813/Sonara/releases/download/v1.7.7/Sonara-1.7.7-ios-arm64-unsigned.ipa.sha256
+[signing]: ./apps/android/ios/SIGNING.md
+[watch]: ./apps/android/ios/README.md#用-apple-watch-遥控播放
+[community]: https://github.com/topics/yesplaymusic-plugin
+[plugin-api]: ./skills/sonara-theme-and-plugin/references/plugin-api-3.2.md
+[plugin-template]: ./skills/sonara-theme-and-plugin/templates/plugin-3.2/
+[core]: ./packages/ypm_extensions_core/
+[flutter-lib]: ./packages/sonara_flutter/
+[native]: ./packages/sonara_native/
+[prism]: ./packages/prism_ui/
+[desktop]: ./apps/desktop/
+[linux]: ./apps/desktop/linux/
+[mobile]: ./apps/android/
+[apple]: ./apps/android/ios/
+[windows-build]: ./apps/desktop/docs/windows-build.md
+[mac-build]: ./apps/desktop/docs/macos.md
+[ios-build]: ./apps/android/ios/README.md#从源码构建
+[ci]: ./.github/workflows/ci.yml
+[ypm]: https://github.com/qier222/YesPlayMusic
+[jmusic]: https://github.com/zhuzhengjundev/JMusic
