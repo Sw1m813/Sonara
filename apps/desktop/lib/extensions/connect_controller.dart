@@ -170,6 +170,8 @@ class ConnectController extends ChangeNotifier {
   bool _appInBackground = false;
   int _progressUiWatchers = 0;
   Timer? _pairPromptTimer;
+  Timer? _addressTimer;
+  int _addressGeneration = 0;
   Timer? _autoReconnectTimer;
 
   final Map<String, String> _l3StreamUrls = {};
@@ -806,11 +808,18 @@ class ConnectController extends ChangeNotifier {
   }
 
   Future<void> refreshAddresses() async {
-    candidateHosts = await listCandidateAddresses();
+    final generation = ++_addressGeneration;
+    final hosts = await listCandidateAddresses();
+    if (_disposed || generation != _addressGeneration) return;
+    final changed = !listEquals(candidateHosts, hosts);
+    if (changed) {
+      candidateHosts = hosts;
+      if (isServerRunning && hosts.isNotEmpty) _discovery?.sendProbeNow();
+    }
     if (Platform.isWindows) {
       await _checkWindowsFirewall();
     }
-    _notify();
+    if (changed || Platform.isWindows) _notify();
   }
 
   Future<void> startService() async {
@@ -834,6 +843,12 @@ class ConnectController extends ChangeNotifier {
         fingerprintSha256: identity!.fingerprintSha256,
       );
       _ensureTimersRunning();
+      if (Platform.isMacOS && !_disposed && isServerRunning) {
+        _addressTimer?.cancel();
+        _addressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+          unawaited(refreshAddresses());
+        });
+      }
       _statusMessage = 'Running on port $boundPort';
       if (Platform.isWindows) {
         unawaited(_checkWindowsFirewall());
@@ -849,6 +864,8 @@ class ConnectController extends ChangeNotifier {
     _stopTimers();
     _pairPromptTimer?.cancel();
     _autoReconnectTimer?.cancel();
+    _addressTimer?.cancel();
+    _addressGeneration++;
     _discovery?.stop();
     await _client?.disconnect();
     await _server?.stop();
@@ -879,6 +896,9 @@ class ConnectController extends ChangeNotifier {
   void setAppBackgrounded(bool backgrounded) {
     if (_appInBackground == backgrounded) return;
     _appInBackground = backgrounded;
+    if (!backgrounded && Platform.isMacOS && isServerRunning) {
+      unawaited(refreshAddresses());
+    }
     if (!backgrounded && shouldInterceptAndroidVolume) {
       _lastVolumeMode = null;
       unawaited(_syncAndroidRemoteVolume());
@@ -2997,6 +3017,8 @@ class ConnectController extends ChangeNotifier {
     _stopTimers();
     _pairPromptTimer?.cancel();
     _autoReconnectTimer?.cancel();
+    _addressTimer?.cancel();
+    _addressGeneration++;
     _discovery?.stop();
     unawaited(_client?.disconnect(suppressCallback: true));
     unawaited(_server?.stop());

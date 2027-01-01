@@ -365,6 +365,16 @@ struct SonaraDivision: Equatable {
         second = span - center - distance
     }
 
+    // A flat inner screen still reports an inactive division, with no exclusion gap.
+    static func hasFold(in proxy: GeometryProxy) -> Bool {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            return !proxy.reservedRegions(kind: .division, options: .includeInactive).isEmpty
+        }
+        #endif
+        return false
+    }
+
     static func active(in proxy: GeometryProxy) -> Self? {
         #if compiler(>=6.4.1)
         if #available(iOS 27.1, *) {
