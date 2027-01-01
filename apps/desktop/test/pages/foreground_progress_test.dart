@@ -1,17 +1,82 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/data.dart' show fmtTime;
 import 'package:sonara/extensions/mini_player_view.dart';
+import 'package:sonara/extensions/theme_controller.dart';
 import 'package:sonara/pages/now_playing.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/theme.dart' show appRenderPause;
-import 'package:sonara/ui.dart' show Scrubber;
+import 'package:sonara/ui.dart' show Ico, Scrubber, Tap;
 
 import '../helpers/fakes.dart';
 import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
 void main() {
   setUpAll(prepareEnv);
+
+  testWidgets(
+    'switching bar shapes keeps hit targets, icon centers and progress',
+    (t) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      setTestViewport(t, 1280, 800);
+      final app = createTestApp()
+        ..clearQueue()
+        ..queue = [fakeTrack('shape', duration: 240000)]
+        ..position = 60;
+      app.themeEngine.prefs = const ThemeEnginePrefs(glassMode: GlassMode.off);
+      await t.pumpWidget(appFor(app, child: const MiniPlayer()));
+      await pumpFrames(t);
+
+      Finder icon(String name) =>
+          find.byWidgetPredicate((w) => w is Ico && w.name == name);
+      final shuffle = icon('shuffle');
+      final hit = find.ancestor(of: shuffle, matching: find.byType(Tap)).first;
+      final lens = find
+          .ancestor(of: shuffle, matching: find.byType(AnimatedContainer))
+          .first;
+      final original = t.getRect(hit);
+      expect(original.size, const Size.square(52));
+      final controls = ['previous', 'play', 'next'].map(icon).toList();
+      final centers = controls.map(t.getCenter).toList();
+      expect(controls.map((f) => t.widget<Ico>(f).size), [24, 28, 24]);
+      final progress = find.byType(PlaybackProgressBuilder);
+      final state = t.state(progress);
+      final fill = find.descendant(
+        of: progress,
+        matching: find.byWidgetPredicate(
+          (w) => w is Positioned && w.left == 0 && w.width == 75,
+        ),
+      );
+      for (final shape in [
+        ControlShape.capsule,
+        ControlShape.roundedRectangle,
+        ControlShape.capsule,
+      ]) {
+        app.update(() {
+          app.themeEngine.prefs = app.themeEngine.prefs.copyWith(
+            controlShape: shape,
+          );
+        });
+        await pumpFrames(t);
+        final capsule = shape == ControlShape.capsule;
+        expect(t.getRect(hit), original);
+        expect(t.getCenter(lens), original.center);
+        expect(t.getSize(lens), const Size.square(52));
+        final decoration =
+            t.widget<AnimatedContainer>(lens).decoration as ShapeDecoration;
+        expect(
+          decoration.shape,
+          capsule ? isA<StadiumBorder>() : isA<RoundedSuperellipseBorder>(),
+        );
+        expect(controls.map(t.getCenter), centers);
+        expect(t.state(progress), same(state));
+        expect(t.getSize(fill), const Size(75, 52));
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
 
   testWidgets('only visible progress controls rebuild on a displayed change', (
     t,

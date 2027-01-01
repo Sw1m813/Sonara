@@ -326,7 +326,9 @@ double resolveRadius(
       : (isCard ? activeTheme.cardRadius : null);
   var r = explicit ?? base;
   if (explicit == null || activeTheme.hasRadiusScaleOverride) {
-    r = (r * activeTheme.radiusScale).clamp(0.0, 64.0);
+    // Stepper values saved just below 1.0 must still produce true circles.
+    final scale = activeTheme.radiusScale;
+    r = (r * ((scale - 1).abs() < 1e-9 ? 1.0 : scale)).clamp(0.0, 64.0);
   }
   return r;
 }
@@ -372,13 +374,16 @@ FontWeight _shiftFontWeight(FontWeight w, int offset) {
 /// Continuous-corner (superellipse) or theme-resolved decoration used across the app.
 ShapeDecoration squircle(
   double radius, {
+  bool fixedRadius = false,
   Color? color,
   Gradient? gradient,
   DecorationImage? image,
   BorderSide? side,
   List<BoxShadow>? shadows,
 }) {
-  final effR = resolveRadius(radius, isCard: radius >= 14);
+  final effR = fixedRadius
+      ? radius
+      : resolveRadius(radius, isCard: radius >= 14);
   Color? effColor = color;
   if (!activeTheme.isDefault &&
       effColor != null &&

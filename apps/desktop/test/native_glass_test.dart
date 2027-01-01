@@ -7,6 +7,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:sonara/data.dart';
+import 'package:sonara/ui/toggle.dart' show Segmented, Toggle;
+import 'package:sonara/ui/buttons.dart' show Btn, IconBtn;
+import 'package:sonara/pages/home_sections.dart'
+    show CategoryCards, CategoryChip;
+import 'package:sonara/l10n/l10n.dart';
+import 'package:sonara/extensions/ext_settings_widgets.dart' show ExtActionChip;
 import 'package:sonara/extensions/room_acoustics_ui.dart'
     show ExperimentalGlyph, ExperimentalSettingsSection;
 import 'package:sonara/extensions/theme_controller.dart';
@@ -15,7 +21,8 @@ import 'package:sonara/music/models.dart' as m;
 import 'package:sonara/pages/settings.dart';
 import 'package:sonara/shell.dart';
 import 'package:sonara/state.dart';
-import 'package:sonara/theme.dart' show tx, white;
+import 'package:sonara/theme.dart'
+    show ActiveThemeStyle, activeTheme, squircle, tx, white;
 import 'package:sonara/ui/icons.dart';
 import 'package:sonara/ui/liquid_glass.dart';
 import 'package:sonara/ui/native_glass.dart';
@@ -302,6 +309,289 @@ void main() {
     },
   );
 
+  Future<AppState> player(WidgetTester tester, Widget child) async {
+    _mockGlass(tester);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    addTearDown(app.dispose);
+    app.index = 0;
+    app.queue = [
+      Track.of(
+        const m.Track(
+          id: 'test',
+          name: 'Sonara',
+          source: 'local',
+          duration: 200000,
+        ),
+      ),
+    ];
+    app.position = 50;
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: GlassHost(mode: GlassMode.standard, child: child),
+      ),
+    );
+    await tester.pump();
+    return app;
+  }
+
+  Future<void> setShape(
+    WidgetTester tester,
+    AppState app,
+    ControlShape shape,
+  ) async {
+    app.update(() {
+      app.themeEngine.prefs = app.themeEngine.prefs.copyWith(
+        controlShape: shape,
+      );
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  final glass = find.byType(NativeGlass);
+  Finder iconPane(String name) => find.ancestor(
+    of: find.byWidgetPredicate((w) => w is Ico && w.name == name),
+    matching: glass,
+  );
+
+  test('large theme card radii do not override rounded buttons', () {
+    final previous = activeTheme;
+    addTearDown(() => activeTheme = previous);
+    activeTheme = const ActiveThemeStyle(isDefault: false, cardRadius: 40);
+    double radiusOf(ShapeDecoration decoration) =>
+        (decoration.shape as RoundedSuperellipseBorder).borderRadius
+            .resolve(TextDirection.ltr)
+            .topLeft
+            .x;
+    expect(radiusOf(squircle(14)), 40);
+    expect(radiusOf(controlDecoration(capsule: false, radius: 14)), 14);
+  });
+
+  testWidgets('Discovery tabs and shared controls switch shape in place', (
+    tester,
+  ) async {
+    const labels = ['发现', '排行榜', '电台', '年度回顾'];
+    var picked = -1;
+    final controls = Column(
+      children: [
+        CategoryCards(
+          items: [for (final label in labels) m.Choice(title: label)],
+          selected: 0,
+          onTap: (i) => picked = i,
+          expanded: false,
+          onExpand: (_) {},
+        ),
+        Row(
+          children: [
+            CategoryChip('分类', onTap: () {}),
+            IconBtn('shuffle', onTap: () {}),
+            Btn(label: '播放', onTap: () {}),
+            Segmented(
+              labels: const ['A', 'B'],
+              selected: 0,
+              onChanged: (_) {},
+              width: 140,
+            ),
+            Toggle(value: true, onChanged: (_) {}),
+          ],
+        ),
+      ],
+    );
+    final app = await player(tester, controls);
+    final previous = activeTheme;
+    addTearDown(() => activeTheme = previous);
+    activeTheme = const ActiveThemeStyle(
+      isDefault: false,
+      radiusScale: 0.9999999999999999,
+    );
+    final panes = <Finder, (double, double)>{
+      for (final label in labels)
+        find.ancestor(of: find.text(label), matching: glass): (24, 14),
+      find.ancestor(of: find.text('分类'), matching: glass): (18, 12),
+      iconPane('shuffle'): (20, 13),
+      find.ancestor(of: find.text('播放'), matching: glass): (20, 13),
+      find.descendant(of: find.byType(Segmented), matching: glass): (
+        18,
+        36 * .32,
+      ),
+      find.descendant(of: find.byType(Toggle), matching: glass): (13, 8),
+    };
+    final bounds = {for (final pane in panes.keys) pane: tester.getRect(pane)};
+    for (final shape in [
+      ControlShape.capsule,
+      ControlShape.roundedRectangle,
+      ControlShape.capsule,
+    ]) {
+      await setShape(tester, app, shape);
+      for (final entry in panes.entries) {
+        expect(tester.getRect(entry.key), bounds[entry.key]);
+        expect(
+          tester.widget<NativeGlass>(entry.key).cornerRadius,
+          shape == ControlShape.capsule ? entry.value.$1 : entry.value.$2,
+        );
+      }
+      picked = -1;
+      await tester.tap(find.text('排行榜'));
+      await tester.pumpAndSettle();
+      expect(picked, 1);
+    }
+
+    // Recreate the overlay so its initial entry uses the non-glass host.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: GlassHost(mode: GlassMode.off, child: controls),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(glass, findsNothing);
+    final buttons = find.descendant(
+      of: find.byType(GlassButton),
+      matching: find.byType(AnimatedContainer),
+    );
+    for (final shape in ControlShape.values) {
+      await setShape(tester, app, shape);
+      expect(buttons, findsAtLeastNWidgets(labels.length + 3));
+      for (final box in tester.widgetList<AnimatedContainer>(buttons)) {
+        expect(
+          (box.decoration! as ShapeDecoration).shape,
+          shape == ControlShape.capsule
+              ? isA<StadiumBorder>()
+              : isA<RoundedSuperellipseBorder>(),
+        );
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('sidebar glass has round ends and circular navigation buttons', (
+    tester,
+  ) async {
+    _mockGlass(tester);
+    final app = AppState();
+    addTearDown(app.dispose);
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: const Align(
+          alignment: Alignment.centerLeft,
+          child: GlassHost(
+            mode: GlassMode.standard,
+            child: SizedBox(width: 72, child: Rail()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final rail = find.descendant(
+      of: find.byType(Rail),
+      matching: find.byType(NativeGlass),
+    );
+    expect(
+      tester.widget<NativeGlass>(rail).cornerRadius,
+      tester.getSize(rail).width / 2,
+    );
+    for (final name in ['library', 'search', 'gear']) {
+      final button = find
+          .ancestor(
+            of: find.byWidgetPredicate((w) => w is Ico && w.name == name),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first;
+      final decoration =
+          tester.widget<AnimatedContainer>(button).decoration as BoxDecoration;
+      expect(decoration.shape, BoxShape.circle);
+      expect(tester.getSize(button), const Size.square(48));
+    }
+    await setShape(tester, app, ControlShape.roundedRectangle);
+    expect(tester.widget<NativeGlass>(rail).cornerRadius, 20);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Appearance keeps the shape switch and reshapes its buttons', (
+    tester,
+  ) async {
+    final app = AppState();
+    addTearDown(app.dispose);
+    openSettings(app, SettingsTab.appearance);
+    addTearDown(() => openSettings(app));
+    tester.view.physicalSize = const Size(1280, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(appFor(app, child: const SettingsPage()));
+    await tester.pump();
+    final l10n = tester.element(find.byType(ThemeGlyph).first).l10n;
+
+    expect(find.text(l10n.controlShape), findsOneWidget);
+    expect(find.text(l10n.controlShapeCapsule), findsOneWidget);
+    expect(find.text(l10n.controlShapeRoundedRectangle), findsOneWidget);
+
+    final chips = find.byType(ExtActionChip);
+    final boxes = find.descendant(
+      of: chips,
+      matching: find.byType(AnimatedContainer),
+    );
+    final steps = find.byWidgetPredicate(
+      (w) => w is ExtActionChip && w.iconOnly,
+    );
+    for (final shape in [
+      ControlShape.capsule,
+      ControlShape.roundedRectangle,
+      ControlShape.capsule,
+    ]) {
+      await setShape(tester, app, shape);
+      final capsule = shape == ControlShape.capsule;
+      expect(boxes, findsNWidgets(chips.evaluate().length));
+      for (final box in tester.widgetList<AnimatedContainer>(boxes)) {
+        final border = (box.decoration! as ShapeDecoration).shape;
+        expect(
+          border,
+          capsule ? isA<StadiumBorder>() : isA<RoundedSuperellipseBorder>(),
+        );
+      }
+      expect(tester.getSize(steps.first), const Size(32, 30));
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Mac bottom bar aligns every pane and keeps the artwork inset', (
+    tester,
+  ) async {
+    final app = await player(tester, const MiniPlayer());
+    final panes = find.descendant(of: find.byType(MiniPlayer), matching: glass);
+    final cover = find.byType(Cover);
+    final card = find.ancestor(of: cover, matching: glass);
+    final progress = find.ancestor(
+      of: find.byType(PlaybackProgressBuilder),
+      matching: glass,
+    );
+    for (final shape in ControlShape.values) {
+      await setShape(tester, app, shape);
+      final bounds = [
+        for (var i = 0; i < panes.evaluate().length; i++)
+          tester.getRect(panes.at(i)),
+      ]..sort((a, b) => a.left.compareTo(b.left));
+      expect(bounds.map((r) => r.width), [264, 300, 52, 156, 52, 52, 52, 52]);
+      for (final rect in bounds) {
+        expect(rect.height, 52);
+        expect(rect.center.dy, 752);
+      }
+      final artwork = tester.getRect(cover);
+      expect(artwork.size, const Size.square(36));
+      expect(artwork.left - tester.getTopLeft(card).dx, 12);
+      expect(artwork.center.dy, bounds.first.center.dy);
+      expect(tester.getRect(progress), bounds[1]);
+      expect(tester.getRect(iconPane('play')), bounds[3]);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Mac selection and transport hover keep their live backdrops', (
     tester,
   ) async {
@@ -353,7 +643,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(pane(icon), findsOneWidget);
-      expect(tester.getSize(pane(icon)), const Size(156, 64));
+      expect(tester.getSize(pane(icon)), const Size(156, 52));
       final surface = find
           .ancestor(of: icon, matching: find.byType(AnimatedContainer))
           .first;

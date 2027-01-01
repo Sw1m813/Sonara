@@ -10,6 +10,7 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 import '../l10n/l10n.dart';
 import '../theme.dart';
 import '../ui/icons.dart';
+import '../ui/liquid_glass.dart' show buttonDecoration;
 import '../ui/menu.dart';
 import '../ui/tap.dart';
 import '../ui/toggle.dart';
@@ -542,7 +543,8 @@ class ThemeFontSettings extends StatelessWidget {
                       horizontal: 10,
                       vertical: 7,
                     ),
-                    decoration: squircle(
+                    decoration: buttonDecoration(
+                      context,
                       10,
                       color: hover || pressed ? P.raised : null,
                     ),

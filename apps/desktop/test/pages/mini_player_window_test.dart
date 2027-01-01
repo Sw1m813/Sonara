@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/data.dart';
 import 'package:sonara/extensions/mini_player_view.dart';
+import 'package:sonara/extensions/theme_controller.dart';
 import 'package:sonara/shell.dart' show DragWindow;
 import 'package:sonara/state.dart';
 import 'package:sonara/ui/icons.dart';
@@ -90,6 +91,51 @@ void main() {
       ),
     );
     expect(t.widget<Positioned>(progress).width, 190);
+
+    Finder button(Finder child) => find
+        .ancestor(
+          of: child,
+          matching: find.byWidgetPredicate(
+            (w) => w is DecoratedBox && w.decoration is ShapeDecoration,
+          ),
+        )
+        .first;
+    Finder icon(String name) =>
+        find.byWidgetPredicate((w) => w is Ico && w.name == name);
+    final buttons = [
+      button(icon('previous')),
+      button(icon('play')),
+      button(icon('next')),
+      button(find.text('TOP')),
+    ];
+    final bounds = buttons.map(t.getRect).toList();
+    expect(bounds.take(3).map((r) => r.size), [
+      const Size.square(28),
+      const Size.square(34),
+      const Size.square(28),
+    ]);
+    expect(bounds.last.height, 28);
+    for (final shape in [ControlShape.roundedRectangle, ControlShape.capsule]) {
+      app.update(() {
+        app.themeEngine.prefs = app.themeEngine.prefs.copyWith(
+          controlShape: shape,
+        );
+      });
+      await t.pump();
+      expect(buttons.map(t.getRect), bounds);
+      for (final target in buttons) {
+        final decoration =
+            t.widget<DecoratedBox>(target).decoration as ShapeDecoration;
+        expect(
+          decoration.shape,
+          shape == ControlShape.capsule
+              ? isA<StadiumBorder>()
+              : isA<RoundedSuperellipseBorder>(),
+        );
+      }
+      expect(t.widget<Positioned>(progress).width, 190);
+      expect(find.text('Active cue'), findsOneWidget);
+    }
 
     if (native) {
       // macOS reserves a title bar for dragging. Windows uses the mini content.

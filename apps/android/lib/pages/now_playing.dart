@@ -149,6 +149,10 @@ class NowPlayingPage extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, box) => Stack(
                 children: [
+                  if (t.cover.isNotEmpty && !activeTheme.hasLyricsBackdrop)
+                    Positioned.fill(
+                      child: _ImmersiveBackdrop(coverId: t.cover),
+                    ),
                   if (activeTheme.hasLyricsBackdrop)
                     const Positioned.fill(child: LyricsThemeBackdropLayer()),
                   // Tilted cover / MV on the right (scales with the window, stays out of the lyrics area on the left, vertically centered)
@@ -2477,9 +2481,9 @@ class _PhoneCoverPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) {
-        final textScale = MediaQuery.textScalerOf(
-          context,
-        ).scale(1.0).clamp(1.0, 2.0);
+        final textScale = MediaQuery.textScalerOf(context)
+            .scale(1.0)
+            .clamp(1.0, 2.0);
         // Short landscape phones (e.g. 844x390, 740x360) use a two-column layout
         // so the cover, metadata, signal-path button, and lyric peek fit cleanly.
         if (box.maxWidth >= 520 && box.maxHeight < 340) {
@@ -2494,9 +2498,7 @@ class _PhoneCoverPage extends StatelessWidget {
             ? 0
             : (box.maxHeight >= 360 * math.min(textScale, 1.35)
                   ? 3
-                  : (box.maxHeight >= 250 * math.min(textScale, 1.25)
-                        ? 1
-                        : 0));
+                  : (box.maxHeight >= 250 * math.min(textScale, 1.25) ? 1 : 0));
         final topGap = peekRows == 3 ? 30.0 : (peekRows == 1 ? 12.0 : 0.0);
         final bottomGap = box.maxHeight >= 260 ? 12.0 : 4.0;
         final reserved =
@@ -2550,8 +2552,7 @@ class _PhoneLandscapeCover extends StatelessWidget {
     final radius = activeTheme.hasCoverRadiusOverride
         ? activeTheme.coverRadius.clamp(0.0, 48.0)
         : art * 0.08;
-    final isVinyl =
-        activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.vinyl;
+    final isVinyl = activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.vinyl;
     final isPlaying = isRemote ? c.remotePlaying : app.playing;
     final artwork = isVinyl
         ? _VinylDisc(coverId: coverId, size: art, playing: isPlaying)
@@ -2624,7 +2625,9 @@ class _PhoneLandscapeCover extends StatelessWidget {
                             onTap: () => showSignalPathDialog(context, app),
                             builder: (_, h, _) => Container(
                               constraints: const BoxConstraints(minHeight: 32),
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
                               child: Center(
                                 widthFactor: 1,
                                 child: Container(
@@ -2637,9 +2640,8 @@ class _PhoneLandscapeCover extends StatelessWidget {
                                     vertical: 3,
                                   ),
                                   child: tx(
-                                    ExtStrings.of(
-                                      context.l10n.localeName,
-                                    ).signalPathLabel,
+                                    ExtStrings.of(context.l10n.localeName)
+                                        .signalPathLabel,
                                     11,
                                     w: w700,
                                     c: ink.withValues(alpha: .9),
@@ -2966,9 +2968,9 @@ class _PhoneLyricPeekState extends State<_PhoneLyricPeek>
     final mode = app.lyricMode;
     final showSub =
         mode == LyricMode.both && lines.any((l) => l.trans.isNotEmpty);
-    final textScale = MediaQuery.textScalerOf(
-      context,
-    ).scale(1.0).clamp(1.0, 2.0);
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1.0)
+        .clamp(1.0, 2.0);
     final rowH = (showSub ? 42.0 : _rowHeight) * textScale;
     final rows = widget.visibleRows.clamp(1, 3);
     final centerOffset = (rows - 1) / 2.0;
@@ -3685,15 +3687,17 @@ class _NpBackdrop extends StatelessWidget {
     curve: Curves.easeInOut,
     builder: (context, pal) {
       final bg = pal.deep;
-      final light = bg.computeLuminance() > .18;
+      final light =
+          (coverId.isEmpty ||
+              activeTheme.hasLyricsBackdrop ||
+              activeTheme.reducedBlurMode ||
+              appRenderPaused) &&
+          bg.computeLuminance() > .18;
       final layers = <Widget>[
         if (activeTheme.hasLyricsBackdrop)
           const Positioned.fill(child: LyricsThemeBackdropLayer()),
-        if (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.immersive &&
-            coverId.isNotEmpty)
-          Positioned.fill(
-            child: IgnorePointer(child: _ImmersiveBackdrop(coverId: coverId)),
-          ),
+        if (coverId.isNotEmpty && !activeTheme.hasLyricsBackdrop)
+          Positioned.fill(child: _ImmersiveBackdrop(coverId: coverId)),
         SafeArea(child: child),
       ];
       return TransportBackdrop(
@@ -3714,47 +3718,53 @@ class _ImmersiveBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blur = !activeTheme.reducedBlurMode && !appRenderPaused;
-    // Downsample before sigma=44 blur: visually identical, ~40-100x less GPU bandwidth.
-    Widget img = Image(
-      image: ResizeImage.resizeIfNeeded(
-        160,
-        null,
-        coverImage(coverId, px: 160),
-      ),
-      fit: BoxFit.cover,
-      color: const Color(0x6BFFFFFF),
-      colorBlendMode: BlendMode.modulate,
-      filterQuality: FilterQuality.low,
-      gaplessPlayback: true,
-      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-    );
-    if (blur) {
-      img = ClipRect(
-        child: ImageFiltered(
-          imageFilter: ImageFilter.blur(
-            sigmaX: 44,
-            sigmaY: 44,
-            tileMode: TileMode.clamp,
-          ),
-          child: img,
-        ),
-      );
+    if (activeTheme.reducedBlurMode || appRenderPaused) {
+      return const SizedBox.shrink();
     }
-    return RepaintBoundary(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          img,
-          ColoredBox(
-            color: P.ground.withValues(
-              alpha: (1.0 - activeTheme.paletteMixStrength * 0.4).clamp(
-                0.3,
-                0.72,
-              ),
-            ),
+    // Match tvOS at 1080p and scale down the blur on phones.
+    final shade = (0.59 - activeTheme.paletteMixStrength * 0.2).clamp(
+      0.39,
+      0.59,
+    );
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: ClipRect(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final sigma = (box.biggest.shortestSide * 115 / 1080).clamp(
+                24.0,
+                115.0,
+              );
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  ImageFiltered(
+                    imageFilter: ImageFilter.blur(
+                      sigmaX: sigma,
+                      sigmaY: sigma,
+                      tileMode: TileMode.clamp,
+                    ),
+                    child: Transform.scale(
+                      scale: 1.2,
+                      child: Image(
+                        image: ResizeImage.resizeIfNeeded(
+                          160,
+                          null,
+                          coverImage(coverId, px: 160),
+                        ),
+                        fit: BoxFit.cover,
+                        excludeFromSemantics: true,
+                        filterQuality: FilterQuality.low,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                  ColoredBox(color: Color(0xFF000000).withValues(alpha: shade)),
+                ],
+              );
+            },
           ),
-        ],
+        ),
       ),
     );
   }

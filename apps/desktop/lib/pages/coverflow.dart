@@ -808,7 +808,7 @@ class _CoverflowPageState extends State<CoverflowPage>
                     tip: tip,
                     tipOnCover: true,
                     onTap: action,
-                    builder: (_, hh, p) => PressScale(
+                    builder: (context, hh, p) => PressScale(
                       pressed: p,
                       hover: hh,
                       up: 1.06,
@@ -816,9 +816,10 @@ class _CoverflowPageState extends State<CoverflowPage>
                         width: btnSize,
                         height: btnSize,
                         alignment: Alignment.center,
-                        decoration: const BoxDecoration(
+                        decoration: buttonDecoration(
+                          context,
+                          btnSize * 0.32,
                           color: white,
-                          shape: BoxShape.circle,
                         ),
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 180),

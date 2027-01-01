@@ -21,7 +21,8 @@ import '../shell.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
-import '../ui/liquid_glass.dart' show CoverGlass, GlassSurface;
+import '../ui/liquid_glass.dart' show CoverGlass, GlassSurface, buttonRadius;
+import '../ui/native_glass.dart' show NativeGlass;
 import '../ui/now_playing_glass.dart';
 import 'comments.dart';
 import 'common.dart' show askName;
@@ -162,7 +163,9 @@ class NowPlayingPage extends StatelessWidget {
                   : Tap(
                       onTap: () => _saveQueueFlow(context, app, es),
                       builder: (_, h, _) => CoverGlass(
-                        radius: 14,
+                        capsule:
+                            NativeGlass.supported && capsuleControlsOf(context),
+                        radius: NativeGlass.supported ? 8 : 14,
                         hover: h,
                         height: 28,
                         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -363,10 +366,17 @@ class _Art extends StatelessWidget {
                             child: Container(
                               width: 72,
                               height: 72,
-                              decoration: BoxDecoration(
-                                color: ba(0.35),
-                                shape: BoxShape.circle,
-                              ),
+                              decoration: NativeGlass.supported
+                                  ? buttonDecoration(
+                                      context,
+                                      22,
+                                      height: 72,
+                                      color: ba(0.35),
+                                    )
+                                  : BoxDecoration(
+                                      color: ba(0.35),
+                                      shape: BoxShape.circle,
+                                    ),
                               alignment: Alignment.center,
                               child: Ico(
                                 playing ? 'pause' : 'play',
@@ -1546,7 +1556,14 @@ class _NpRow extends StatelessWidget {
                           child: Container(
                             width: t.mv ? 80 : 45,
                             height: 45,
-                            decoration: squircle(8, color: ba(0.4)),
+                            decoration: NativeGlass.supported
+                                ? buttonDecoration(
+                                    context,
+                                    8,
+                                    height: 45,
+                                    color: ba(0.4),
+                                  )
+                                : squircle(8, color: ba(0.4)),
                             alignment: Alignment.center,
                             child: const Ico('play', size: 20, color: white),
                           ),
@@ -1597,9 +1614,12 @@ class _BottomBar extends StatelessWidget {
   final ConnectTrackRef? remoteTrack;
 
   static const height = 50.0;
-  static const radius = height / 2;
-  static double effectiveRadius() =>
-      resolveRadius(radius, isCard: true).clamp(0.0, radius);
+  static const rectangleRadius = 16.0;
+  // CoverGlass resolves the theme scale itself. The painted seek fill and
+  // clock shade need the same final radius without changing the bar's layout.
+  static double effectiveRadius(BuildContext context) => NativeGlass.supported
+      ? buttonRadius(context, height / 2, rectangleRadius)
+      : resolveRadius(height / 2, isCard: true).clamp(0.0, height / 2);
 
   // Match the player stage, including when the desktop window is resized.
   // Preserve room for the time labels at narrow widths and cap the reach
@@ -1686,7 +1706,9 @@ class _BottomBar extends StatelessWidget {
             VolumeSeg(
               width: height,
               base: height,
-              radius: _BottomBar.effectiveRadius(),
+              radius: NativeGlass.supported
+                  ? rectangleRadius
+                  : effectiveRadius(context),
               bg: ba(.64),
               fill: wa(.16),
               onCover: true,
@@ -1734,12 +1756,23 @@ class _BottomBar extends StatelessWidget {
 }
 
 class _BarPanel extends StatelessWidget {
-  const _BarPanel({super.key, required this.child});
+  const _BarPanel({super.key, required this.child, this.track = false});
   final Widget child;
+  final bool track;
 
   @override
   Widget build(BuildContext context) {
-    final radius = _BottomBar.effectiveRadius();
+    if (NativeGlass.supported) {
+      return CoverGlass(
+        capsule: capsuleControlsOf(context),
+        height: _BottomBar.height,
+        radius: _BottomBar.rectangleRadius,
+        color: ba(.22),
+        track: track,
+        child: child,
+      );
+    }
+    final radius = _BottomBar.effectiveRadius(context);
     if (NowPlayingGlass.enabled(context)) {
       return NowPlayingGlass(radius: radius, isPanel: true, child: child);
     }
@@ -1830,19 +1863,27 @@ class _BarButton extends StatelessWidget {
               : 0,
         );
         final btnR =
-            (_BottomBar.effectiveRadius() - (_BottomBar.height - diameter) / 2)
+            (_BottomBar.effectiveRadius(context) -
+                    (_BottomBar.height - diameter) / 2)
                 .clamp(0.0, diameter / 2);
         final button = AnimatedContainer(
           duration: fast,
           width: diameter,
           height: diameter,
           alignment: Alignment.center,
-          decoration: ShapeDecoration(
-            color: fillColor,
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(btnR),
-            ),
-          ),
+          decoration: NativeGlass.supported
+              ? buttonDecoration(
+                  context,
+                  diameter * .32,
+                  height: diameter,
+                  color: fillColor,
+                )
+              : ShapeDecoration(
+                  color: fillColor,
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.circular(btnR),
+                  ),
+                ),
           child: PressScale(pressed: pressed, down: .86, child: glyph),
         );
         return SizedBox(
@@ -2056,7 +2097,7 @@ class _GlassSeekTarget extends StatelessWidget {
             style: remote ? ThemeScrubberStyle.bar : activeTheme.scrubberStyle,
             hover: dragging ? null : at,
             dragging: dragging,
-            radius: _BottomBar.effectiveRadius(),
+            radius: _BottomBar.effectiveRadius(context),
           ),
         );
       },
@@ -2094,7 +2135,7 @@ class _ProgressState extends State<_Progress> {
 
   BoxDecoration get _clockShade => BoxDecoration(
     borderRadius: BorderRadius.all(
-      Radius.circular(_BottomBar.effectiveRadius()),
+      Radius.circular(_BottomBar.effectiveRadius(context)),
     ),
     gradient: const LinearGradient(
       colors: [
@@ -2168,6 +2209,7 @@ class _ProgressState extends State<_Progress> {
       height: _BottomBar.height,
       child: _BarPanel(
         key: const ValueKey('np-seek-panel'),
+        track: true,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -2199,11 +2241,8 @@ class _NpBackdrop extends StatelessWidget {
       final layers = <Widget>[
         if (activeTheme.hasLyricsBackdrop)
           const Positioned.fill(child: LyricsThemeBackdropLayer()),
-        if (activeTheme.nowPlayingLayout == ThemeNowPlayingLayout.immersive &&
-            coverId.isNotEmpty)
-          Positioned.fill(
-            child: IgnorePointer(child: _ImmersiveBackdrop(coverId: coverId)),
-          ),
+        if (coverId.isNotEmpty && !activeTheme.hasLyricsBackdrop)
+          Positioned.fill(child: _ImmersiveBackdrop(coverId: coverId)),
         Positioned.fill(child: child),
       ];
       return TransportBackdrop(
@@ -2223,41 +2262,53 @@ class _ImmersiveBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blur = !activeTheme.reducedBlurMode && !appRenderPaused;
-    // Downsample before sigma=44 blur: visually identical, ~40-100x less GPU bandwidth.
-    Widget img = Image(
-      image: ResizeImage.resizeIfNeeded(
-        160,
-        null,
-        coverImage(coverId, px: 160),
-      ),
-      fit: BoxFit.cover,
-      color: const Color(0x6BFFFFFF),
-      colorBlendMode: BlendMode.modulate,
-      filterQuality: FilterQuality.low,
-      gaplessPlayback: true,
-      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-    );
-    if (blur) {
-      img = ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 44, sigmaY: 44),
-        child: img,
-      );
+    if (activeTheme.reducedBlurMode || appRenderPaused) {
+      return const SizedBox.shrink();
     }
-    return RepaintBoundary(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          img,
-          ColoredBox(
-            color: P.ground.withValues(
-              alpha: (1.0 - activeTheme.paletteMixStrength * 0.4).clamp(
-                0.3,
-                0.72,
-              ),
-            ),
+    // Match tvOS at 1080p and scale down the blur on phones.
+    final shade = (0.59 - activeTheme.paletteMixStrength * 0.2).clamp(
+      0.39,
+      0.59,
+    );
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: ClipRect(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final sigma = (box.biggest.shortestSide * 115 / 1080).clamp(
+                24.0,
+                115.0,
+              );
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  ImageFiltered(
+                    imageFilter: ImageFilter.blur(
+                      sigmaX: sigma,
+                      sigmaY: sigma,
+                      tileMode: TileMode.clamp,
+                    ),
+                    child: Transform.scale(
+                      scale: 1.2,
+                      child: Image(
+                        image: ResizeImage.resizeIfNeeded(
+                          160,
+                          null,
+                          coverImage(coverId, px: 160),
+                        ),
+                        fit: BoxFit.cover,
+                        excludeFromSemantics: true,
+                        filterQuality: FilterQuality.low,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                  ColoredBox(color: Color(0xFF000000).withValues(alpha: shade)),
+                ],
+              );
+            },
           ),
-        ],
+        ),
       ),
     );
   }

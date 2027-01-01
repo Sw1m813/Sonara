@@ -1,8 +1,10 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/liquid_glass.dart' show LiquidGlass, LiquidGlassDebug;
@@ -12,7 +14,8 @@ import 'package:sonara/shell.dart' show MiniPlayer, VolumeSeg, Shell;
 import 'package:sonara/state.dart' show NpTab;
 import 'package:sonara/theme.dart';
 import 'package:sonara/ui.dart' show Cover, Ico, Scrubber;
-import 'package:sonara/ui/liquid_glass.dart' show GlassSurface;
+import 'package:sonara/ui/liquid_glass.dart' show GlassHost, GlassSurface;
+import 'package:sonara/ui/native_glass.dart' show NativeGlass;
 import 'package:sonara/ui/now_playing_glass.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
@@ -21,6 +24,36 @@ import 'pages_smoke_test.dart' show appFor, prepareEnv;
 
 void main() {
   setUpAll(prepareEnv);
+
+  testWidgets('default player blurs only the background artwork', (t) async {
+    setTestViewport(t, 1280, 800);
+    final app = createTestApp()
+      ..clearQueue()
+      ..queue = [fakeTrack('Demo', cover: 'assets/app_icon.png')];
+    final previous = activeTheme;
+    addTearDown(() => activeTheme = previous);
+    final artwork = find.descendant(
+      of: find.byType(ImageFiltered),
+      matching: find.byWidgetPredicate(
+        (w) => w is Image && w.excludeFromSemantics && w.fit == BoxFit.cover,
+      ),
+    );
+    for (final reduced in [false, true]) {
+      await t.runAsync(
+        () => app.themeEngine.updatePrefs(
+          ThemeEnginePrefs(reducedBlurMode: reduced),
+        ),
+      );
+      await t.pumpWidget(
+        appFor(app, child: NowPlayingPage(key: ValueKey(reduced))),
+      );
+      await pumpFrames(t);
+      expect(activeTheme.reducedBlurMode, reduced);
+      expect(artwork, reduced ? findsNothing : findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      expect(t.takeException(), isNull);
+    }
+  });
 
   for (final mode in [GlassMode.off, GlassMode.ultra]) {
     testWidgets('Windows mini player follows theme corner radius in $mode', (
@@ -327,6 +360,101 @@ void main() {
       expect(t.widget<GlassSeekFill>(fill).fraction, closeTo(.983, .00001));
     }, skip: !Platform.isWindows);
   }
+
+  testWidgets('Mac control shapes keep the compact layout and seek fill', (
+    t,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    mockMethodChannel(
+      t,
+      SystemChannels.platform_views,
+      onCall: (call) async {
+        if (call.method != 'create') return null;
+        final args = call.arguments as Map<Object?, Object?>;
+        if (args['viewType'] == 'sonara/native-glass') {
+          mockMethodChannel(
+            t,
+            MethodChannel('sonara/native-glass/${args['id']}'),
+          );
+        }
+        return null;
+      },
+    );
+    setTestViewport(t, 1280, 800);
+    final app = createTestApp()
+      ..clearQueue()
+      ..queue = [fakeTrack('Demo', duration: 200000)]
+      ..position = 50;
+    app.themeEngine.prefs = const ThemeEnginePrefs(
+      glassMode: GlassMode.standard,
+    );
+    await t.pumpWidget(
+      appFor(
+        app,
+        child: const GlassHost(
+          mode: GlassMode.standard,
+          child: NowPlayingPage(),
+        ),
+      ),
+    );
+    await pumpFrames(t);
+
+    Finder panel(String name) => find.byKey(ValueKey('np-$name-panel'));
+    // Measure the actual glass. VolumeSeg reserves space for its expanded
+    // height even while the visible control is collapsed.
+    final panels =
+        [
+              panel('collapse'),
+              panel('seek'),
+              panel('shuffle'),
+              panel('control'),
+              panel('repeat'),
+              panel('heart'),
+              find.byType(VolumeSeg),
+              panel('connect'),
+              panel('more'),
+            ]
+            .map(
+              (pane) =>
+                  find.descendant(of: pane, matching: find.byType(NativeGlass)),
+            )
+            .toList();
+    final original = panels.map(t.getRect).toList();
+    for (final (i, rect) in original.indexed) {
+      expect(rect.height, 50);
+      if (i != 1 && i != 3) expect(rect.width, 50);
+      if (i > 0) expect(rect.left - original[i - 1].right, closeTo(8, .01));
+    }
+    final icons = find.descendant(
+      of: panel('control'),
+      matching: find.byType(Ico),
+    );
+    final fill = find.byType(GlassSeekFill);
+    for (final shape in [
+      ControlShape.capsule,
+      ControlShape.roundedRectangle,
+      ControlShape.capsule,
+    ]) {
+      app.update(() {
+        app.themeEngine.prefs = app.themeEngine.prefs.copyWith(
+          controlShape: shape,
+        );
+      });
+      await pumpFrames(t, count: 5);
+      final radius = shape == ControlShape.capsule ? 25.0 : 16.0;
+      expect(panels.map(t.getRect), original);
+      for (final pane in panels) {
+        expect(t.widget<NativeGlass>(pane).cornerRadius, radius);
+      }
+      expect(t.widgetList<Ico>(icons).map((icon) => icon.size), [24, 28, 24]);
+      expect(t.getRect(fill), original[1]);
+      expect(t.getRect(find.byType(Scrubber)), original[1]);
+      expect(t.widget<GlassSeekFill>(fill).radius, radius);
+      expect(t.widget<GlassSeekFill>(fill).fraction, closeTo(.25, .00001));
+    }
+    await t.pumpWidget(const SizedBox());
+  });
 
   testWidgets('wheel volume cannot unmute with a downward scroll', (t) async {
     setTestViewport(t, 1280, 800);

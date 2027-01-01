@@ -46,9 +46,10 @@ class AccentSwatches extends StatelessWidget {
         alignment: Alignment.center,
         width: 32,
         height: 32,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
+        decoration: buttonDecoration(
+          context,
+          10,
+          side: BorderSide(
             width: 2,
             color: selected ? P.ink : const Color(0x00000000),
           ),
@@ -93,7 +94,7 @@ class AccentSwatches extends StatelessWidget {
               Container(
                 width: 24,
                 height: 24,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+                decoration: buttonDecoration(context, 8, color: color),
               ),
             ),
           swatch(

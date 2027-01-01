@@ -407,9 +407,8 @@ class _PluginSettingsState extends State<_PluginSettings> {
                       trailing: Toggle(
                         value: _policy.allowPlayerControl,
                         onChanged: (v) => setState(
-                          () => _policy = _policy.copyWith(
-                            allowPlayerControl: v,
-                          ),
+                          () =>
+                              _policy = _policy.copyWith(allowPlayerControl: v),
                         ),
                       ),
                     ),
@@ -433,7 +432,8 @@ class _PluginSettingsState extends State<_PluginSettings> {
                     PermRow(
                       icon: 'sparkles',
                       title: s.pluginPermUiSlots,
-                      detail: '${s.pluginPermUiSlotsDetail} (${_mf.ui.join(", ")})',
+                      detail:
+                          '${s.pluginPermUiSlotsDetail} (${_mf.ui.join(", ")})',
                       trailing: Toggle(
                         value: _policy.allowUi,
                         onChanged: (v) => setState(
@@ -465,9 +465,8 @@ class _PluginSettingsState extends State<_PluginSettings> {
                       trailing: Toggle(
                         value: _policy.allowThemeOverride,
                         onChanged: (v) => setState(
-                          () => _policy = _policy.copyWith(
-                            allowThemeOverride: v,
-                          ),
+                          () =>
+                              _policy = _policy.copyWith(allowThemeOverride: v),
                         ),
                       ),
                     ),
@@ -706,8 +705,9 @@ class _PluginSettingsState extends State<_PluginSettings> {
                 width: 160,
                 height: 40,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: squircle(
-                  20,
+                decoration: buttonDecoration(
+                  context,
+                  13,
                   color: P.dark
                       ? (h ? wa(0.12) : wa(0.08))
                       : (h ? ba(0.10) : ba(0.06)),

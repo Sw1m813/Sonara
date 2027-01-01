@@ -24,6 +24,8 @@ double _clampGlassIntensity(double v) => v.isFinite
     ? v.clamp(minGlassIntensity, maxGlassIntensity).toDouble()
     : defaultGlassIntensity;
 
+enum ControlShape { capsule, roundedRectangle }
+
 /// New Mac profiles use the system material; an explicit saved choice wins.
 GlassMode get defaultGlassMode => defaultTargetPlatform == TargetPlatform.macOS
     ? GlassMode.standard
@@ -35,6 +37,7 @@ class ThemeEnginePrefs {
     this.reducedBlurMode = false,
     this.glassMode = GlassMode.off,
     this.glassIntensity = defaultGlassIntensity,
+    this.controlShape = ControlShape.capsule,
     this.dynamicPaletteOverride,
     this.preferUserSwatch = false,
     this.userAccentColorValue,
@@ -75,6 +78,8 @@ class ThemeEnginePrefs {
   final bool reducedBlurMode;
   final GlassMode glassMode;
   final double glassIntensity;
+  final ControlShape controlShape;
+  bool get capsuleControls => controlShape == ControlShape.capsule;
   GlassMode get effectiveGlassMode =>
       reducedBlurMode ? GlassMode.off : glassMode;
   double get effectiveGlassIntensity => effectiveGlassMode == GlassMode.off
@@ -172,6 +177,7 @@ class ThemeEnginePrefs {
     bool? reducedBlurMode,
     GlassMode? glassMode,
     double? glassIntensity,
+    ControlShape? controlShape,
     bool? dynamicPaletteOverride,
     bool clearDynamicPalette = false,
     bool? preferUserSwatch,
@@ -243,6 +249,7 @@ class ThemeEnginePrefs {
     glassIntensity: glassIntensity == null
         ? this.glassIntensity
         : _clampGlassIntensity(glassIntensity),
+    controlShape: controlShape ?? this.controlShape,
     dynamicPaletteOverride: clearDynamicPalette
         ? null
         : (dynamicPaletteOverride ?? this.dynamicPaletteOverride),
@@ -364,6 +371,7 @@ class ThemeEnginePrefs {
     'reducedBlurMode': reducedBlurMode,
     'glassMode': glassMode.name,
     'glassIntensity': glassIntensity,
+    'controlShape': controlShape.name,
     'preferUserSwatch': preferUserSwatch,
     'backgroundBlur': backgroundBlur,
     'backgroundDim': backgroundDim,
@@ -434,6 +442,9 @@ class ThemeEnginePrefs {
       reducedBlurMode: (j['reducedBlurMode'] as bool?) ?? false,
       glassMode: parsedMode,
       glassIntensity: parsedIntensity,
+      controlShape:
+          ControlShape.values.asNameMap()[j['controlShape']] ??
+          ControlShape.capsule,
       dynamicPaletteOverride: j['dynamicPaletteOverride'] as bool?,
       preferUserSwatch: (j['preferUserSwatch'] as bool?) ?? false,
       userAccentColorValue: (j['userAccentColorValue'] as num?)?.toInt(),

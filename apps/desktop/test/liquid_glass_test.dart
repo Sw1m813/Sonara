@@ -1501,65 +1501,52 @@ void main() {
     expect(LiquidGlassDebug.heldCaptures, 0);
   });
 
-  testWidgets(
-    'radiusScale=0 squares controls while Discover categories stay pills',
-    (tester) async {
-      setTestViewport(tester, 800, 300);
-      final app = createTestApp();
-      final previous = activeTheme;
-      addTearDown(() => activeTheme = previous);
-      activeTheme = const ActiveThemeStyle(isDefault: false, radiusScale: 0);
-      await tester.pumpWidget(
-        appFor(
-          app,
-          child: GlassHost(
-            mode: GlassMode.ultra,
-            child: Column(
-              children: [
-                IconBtn('chevron-left', onTap: () {}),
-                RoundBtn(icon: 'more', tip: 'More', onTap: (_) {}),
-                CategoryCards(
-                  items: const [
-                    m.Choice(title: 'All'),
-                    m.Choice(title: 'Pop'),
-                  ],
-                  selected: 0,
-                  onTap: (_) {},
-                  expanded: false,
-                  onExpand: (_) {},
-                ),
-                ExtGlassPanel(
-                  radius: 10,
-                  fallbackColor: P.ground,
-                  child: const SizedBox(width: 80, height: 36),
-                ),
-              ],
-            ),
+  testWidgets('IconBtn, RoundBtn, and CategoryCards follow radiusScale=0', (
+    tester,
+  ) async {
+    setTestViewport(tester, 800, 300);
+    final app = createTestApp();
+    final previous = activeTheme;
+    addTearDown(() => activeTheme = previous);
+    activeTheme = const ActiveThemeStyle(isDefault: false, radiusScale: 0);
+    await tester.pumpWidget(
+      appFor(
+        app,
+        child: GlassHost(
+          mode: GlassMode.ultra,
+          child: Column(
+            children: [
+              IconBtn('chevron-left', onTap: () {}),
+              RoundBtn(icon: 'more', tip: 'More', onTap: (_) {}),
+              CategoryCards(
+                items: const [
+                  m.Choice(title: 'All'),
+                  m.Choice(title: 'Pop'),
+                ],
+                selected: 0,
+                onTap: (_) {},
+                expanded: false,
+                onExpand: (_) {},
+              ),
+              ExtGlassPanel(
+                radius: 10,
+                fallbackColor: P.ground,
+                child: const SizedBox(width: 80, height: 36),
+              ),
+            ],
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      final pills = {
-        for (final label in ['All', 'Pop'])
-          tester.widget<GlassSurface>(
-            find.ancestor(
-              of: find.text(label),
-              matching: find.byType(GlassSurface),
-            ),
-          ),
-      };
-      expect(pills, hasLength(2));
-      final surfaces = tester.widgetList<GlassSurface>(
-        find.byType(GlassSurface),
-      );
-      expect(surfaces.length, greaterThan(pills.length));
-      for (final s in surfaces) {
-        expect(s.cornerRadius, pills.contains(s) ? CategoryCards.h / 2 : 0.0);
-      }
-      await tester.pumpWidget(const SizedBox());
-      expect(LiquidGlassDebug.heldCaptures, 0);
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    final surfaces = tester.widgetList<GlassSurface>(find.byType(GlassSurface));
+    expect(surfaces, isNotEmpty);
+    for (final s in surfaces) {
+      expect(s.cornerRadius, 0.0);
+    }
+    await tester.pumpWidget(const SizedBox());
+    expect(LiquidGlassDebug.heldCaptures, 0);
+  });
 
   testWidgets('GlassCard coverTint keeps rich alpha when opacity is lowered', (
     tester,
@@ -1603,10 +1590,7 @@ void main() {
     );
     expect(custom.glassIntensity, closeTo(0.45, 0.001));
     expect(custom.effectiveGlassIntensity, closeTo(0.45, 0.001));
-    expect(
-      custom.copyWith(reducedBlurMode: true).effectiveGlassIntensity,
-      0.0,
-    );
+    expect(custom.copyWith(reducedBlurMode: true).effectiveGlassIntensity, 0.0);
     expect(
       custom.copyWith(glassIntensity: 9.0).glassIntensity,
       maxGlassIntensity,
@@ -1665,7 +1649,7 @@ void main() {
   });
 
   testWidgets(
-    'SettingsPage Liquid Glass uses a Toggle and intensity slider instead of 3 tier chips',
+    'SettingsPage Liquid Glass uses a toggle and exposes intensity only outside macOS',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1;
@@ -1717,7 +1701,7 @@ void main() {
       final slider = find.byWidgetPredicate(
         (w) => w is ExtSliderRow && w.label == 'Liquid Glass Intensity',
       );
-      expect(slider, findsOneWidget);
+      expect(slider, Platform.isMacOS ? findsNothing : findsOneWidget);
       await tester.runAsync(
         () => app.themeEngine.updatePrefs(
           app.themeEngine.prefs.copyWith(glassIntensity: 0.35),

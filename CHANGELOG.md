@@ -6,6 +6,16 @@
 
 ## [v1.7.8]
 
+### 播放页 / Now Playing
+
+- 桌面端、iPhone、iPad 和 Android 播放页采用 Apple TV 风格的专辑封面高斯模糊背景。保留自定义歌词背景和减少模糊设置。
+- Desktop, iPhone, iPad and Android now use a blurred album cover behind playback controls and lyrics, respecting custom lyric backgrounds and reduced blur.
+
+### macOS · Build 43
+
+- 恢复「设置 → 外观 → 控件形状」。播放栏、迷你播放器、侧栏和标签可切换圆形与胶囊形或圆角矩形。切换形状时保留播放进度、按钮位置和玻璃效果设置。
+- Restored the control shape selector in Settings → Appearance. Switching between circles and capsules or rounded rectangles keeps playback progress, button positions and glass preferences intact.
+
 ### Apple TV 与 Sonara Connect
 
 - 新增 [tvOS 客户端](apps/tvos/README.md)。可同时连接已配对的手机和电脑，支持从来源设备发起重连。iPhone 恢复前台时会检查本机监听服务。

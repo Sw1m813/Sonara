@@ -11,7 +11,7 @@ import '../shortcuts.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
-import '../ui/liquid_glass.dart' show GlassSurface;
+import '../ui/liquid_glass.dart' show GlassSurface, buttonRadius;
 import '../ui/modal_depth.dart';
 
 /// Settings → Shortcuts tab: global toggle, 3-column customizable shortcut table,
@@ -364,7 +364,7 @@ class _ShortcutSlotState extends State<_ShortcutSlot> {
       content = CustomPaint(
         painter: _DashedRRectPainter(
           color: borderColor,
-          radius: 8,
+          radius: buttonRadius(context, 14, 8),
           strokeWidth: widget.editing ? 1.5 : 1,
         ),
         child: Container(
@@ -372,7 +372,12 @@ class _ShortcutSlotState extends State<_ShortcutSlot> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
           decoration: widget.editing
-              ? squircle(8, color: accent.withValues(alpha: 0.10))
+              ? buttonDecoration(
+                  context,
+                  8,
+                  height: 28,
+                  color: accent.withValues(alpha: 0.10),
+                )
               : null,
           child: tx(
             l.shortcutUnset,
@@ -391,13 +396,18 @@ class _ShortcutSlotState extends State<_ShortcutSlot> {
         duration: fast,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
         decoration: widget.editing
-            ? squircle(
+            ? buttonDecoration(
+                context,
                 10,
                 color: accent.withValues(alpha: 0.10),
                 side: BorderSide(color: accent, width: 1.5),
               )
             : (showHoverBg
-                  ? squircle(10, color: P.dark ? wa(0.06) : ba(0.05))
+                  ? buttonDecoration(
+                      context,
+                      10,
+                      color: P.dark ? wa(0.06) : ba(0.05),
+                    )
                   : null),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -412,9 +422,10 @@ class _ShortcutSlotState extends State<_ShortcutSlot> {
                   width: 18,
                   height: 18,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(
+                  decoration: buttonDecoration(
+                    context,
+                    6,
                     color: h ? (P.dark ? wa(0.12) : ba(0.10)) : null,
-                    shape: BoxShape.circle,
                   ),
                   child: Ico('close', size: 12, color: h ? P.ink : P.muted),
                 ),
@@ -510,8 +521,10 @@ class _Keycap extends StatelessWidget {
       alignment: Alignment.center,
       decoration: useGlass
           ? null
-          : squircle(
+          : buttonDecoration(
+              context,
               7,
+              height: 26,
               color: P.dark ? const Color(0xFF232328) : P.raised,
               side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
             ),
@@ -521,7 +534,7 @@ class _Keycap extends StatelessWidget {
     return GlassSurface(
       tint: P.dark ? const Color(0xff1b1c28) : white,
       dark: P.dark,
-      cornerRadius: resolveRadius(7),
+      cornerRadius: buttonRadius(context, 13, 7),
       interactive: false,
       style: _keycapGlassStyle(context),
       child: child,
@@ -546,7 +559,7 @@ class _IconKeycapRow extends StatelessWidget {
               GlassSurface(
                 tint: P.dark ? const Color(0xff1b1c28) : white,
                 dark: P.dark,
-                cornerRadius: resolveRadius(13),
+                cornerRadius: buttonRadius(context, 13, 7),
                 interactive: false,
                 style: _keycapGlassStyle(context),
                 child: SizedBox(
@@ -560,8 +573,10 @@ class _IconKeycapRow extends StatelessWidget {
                 width: 26,
                 height: 26,
                 alignment: Alignment.center,
-                decoration: squircle(
+                decoration: buttonDecoration(
+                  context,
                   7,
+                  height: 26,
                   color: P.dark ? const Color(0xFF232328) : P.raised,
                   side: BorderSide(color: P.dark ? wa(0.08) : ba(0.06)),
                 ),
@@ -1055,8 +1070,10 @@ class _LargePreviewKeycap extends StatelessWidget {
       alignment: Alignment.center,
       decoration: useGlass
           ? null
-          : squircle(
+          : buttonDecoration(
+              context,
               10,
+              height: 40,
               color: P.dark ? const Color(0xFF232328) : P.surface,
               side: BorderSide(color: P.dark ? wa(0.10) : ba(0.08)),
             ),
@@ -1066,7 +1083,7 @@ class _LargePreviewKeycap extends StatelessWidget {
     return GlassSurface(
       tint: P.dark ? const Color(0xff1b1c28) : white,
       dark: P.dark,
-      cornerRadius: resolveRadius(10),
+      cornerRadius: buttonRadius(context, 20, 10),
       interactive: false,
       style: _keycapGlassStyle(context),
       child: child,
@@ -1134,7 +1151,13 @@ class _ModifierPill extends StatelessWidget {
             duration: fast,
             height: height,
             alignment: Alignment.center,
-            decoration: squircle(12, color: bg, side: side),
+            decoration: buttonDecoration(
+              context,
+              12,
+              height: height,
+              color: bg,
+              side: side,
+            ),
             child: inner,
           );
         }
@@ -1146,7 +1169,7 @@ class _ModifierPill extends StatelessWidget {
                 ? accent
                 : (P.dark ? const Color(0xff1b1c28) : white),
             dark: P.dark,
-            cornerRadius: resolveRadius(12),
+            cornerRadius: buttonRadius(context, height / 2, 12),
             interactive: false,
             style: _keycapGlassStyle(
               context,
@@ -1157,7 +1180,12 @@ class _ModifierPill extends StatelessWidget {
               height: height,
               alignment: Alignment.center,
               decoration: selected
-                  ? squircle(12, side: BorderSide(color: accent, width: 1.4))
+                  ? buttonDecoration(
+                      context,
+                      12,
+                      height: height,
+                      side: BorderSide(color: accent, width: 1.4),
+                    )
                   : null,
               child: inner,
             ),
@@ -1383,7 +1411,7 @@ class _MiniKeyButton extends StatelessWidget {
             width: width,
             height: height,
             alignment: Alignment.center,
-            decoration: squircle(7, color: bg),
+            decoration: buttonDecoration(context, 7, height: height, color: bg),
             child: tx(label, 12, w: selected ? w700 : w600, c: fg),
           );
         }
@@ -1395,7 +1423,7 @@ class _MiniKeyButton extends StatelessWidget {
                 ? accent
                 : (P.dark ? const Color(0xff1b1c28) : white),
             dark: selected ? fg.computeLuminance() > 0.5 : P.dark,
-            cornerRadius: resolveRadius(7),
+            cornerRadius: buttonRadius(context, height / 2, 7),
             interactive: false,
             style: _keycapGlassStyle(
               context,
