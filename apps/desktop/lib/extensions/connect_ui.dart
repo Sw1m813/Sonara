@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sw1m813
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:ypm_extensions_core/connect/tv_invite.dart';
@@ -902,6 +903,7 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
   final _codeCtrl = TextEditingController();
   final _uriCtrl = TextEditingController();
   final _listenPortCtrl = TextEditingController();
+  bool _addressesReady = false;
   String _feedback = '';
   final _tvFeedback = <String, String>{};
   Future<void> _sendPlugin(
@@ -937,6 +939,11 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
     super.initState();
     _portCtrl.text = '$ypmConnectDefaultPort';
     _listenPortCtrl.text = '${widget.connect.config.port}';
+    unawaited(
+      widget.connect.refreshAddresses().then((_) {
+        if (mounted) setState(() => _addressesReady = true);
+      }),
+    );
   }
 
   @override
@@ -957,7 +964,7 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
     return ListenableBuilder(
       listenable: c,
       builder: (context, _) {
-        final pairUri = c.buildPairingUri();
+        final pairUri = _addressesReady ? c.buildPairingUri() : null;
         final statusCard = ExtSectionCard(
           title: s.connectStatusCardTitle,
           child: Column(
@@ -1089,10 +1096,15 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                                   _SmallBtn(
                                     label: s.actionCopy,
                                     accented: true,
-                                    onTap: () {
-                                      Clipboard.setData(
-                                        ClipboardData(text: pairUri),
+                                    onTap: () async {
+                                      await c.refreshAddresses();
+                                      if (!mounted) return;
+                                      final current = c.buildPairingUri();
+                                      if (current == null) return;
+                                      await Clipboard.setData(
+                                        ClipboardData(text: current),
                                       );
+                                      if (!mounted) return;
                                       setState(
                                         () => _feedback = s.connectCopiedToast,
                                       );
@@ -1100,7 +1112,10 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                                   ),
                                   _SmallBtn(
                                     label: s.actionRefresh,
-                                    onTap: c.rotatePairingCode,
+                                    onTap: () async {
+                                      await c.refreshAddresses();
+                                      if (mounted) c.rotatePairingCode();
+                                    },
                                   ),
                                 ],
                               ),
