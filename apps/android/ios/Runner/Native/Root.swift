@@ -3,9 +3,9 @@ import SwiftUI
 struct SonaraRoot: View {
     @Environment(SonaraStore.self) private var store
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.horizontalSizeClass) private var widthClass
     @AppStorage("appearance") private var mode = "system"
     @AppStorage("language") private var language = "system"
+    @Environment(\.horizontalSizeClass) private var widthClass
     @Namespace private var transition
     @State private var showPairPrompt = false
 
@@ -16,7 +16,20 @@ struct SonaraRoot: View {
                 ContentUnavailableView("Unable to start Sonara", systemImage: "exclamationmark.triangle",
                                        description: Text(verbatim: message))
             } else if store.ready {
-                tabs
+                GeometryReader { geo in
+                    let tablet = UIDevice.current.userInterfaceIdiom == .pad
+                    // Keep the tab hierarchy alive across pose and Split View changes.
+                    let dock = tablet && widthClass == .regular && geo.size.height >= 480
+                    tabs(tablet: tablet, dock: dock)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if dock {
+                            PadPlayerBar(transition: transition)
+                                .frame(maxWidth: 1110)
+                                .padding(.horizontal, 20).padding(.bottom, 8)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
             } else {
                 VStack(spacing: 24) {
                     Image("PulsePreview3").resizable().frame(width: 92, height: 92)
@@ -80,9 +93,8 @@ struct SonaraRoot: View {
         return .blue
     }
 
-    private var tabs: some View {
+    private func tabs(tablet: Bool, dock: Bool) -> some View {
         @Bindable var store = store
-        let pad = UIDevice.current.userInterfaceIdiom == .pad && widthClass == .regular
         return TabView(selection: $store.tab) {
             Tab("Home", systemImage: "house", value: SonaraTab.home) {
                 NavigationStack { HomeView() }
@@ -97,22 +109,26 @@ struct SonaraRoot: View {
                 NavigationStack { SearchView() }
             } label: { Label("Search", systemImage: "magnifyingglass") }
         }
-        .tabViewStyle(.sidebarAdaptable)
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .playerAccessory(enabled: store.hasPlayer && !pad, transition: transition)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if pad {
-                PadPlayerBar(transition: transition)
-                    .frame(maxWidth: 690)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 5)
-                    .frame(maxWidth: .infinity)
-            }
-        }
+        .sonaraTabPlacement(tablet: tablet)
+        .tabBarMinimizeBehavior(tablet ? .never : .onScrollDown)
+        .playerAccessory(enabled: store.hasPlayer && !dock, transition: transition)
     }
 }
 
 private extension View {
+    @ViewBuilder func sonaraTabPlacement(tablet: Bool) -> some View {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            // The system resolves the physical edge and collapses the sidebar on compact screens.
+            self.defaultTabBarPlacement(tablet ? .tabBar : .sidebar)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
     @ViewBuilder func playerAccessory(enabled: Bool, transition: Namespace.ID) -> some View {
         if #available(iOS 26.1, *) {
             tabViewBottomAccessory(isEnabled: enabled) { MiniPlayer(transition: transition) }

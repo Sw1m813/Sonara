@@ -191,7 +191,12 @@ private struct DiscoverySongs: View {
                 Text(verbatim: page.title).font(.title2.bold())
             }
             if !page.subtitle.isEmpty { Text(verbatim: page.subtitle).font(.subheadline).foregroundStyle(.secondary) }
-            rows(6)
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 28)],
+                          alignment: .leading, spacing: 12) { rows(6) }
+            } else {
+                rows(6)
+            }
         }.padding(.horizontal, 20)
     }
 

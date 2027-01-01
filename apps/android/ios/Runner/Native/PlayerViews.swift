@@ -6,7 +6,26 @@ private enum PlayerPanel: String, Identifiable {
     var id: String { rawValue }
 }
 
+private struct DuoControlSlot: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+private enum PortraitCoverSlot: Hashable { case full, thumbnail }
+
+private struct PortraitCoverBounds: PreferenceKey {
+    static var defaultValue: [PortraitCoverSlot: Anchor<CGRect>] { [:] }
+    static func reduce(value: inout [PortraitCoverSlot: Anchor<CGRect>],
+                       nextValue: () -> [PortraitCoverSlot: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 struct PlayerView: View {
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(SonaraStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,6 +36,9 @@ struct PlayerView: View {
     @AppStorage("player.showLyrics") private var savedLyrics = false
     @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.19)))
     private var pullDown: CGFloat = 0
+    @Environment(\.layoutDirection) private var readingDirection
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.24)))
+    private var pageDrag: CGFloat = 0
     @State private var minimizeDistance: CGFloat = 88
     private var local: Bool { store.player.remote.isEmpty }
     // A direct iPad shortcut can open lyrics without changing the saved page.
@@ -65,6 +87,21 @@ struct PlayerView: View {
         // Restrict dismissal to the header, artwork and title. The system
         // zoom gesture can otherwise steal a scrub or a lyrics scroll.
         .interactiveDismissDisabled()
+        // A side-mounted navigation bar narrows the entire content column.
+        // Resolve just the bottom row in the full-screen presentation instead.
+        .overlayPreferenceValue(DuoControlSlot.self) { slot in
+            if let slot, let song = store.player.track {
+                GeometryReader { screen in
+                    let row = screen[slot]
+                    let width = max(row.width, bottomRight(in: screen, row: row) - row.minX - 24)
+                    wideControls(song, width: width)
+                        .foregroundStyle(foreground)
+                        .frame(width: width, height: row.height)
+                        .position(x: row.minX + width / 2, y: row.midY)
+                }
+                .ignoresSafeArea(.container, edges: .horizontal)
+            }
+        }
         .onGeometryChange(for: CGFloat.self) { min(120, max(64, $0.size.height * 0.14)) } action: {
             minimizeDistance = $0
         }
@@ -164,6 +201,109 @@ struct PlayerView: View {
     // separate regions. The system can move the division to the active hinge.
     // The lyrics and sheet selections belong to PlayerView across these moves.
     @ViewBuilder private func adaptedPlayer(_ song: Song, in geo: GeometryProxy) -> some View {
+        let regular = widthClass == .regular && heightClass == .regular
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        let flatInner = SonaraDivision.hasFold(in: geo)
+        let division = SonaraDivision.active(in: geo)
+        if !tablet, let fold = division, fold.axis == .horizontal,
+           min(fold.first, fold.second) >= 286, geo.size.height >= 360 {
+            foldedPlayer(song, fold: fold, height: geo.size.height)
+        } else if regular && (tablet || flatInner) && division == nil &&
+            geo.size.height >= 480 && !type.isAccessibilitySize {
+            VStack(spacing: 12) {
+                GeometryReader { stage in
+                    let size = stage.size
+                    let full = min(size.width * 0.78, max(80, size.height - 138), 570)
+                    let small = min(size.width * 0.42, size.height * 0.76, full * 0.86)
+                    let shift = reduceMotion ? 0 : min(48, size.width * 0.06)
+                    ZStack(alignment: .leading) {
+                        if lyrics {
+                            VStack(alignment: .leading, spacing: 12) {
+                                title(song, compact: false, leading: true)
+                                LyricsView()
+                                if local { signal }
+                            }
+                            .frame(width: size.width - small - 32, height: size.height, alignment: .leading)
+                            .transition(.offset(x: -shift).combined(with: .opacity))
+                        } else {
+                            VStack(spacing: 10) {
+                                title(song, compact: false)
+                                if local { signal }
+                            }
+                            .frame(width: size.width, height: 110, alignment: .top)
+                            .position(x: size.width / 2, y: (size.height + full) / 2 + 12)
+                            .transition(.opacity)
+                        }
+                        // Keep one artwork view so interrupted transitions reverse in place.
+                        artwork(song, side: full)
+                            .scaleEffect(lyrics ? small / full : 1)
+                            .position(x: lyrics ? size.width - small / 2 : size.width / 2,
+                                      y: size.height / 2 - (lyrics ? 0 : 56))
+                    }
+                    .frame(width: size.width, height: size.height, alignment: .leading)
+                    .animation(reduceMotion ? nil : .timingCurve(0.22, 0.75, 0.18, 1,
+                                                                duration: lyrics ? 0.48 : 0.40), value: lyrics)
+                }
+                if !tablet && geo.size.width - 48 >= 735 {
+                    Color.clear.frame(height: 52)
+                        .anchorPreference(key: DuoControlSlot.self, value: .bounds) { $0 }
+                } else {
+                    wideControls(song, width: geo.size.width - 48)
+                        .frame(maxWidth: 1100)
+                }
+            }
+            .padding(.horizontal, 24).padding(.vertical, 10)
+        } else {
+            adaptivePhonePlayer(song, in: geo)
+        }
+    }
+
+    // Only the bottom row can extend below the side toolbar.
+    private func bottomRight(in screen: GeometryProxy, row: CGRect) -> CGFloat {
+        var right = screen.size.width
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            for region in screen.reservedRegions(kind: .occlusion)
+                where region.frame.maxY > row.minY && region.frame.minY < row.maxY &&
+                      region.frame.midX > row.midX {
+                right = min(right, region.frame.minX)
+            }
+        }
+        #endif
+        return right
+    }
+
+    private func foldedPlayer(_ song: Song, fold: SonaraDivision, height: CGFloat) -> some View {
+        let side = min(fold.second - 32, height - 108)
+        return HStack(spacing: fold.gap) {
+            VStack(spacing: 12) {
+                if local {
+                    LyricsView().frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                } else {
+                    title(song, compact: false).frame(maxHeight: .infinity)
+                }
+                TimeSlider(song: song, targetPeer: store.player.peer ?? "")
+                    .id(song.id).id(store.player.peer)
+                    .frame(height: 52)
+            }
+            .padding(.horizontal, 16).frame(width: fold.first)
+            VStack(spacing: 12) {
+                artwork(song, side: side, interactive: false)
+                    .frame(maxHeight: .infinity)
+                HStack(spacing: 8) {
+                    transportAndRepeat
+                    queueButton
+                }
+                .font(.system(size: 19, weight: .semibold)).buttonStyle(.plain)
+                .frame(height: 52)
+            }
+            .frame(width: fold.second)
+        }
+        .padding(.vertical, 10)
+        .frame(width: fold.first + fold.gap + fold.second, height: height)
+    }
+
+    @ViewBuilder private func adaptivePhonePlayer(_ song: Song, in geo: GeometryProxy) -> some View {
         #if compiler(>=6.4.1)
         if #available(iOS 27.1, *), useArrangement(in: geo) {
             ArrangementView {
@@ -206,10 +346,8 @@ struct PlayerView: View {
     }
 
     private func useArrangement(in geo: GeometryProxy) -> Bool {
-        if let division = SonaraDivision.active(in: geo) {
-            return division.axis == .vertical ? division.second >= 260 :
-                min(division.first, division.second) >= 300
-        }
+        // Let SwiftUI place the two panes at the actual fold, even when off-center.
+        if SonaraDivision.active(in: geo) != nil { return true }
         return geo.size.width >= 660 && geo.size.height >= 420 && geo.size.width > geo.size.height
     }
 
@@ -245,26 +383,7 @@ struct PlayerView: View {
         } else {
             VStack(spacing: 0) {
                 GeometryReader { geo in
-                    TabView(selection: page) {
-                        coverPage(song, size: geo.size).tag(false)
-                        if local {
-                            VStack(spacing: 5) {
-                                HStack(spacing: geo.size.width < 350 ? 6 : 12) {
-                                    if geo.size.height > 230 { artwork(song, side: 46) }
-                                    title(song, compact: true, leading: true)
-                                    Spacer(minLength: 0)
-                                    Button("Lyrics Options", systemImage: "textformat.size") { panel = .lyrics }
-                                        .buttonStyle(.glass).buttonBorderShape(.circle).labelStyle(.iconOnly)
-                                        .accessibilityIdentifier("player.lyricOptions")
-                                }
-                                .padding(.vertical, geo.size.height > 300 ? 9 : 3)
-                                LyricsView(visible: lyrics)
-                            }
-                            .padding(.horizontal, min(21, geo.size.width * 0.05))
-                            .tag(true)
-                        }
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    portraitPages(song, in: geo)
                 }
                 deck(song, compact: size.height < 585)
                     .padding(.horizontal, min(32, size.width * 0.053))
@@ -273,6 +392,77 @@ struct PlayerView: View {
             }
             .frame(maxWidth: 650)
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    // Keep both scroll positions alive. Only the page layers move, never the deck.
+    private func portraitPages(_ song: Song, in geo: GeometryProxy) -> some View {
+        let width = max(1, geo.size.width)
+        let direction: CGFloat = readingDirection == .rightToLeft ? -1 : 1
+        let progress = min(1, max(0, (lyrics ? 1 : 0) - pageDrag * direction / width))
+        let travel = reduceMotion ? 0 : width * direction
+        let motion = Animation.timingCurve(0.22, 0.75, 0.18, 1, duration: lyrics ? 0.48 : 0.40)
+        return ZStack {
+            coverPage(song, size: geo.size)
+                .opacity(1 - Double(progress))
+                .allowsHitTesting(!lyrics)
+                .accessibilityHidden(lyrics)
+            if local {
+                VStack(spacing: 5) {
+                    HStack(spacing: geo.size.width < 350 ? 6 : 12) {
+                        coverSlot(.thumbnail, side: geo.size.height > 230 ? 46 : 34)
+                        title(song, compact: true, leading: true)
+                        Spacer(minLength: 0)
+                        Button("Lyrics Options", systemImage: "textformat.size") { panel = .lyrics }
+                            .buttonStyle(.glass).buttonBorderShape(.circle).labelStyle(.iconOnly)
+                            .accessibilityIdentifier("player.lyricOptions")
+                    }
+                    .padding(.vertical, geo.size.height > 300 ? 9 : 3)
+                    LyricsView(visible: lyrics)
+                        .offset(x: travel * 0.35 * (1 - progress))
+                }
+                .padding(.horizontal, min(21, geo.size.width * 0.05))
+                .opacity(Double(progress))
+                .allowsHitTesting(lyrics)
+                .accessibilityHidden(!lyrics)
+            }
+        }
+        .frame(width: geo.size.width, height: geo.size.height)
+        // Both slots stay in layout. A single live cover follows their centers
+        // and scales about its center, including when a swipe reverses.
+        .overlayPreferenceValue(PortraitCoverBounds.self) { slots in
+            GeometryReader { canvas in
+                if let full = slots[.full] {
+                    let start = canvas[full]
+                    let end = slots[.thumbnail].map { canvas[$0] } ?? start
+                    artwork(song, side: start.width)
+                        .scaleEffect(1 + (end.width / max(1, start.width) - 1) * progress)
+                        .position(x: start.midX + (end.midX - start.midX) * progress,
+                                  y: start.midY + (end.midY - start.midY) * progress)
+                        .animation(reduceMotion ? nil : motion, value: lyrics)
+                }
+            }
+        }
+        .clipped()
+        .contentShape(Rectangle())
+        .animation(reduceMotion ? nil : motion, value: lyrics)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 14, coordinateSpace: .global)
+                .updating($pageDrag) { drag, offset, _ in
+                    guard local, !reduceMotion,
+                          abs(drag.translation.width) > abs(drag.translation.height) * 1.5 else { return }
+                    offset = drag.translation.width
+                }
+                .onEnded { drag in
+                    let dx = drag.translation.width * direction
+                    guard local, abs(dx) > abs(drag.translation.height) * 1.5,
+                          abs(dx) > width * 0.25 || abs(drag.predictedEndTranslation.width) > width * 0.45
+                    else { return }
+                    page.wrappedValue = dx < 0
+                }
+        )
+        .accessibilityScrollAction { edge in
+            if edge == .leading || edge == .trailing { page.wrappedValue = edge == .trailing }
         }
     }
 
@@ -295,6 +485,12 @@ struct PlayerView: View {
         return height >= 250 * scale ? 32 * scale : 0
     }
 
+    private func coverSlot(_ slot: PortraitCoverSlot, side: CGFloat) -> some View {
+        Color.clear.frame(width: side, height: side)
+            .anchorPreference(key: PortraitCoverBounds.self, value: .bounds) { [slot: $0] }
+            .accessibilityHidden(true)
+    }
+
     private func coverPage(_ song: Song, size: CGSize) -> some View {
         let compact = size.height < 415 || type.isAccessibilitySize
         let peek = previewHeight(for: size.height)
@@ -303,7 +499,7 @@ struct PlayerView: View {
         return ScrollView {
             VStack(spacing: 0) {
                 Spacer(minLength: 7)
-                artwork(song, side: side).padding(.bottom, compact ? 12 : 20)
+                coverSlot(.full, side: side).padding(.bottom, compact ? 12 : 20)
                 title(song, compact: compact).padding(.horizontal, 22)
                 if local {
                     signal.padding(.top, compact ? 7 : 12)
@@ -317,7 +513,7 @@ struct PlayerView: View {
         .scrollIndicators(.hidden)
     }
 
-    @ViewBuilder private func artwork(_ song: Song, side: CGFloat) -> some View {
+    @ViewBuilder private func artwork(_ song: Song, side: CGFloat, interactive: Bool = true) -> some View {
         let cover = Group {
             if style.layout == "vinyl" && side > 70 {
                 VinylCover(song: song, side: side)
@@ -329,7 +525,7 @@ struct PlayerView: View {
         .shadow(color: .black.opacity(0.26), radius: side * 0.073, y: side * 0.045)
         .contentShape(Rectangle())
         .simultaneousGesture(minimizeGesture)
-        if local {
+        if local && interactive {
             Button { if pullDown == 0 { toggleLyrics() } } label: { cover }
                 .buttonStyle(.plain)
                 .accessibilityLabel(lyrics ? Text("Now Playing") : Text("Show Lyrics"))
@@ -375,37 +571,125 @@ struct PlayerView: View {
         .multilineTextAlignment(leading ? .leading : .center)
     }
 
+    private func wideButton(_ label: LocalizedStringKey, _ symbol: String, _ id: String,
+                            active: Bool = false, diameter: CGFloat = 50, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .foregroundStyle(active ? store.appearance.brand(.dark) : foreground)
+                .frame(width: diameter, height: diameter).contentShape(Circle())
+        }
+        .accessibilityLabel(Text(label)).accessibilityIdentifier("player." + id)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    @ViewBuilder private var transportAndRepeat: some View {
+        let player = store.player
+        transportKeys(50)
+        wideButton("Repeat", player.loop == "one" ? "repeat.1" : "repeat",
+                   "repeat", active: player.loop != "off") { store.command("repeat") }
+            .glassEffect(.regular, in: .circle)
+    }
+
+    private func transportKeys(_ diameter: CGFloat) -> some View {
+        let player = store.player
+        return HStack(spacing: 0) {
+            wideButton("Previous", "backward.fill", "prev", diameter: diameter) { store.command("prev") }
+            wideButton(player.playing ? "Pause" : "Play", player.playing ? "pause.fill" : "play.fill",
+                       "toggle", diameter: diameter) { store.command("toggle") }
+            wideButton("Next", "forward.fill", "next", diameter: diameter) { store.command("next") }
+        }.glassEffect(.regular, in: .capsule)
+    }
+
+    private var queueButton: some View {
+        wideButton("Playing Queue", "list.bullet", "queue") { panel = .queue }
+            .glassEffect(.regular, in: .circle)
+    }
+
+    private func wideControls(_ song: Song, width: CGFloat) -> some View {
+        let player = store.player
+        let layout = width >= 735 ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
+        return layout {
+            TimeSlider(song: song, targetPeer: player.peer ?? "")
+                .id(song.id).id(player.peer)
+            HStack(spacing: 8) {
+                wideButton("Shuffle", "shuffle", "shuffle", active: player.shuffle) { store.command("shuffle") }
+                    .glassEffect(.regular, in: .circle)
+                transportAndRepeat
+                wideButton("Playback Volume", player.muted ? "speaker.slash" : "speaker.wave.2",
+                           "volumeButton") { panel = .volume }
+                    .glassEffect(.regular, in: .circle)
+                queueButton
+                wideButton("Sonara Connect", "hifispeaker.2", "connect") { panel = .connect }
+                    .glassEffect(.regular, in: .circle)
+                if local {
+                    wideButton("Lyrics", lyrics ? "quote.bubble.fill" : "quote.bubble",
+                               "lyrics", active: lyrics) { toggleLyrics() }
+                        .glassEffect(.regular, in: .circle)
+                        .contextMenu { Button("Lyrics Options", systemImage: "slider.horizontal.3") { panel = .lyrics } }
+                    if width >= 840 {
+                        RoutePicker().frame(width: 50, height: 50).glassEffect(.regular, in: .circle)
+                    }
+                }
+            }
+            .font(.system(size: 19, weight: .semibold)).buttonStyle(.plain)
+        }
+    }
+
     private func deck(_ song: Song, compact: Bool) -> some View {
-        VStack(spacing: compact ? 3 : 7) {
+        VStack(spacing: compact ? 6 : 9) {
             TimeSlider(song: song, targetPeer: store.player.peer ?? "")
                 .id(song.id).id(store.player.peer)
-            TransportControls(compact: compact, foreground: foreground) { panel = .queue }
+            let player = store.player
+            let mode = player.shuffle ? "shuffle" : player.loop == "one" ? "repeat.1" : "repeat"
+            let modeName: LocalizedStringKey = player.shuffle ? "Shuffle" : player.loop == "one" ? "Repeat One" :
+                player.loop == "off" ? "Off" : "Repeat All"
+            HStack(spacing: 6) {
+                wideButton("Playback Mode", mode, "mode", active: player.shuffle || player.loop != "off",
+                           diameter: 44) { store.command("cycleMode") }
+                    .glassEffect(.regular, in: .circle)
+                    .accessibilityValue(Text(modeName))
+                    .contextMenu {
+                        Button("Shuffle", systemImage: "shuffle") { store.command("shuffle") }
+                        Button("Repeat", systemImage: "repeat") { store.command("repeat") }
+                    }
+                Spacer(minLength: 0)
+                transportKeys(44)
+                Spacer(minLength: 0)
+                wideButton("Playing Queue", "list.bullet", "queue", diameter: 44) { panel = .queue }
+                    .glassEffect(.regular, in: .circle)
+            }
+            .font(.system(size: 19, weight: .semibold)).buttonStyle(.plain)
             HStack(spacing: 8) {
                 Button { panel = .connect } label: {
-                    Label {
-                        Text(verbatim: local ? "This Device".localized : store.player.remote)
-                            .lineLimit(1).minimumScaleFactor(0.78)
-                    } icon: { Image(systemName: "hifispeaker.2") }
+                    ViewThatFits(in: .horizontal) {
+                        Label {
+                            Text(verbatim: local ? "This Device".localized : store.player.remote)
+                                .lineLimit(1)
+                        } icon: { Image(systemName: "hifispeaker.2") }
+                        Image(systemName: "hifispeaker.2")
+                    }
                 }
                 .font(.sonara(12, .semi, relativeTo: .footnote))
-                .buttonStyle(.glass).buttonBorderShape(.capsule)
+                .frame(minHeight: 44).padding(.horizontal, 12).glassEffect(.regular, in: .capsule)
                 .labelStyle(.titleAndIcon)
+                .accessibilityLabel("Sonara Connect")
                 .accessibilityIdentifier("player.connect")
                 Spacer(minLength: 0)
                 if local && store.player.sleepEnabled {
                     Button("Sleep Timer", systemImage: "moon.fill") { panel = .sleep }
+                        .frame(width: 44, height: 44).glassEffect(.regular, in: .circle)
                 }
                 if local {
-                    RoutePicker().frame(width: 44, height: 44)
+                    RoutePicker().frame(width: 44, height: 44).glassEffect(.regular, in: .circle)
                 }
                 Button("Playback Volume", systemImage: store.player.muted ? "speaker.slash" : "speaker.wave.2") {
                     panel = .volume
                 }
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(width: 44, height: 44).glassEffect(.regular, in: .circle)
                 .accessibilityIdentifier("player.volumeButton")
                 if local {
                     Button("Lyrics", systemImage: lyrics ? "quote.bubble.fill" : "quote.bubble") { toggleLyrics() }
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(width: 44, height: 44).glassEffect(.regular, in: .circle)
                         .accessibilityIdentifier("player.lyrics")
                         .accessibilityAddTraits(lyrics ? .isSelected : [])
                         .contextMenu { Button("Lyrics Options", systemImage: "slider.horizontal.3") { panel = .lyrics } }
@@ -540,7 +824,7 @@ private struct LyricPreview: View {
     }
 }
 
-private struct TimeSlider: View {
+struct TimeSlider: View {
     @Environment(SonaraStore.self) private var store
     @Environment(\.layoutDirection) private var direction
     let song: Song
@@ -556,32 +840,39 @@ private struct TimeSlider: View {
     var body: some View {
         let length = store.playhead.duration > 0 ? store.playhead.duration : song.duration
         let time = max(0, min(drag ?? store.playhead.position, length))
-        VStack(spacing: 0) {
-            // Keep the system slider for display and accessibility adjustments.
-            // Its editing-end callback can be missing after a touch drag.
-            Slider(value: Binding(get: { time }, set: seek), in: 0...max(1, length)) {
-                Text("Playback Position")
-            }
-            .frame(minHeight: 44)
-            .overlay {
-                GeometryReader { geo in
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .gesture(scrubGesture(width: geo.size.width, length: length))
-                        .accessibilityHidden(true)
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Rectangle().fill(.primary.opacity(tracking ? 0.26 : 0.17))
+                    .frame(width: geo.size.width * (length > 0 ? time / length : 0))
+                    .allowsHitTesting(false)
+                Color.clear.contentShape(Rectangle())
+                    .gesture(scrubGesture(width: geo.size.width, length: length))
+                    .accessibilityRepresentation {
+                        Slider(value: Binding(get: { time }, set: seek), in: 0...max(1, length)) {
+                            Text("Playback Position")
+                        }
+                        .disabled(length <= 0 || !current)
+                        .accessibilityValue(Text(verbatim: "\(time.clockText) / \(length.clockText)"))
+                        .accessibilityIdentifier("player.seek")
+                    }
+                HStack(spacing: 6) {
+                    Text(verbatim: time.clockText)
+                        .accessibilityIdentifier("player.time").allowsHitTesting(false)
+                    Spacer(minLength: 0)
+                    Button { remaining.toggle() } label: {
+                        Text(verbatim: remaining ? "−" + (length - time).clockText : length.clockText)
+                            .opacity(0.7)
+                    }.buttonStyle(.plain)
                 }
+                .font(.sonara(14, .bold, relativeTo: .subheadline))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                .padding(.horizontal, 18)
             }
-            .disabled(length <= 0 || !current)
-            .accessibilityValue(Text(verbatim: "\(time.clockText) / \(length.clockText)"))
-            .accessibilityIdentifier("player.seek")
-            HStack {
-                Text(verbatim: time.clockText).accessibilityIdentifier("player.time")
-                Spacer()
-                Button { remaining.toggle() } label: {
-                    Text(verbatim: remaining ? "−" + (length - time).clockText : length.clockText)
-                }.buttonStyle(.plain)
-            }.font(.sonara(12, .semi, relativeTo: .caption1)).monospacedDigit().opacity(0.83)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
         }
+        .frame(height: 52)
+        .clipShape(Capsule())
+        .glassEffect(.regular, in: .capsule)
         .onChange(of: tracking) { _, active in if !active { cancelDrag() } }
         .onChange(of: current) { _, valid in if !valid { cancelDrag() } }
         .onDisappear { cancelDrag() }
@@ -620,65 +911,6 @@ private struct TimeSlider: View {
         guard drag != nil else { return }
         if targetPeer.isEmpty { store.command("scrub") }
         drag = nil
-    }
-}
-
-private struct TransportControls: View {
-    @Environment(SonaraStore.self) private var store
-    @Environment(\.colorScheme) private var scheme
-    let compact: Bool
-    let foreground: Color
-    let queue: () -> Void
-    private var mode: String {
-        store.player.shuffle ? "shuffle" : store.player.loop == "one" ? "repeat.1" : "repeat"
-    }
-    private var modeName: LocalizedStringKey {
-        store.player.shuffle ? "Shuffle" : store.player.loop == "one" ? "Repeat One" :
-            store.player.loop == "off" ? "Off" : "Repeat All"
-    }
-
-    var body: some View {
-        let enabled = store.player.shuffle || store.player.loop != "off"
-        HStack(spacing: 3) {
-            Button("Playback Mode", systemImage: mode) { store.command("cycleMode") }
-                .font(.body.weight(.semibold))
-                .foregroundStyle(enabled ? store.appearance.brand(scheme) : foreground.opacity(0.76))
-                .frame(minWidth: 44, minHeight: 44)
-                .accessibilityValue(Text(modeName))
-                .accessibilityIdentifier("player.mode")
-                .contextMenu {
-                    Button("Shuffle", systemImage: "shuffle") { store.command("shuffle") }
-                    Button("Repeat", systemImage: "repeat") { store.command("repeat") }
-                }
-            Spacer(minLength: 0)
-            Button("Previous", systemImage: "backward.fill") { store.command("prev") }
-                .frame(minWidth: 46, minHeight: 44)
-                .accessibilityIdentifier("player.prev")
-            Spacer(minLength: 0)
-            Button { store.command("toggle") } label: {
-                Image(systemName: store.player.playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: compact ? 19 : 23, weight: .semibold))
-                    .foregroundStyle(scheme == .dark ? .black : .white)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: compact ? 35 : 47, height: compact ? 35 : 47)
-                    .padding(.leading, store.player.playing ? 0 : 2)
-            }
-            .buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(foreground)
-            .accessibilityIdentifier("player.toggle")
-            .accessibilityLabel(store.player.playing ? Text("Pause") : Text("Play"))
-            Spacer(minLength: 0)
-            Button("Next", systemImage: "forward.fill") { store.command("next") }
-                .frame(minWidth: 46, minHeight: 44)
-                .accessibilityIdentifier("player.next")
-            Spacer(minLength: 0)
-            Button("Playing Queue", systemImage: "list.bullet", action: queue)
-                .font(.body.weight(.semibold))
-                .frame(minWidth: 44, minHeight: 44)
-                .accessibilityIdentifier("player.queue")
-        }
-        .labelStyle(.iconOnly).buttonStyle(.plain)
-        .font((compact ? Font.title3 : .title2).weight(.medium))
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 }
 
@@ -764,7 +996,7 @@ private struct SystemVolumeControl: UIViewRepresentable {
     func updateUIView(_ uiView: MPVolumeView, context: Context) {}
 }
 
-private struct VolumeView: View {
+struct VolumeView: View {
     @Environment(SonaraStore.self) private var store
     var body: some View {
         let peer = store.connect.controlling ? store.connect.active : ""
