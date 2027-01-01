@@ -452,7 +452,14 @@ private struct PlayerBackground: View {
     @Environment(SonaraStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var still
     let song: Song
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var artwork: UIImage?
     @State private var tone: CoverTone?
+    private var backdropCover: String {
+        guard !style.hasPlayerBackdrop, !style.reducedBlur, !reduceTransparency,
+              style.background == nil, (style.gradient ?? []).count < 2 else { return "" }
+        return song.cover
+    }
     private var style: Appearance { store.appearance }
 
     var body: some View {
@@ -464,10 +471,31 @@ private struct PlayerBackground: View {
             }
             if style.hasPlayerBackdrop {
                 ThemedBackground(lyrics: true)
+            } else if !backdropCover.isEmpty, let artwork {
+                GeometryReader { proxy in
+                    let size = proxy.size
+                    Image(uiImage: artwork)
+                        .resizable().scaledToFill()
+                        .frame(width: size.width, height: size.height)
+                        .clipped().scaleEffect(1.2)
+                        .blur(radius: min(115, max(24, min(size.width, size.height) * 115 / 1080)))
+                        .overlay(Color.black.opacity(0.48))
+                        .clipped()
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .ignoresSafeArea()
         .animation(still ? nil : .easeInOut(duration: 0.45), value: tone?.deep)
+        .task(id: backdropCover) {
+            let cover = backdropCover
+            artwork = nil
+            guard !cover.isEmpty else { return }
+            let image = await ArtworkCache.shared.load(cover, width: 200, store: store)
+            guard !Task.isCancelled else { return }
+            withAnimation(still ? nil : .easeInOut(duration: 0.35)) { artwork = image }
+        }
         .task(id: song.cover) {
             let value = try? await store.fetch(CoverTone.self, "coverTone", ["id": song.cover])
             if !Task.isCancelled { tone = value }
