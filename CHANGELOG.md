@@ -4,34 +4,53 @@
 
 ## [未发布 / Unreleased]
 
-### Apple 平台房间声学与桌面外观
-
-- Mac 在「设置 → 实验性」启用房间声学，iPhone 和 iPad 在「设置 → 播放与音频 → 房间声学」启用。支持随音乐自动感知、单点或三点扫频。自动感知需要按房间单独开启。切换测点前会等待确认。
-- 用 iPhone 为 Mac 校准时，先在两端用 Sonara Connect 配对并连接。在 Mac 的「扫频校准」中选择已连接的 iPhone，把手机放在听音位置，在手机的「房间声学 → 为 Mac 校准」中允许一次。Mac 播放测试音，手机只回传单点频响曲线和测量质量信息。检查结果后在 Mac 保存。请保持手机前台运行并暂停手机本地播放。
-- Mac 也可在「校准麦克风」中选择系统提供的连续互通麦克风。录音仅在内存中处理。设备断开、录音截断或信噪比过低时，保留原来的校准。
-- 桌面恢复新版外观设置布局、色谱和 HEX 强调色编辑器，以及设置页顶部滚动渐隐。
-
-### Apple room acoustics and desktop appearance
-
-- In Settings, open Experimental on Mac or Playback & Audio → Room Acoustics on iPhone and iPad. Opt in to music-based sensing per room, or run a one- or three-position sweep. Move the microphone between positions when prompted.
-- To measure Mac speakers, pair and connect both apps in Sonara Connect. Select the iPhone in the Mac sweep wizard. Pause local playback on the phone, keep Sonara in the foreground at the listening position and choose Allow Once under Room Acoustics → Calibrate a Mac. The Mac plays the sweep. The phone returns only a single-position frequency response and quality metrics. Review and save the result on the Mac.
-- The Mac input picker also supports Continuity microphones exposed by macOS. Samples stay in memory. Disconnection, incomplete sweeps and low signal-to-noise ratios leave the previous calibration in place.
-- Restore the desktop Appearance layout, spectrum and HEX accent editor, and the fade at the top of scrolling settings.
-
-
-## [v1.7.7] — 2026-12-29
+## [v1.7.7] — 2027-01-01
 
 ### Sonara 1.7.7 (33) · Sw1m813, Rhinemor & 9mb-Project
 
-- macOS 隐藏主窗口后暂停绘制并释放闲置的图形缓冲，恢复时保留导航和播放状态。
-- 限制封面缓存与调色板的内存占用，减少重复的系统封面和 Dock 图标更新。
-- 优化本地曲库索引、歌单统计、歌词匹配与播放队列保存。桌面端和移动端复用公共组件与原生代码。
+- **实验性房间声学**
+  - Mac、Windows 与 Android 在「设置 → 实验性」开启，iPhone 与 iPad 在「设置 → 播放与音频 → 房间声学」开启；支持按房间启用随音乐自动感知，或运行单点、三点扫频。
+  - 通过 Sonara Connect 用 iPhone 为 Mac 音箱代测单点频响曲线：手机仅回传频响曲线与质量信息，原始录音仅在内存中处理；断开、截断或信噪比过低时保留原校准。Mac 也支持选择系统提供的连续互通麦克风。
+- **macOS**
+  - 隐藏主窗口后暂停绘制并释放闲置图形缓冲，恢复时保留导航和播放状态；限制封面缓存与调色板内存占用，减少系统封面与 Dock 图标重复刷新。
+  - 改进退出迷你窗后窗口位置、大小和置顶状态的恢复；外观设置支持色谱与 HEX 强调色编辑及滚动顶部文字渐隐。
+  - 悬浮歌词支持暂停时隐藏；改进本地曲库索引、歌单统计、歌词匹配与播放队列保存，Connect 交接保留播放进度与暂停状态。
+- **iOS 与 iPadOS**
+  - 修复本地歌曲与在线音源的进度条轻点跳转、拖动预览与松手定位，暂停时拖动保持暂停，切歌或切换输出设备时取消旧拖动。
+  - 迷你播放器支持在封面或歌名上左右滑动切歌，播放页支持下滑收起并记住上次查看的封面或歌词页；歌词预览自适应空间并在间奏时保持滚动位置。
+  - 播放页支持调整系统音量，远端音量松手发送；搜索和评论翻页过滤重复条目并支持失败重试；新增「设置 → 关于 → 导出日志」，移除主题包文件关联与 MusicKit 授权。
+- **Windows**
+  - 移除 Inno Setup，改用自研单文件 Windows 原生 Acrylic 安装与卸载程序（支持深浅色与中英文、单次 UAC 提权、覆盖保留配置、`MusicPlayerNext`/`YesPlayMusic` 旧目录自动迁移至 `...\Sonara`、进度驱动图标绘制动画）。
+  - 液态玻璃三挡模式简化为单个开关 + `10%–100%` 强度滑块，自动兼容迁移旧挡位。
+  - 「设置 → 外观」12 款官方图标新增悬停动态预览，修复设置页与关于页图标跟随全局圆角设置。
+  - 切歌横幅支持锁定/重置位置、四向滑入或淡入及独立圆角调节；改进双语桌面歌词对齐、无边框全屏焦点处理与暂停隐藏；更新器同时兼容新版 `SonaraUninstall.exe` 与旧版 `unins000.exe`。
+- **Android**
+  - 与桌面端同步将液态玻璃简化为开关 + `10%–100%` 强度滑块。
+  - 「设置 → 外观」12 款官方图标支持点选触发单次合成预览动画（重复点选重播、切换即取消上一个、遵循系统减弱动态效果），关于页同步更新。
+  - 新增实验性房间声学（自动适配设备支持的麦克风采集模式）；优化低矮横屏双栏播放页、歌词预览高度自适应与窄屏设置页/评论区排版；搜索与评论翻页过滤重复条目并支持重试。
 
 ### English · Sonara 1.7.7 (33)
 
-- Suspend rendering when the main macOS window is hidden and retire idle graphics buffers while preserving navigation and playback.
-- Bound artwork and palette caches and avoid redundant system artwork and Dock icon updates.
-- Improve local indexing, playlist summaries, lyric matching and queue persistence. Share common components and native code across desktop and mobile.
+- **Experimental room acoustics**
+  - Open Settings → Experimental on Mac, Windows and Android, or Settings → Playback & Audio → Room Acoustics on iPhone and iPad. Opt in to music-based sensing per room or run a one- or three-position sweep.
+  - Calibrate Mac speakers using an iPhone over Sonara Connect (single-position sweep). Raw samples stay in memory; only the frequency response and quality metrics are returned, and interruptions or low SNR keep the previous calibration. Mac also supports Continuity microphones.
+- **macOS**
+  - Suspend rendering and release idle graphics buffers when the main window is hidden, preserving navigation and playback. Bound artwork and palette caches and avoid redundant system artwork and Dock icon updates.
+  - Improved window size, position and always-on-top restoration after exiting mini mode; restored spectrum/HEX accent editing and top scrolling fade in Settings.
+  - Floating lyrics can hide when paused. Improved local indexing, playlist summaries, lyric matching, queue persistence and Connect handoff state preservation.
+- **iOS and iPadOS**
+  - Fixed tap-to-seek, drag preview and release-to-seek for local tracks and online streams; paused drags stay paused and track/output changes cancel stale drags.
+  - Added swipe-to-skip on the mini player, swipe-down dismissal, persisted artwork/lyrics tab and adaptive lyric previews that hold position during instrumental breaks.
+  - Added system volume control alongside Sonara volume controls (remote volume sent on release), duplicate filtering and retry for search/comments paging, diagnostic log export, and removal of theme package associations and MusicKit authorization.
+- **Windows**
+  - Replaced Inno Setup with a single-file native Windows Acrylic installer/uninstaller (light/dark & bilingual UI, upfront UAC elevation, in-place upgrade keeping settings, legacy `MusicPlayerNext`/`YesPlayMusic` path migration to `...\Sonara`, and progress-driven icon drawing animation).
+  - Simplified Liquid Glass tiers into a single toggle plus a `10%–100%` intensity slider with automatic migration.
+  - Added compose hover animations for all 12 official app icons in Settings → Appearance and aligned icon corners with the global corner radius in Settings and About.
+  - Added customizable track banners (lock/reset, directional slide or fade, independent radii), improved bilingual desktop lyrics alignment and borderless fullscreen focus handling, and updated the updater to recognize both `SonaraUninstall.exe` and `unins000.exe`.
+- **Android**
+  - Synced the Liquid Glass toggle plus `10%–100%` intensity slider from desktop.
+  - Added tap-triggered one-shot compose animations for all 12 official app icons in Settings → Appearance (replays on re-tap, cancels prior animation on switch, respects reduced motion) and updated the About icon.
+  - Added experimental room acoustics with device-supported microphone capture selection, two-column short landscape player layout, adaptive lyric previews, narrower Settings/comments layout fixes, and duplicate filtering/retry for search and comment paging.
 
 ## [v1.7.6] — 2026-12-29
 
