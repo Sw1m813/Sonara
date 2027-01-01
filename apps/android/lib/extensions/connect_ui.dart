@@ -15,6 +15,7 @@ import '../l10n/l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/misc.dart' show showToast;
 import '../ui/now_playing_glass.dart';
 import '../ui/dialog.dart';
 import '../ui/tap.dart';
@@ -22,6 +23,7 @@ import '../ui/toggle.dart';
 import 'connect_controller.dart';
 import 'connect_qr_scanner.dart';
 import 'ext_settings_widgets.dart';
+import 'tv_pairing.dart';
 
 /// Filter Connect ticks for views that only depend on a few fields. An
 /// enclosing app, locale or layout rebuild always creates a fresh selection.
@@ -746,6 +748,24 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                       c: P.muted,
                     ),
                   ),
+                  if (Platform.isAndroid || Platform.isIOS) ...[
+                    _SmallBtn(
+                      label: 'QR',
+                      accented: true,
+                      onTap: () => showConnectQrScanner(
+                        context,
+                        onScanned: (payload) => c.pairManual(
+                          hosts: payload.hosts,
+                          port: payload.port,
+                          fingerprintSha256: payload.fingerprintSha256,
+                          code: payload.code,
+                        ),
+                        onTvScanned: (target) =>
+                            _confirmTvPairing(context, c, target),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   if (c.isServerRunning)
                     _SmallBtn(
                       label: s.actionRefresh,
@@ -952,6 +972,8 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                             fingerprintSha256: payload.fingerprintSha256,
                             code: payload.code,
                           ),
+                          onTvScanned: (target) =>
+                              _confirmTvPairing(context, c, target),
                         ),
                       ),
                     SizedBox(
@@ -1287,4 +1309,58 @@ class _TextInputFieldState extends State<_TextInputField> {
       ),
     );
   }
+}
+
+void _confirmTvPairing(
+  BuildContext context,
+  ConnectController c,
+  TvPairingTarget target,
+) {
+  final s = ExtStrings.of(context.l10n.localeName);
+  showDialogCard(
+    context,
+    title: s.connectTvPairTitle,
+    width: (MediaQuery.sizeOf(context).width - 28).clamp(300.0, 420.0),
+    body: (close) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        tx(s.connectTvPairBody(target.host), 13, w: w500, c: P.muted, lines: 4),
+        const SizedBox(height: 18),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            _SmallBtn(label: s.actionCancel, onTap: close),
+            const SizedBox(width: 8),
+            _SmallBtn(
+              label: s.connectTvPairConfirm,
+              accented: true,
+              onTap: () {
+                close();
+                unawaited(() async {
+                  try {
+                    if (!c.config.enabled) {
+                      await c.setEnabled(true);
+                    } else if (!c.isServerRunning) {
+                      await c.startService();
+                    }
+                    await c.refreshAddresses();
+                    final uri = c.buildPairingUri();
+                    if (uri == null || uri.isEmpty) {
+                      showToast(s.connectTvPairFailed);
+                      return;
+                    }
+                    await target.sendInvitation(uri);
+                    showToast(s.connectTvPairSent);
+                  } catch (_) {
+                    showToast(s.connectTvPairFailed);
+                  }
+                }());
+              },
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 }

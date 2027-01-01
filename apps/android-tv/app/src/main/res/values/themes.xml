@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.SonaraTV" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sonara_bg</item>
+        <item name="android:colorBackground">@color/sonara_bg</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+    <color name="sonara_bg">#0B0E14</color>
+</resources>

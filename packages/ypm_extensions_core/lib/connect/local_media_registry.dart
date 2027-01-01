@@ -8,6 +8,42 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+/// Resolved upstream audio stream for a proxied (plugin / online) track.
+class ProxyAudioResolution {
+  const ProxyAudioResolution({
+    required this.url,
+    this.headers = const {},
+    this.mimeType = '',
+  });
+
+  final String url;
+  final Map<String, String> headers;
+  final String mimeType;
+}
+
+/// Whitelisted proxied (plugin / online) media entry exposed under an opaque `streamId`.
+class ProxyMediaEntry {
+  ProxyMediaEntry({
+    required this.streamId,
+    required this.resolveAudio,
+    this.artworkUrl,
+    this.artworkHeaders = const {},
+    this.lyricsText,
+    this.resolveLyrics,
+  });
+
+  final String streamId;
+  final Future<ProxyAudioResolution> Function() resolveAudio;
+  final String? artworkUrl;
+  final Map<String, String> artworkHeaders;
+  final String? lyricsText;
+  final Future<String?> Function()? resolveLyrics;
+
+  Uint8List? artworkBytes;
+  String artworkMimeType = 'image/jpeg';
+  String? resolvedLyrics;
+}
+
 /// Whitelisted local audio entry exposed under an opaque random `streamId`.
 class LocalMediaEntry {
   const LocalMediaEntry({
@@ -30,10 +66,7 @@ class LocalMediaEntry {
 }
 
 class _ScopedStreamToken {
-  _ScopedStreamToken({
-    required this.streamId,
-    required this.expiresAtMs,
-  });
+  _ScopedStreamToken({required this.streamId, required this.expiresAtMs});
 
   final String streamId;
   final int expiresAtMs;
@@ -49,6 +82,7 @@ class LocalMediaWhitelist {
   final Random _rng;
   final Map<String, LocalMediaEntry> _entries = {};
   final Map<String, String> _pathToId = {};
+  final Map<String, ProxyMediaEntry> _proxyEntries = {};
   final Map<String, _ScopedStreamToken> _tokens = {};
 
   /// Registers a local audio file and returns its stable opaque `streamId`.
@@ -66,12 +100,34 @@ class LocalMediaWhitelist {
       streamId: streamId,
       filePath: normalized,
       mimeType: inferAudioMimeType(normalized),
-      artworkPath: artworkPath == null ? null : p.normalize(p.absolute(artworkPath)),
+      artworkPath: artworkPath == null
+          ? null
+          : p.normalize(p.absolute(artworkPath)),
       artworkBytes: artworkBytes,
       artworkMimeType: artworkMimeType,
       lyricsText: lyricsText,
     );
     _pathToId[normalized] = streamId;
+    return streamId;
+  }
+
+  /// Registers a proxied (plugin / online) media entry and returns its opaque `streamId`.
+  String registerProxy({
+    required Future<ProxyAudioResolution> Function() resolveAudio,
+    String? artworkUrl,
+    Map<String, String> artworkHeaders = const {},
+    String? lyricsText,
+    Future<String?> Function()? resolveLyrics,
+  }) {
+    final streamId = _randomHex(16);
+    _proxyEntries[streamId] = ProxyMediaEntry(
+      streamId: streamId,
+      resolveAudio: resolveAudio,
+      artworkUrl: artworkUrl,
+      artworkHeaders: artworkHeaders,
+      lyricsText: lyricsText,
+      resolveLyrics: resolveLyrics,
+    );
     return streamId;
   }
 
@@ -81,7 +137,9 @@ class LocalMediaWhitelist {
     Duration ttl = const Duration(hours: 6),
     int? nowMs,
   }) {
-    if (!_isSafeId(streamId) || !_entries.containsKey(streamId)) {
+    if (!_isSafeId(streamId) ||
+        (!_entries.containsKey(streamId) &&
+            !_proxyEntries.containsKey(streamId))) {
       throw ArgumentError.value(streamId, 'streamId', 'Unknown stream ID');
     }
     final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
@@ -113,17 +171,25 @@ class LocalMediaWhitelist {
     return entry;
   }
 
+  /// Looks up a whitelisted proxied media entry; strictly rejects traversal patterns.
+  ProxyMediaEntry? lookupProxy(String streamId) {
+    if (!_isSafeId(streamId)) return null;
+    return _proxyEntries[streamId];
+  }
+
   void remove(String streamId) {
     final removed = _entries.remove(streamId);
     if (removed != null) {
       _pathToId.remove(removed.filePath);
     }
+    _proxyEntries.remove(streamId);
     _tokens.removeWhere((_, v) => v.streamId == streamId);
   }
 
   void clear() {
     _entries.clear();
     _pathToId.clear();
+    _proxyEntries.clear();
     _tokens.clear();
   }
 

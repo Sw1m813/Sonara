@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="320"
+                android:endY="180"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#172338" android:offset="0" />
+                <item android:color="#0C111B" android:offset="0.65" />
+                <item android:color="#161828" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Ambient halo -->
+    <path
+        android:fillColor="#1A38BDF8"
+        android:pathData="M112,90m-56,0a56,56 0,1 1,112 0a56,56 0,1 1,-112 0" />
+    <!-- Pulse glyph -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M96,81h7v18h-7zM108,69h7v42h-7zM132,72h7v36h-7zM144,82h7v16h-7z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M120,56h7v68h-7z" />
+    <!-- Stylized minimal sound wave accent -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M174,88h48v4h-48zM174,98h30v3h-30z" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M174,72h58v8h-58z" />
+</vector>

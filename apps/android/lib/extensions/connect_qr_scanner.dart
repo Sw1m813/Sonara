@@ -9,11 +9,13 @@ import '../l10n/l10n.dart';
 import '../theme.dart';
 import '../ui/modal_depth.dart';
 import '../ui/tap.dart';
+import 'tv_pairing.dart';
 
 /// Full-screen camera QR scanner overlay for Android Connect pairing.
 void showConnectQrScanner(
   BuildContext context, {
   required void Function(PairingPayload payload) onScanned,
+  void Function(TvPairingTarget target)? onTvScanned,
 }) {
   final overlay = Overlay.of(context);
   late OverlayEntry entry;
@@ -46,6 +48,15 @@ void showConnectQrScanner(
                 for (final code in capture.barcodes) {
                   final raw = code.rawValue;
                   if (raw == null) continue;
+                  final tvTarget = onTvScanned != null
+                      ? TvPairingTarget.tryParse(raw)
+                      : null;
+                  if (tvTarget != null) {
+                    handled = true;
+                    close();
+                    onTvScanned?.call(tvTarget);
+                    return;
+                  }
                   final payload = PairingPayload.tryParse(raw);
                   if (payload != null) {
                     handled = true;

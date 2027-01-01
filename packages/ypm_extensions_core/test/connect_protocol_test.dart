@@ -132,4 +132,39 @@ void main() {
       ConnectCommandAction.requestHandoff,
     );
   });
+
+  test('HandoffRequestPayload round-trips l1Tracks and pluginRelay cap', () {
+    final l1 = HandoffL1Track(
+      queueIndex: 0,
+      url: 'https://cdn.example.com/audio.mp3',
+      mimeType: 'audio/mpeg',
+      durationMs: 180000,
+    );
+    final req = HandoffRequestPayload(
+      handoffId: 'h-1',
+      snapshot: PlaybackSnapshot(
+        originDeviceId: 'dev-a',
+        revision: 1,
+        timestampMs: 1000,
+        playing: true,
+        positionMs: 0,
+        positionCapturedAtMs: 1000,
+        durationMs: 180000,
+        volume: 1.0,
+        muted: false,
+        shuffle: false,
+        repeatMode: ConnectRepeatMode.off,
+        queueIndex: 0,
+      ),
+      l1Tracks: [l1],
+    );
+    final decodedReq = HandoffRequestPayload.fromJson(req.toJson());
+    expect(decodedReq.l1Tracks.length, 1);
+    expect(decodedReq.l1Tracks.first.url, 'https://cdn.example.com/audio.mp3');
+    expect(decodedReq.l1Tracks.first.mimeType, 'audio/mpeg');
+    expect(
+      ConnectCapability.fromWire('pluginRelay'),
+      ConnectCapability.pluginRelay,
+    );
+  });
 }
