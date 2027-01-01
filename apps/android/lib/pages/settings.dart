@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:path/path.dart' as p;
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
@@ -451,8 +450,16 @@ class _GeneralTab extends StatelessWidget {
   }
 }
 
-class _AppIconPicker extends StatelessWidget {
+class _AppIconPicker extends StatefulWidget {
   const _AppIconPicker();
+
+  @override
+  State<_AppIconPicker> createState() => _AppIconPickerState();
+}
+
+class _AppIconPickerState extends State<_AppIconPicker> {
+  int? _animatingIcon;
+  int _playToken = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -470,15 +477,7 @@ class _AppIconPicker extends StatelessWidget {
             Builder(
               builder: (context) {
                 final selected = app.appIcon == id;
-                final preview = ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(resolveRadius(11)),
-                  child: SvgPicture.asset(
-                    'assets/app_icons/$id.svg',
-                    width: size,
-                    height: size,
-                    excludeFromSemantics: true,
-                  ),
-                );
+                final iconRadius = resolveRadius(11);
                 final number = id.toString().padLeft(2, '0');
                 final label =
                     '${l.settingsAppIcon} $number${id == 3 ? ' · ${l.sortDefault}' : ''}';
@@ -489,7 +488,15 @@ class _AppIconPicker extends StatelessWidget {
                   child: Tap(
                     tip: label,
                     onTap: () async {
-                      if (!await app.setAppIcon(id)) {
+                      setState(() {
+                        _animatingIcon = id;
+                        _playToken++;
+                      });
+                      final ok = await app.setAppIcon(id);
+                      if (!ok) {
+                        if (mounted && _animatingIcon == id) {
+                          setState(() => _animatingIcon = null);
+                        }
                         showToast(l.stateSaveFailed(l.settingsAppIcon));
                       }
                     },
@@ -509,7 +516,21 @@ class _AppIconPicker extends StatelessWidget {
                                   : const Color(0x00000000),
                             ),
                           ),
-                          child: preview,
+                          child: ClipRSuperellipse(
+                            borderRadius: BorderRadius.circular(iconRadius),
+                            child: AppIconComposePreview(
+                              iconId: id,
+                              size: size,
+                              animate: hover,
+                              playToken: _animatingIcon == id ? _playToken : 0,
+                              cornerRadius: iconRadius,
+                              onAnimationComplete: () {
+                                if (mounted && _animatingIcon == id) {
+                                  setState(() => _animatingIcon = null);
+                                }
+                              },
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 4),
                         Row(
@@ -1768,10 +1789,19 @@ class _AboutTab extends StatelessWidget {
       child: FadeIn(
         child: Column(
           children: [
-            Image.asset(
-              'assets/app_icons/${context.app.appIcon}.png',
-              width: 96,
-              height: 96,
+            Builder(
+              builder: (_) {
+                final aboutRadius = resolveRadius(22);
+                return ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(aboutRadius),
+                  child: AppIconComposePreview(
+                    iconId: context.app.appIcon,
+                    size: 96,
+                    animate: false,
+                    cornerRadius: aboutRadius,
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 12),
             tx(context.l10n.appName, 24, w: w800, f: F.wide),
