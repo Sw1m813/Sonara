@@ -579,6 +579,14 @@ class PluginRuntime {
   /// Whether permissions.network includes this host.
   // ── Local programs (host.spawn) ──
 
+  bool ownsHelperMedia(Uri uri) =>
+      allowPrograms &&
+      allowNetwork &&
+      manifest.process.isNotEmpty &&
+      _procs.values.any(
+        (child) => child.ownsHelperMedia(uri, pluginId: manifest.id),
+      );
+
   Object? _spawn(Map<String, Object?> a) {
     final cmd = a['command'];
     final args = a['args'];

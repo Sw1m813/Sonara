@@ -3,6 +3,10 @@
 
 import 'dart:math' as math;
 
+import 'package:ypm_extensions_core/connect/tv_invite.dart';
+
+import 'package:file_selector/file_selector.dart' as picker;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/liquid_glass.dart' show LiquidGlassSiblings;
@@ -718,6 +722,16 @@ class _ConnectModalBodyState extends State<_ConnectModalBody> {
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (d.isAppleTVReceiver &&
+                              !c.serverPeers.any(
+                                (p) => p.record.deviceId == d.deviceId,
+                              )) ...[
+                            _SmallBtn(
+                              label: s.connectManualConnectBtn,
+                              onTap: () => c.connectToPeer(d),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
                           if (c.connectedPeerId == d.deviceId) ...[
                             _SmallBtn(
                               label: s.connectDisconnect,
@@ -887,6 +901,34 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
   final _uriCtrl = TextEditingController();
   final _listenPortCtrl = TextEditingController();
   String _feedback = '';
+  final _tvFeedback = <String, String>{};
+  Future<void> _sendPlugin(
+    ConnectedPeerSession peer,
+    ExtStrings strings,
+  ) async {
+    final id = peer.record.deviceId;
+    try {
+      final file = await picker.openFile(
+        acceptedTypeGroups: const [
+          picker.XTypeGroup(
+            label: 'ZIP',
+            extensions: ['zip'],
+            uniformTypeIdentifiers: ['public.zip-archive'],
+            mimeTypes: ['application/zip'],
+          ),
+        ],
+      );
+      if (file == null || !mounted) return;
+      final sent = await widget.connect.sendTVPlugin(peer, file.path);
+      if (mounted) {
+        setState(
+          () => _tvFeedback[id] = sent ? strings.tvSent : strings.tvFailed,
+        );
+      }
+    } catch (_) {
+      if (mounted) setState(() => _tvFeedback[id] = strings.tvFailed);
+    }
+  }
 
   @override
   void initState() {
@@ -970,6 +1012,44 @@ class _ConnectSettingsSectionState extends State<ConnectSettingsSection> {
                   ],
                 ),
               ),
+              for (final peer in c.serverPeers)
+                if (peer.negotiated.supports(ConnectCapability.tvPlugin)) ...[
+                  const ExtDivider(),
+                  ExtSettingRow(
+                    label: peer.record.deviceName,
+                    hint: switch (c.tvInstallResult(peer.record.deviceId)) {
+                      true => s.tvInstalled,
+                      false => s.tvRejected,
+                      null =>
+                        _tvFeedback[peer.record.deviceId] ?? s.tvSessionHint,
+                    },
+                    trailing: _SmallBtn(
+                      label: s.tvSend,
+                      onTap: () => _sendPlugin(peer, s),
+                    ),
+                  ),
+                  for (final item in c.tvPlugins)
+                    ExtSettingRow(
+                      label: item.name,
+                      hint: item.relay ? s.tvRelayHint : s.tvSessionHint,
+                      trailing: _SmallBtn(
+                        label: item.relay ? s.tvShortcut : s.tvDirect,
+                        onTap: () async {
+                          var sent = false;
+                          try {
+                            sent = await c.sendInstalledTVPlugin(peer, item.id);
+                          } catch (_) {}
+                          if (mounted) {
+                            setState(
+                              () => _tvFeedback[peer.record.deviceId] = sent
+                                  ? s.tvSent
+                                  : s.tvFailed,
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                ],
               if (pairUri != null) ...[
                 const ExtDivider(),
                 Padding(

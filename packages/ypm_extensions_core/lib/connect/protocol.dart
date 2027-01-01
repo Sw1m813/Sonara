@@ -56,7 +56,9 @@ enum ConnectCapability {
   /// Allows a paired controller to page through playlists and start a song.
   playlistLibrary,
 
-  /// Allows a paired TV to browse/search enabled plugin sources and trigger relay playback.
+  /// Supports peer-bound L3 playback resolved by a plugin on the source host.
+  tvPlugin,
+  rawPush,
   pluginRelay,
 
   /// Calibrate a speaker using a separately paired microphone.
@@ -119,6 +121,8 @@ enum ConnectMessageType {
   stateUpdate,
   queueRequest,
   queueResponse,
+  tvPlugin,
+  rawAudio,
   libraryRequest,
   libraryResponse,
   command,
@@ -150,17 +154,20 @@ enum ConnectMessageType {
 
 /// Handoff resolution tier reported in `handoffAck`.
 enum HandoffTier {
+  rawPush,
   l1,
   l2,
   l3;
 
   String get label => switch (this) {
+    HandoffTier.rawPush => 'RAW',
     HandoffTier.l1 => 'L1',
     HandoffTier.l2 => 'L2',
     HandoffTier.l3 => 'L3',
   };
 
   static HandoffTier? fromWire(String? raw) => switch (raw?.toUpperCase()) {
+    'RAW' => HandoffTier.rawPush,
     'L1' => HandoffTier.l1,
     'L2' => HandoffTier.l2,
     'L3' => HandoffTier.l3,
@@ -263,6 +270,24 @@ class PlaybackSnapshot {
   final int queueVersion;
   final int queueTotal;
   final List<ConnectTrackRef>? queue;
+
+  /// L3 receivers need only display metadata. Source track IDs and cover URLs
+  /// can themselves be signed URLs, so do not pass them to a relay receiver.
+  PlaybackSnapshot forPluginRelay() {
+    ConnectTrackRef metadata(ConnectTrackRef t) => ConnectTrackRef(
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      durationMs: t.durationMs,
+      isLocal: t.isLocal,
+      sourceId: t.sourceId,
+    );
+    final current = currentTrack;
+    return copyWith(
+      currentTrack: current == null ? null : metadata(current),
+      queue: queue?.take(200).map(metadata).toList(),
+    );
+  }
 
   PlaybackSnapshot copyWith({
     String? originDeviceId,
@@ -461,7 +486,10 @@ class HandoffL3Track {
   );
 }
 
-/// Per-queue-entry L1 direct HTTPS audio route for TV/peer direct playback.
+/// Per-queue-entry L1 direct audio offer.  The paired television loads [url]
+/// itself (AVPlayer handles progressive audio and HLS playlists); the source
+/// does not decode or relay this track.  [queueIndex] refers to the index in
+/// [HandoffRequestPayload.snapshot]'s queue.
 class HandoffL1Track {
   const HandoffL1Track({
     required this.queueIndex,
@@ -514,7 +542,8 @@ class HandoffRequestPayload {
   /// above remain populated for older peers and for the selected entry.
   final List<HandoffL3Track> l3Tracks;
 
-  /// Optional per-queue-entry L1 direct HTTPS audio routes.
+  /// Optional per-queue-entry L1 direct audio URLs.  Only peers that
+  /// negotiate `pluginDirect` receive these; older receivers ignore them.
   final List<HandoffL1Track> l1Tracks;
 
   Map<String, Object?> toJson() => {

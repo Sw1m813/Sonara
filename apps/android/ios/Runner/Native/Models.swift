@@ -240,6 +240,12 @@ struct ConnectState: Decodable {
     struct Peer: Decodable, Identifiable {
         let id, name: String
         let online, paired: Bool
+        struct TVSource: Decodable, Identifiable {
+            let id, name: String
+            let relay: Bool
+        }
+        var tvSources: [TVSource]?
+        var tvPlugin, tvInstalled: Bool?
     }
     var ready = false
     var enabled = false

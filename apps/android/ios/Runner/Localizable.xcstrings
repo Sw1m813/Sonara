@@ -45776,6 +45776,14 @@
         }
       }
     },
+    "Relay via this device" : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Relay via this device"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "通过本机接力"}}, "zh-Hant": {"stringUnit": {"state": "translated", "value": "透過本機接力"}}}},
+    "Send to TV" : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send to TV"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "发送到电视"}}, "zh-Hant": {"stringUnit": {"state": "translated", "value": "傳送到電視"}}}},
+    "TV session privacy" : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Matching enabled plugins include settings and sign-in data. TV keeps the plugin and clears synced data on disconnect."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "发送已启用的同版插件时会同步设置和登录数据，断开后电视保留插件，仅清除同步数据。"}}, "zh-Hant": {"stringUnit": {"state": "translated", "value": "傳送已啟用的同版外掛時會同步設定和登入資料，斷開後電視保留外掛，僅清除同步資料。"}}}},
+    "Send Plugin ZIP to TV" : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send Plugin ZIP to TV"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "向电视发送插件 ZIP"}}, "zh-Hant": {"stringUnit": {"state": "translated", "value": "傳送外掛 ZIP 至電視"}}}},
+    "Plugin installed on TV" : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Plugin installed on TV"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "电视已安装插件"}}, "zh-Hant": {"stringUnit": {"state": "translated", "value": "電視已安裝外掛"}}}},
+    "Plugin not installed on TV" : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Plugin not installed on TV"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "电视未安装插件"}}, "zh-Hant": {"stringUnit": {"state": "translated", "value": "電視未安裝外掛"}}}},
+    "Check the ZIP and TV connection." : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Check the ZIP and TV connection."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请检查 ZIP 格式和电视连接。"}}, "zh-Hant": {"stringUnit": {"state": "translated", "value": "請檢查 ZIP 格式和電視連線。"}}}},
+    "Confirm installation on the TV." : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Confirm installation on the TV."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请在电视上确认安装。"}}, "zh-Hant": {"stringUnit": {"state": "translated", "value": "請在電視上確認安裝。"}}}},
     "Transfer Playback" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -48768,6 +48776,327 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "·"
+          }
+        }
+      }
+    },
+    "Confirm Pairing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopplung bestätigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm Pairing"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmar enlace"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmer le jumelage"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konfirmasi Pemasangan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conferma abbinamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペアリングを確認"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페어링 확인"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koppeling bevestigen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potwierdź parowanie"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmar emparelhamento"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтвердить сопряжение"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยืนยันการจับคู่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlemeyi Onayla"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xác nhận ghép đôi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认配对"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認配對"
+          }
+        }
+      }
+    },
+    "Confirm pairing on Apple TV." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätige die Kopplung auf dem Apple TV."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm pairing on Apple TV."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirma el enlace en el Apple TV."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmez le jumelage sur l’Apple TV."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konfirmasikan pemasangan di Apple TV."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conferma l’abbinamento su Apple TV."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple TVでペアリングを確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple TV에서 페어링을 확인하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bevestig de koppeling op de Apple TV."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potwierdź parowanie na Apple TV."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirme o emparelhamento na Apple TV."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтвердите сопряжение на Apple TV."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยืนยันการจับคู่บน Apple TV"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple TV’de eşlemeyi onaylayın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xác nhận ghép đôi trên Apple TV."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 Apple TV 上确认配对。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在 Apple TV 上確認配對。"
+          }
+        }
+      }
+    },
+    "Check your Wi-Fi connection and scan the Apple TV code again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe deine WLAN-Verbindung und scanne den Code auf dem Apple TV erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check your Wi-Fi connection and scan the Apple TV code again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprueba la conexión wifi y vuelve a escanear el código del Apple TV."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez votre connexion Wi-Fi et scannez à nouveau le code de l’Apple TV."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Periksa koneksi Wi-Fi dan pindai ulang kode Apple TV."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica la connessione Wi-Fi e scansiona di nuovo il codice di Apple TV."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi接続を確認し、Apple TVのコードをもう一度スキャンしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi 연결을 확인하고 Apple TV의 코드를 다시 스캔하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controleer de wifiverbinding en scan de code op de Apple TV opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprawdź połączenie Wi-Fi i ponownie zeskanuj kod z Apple TV."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifique a ligação Wi-Fi e volte a ler o código da Apple TV."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверьте подключение к Wi-Fi и снова отсканируйте код на Apple TV."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ตรวจสอบการเชื่อมต่อ Wi-Fi แล้วสแกนรหัสบน Apple TV อีกครั้ง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi bağlantınızı kontrol edip Apple TV kodunu tekrar tarayın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiểm tra kết nối Wi-Fi và quét lại mã trên Apple TV."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查无线局域网连接，然后重新扫描 Apple TV 上的二维码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查 Wi-Fi 連線，然後重新掃描 Apple TV 上的 QR 碼。"
           }
         }
       }

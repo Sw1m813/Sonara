@@ -69,6 +69,7 @@ class ConnectedPeerSession {
   final WebSocket socket;
   final PairedDeviceRecord record;
   NegotiatedSession negotiated;
+  bool helloReceived = false;
 }
 
 const List<String> _virtualIfaceTokens = [
@@ -284,6 +285,7 @@ class ConnectServer {
   )?
   onWatchRequest;
   DateTime? _lastWatchRequest;
+  int _pluginTransfers = 0;
 
   HttpServer? _server;
   final Map<String, ConnectedPeerSession> _peers = {};
@@ -358,12 +360,13 @@ class ConnectServer {
   Future<void> stop() async {
     final s = _server;
     _server = null;
+    mediaWhitelist.clearPlugins();
     final closing = _peers.values.toList();
     _peers.clear();
     onPeersChanged?.call(const []);
     for (final peer in closing) {
       try {
-        await peer.socket.close();
+        await peer.socket.close().timeout(const Duration(seconds: 1));
       } catch (_) {}
     }
     if (s != null) {
@@ -406,9 +409,10 @@ class ConnectServer {
   /// Closes and removes an active inbound peer session by [peerDeviceId].
   Future<void> disconnectPeer(String peerDeviceId) async {
     final peer = _peers.remove(peerDeviceId);
+    mediaWhitelist.clearPlugins(peerId: peerDeviceId);
     if (peer == null) return;
     try {
-      await peer.socket.close();
+      await peer.socket.close().timeout(const Duration(seconds: 1));
     } catch (_) {}
     onPeersChanged?.call(peers);
     diagnostics.add('I', 'ws', 'Disconnected peer: ${peer.record.deviceName}');
@@ -730,6 +734,7 @@ class ConnectServer {
       protocolVersion: ypmConnectProtocolVersion,
       capabilities: capabilities.difference({
         ConnectCapability.roomCalibration,
+        ConnectCapability.pluginRelay,
         ...calibrationRoles,
       }),
       peerDeviceId: record.deviceId,
@@ -742,6 +747,7 @@ class ConnectServer {
     );
     final previous = _peers[record.deviceId];
     if (previous != null && !identical(previous.socket, ws)) {
+      mediaWhitelist.clearPlugins(peerId: record.deviceId);
       unawaited(previous.socket.close().catchError((_) {}));
     }
     _peers[record.deviceId] = peer;
@@ -757,10 +763,17 @@ class ConnectServer {
         id: 'server-hello',
         payload: {
           'protocolVersion': ypmConnectProtocolVersion,
-          'capabilities': initial.capabilities.map((c) => c.name).toList(),
+          'capabilities': [
+            for (final c in initial.capabilities) c.name,
+            if (capabilities.contains(ConnectCapability.pluginRelay))
+              ConnectCapability.pluginRelay.name,
+          ],
           'deviceId': deviceId,
           'deviceName': deviceName,
-          if (snap != null) 'snapshot': snap.toJson(),
+          if (snap != null)
+            'snapshot': capabilities.contains(ConnectCapability.pluginRelay)
+                ? snap.forPluginRelay().toJson()
+                : snap.toJson(),
         },
       ),
     );
@@ -787,6 +800,7 @@ class ConnectServer {
           );
           final previousSession = peer.negotiated;
           peer.negotiated = negotiated;
+          peer.helloReceived = true;
           sendTo(
             record.deviceId,
             ConnectMessage(
@@ -803,7 +817,9 @@ class ConnectServer {
                 'deviceId': deviceId,
                 'deviceName': deviceName,
                 if (onSnapshotRequested?.call() case final s?)
-                  'snapshot': s.toJson(),
+                  'snapshot': negotiated.supports(ConnectCapability.pluginRelay)
+                      ? s.forPluginRelay().toJson()
+                      : s.toJson(),
               },
             ),
           );
@@ -839,6 +855,7 @@ class ConnectServer {
       },
       onDone: () {
         if (identical(_peers[record.deviceId], peer)) {
+          mediaWhitelist.clearPlugins(peerId: record.deviceId);
           _peers.remove(record.deviceId);
           onPeersChanged?.call(peers);
         }
@@ -861,8 +878,47 @@ class ConnectServer {
     return mediaWhitelist.validateStreamToken(streamId, token);
   }
 
+  Future<bool> _servePlugin(
+    HttpRequest req,
+    String id, {
+    required bool artwork,
+    bool lyrics = false,
+  }) async {
+    final plugin = mediaWhitelist.lookupPlugin(id);
+    if (plugin == null) return false;
+    final headers = req.headers[HttpHeaders.authorizationHeader];
+    final bearer = headers?.length == 1 ? headers!.single : null;
+    final server = _server;
+    bool authorized() =>
+        server != null &&
+        identical(server, _server) &&
+        pairingManager.verifyBearerHeader(bearer)?.deviceId == plugin.peerId;
+    // Bound the combined disk/network usage across all queue entries.
+    if (_pluginTransfers >= 4) {
+      req.response.statusCode = authorized() ? 429 : 401;
+      await req.response.close();
+      return true;
+    }
+    _pluginTransfers++;
+    try {
+      if (lyrics) {
+        await plugin.serveLyrics(req.response, authorized);
+        return true;
+      }
+      await plugin.serve(
+        req.response,
+        artwork: artwork,
+        authorized: authorized,
+      );
+    } finally {
+      _pluginTransfers--;
+    }
+    return true;
+  }
+
   Future<void> _handleStream(HttpRequest req, String streamId) async {
     final decoded = Uri.decodeComponent(streamId);
+    if (await _servePlugin(req, decoded, artwork: false)) return;
     if (!_isAuthorizedForMedia(req, decoded)) {
       await _writeJson(req.response, HttpStatus.unauthorized, {
         'error': 'unauthorized',
@@ -1047,6 +1103,7 @@ class ConnectServer {
 
   Future<void> _handleArtwork(HttpRequest req, String streamId) async {
     final decoded = Uri.decodeComponent(streamId);
+    if (await _servePlugin(req, decoded, artwork: true)) return;
     if (!_isAuthorizedForMedia(req, decoded)) {
       await _writeJson(req.response, HttpStatus.unauthorized, {
         'error': 'unauthorized',
@@ -1188,6 +1245,7 @@ class ConnectServer {
 
   Future<void> _handleLyrics(HttpRequest req, String streamId) async {
     final decoded = Uri.decodeComponent(streamId);
+    if (await _servePlugin(req, decoded, artwork: false, lyrics: true)) return;
     if (!_isAuthorizedForMedia(req, decoded)) {
       await _writeJson(req.response, HttpStatus.unauthorized, {
         'error': 'unauthorized',

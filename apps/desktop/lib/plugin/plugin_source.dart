@@ -91,6 +91,14 @@ Future<void> _worker(_Boot b) async {
   await for (final m in inbox) {
     final msg = m as List;
     switch (msg[0]) {
+      case 'ownsHelperMedia':
+        final uri = Uri.tryParse(msg[2] as String);
+        b.port.send([
+          'result',
+          msg[1],
+          true,
+          uri != null && rt.ownsHelperMedia(uri),
+        ]);
       case 'call':
         final id = msg[1] as int;
         rt
@@ -912,6 +920,30 @@ class PluginSource extends Source {
       );
     }
     return s;
+  }
+
+  /// Ask the host runtime directly. Plugin JavaScript cannot grant itself
+  /// permission to proxy another local HTTP service.
+  Future<bool> ownsHelperMedia(Uri uri) async {
+    if (!allowPrograms ||
+        !allowNetwork ||
+        _closed != null ||
+        _dead ||
+        stopped != null ||
+        uri.host != '127.0.0.1') {
+      return false;
+    }
+    final id = ++_next;
+    final reply = _pending[id] = Completer<Object?>();
+    try {
+      _to.send(['ownsHelperMedia', id, uri.toString()]);
+      final result = await reply.future.timeout(const Duration(seconds: 2));
+      return result == true && _closed == null && !_dead && stopped == null;
+    } catch (_) {
+      return false;
+    } finally {
+      _pending.remove(id);
+    }
   }
 
   bool _ownsFile(String path) {

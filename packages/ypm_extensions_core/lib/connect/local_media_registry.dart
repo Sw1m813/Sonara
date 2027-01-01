@@ -8,6 +8,9 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+import '../music/playback_models.dart' show AudioStream;
+import 'plugin_media.dart';
+
 /// Resolved upstream audio stream for a proxied (plugin / online) track.
 class ProxyAudioResolution {
   const ProxyAudioResolution({
@@ -81,9 +84,44 @@ class LocalMediaWhitelist {
 
   final Random _rng;
   final Map<String, LocalMediaEntry> _entries = {};
+  final Map<String, PluginMedia> _plugins = {};
   final Map<String, String> _pathToId = {};
   final Map<String, ProxyMediaEntry> _proxyEntries = {};
   final Map<String, _ScopedStreamToken> _tokens = {};
+
+  /// The host supplies a pre-authorized PluginSource.stream callback. The
+  /// receiver controls only the opaque ID, never a URL, plugin ID or path.
+  String registerPlugin({
+    required Future<AudioStream> Function() resolve,
+    Future<String> Function()? lyrics,
+    required Future<void> Function(String inputPath, String outputPath)
+    decodeToWave,
+    String? artworkUrl,
+    required String peerId,
+    bool Function()? isAllowed,
+    Future<bool> Function(Uri)? authorizeHelper,
+  }) {
+    if (peerId.trim().isEmpty) throw ArgumentError('Missing plugin peer');
+    final id = _randomHex(16);
+    _plugins[id] = PluginMedia(
+      peerId: peerId,
+      resolve: resolve,
+      lyrics: lyrics,
+      decodeToWave: decodeToWave,
+      artworkUrl: artworkUrl,
+      isAllowed: isAllowed,
+      authorizeHelper: authorizeHelper,
+    );
+    return id;
+  }
+
+  PluginMedia? lookupPlugin(String id) => _isSafeId(id) ? _plugins[id] : null;
+
+  void clearPlugins({String? peerId}) {
+    for (final entry in _plugins.entries.toList()) {
+      if (peerId == null || entry.value.peerId == peerId) remove(entry.key);
+    }
+  }
 
   /// Registers a local audio file and returns its stable opaque `streamId`.
   String register({
@@ -137,6 +175,9 @@ class LocalMediaWhitelist {
     Duration ttl = const Duration(hours: 6),
     int? nowMs,
   }) {
+    // L3 descriptors require a nonempty token even for bearer-only routes.
+    // Never store this placeholder in the list of accepted query tokens.
+    if (_plugins.containsKey(streamId)) return _randomHex(24);
     if (!_isSafeId(streamId) ||
         (!_entries.containsKey(streamId) &&
             !_proxyEntries.containsKey(streamId))) {
@@ -178,6 +219,7 @@ class LocalMediaWhitelist {
   }
 
   void remove(String streamId) {
+    _plugins.remove(streamId)?.dispose();
     final removed = _entries.remove(streamId);
     if (removed != null) {
       _pathToId.remove(removed.filePath);
@@ -187,6 +229,7 @@ class LocalMediaWhitelist {
   }
 
   void clear() {
+    clearPlugins();
     _entries.clear();
     _pathToId.clear();
     _proxyEntries.clear();

@@ -125,6 +125,16 @@ extension _Extensions on _IOSHost {
             'name': peer.deviceName,
             'online': c.onlineDeviceIds.contains(peer.deviceId),
             'paired': true,
+            'tvPlugin': c.serverPeers.any(
+              (p) =>
+                  p.record.deviceId == peer.deviceId &&
+                  p.negotiated.supports(ConnectCapability.tvPlugin),
+            ),
+            'tvSources': [
+              for (final item in c.tvPlugins)
+                {'id': item.id, 'name': item.name, 'relay': item.relay},
+            ],
+            'tvInstalled': c.tvInstallResult(peer.deviceId),
           },
         for (final peer in c.unpairedDiscoveredPeers)
           {
@@ -318,7 +328,10 @@ extension _Extensions on _IOSHost {
         c.triggerDiscoveryScan();
       case 'connect.reconnect':
         await c.reconnectToPeer(id);
-        if (c.connectedPeerId != id) throw StateError(c.statusMessage);
+        if (c.connectedPeerId != id &&
+            !c.serverPeers.any((p) => p.record.deviceId == id)) {
+          throw StateError(c.statusMessage);
+        }
       case 'connect.request':
         final res = await c.requestPairWithDiscovered(
           c.unpairedDiscoveredPeers.firstWhere((e) => e.deviceId == id),
@@ -340,6 +353,14 @@ extension _Extensions on _IOSHost {
         await c.disconnectClient();
       case 'connect.revoke':
         await c.revokeDevice(id);
+      case 'connect.tvInstalledPlugin':
+        final tv = c.serverPeers.firstWhere((p) => p.record.deviceId == id);
+        return await c.sendInstalledTVPlugin(tv, value as String)
+            ? 'sent'
+            : 'failed';
+      case 'connect.tvPlugin':
+        final tv = c.serverPeers.firstWhere((p) => p.record.deviceId == id);
+        return await c.sendTVPlugin(tv, value as String) ? 'sent' : 'failed';
       case 'connect.handoff':
         await c.handoffToActivePeer(targetPeer: peer());
       case 'connect.pull':

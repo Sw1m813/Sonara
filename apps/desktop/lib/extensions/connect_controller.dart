@@ -2,6 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'dart:async';
+
+import 'package:ypm_extensions_core/connect/tv_invite.dart';
+
+import 'package:ypm_extensions_core/connect/tv_lyrics.dart';
+
+import 'package:ypm_extensions_core/connect/tv_session.dart';
+import 'package:ypm_extensions_core/connect/tv_archive.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -10,11 +18,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:ypm_extensions_core/connect/apple_pcm.dart'
+    show decodeAppleWave;
+import 'package:ypm_extensions_core/connect/desktop_pcm.dart';
+import 'package:ypm_extensions_core/connect/plugin_catalog.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import '../data.dart';
 import '../music/models.dart' as m;
 import '../music/source.dart';
+import '../plugin/plugin_source.dart' show PluginSource;
 import '../state.dart';
 import 'connect_library.dart';
 
@@ -162,6 +175,7 @@ class ConnectController extends ChangeNotifier {
   final Map<String, String> _l3StreamUrls = {};
   final Map<String, String> _l3StreamTypes = {};
   final Map<String, String> _l3Lyrics = {};
+  final Map<String, Set<String>> _offeredRoutes = {};
   final Map<String, m.Track> _l1TrackCache = {};
 
   Timer? _seekThrottle;
@@ -246,13 +260,17 @@ class ConnectController extends ChangeNotifier {
         ConnectRepeatMode.off => LoopMode.off,
       };
 
-  String? get connectedPeerId =>
-      activeRemotePeer?.deviceId ??
-      (serverPeers.isNotEmpty ? serverPeers.first.record.deviceId : null);
+  PairedDeviceRecord? get _outputPeer =>
+      serverPeers
+          .where((p) => p.record.deviceId == _activeOutputPeerId)
+          .firstOrNull
+          ?.record ??
+      activeRemotePeer ??
+      serverPeers.firstOrNull?.record;
 
-  String? get connectedPeerName =>
-      activeRemotePeer?.deviceName ??
-      (serverPeers.isNotEmpty ? serverPeers.first.record.deviceName : null);
+  String? get connectedPeerId => _outputPeer?.deviceId;
+
+  String? get connectedPeerName => _outputPeer?.deviceName;
 
   Set<String> get onlineDeviceIds => {
     for (final p in discoveredPeers) p.deviceId,
@@ -353,7 +371,7 @@ class ConnectController extends ChangeNotifier {
     ).toUriString();
   }
 
-  Future<void> init() async {
+  Future<void> init({bool loopbackOnly = false}) async {
     if (_initialized || _initializing || _disposed) return;
     _initializing = true;
     try {
@@ -363,7 +381,9 @@ class ConnectController extends ChangeNotifier {
       identity = await SelfSignedTlsIdentity.loadOrCreate(_connectDir);
       _pairingManager = PairingManager(initialDevices: config.pairedDevices);
       _pairingManager!.rotateCode();
-      candidateHosts = await listCandidateAddresses();
+      candidateHosts = loopbackOnly
+          ? [InternetAddress.loopbackIPv4.address]
+          : await listCandidateAddresses();
 
       _server = ConnectServer(
         identity: identity!,
@@ -371,7 +391,14 @@ class ConnectController extends ChangeNotifier {
         mediaWhitelist: mediaWhitelist,
         deviceId: config.deviceId,
         deviceName: config.deviceName,
-        capabilities: _localCapabilities,
+        // Only this server can serve plugin-backed routes. The outbound
+        // desktop client still uses the original direct-source negotiation.
+        capabilities: {
+          ..._localCapabilities,
+          ConnectCapability.tvPlugin,
+          if (Platform.isMacOS || hasDesktopDecoder)
+            ConnectCapability.pluginRelay,
+        },
         diagnostics: diagnostics,
         onSnapshotRequested: buildLocalSnapshot,
         onWatchRequest: (request, connected) => handleConnectWatchRequest(
@@ -383,6 +410,12 @@ class ConnectController extends ChangeNotifier {
         onMessage: _handleServerMessage,
         onPeersChanged: (peers) {
           final previousPeerId = connectedPeerId;
+          for (final previous in serverPeers) {
+            if (!peers.contains(previous)) {
+              _sessionTVs.remove(previous);
+              _releaseOfferedRoutes(previous.record.deviceId);
+            }
+          }
           serverPeers = peers;
           _clearChangedPeer(previousPeerId);
           if (peers.isNotEmpty) {
@@ -427,7 +460,12 @@ class ConnectController extends ChangeNotifier {
       app.addListener(_onAppStateChanged);
       _initialized = true;
 
-      if (config.enabled) {
+      if (config.enabled && loopbackOnly) {
+        await _server!.start(
+          port: 0,
+          bindAddress: InternetAddress.loopbackIPv4,
+        );
+      } else if (config.enabled) {
         await startService();
       }
       _notify();
@@ -728,13 +766,18 @@ class ConnectController extends ChangeNotifier {
             token: peer.token,
             pairedAtMs: peer.pairedAtMs,
           );
-    if (connectedPeerId != target.deviceId) {
+    // A receiver such as Apple TV connects to our server and does not
+    // expose a Connect server of its own.
+    bool connected() =>
+        activeRemotePeer?.deviceId == target.deviceId ||
+        serverPeers.any((p) => p.record.deviceId == target.deviceId);
+    if (!connected()) {
       await connectToPeer(target);
-      for (var i = 0; i < 40 && connectedPeerId != target.deviceId; i++) {
+      for (var i = 0; i < 40 && !connected(); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     }
-    if (connectedPeerId == target.deviceId) {
+    if (connected()) {
       _activeOutputPeerId = target.deviceId;
       _syncInterpTimer();
       unawaited(_syncAndroidRemoteVolume());
@@ -954,6 +997,34 @@ class ConnectController extends ChangeNotifier {
   }
 
   Future<void> connectToPeer(PairedDeviceRecord peer) async {
+    if (peer.isAppleTVReceiver) {
+      if (_disposed || !config.enabled) return;
+      try {
+        if (!isServerRunning) await startService();
+        _statusMessage = 'Connecting to ${peer.deviceName}...';
+        _notify();
+        final ok = await inviteTV(
+          peer,
+          config.deviceId,
+          listeningPort,
+          live: () =>
+              !_disposed &&
+              config.enabled &&
+              pairedDevices.any(
+                (p) => p.deviceId == peer.deviceId && p.token == peer.token,
+              ),
+          connected: () => _serverPeer(peer.deviceId)?.helloReceived == true,
+        );
+        if (_disposed) return;
+        _statusMessage = ok
+            ? 'Connected to ${peer.deviceName}'
+            : 'Open Sonara on Apple TV and check the local network.';
+      } catch (_) {
+        _statusMessage = 'Apple TV connection failed';
+      }
+      if (!_disposed) _notify();
+      return;
+    }
     try {
       // ConnectClient suppresses the old socket's disconnect callback when
       // replacing it. Release its keys even if the next connection fails.
@@ -1262,19 +1333,366 @@ class ConnectController extends ChangeNotifier {
     _l3TempCoverFiles.clear();
   }
 
-  Future<List<HandoffL3Track>> _prepareQueueL3Tracks(
+  ConnectedPeerSession? _serverPeer(String id) =>
+      _server?.peers.where((p) => p.record.deviceId == id).firstOrNull;
+
+  bool _needsPrivateSnapshot(ConnectedPeerSession? peer) =>
+      peer != null &&
+      (!peer.helloReceived ||
+          peer.negotiated.supports(ConnectCapability.pluginRelay));
+
+  final _sessionTVs = <ConnectedPeerSession>{};
+  final _pendingInstall = <ConnectedPeerSession, String>{};
+  final _installResult = <String, bool>{};
+
+  bool? tvInstallResult(String id) => _installResult[id];
+
+  bool _enabledForTV(PluginSource source) =>
+      !app.pluginSafeMode &&
+      source.stopped == null &&
+      identical(app.sources[source.id], source) &&
+      !app.disabledPlugins.values.any((p) => p.id == source.id);
+
+  bool _relayOnly(PluginSource source) =>
+      const {'apple-music-catalog', 'jdxb.apple-music'}.contains(source.id) &&
+      (source.manifest.process.isNotEmpty || source.manifest.ipc.isNotEmpty);
+
+  Iterable<({String id, String name, bool relay})> get tvPlugins sync* {
+    for (final source in app.plugins) {
+      final m = source.manifest;
+      if (!_enabledForTV(source) ||
+          !source.can(Op.stream) ||
+          !source.can(Op.search)) {
+        continue;
+      }
+      final relay = _relayOnly(source);
+      if (!relay &&
+          (m.process.isNotEmpty ||
+              m.ipc.isNotEmpty ||
+              m.ui.isNotEmpty ||
+              m.theme.isNotEmpty)) {
+        continue;
+      }
+      yield (id: source.id, name: source.info.name, relay: relay);
+    }
+  }
+
+  Future<bool> sendInstalledTVPlugin(
+    ConnectedPeerSession peer,
+    String pluginId,
+  ) async {
+    final source = app.plugins.where((p) => p.id == pluginId).firstOrNull;
+    if (source == null || !tvPlugins.any((item) => item.id == pluginId)) {
+      return false;
+    }
+    return sendTVPlugin(peer, '', installed: source);
+  }
+
+  Future<bool> sendTVPlugin(
+    ConnectedPeerSession peer,
+    String path, {
+    PluginSource? installed,
+  }) async {
+    final id = peer.record.deviceId;
+    final session = peer.negotiated;
+    bool valid() =>
+        identical(_relayPeer(id), peer) &&
+        identical(session, peer.negotiated) &&
+        _sessionTVs.contains(peer) &&
+        !app.pluginSafeMode &&
+        session.supports(ConnectCapability.tvPlugin) &&
+        (installed == null || _enabledForTV(installed));
+    if (!valid()) return false;
+    final bytes = await tvArchive(
+      installed?.dir ?? path,
+      installed: installed != null,
+    );
+    if (!valid() || bytes.isEmpty || bytes.length > maxTVArchive) return false;
+    // Inspect exactly the same bytes we send, even if the picked file changes.
+    final tmp = await Directory.systemTemp.createTemp('sonara-tv-');
+    try {
+      final file = await File(p.join(tmp.path, 'plugin.zip'))
+          .writeAsBytes(bytes);
+      final pkg = await app.fetchPluginZip(file.path);
+      try {
+        final m = pkg.manifest;
+        if (pkg.blocked != null || !valid()) return false;
+        final source = app.plugins.where((p) => p.id == m.id).firstOrNull;
+        if (installed != null && !identical(source, installed)) return false;
+        final payload = <String, Object?>{
+          'action': 'offer',
+          'id': m.id,
+          'name': m.info.name,
+          'version': m.raw['version'],
+          'main': m.main,
+          'zipSHA256': tvDigest(bytes),
+          'zipLength': bytes.length,
+        };
+        if (source != null && _relayOnly(source)) {
+          if (!_sharedSources().any(
+            (s) => identical(s.instance, source) && s.search != null,
+          )) {
+            return false;
+          }
+          final catalog = _catalogs[session] ??= PluginCatalog<Track>();
+          payload['relayHandle'] = catalog.shortcut(source);
+        } else if (m.process.isNotEmpty ||
+            m.ipc.isNotEmpty ||
+            m.ui.isNotEmpty ||
+            m.theme.isNotEmpty ||
+            !(m.main.endsWith('.js') || m.main.endsWith('.mjs'))) {
+          return false;
+        }
+        if (source != null) {
+          if (!_enabledForTV(source)) return false;
+          await verifyTVTree(source.dir, pkg.dir);
+          if (!payload.containsKey('relayHandle')) {
+            payload.addAll(await readTVState(source.dataDir));
+          }
+          if (!_enabledForTV(source)) return false;
+        }
+        if (!valid()) return false;
+        final msg = ConnectMessage(
+          type: ConnectMessageType.tvPlugin,
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          payload: payload,
+        );
+        final encoded = msg.encode();
+        if (utf8.encode(encoded).length > 8 << 20) return false;
+        _pendingInstall[peer] = msg.id;
+        _installResult.remove(id);
+        for (final part in tvFrames(bytes)) {
+          if (!valid() || _pendingInstall[peer] != msg.id) return false;
+          peer.socket.add(
+            ConnectMessage(
+              type: ConnectMessageType.tvPlugin,
+              id: msg.id,
+              payload: part,
+            ).encode(),
+          );
+          await Future<void>.delayed(Duration.zero);
+        }
+        if (!valid() ||
+            _pendingInstall[peer] != msg.id ||
+            (source != null && !_enabledForTV(source))) {
+          return false;
+        }
+        peer.socket.add(encoded);
+        notifyListeners();
+        return true;
+      } finally {
+        await pkg.discard();
+      }
+    } finally {
+      await tmp.delete(recursive: true);
+    }
+  }
+
+  ConnectedPeerSession? _relayPeer(String id) {
+    if (_disposed || !config.enabled) return null;
+    final peer = _serverPeer(id);
+    if (peer == null ||
+        !peer.helloReceived ||
+        peer.socket.readyState != WebSocket.open ||
+        peer.negotiated.peerDeviceId != id ||
+        !peer.negotiated.supports(ConnectCapability.l3Stream) ||
+        !peer.negotiated.supports(ConnectCapability.pluginRelay)) {
+      return null;
+    }
+    // A replacement pairing must invalidate any old socket immediately.
+    final current = pairedDevices.any(
+      (record) =>
+          record.deviceId == id &&
+          record.token.isNotEmpty &&
+          SelfSignedTlsIdentity.constantTimeEquals(
+            record.token,
+            peer.record.token,
+          ),
+    );
+    return current ? peer : null;
+  }
+
+  // Local tracks may share a registry ID. Replacing one queue must not clear
+  // the other receivers' routes or publish a stale, partially prepared queue.
+  void _releaseOfferedRoutes(String peerId) {
+    final old = _offeredRoutes.remove(peerId);
+    if (old == null) return;
+    for (final id in old) {
+      if (!_offeredRoutes.values.any((routes) => routes.contains(id))) {
+        mediaWhitelist.remove(id);
+      }
+    }
+  }
+
+  static Future<void> _decodePluginWave(
+    String inputPath,
+    String outputPath,
+  ) async {
+    if (!Platform.isMacOS) {
+      await decodeDesktopWave(inputPath, outputPath);
+      return;
+    }
+    await decodeAppleWave(inputPath, outputPath);
+  }
+
+  HandoffL3Track? _registerPluginTrack(
+    Track track,
+    int index,
+    ConnectedPeerSession peer,
+    Set<String> routes,
+  ) {
+    final ref = track.ref;
+    if (ref == null || ref.id.isEmpty || ref.unavailable) return null;
+    final source = app.sources[ref.source];
+    if (source is! PluginSource ||
+        source.id == 'rhinemor.apple-music' ||
+        source.id == 'rhinemor.apple-music-token') {
+      return null;
+    }
+    final session = peer.negotiated;
+    final peerId = peer.record.deviceId;
+    // This predicate runs during streaming. Stay in memory here; disabling
+    // or reloading a plugin removes its instance from the source registry.
+    bool allowed() =>
+        identical(_offeredRoutes[peerId], routes) &&
+        identical(_relayPeer(peerId), peer) &&
+        identical(peer.negotiated, session) &&
+        identical(app.sources[ref.source], source) &&
+        source.stopped == null &&
+        app.plugins.contains(source) &&
+        source.can(Op.stream);
+    bool enabled() {
+      final disabled = AppState.readExtPref('disabledPlugins');
+      return allowed() &&
+          !app.pluginSafeMode &&
+          !(disabled is List && disabled.contains(source.id));
+    }
+
+    if (!allowed()) return null;
+    final artwork = Uri.tryParse(track.cover);
+    final cover =
+        source.allowNetwork &&
+            artwork != null &&
+            (artwork.scheme == 'https' || artwork.scheme == 'http') &&
+            artwork.host.isNotEmpty &&
+            artwork.userInfo.isEmpty
+        ? track.cover
+        : null;
+    // Resolve only the requested item. The plugin validates file ownership.
+    // Its URL and headers stay in this process, including on failure.
+    final id = mediaWhitelist.registerPlugin(
+      peerId: peerId,
+      artworkUrl: cover,
+      isAllowed: allowed,
+      decodeToWave: _decodePluginWave,
+      lyrics: () async {
+        if (!enabled()) return '';
+        String timed(int ms, String text) {
+          if (ms < 0) return text;
+          final sec = ((ms ~/ 1000) % 60).toString().padLeft(2, '0');
+          final frac = (ms % 1000).toString().padLeft(3, '0');
+          return '[${ms ~/ 60000}:$sec.$frac]$text';
+        }
+
+        if (app.track.key == track.key && app.lyricLines.isNotEmpty) {
+          if (session.supports(ConnectCapability.tvPlugin)) {
+            return _tvCurrentLyrics();
+          }
+          return app.lyricLines.map((l) => timed(l.start, l.text)).join('\n');
+        }
+        if (!source.can(Op.lyrics)) return '';
+        final value = await source.lyrics(ref.id);
+        if (!enabled()) return '';
+        if (session.supports(ConnectCapability.tvPlugin)) {
+          return tvLyrics(
+            value.lines,
+            lrc: value.lrc,
+            translation: value.translation,
+          );
+        }
+        if (value.lines.isEmpty) return value.lrc;
+        return value.lines.map((l) => timed(l.start, l.text)).join('\n');
+      },
+      authorizeHelper: (uri) async {
+        if (!enabled() || !source.allowPrograms || !source.allowNetwork) {
+          return false;
+        }
+        final policy = app.policyForPlugin(source.id);
+        return policy.allowNetwork &&
+            policy.allowProcess &&
+            await source.ownsHelperMedia(uri) &&
+            allowed();
+      },
+      resolve: () async {
+        if (!enabled()) throw StateError('Inactive plugin relay');
+        final stream = await app.sources.stream(ref);
+        final uri = Uri.parse(stream.url);
+        if (!enabled() ||
+            (uri.scheme != 'file' &&
+                (!source.allowNetwork ||
+                    !app.policyForPlugin(source.id).allowNetwork)) ||
+            stream.isExpiredAt(
+              DateTime.now().millisecondsSinceEpoch,
+              safetyMarginMs: 0,
+            )) {
+          throw StateError('Unavailable plugin stream');
+        }
+        return stream;
+      },
+    );
+    routes.add(id);
+    final paths = TrackHandoffMatcher.buildL3Paths(id);
+    return HandoffL3Track(
+      queueIndex: index,
+      streamToken: mediaWhitelist.issueStreamToken(id),
+      streamPath: paths.streamPath,
+      artworkPath: cover == null ? '' : paths.artworkPath,
+      lyricsPath: paths.lyricsPath,
+      mimeType: 'audio/wav',
+    );
+  }
+
+  Future<List<HandoffL3Track>?> _prepareQueueL3Tracks(
     List<Track> queue, {
-    int startIndex = 0,
+    required String peerId,
+    required ConnectedPeerSession? relay,
+    required Set<String> routes,
+    required int startIndex,
     int limit = 200,
   }) async {
-    mediaWhitelist.clear();
-    if (queue.isEmpty) return const [];
+    final session = relay?.negotiated;
+    bool current() =>
+        !_disposed &&
+        identical(_offeredRoutes[peerId], routes) &&
+        (relay == null ||
+            (identical(_relayPeer(peerId), relay) &&
+                identical(relay.negotiated, session)));
     final out = <HandoffL3Track>[];
-    final anchor = startIndex.clamp(0, queue.length - 1);
+    // Read preference files once for this offer, not once for every song.
+    final disabled = relay == null
+        ? null
+        : AppState.readExtPref('disabledPlugins');
+    final canRelay = relay != null && !app.pluginSafeMode;
     final total = queue.length;
+    final anchor = relay == null ? startIndex : 0;
     for (var step = 0; step < total && out.length < limit; step++) {
+      if (relay != null && step >= limit) break;
       final i = (anchor + step) % total;
-      final l3 = await _prepareLocalL3Payload(queue[i]);
+      if (queue[i].ref?.source != 'local') {
+        if (canRelay &&
+            !(disabled is List && disabled.contains(queue[i].ref?.source))) {
+          final plugin = _registerPluginTrack(queue[i], i, relay, routes);
+          if (plugin != null) out.add(plugin);
+        }
+        continue;
+      }
+      final l3 = await _prepareLocalL3Payload(
+        queue[i],
+        routes,
+        current,
+        session?.supports(ConnectCapability.tvPlugin) == true,
+      );
+      if (!current()) return null;
       if (l3.token.isEmpty || l3.streamPath.isEmpty) continue;
       out.add(
         HandoffL3Track(
@@ -1287,8 +1705,22 @@ class ConnectController extends ChangeNotifier {
         ),
       );
     }
-    return out;
+    return current() ? out : null;
   }
+
+  String _tvCurrentLyrics() => tvLyrics([
+    for (final l in app.lyricLines)
+      m.LyricLine(
+        start: l.start,
+        end: l.end,
+        text: l.text,
+        translation: l.trans,
+        words: [
+          for (final w in l.words)
+            m.LyricWord(start: w.start, end: w.end, text: w.text),
+        ],
+      ),
+  ]);
 
   Future<
     ({
@@ -1299,7 +1731,12 @@ class ConnectController extends ChangeNotifier {
       String mimeType,
     })
   >
-  _prepareLocalL3Payload(Track current) async {
+  _prepareLocalL3Payload(
+    Track current,
+    Set<String> routes,
+    bool Function() live,
+    bool tv,
+  ) async {
     var streamToken = '';
     var streamPath = '';
     var artPath = '';
@@ -1309,7 +1746,7 @@ class ConnectController extends ChangeNotifier {
     if (ref != null && ref.source == 'local') {
       try {
         final audio = await app.sources.stream(ref);
-        if (audio.url.startsWith('file:')) {
+        if (live() && audio.url.startsWith('file:')) {
           final filePath = Uri.parse(audio.url).toFilePath();
           String? artworkPath;
           if (current.cover.isNotEmpty && !current.cover.startsWith('http')) {
@@ -1320,31 +1757,33 @@ class ConnectController extends ChangeNotifier {
           // Only attach currently loaded lyrics when preparing that exact track.
           final isCurrentLoaded = current.key == app.track.key;
           final lyrText = isCurrentLoaded && app.lyricLines.isNotEmpty
-              ? app.lyricLines
-                    .map((l) {
-                      if (l.start >= 0) {
-                        final mm = (l.start ~/ 60000).toString().padLeft(
-                          2,
-                          '0',
-                        );
-                        final ss = ((l.start % 60000) ~/ 1000)
-                            .toString()
-                            .padLeft(2, '0');
-                        final cs = ((l.start % 1000) ~/ 10).toString().padLeft(
-                          2,
-                          '0',
-                        );
-                        return '[$mm:$ss.$cs]${l.text}';
-                      }
-                      return l.text;
-                    })
-                    .join('\n')
+              ? tv
+                    ? _tvCurrentLyrics()
+                    : app.lyricLines
+                          .map((l) {
+                            if (l.start >= 0) {
+                              final mm = (l.start ~/ 60000).toString().padLeft(
+                                2,
+                                '0',
+                              );
+                              final ss = ((l.start % 60000) ~/ 1000)
+                                  .toString()
+                                  .padLeft(2, '0');
+                              final cs = ((l.start % 1000) ~/ 10)
+                                  .toString()
+                                  .padLeft(2, '0');
+                              return '[$mm:$ss.$cs]${l.text}';
+                            }
+                            return l.text;
+                          })
+                          .join('\n')
               : null;
           final streamId = mediaWhitelist.register(
             filePath: filePath,
             artworkPath: artworkPath,
             lyricsText: lyrText,
           );
+          routes.add(streamId);
           streamToken = mediaWhitelist.issueStreamToken(streamId);
           mimeType = LocalMediaWhitelist.inferAudioMimeType(filePath);
           final paths = TrackHandoffMatcher.buildL3Paths(streamId);
@@ -1372,12 +1811,16 @@ class ConnectController extends ChangeNotifier {
     int start = 0,
     bool? shuffled,
   }) async {
+    await _playOnPeer(ts, _outputPeer, start: start, shuffled: shuffled);
+  }
+
+  Future<void> _playOnPeer(
+    List<Track> ts,
+    PairedDeviceRecord? peer, {
+    required int start,
+    bool? shuffled,
+  }) async {
     if (ts.isEmpty) return;
-    final peer =
-        activeRemotePeer ??
-        (_server?.peers.isNotEmpty == true
-            ? _server!.peers.first.record
-            : null);
     if (peer == null) return;
     final ordered = List<Track>.of(ts);
     int idx;
@@ -1392,8 +1835,6 @@ class ConnectController extends ChangeNotifier {
     final selected = ordered[idx];
     final now = DateTime.now().millisecondsSinceEpoch;
     final handoffId = _randomId('sel');
-    handoffGuard.registerOutgoing(handoffId);
-
     final snap = PlaybackSnapshot(
       originDeviceId: config.deviceId,
       revision: _arbiter.nextLocalRevision(),
@@ -1418,37 +1859,11 @@ class ConnectController extends ChangeNotifier {
     unawaited(_syncAndroidRemoteVolume());
     _notify();
 
-    final l3Tracks = await _prepareQueueL3Tracks(ordered, startIndex: idx);
-    final activeL3 = l3Tracks.where((e) => e.queueIndex == idx).firstOrNull;
-
-    final req = HandoffRequestPayload(
-      handoffId: handoffId,
-      snapshot: snap,
-      streamToken: activeL3?.streamToken ?? '',
-      l3StreamPath: activeL3?.streamPath ?? '',
-      l3ArtworkPath: activeL3?.artworkPath ?? '',
-      l3LyricsPath: activeL3?.lyricsPath ?? '',
-      l3Tracks: l3Tracks,
-    );
-    final msg = ConnectMessage(
-      type: ConnectMessageType.handoffRequest,
-      id: handoffId,
-      payload: req.toJson(),
-    );
-    if (clientConnected && activeRemotePeer?.deviceId == peer.deviceId) {
-      _client!.send(msg);
-    } else {
-      _server?.sendTo(peer.deviceId, msg);
-    }
+    await _sendHandoff(peer, handoffId, snap, ordered);
   }
 
   Future<void> handoffToActivePeer({PairedDeviceRecord? targetPeer}) async {
-    final peer =
-        targetPeer ??
-        activeRemotePeer ??
-        (_server?.peers.isNotEmpty == true
-            ? _server!.peers.first.record
-            : null);
+    final peer = targetPeer ?? _outputPeer;
     if (peer == null) {
       _statusMessage = 'No connected peer to hand off';
       _notify();
@@ -1461,13 +1876,44 @@ class ConnectController extends ChangeNotifier {
       return;
     }
 
-    final handoffId = _randomId('ho');
-    handoffGuard.registerOutgoing(handoffId);
-
-    final l3Tracks = await _prepareQueueL3Tracks(
-      app.queue,
-      startIndex: snapshot.queueIndex,
+    // Capture the same ordering as the snapshot before the first local lookup.
+    final sent = await _sendHandoff(
+      peer,
+      _randomId('ho'),
+      snapshot,
+      List<Track>.of(app.queue),
     );
+    if (!sent) return;
+    _statusMessage = 'Transferring playback to ${peer.deviceName}...';
+    _notify();
+  }
+
+  Future<bool> _sendHandoff(
+    PairedDeviceRecord peer,
+    String handoffId,
+    PlaybackSnapshot snapshot,
+    List<Track> queue,
+  ) async {
+    final relay = _relayPeer(peer.deviceId);
+    _releaseOfferedRoutes(peer.deviceId);
+    final routes = _offeredRoutes[peer.deviceId] = <String>{};
+    final l3Tracks = await _prepareQueueL3Tracks(
+      queue,
+      peerId: peer.deviceId,
+      startIndex: snapshot.queueIndex,
+      relay: relay,
+      routes: routes,
+    );
+    if (l3Tracks == null || !identical(_offeredRoutes[peer.deviceId], routes)) {
+      return false;
+    }
+    if (relay != null && !identical(_relayPeer(peer.deviceId), relay)) {
+      return false;
+    }
+    if (_needsPrivateSnapshot(_serverPeer(peer.deviceId))) {
+      snapshot = snapshot.forPluginRelay();
+    }
+
     final activeL3 = l3Tracks
         .where((e) => e.queueIndex == snapshot.queueIndex)
         .firstOrNull;
@@ -1486,13 +1932,15 @@ class ConnectController extends ChangeNotifier {
       id: handoffId,
       payload: req.toJson(),
     );
-    if (clientConnected && activeRemotePeer?.deviceId == peer.deviceId) {
+    handoffGuard.registerOutgoing(handoffId);
+    if (relay == null &&
+        clientConnected &&
+        activeRemotePeer?.deviceId == peer.deviceId) {
       _client!.send(msg);
     } else {
       _server?.sendTo(peer.deviceId, msg);
     }
-    _statusMessage = 'Transferring playback to ${peer.deviceName}...';
-    _notify();
+    return true;
   }
 
   /// Requests the connected peer to transfer its playback to this device.
@@ -1608,10 +2056,20 @@ class ConnectController extends ChangeNotifier {
       id: 'state-${snap.revision}',
       payload: {'snapshot': snap.toJson()},
     );
-    _server?.broadcast(
-      msg,
-      excludeDeviceId: clientConnected ? activeRemotePeer?.deviceId : null,
-    );
+    for (final peer in serverPeers) {
+      final id = peer.record.deviceId;
+      if (clientConnected && activeRemotePeer?.deviceId == id) continue;
+      _server?.sendTo(
+        id,
+        _needsPrivateSnapshot(peer)
+            ? ConnectMessage(
+                type: msg.type,
+                id: msg.id,
+                payload: {'snapshot': snap.forPluginRelay().toJson()},
+              )
+            : msg,
+      );
+    }
     if (clientConnected) {
       _client?.send(msg);
     }
@@ -1769,10 +2227,95 @@ class ConnectController extends ChangeNotifier {
     _notify();
   }
 
+  final _catalogs = Expando<PluginCatalog<Track>>();
+
+  Iterable<SharedSource<Track>> _sharedSources() sync* {
+    if (app.pluginSafeMode) return;
+    for (final source in app.plugins) {
+      if (source.stopped != null ||
+          !identical(app.sources[source.id], source) ||
+          source.id == 'rhinemor.apple-music' ||
+          source.id == 'rhinemor.apple-music-token' ||
+          app.disabledPlugins.values.any((p) => p.id == source.id) ||
+          !source.can(Op.stream)) {
+        continue;
+      }
+      Future<List<SharedSong<Track>>> search(String query) async {
+        final page = await source.search(query, m.SearchKind.tracks);
+        return [
+          for (final t in page.tracks.take(40))
+            if (!t.unavailable && t.id.isNotEmpty)
+              (
+                title: t.name,
+                artist: t.artistNames,
+                value: Track.of(t.withSource(source.id)),
+              ),
+        ];
+      }
+
+      yield (
+        instance: source,
+        name: source.info.name,
+        search:
+            source.can(Op.search) &&
+                source.searchKinds.contains(m.SearchKind.tracks)
+            ? search
+            : null,
+      );
+    }
+  }
+
   Future<void> _handleServerMessage(
     ConnectedPeerSession peer,
     ConnectMessage msg,
   ) async {
+    if (msg.type == ConnectMessageType.tvPlugin) {
+      final id = peer.record.deviceId;
+      if (!identical(_relayPeer(id), peer) ||
+          !peer.negotiated.supports(ConnectCapability.tvPlugin)) {
+        return;
+      }
+      if (msg.payload['action'] == 'ready') {
+        if (msg.payload['sessionOnly'] == true &&
+            msg.payload['zipV1'] == true) {
+          _sessionTVs.add(peer);
+        }
+        notifyListeners();
+      } else if (msg.payload['action'] == 'result' &&
+          _pendingInstall[peer] == msg.id) {
+        _pendingInstall.remove(peer);
+        _installResult[id] = msg.payload['installed'] == true;
+        notifyListeners();
+      }
+      return;
+    }
+    if (msg.type == ConnectMessageType.libraryRequest &&
+        msg.payload['scope'] == 'pluginRelay') {
+      final id = peer.record.deviceId;
+      final session = peer.negotiated;
+      bool live() =>
+          identical(peer.negotiated, session) &&
+          identical(_relayPeer(id), peer);
+      if (msg.id.isEmpty || msg.id.length > 128 || !live()) return;
+      final catalog = _catalogs[session] ??= PluginCatalog<Track>();
+      final result = await catalog.request(
+        msg.payload,
+        available: _sharedSources,
+        connected: live,
+        play: (tracks, index) => _playOnPeer(tracks, peer.record, start: index),
+      );
+      if (live()) {
+        _server?.sendTo(
+          id,
+          ConnectMessage(
+            type: ConnectMessageType.libraryResponse,
+            id: msg.id,
+            payload: result,
+          ),
+        );
+      }
+      return;
+    }
     await _dispatchIncoming(msg, fromPeer: peer.record, replyServer: peer);
   }
 
@@ -1887,10 +2430,13 @@ class ConnectController extends ChangeNotifier {
         }
       case ConnectMessageType.queueRequest:
         final full = buildLocalSnapshot(includeQueue: true);
+        final relay = _needsPrivateSnapshot(replyServer);
         final reply = ConnectMessage(
           type: ConnectMessageType.queueResponse,
           id: msg.id,
-          payload: {'snapshot': full.toJson()},
+          payload: {
+            'snapshot': (relay ? full.forPluginRelay() : full).toJson(),
+          },
         );
         if (replyServer != null) {
           _server?.sendTo(replyServer.record.deviceId, reply);

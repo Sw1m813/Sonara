@@ -154,6 +154,15 @@ class ExtStrings {
     '局域网自动发现与 Spotify Connect 式接力播放。首次配对输入一次 6 位 PIN 码后自动记住设备。',
     'LAN auto-discovery and Spotify Connect-style handoff. Pair once with a 6-digit PIN to remember devices.',
   );
+  String get tvSessionHint => _t('电视保留插件，断开后清除同步设置和登录数据。','TV keeps the plugin and clears synced settings and sign-in data on disconnect.');
+  String get tvRelayHint => _t('通过来源设备搜索和点播，账号留在本机。','Search and play via this device. Credentials stay here.');
+  String get tvDirect => _t('发送到电视','Send to TV');
+  String get tvShortcut => _t('接力到电视','Relay to TV');
+  String get tvSend => _t('向电视发送插件 ZIP', 'Send plugin ZIP to TV');
+  String get tvSent => _t('请在电视上确认安装', 'Confirm installation on the TV');
+  String get tvFailed => _t('发送失败，请检查连接、插件权限与版本。','Check the connection, plugin permissions and version.');
+  String get tvInstalled => _t('电视已安装插件', 'Plugin installed on TV');
+  String get tvRejected => _t('电视未安装插件', 'Plugin not installed on TV');
   String get connectStatusCardTitle => _t('服务与本机信息', 'Service & This Device');
   String get connectEnableLabel =>
       _t('启用 Connect 接力服务', 'Enable Connect Service');

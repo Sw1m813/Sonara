@@ -19,6 +19,7 @@
 		0F9B6A978DF581C2CEA27308 /* SonaraDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DC9FFACECCE869FF0B5C13C /* SonaraDesign.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		1ECEE2A817AAF923F68E2FCE /* ConnectViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6843CB36EBB283AE2546C00 /* ConnectViews.swift */; };
+		274DEC86BA58468A8DABB679 /* TVPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AC33358C5A147C69A9A08E1 /* TVPairing.swift */; };
 		27FC0D1A967025D431767023 /* QuickJS.txt in Resources */ = {isa = PBXBuildFile; fileRef = 81EED6CCD1DA3EC1A3B71A33 /* QuickJS.txt */; };
 		324DE8584489CC3B55C9A94B /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B395A714673AB9017B9FF496 /* Localizable.xcstrings */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
@@ -225,6 +226,7 @@
 		DAD93A4FBA2C629E0DB560B1 /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		DC03E0BA6DB4D6D4EACC958D /* Root.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Root.swift; sourceTree = "<group>"; };
 		E6843CB36EBB283AE2546C00 /* ConnectViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ConnectViews.swift; sourceTree = "<group>"; };
+		0AC33358C5A147C69A9A08E1 /* TVPairing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TVPairing.swift; sourceTree = "<group>"; };
 		E6F56BD1CAA93E629E9BF9F1 /* PlaybackSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlaybackSession.swift; sourceTree = "<group>"; };
 		71C2419AEEC1F7D5869C61F1 /* RoomMicrophone.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RoomMicrophone.swift; sourceTree = "<group>"; };
 		EB80836DA7B3F5AD509305AF /* Pulse5.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; path = Pulse5.icon; sourceTree = "<group>"; };
@@ -368,6 +370,7 @@
 				90CFAA40CD12E81EC67E7328 /* CatalogViews.swift */,
 				579E4512765387693F4B5665 /* Components.swift */,
 				E6843CB36EBB283AE2546C00 /* ConnectViews.swift */,
+				0AC33358C5A147C69A9A08E1 /* TVPairing.swift */,
 				AEE0A129C08C6C8AC9409DDB /* DiscoveryViews.swift */,
 				966996E07E89DD47FA857A36 /* Import.swift */,
 				0863DA44F21E058EB976363B /* LibraryViews.swift */,
@@ -866,6 +869,7 @@
 				D0748880DC4B3CDF1A645073 /* CatalogViews.swift in Sources */,
 				C1DF12FC55A98F1560C4F62D /* Components.swift in Sources */,
 				1ECEE2A817AAF923F68E2FCE /* ConnectViews.swift in Sources */,
+				274DEC86BA58468A8DABB679 /* TVPairing.swift in Sources */,
 				C543FBDCF1D9953A099F0F87 /* DiscoveryViews.swift in Sources */,
 				408D632711DC7FFF789DA73E /* Import.swift in Sources */,
 				466FC5FEB6D751CAC78D24AC /* LibraryViews.swift in Sources */,

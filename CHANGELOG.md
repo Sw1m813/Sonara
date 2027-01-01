@@ -4,6 +4,20 @@
 
 ## [未发布 / Unreleased]
 
+## [v1.7.8]
+
+### Apple TV 与 Sonara Connect
+
+- 新增 [tvOS 客户端](apps/tvos/README.md)。可同时连接已配对的手机和电脑，支持从来源设备发起重连。iPhone 恢复前台时会检查本机监听服务。
+- 支持通过局域网发送完整插件 ZIP。电视保留安装的插件和本机账号，断开连接时清除来源设备同步的登录状态。
+- 电视歌词使用与 Mac 相同的 Archivo Expanded 字体和逐字辉光。音源提供译文时，原文下方同步显示翻译。关闭歌词后封面居中。
+
+### Apple TV and Sonara Connect
+
+- The [tvOS client](apps/tvos/README.md) connects to multiple paired sources. A phone or computer can request a new connection. iPhone checks its listener when returning to the foreground.
+- Send complete plugin archives over the LAN. Disconnecting clears the shared session while keeping installed plugins and accounts signed in on the TV.
+- TV lyrics use the Mac’s Archivo Expanded fonts and word highlighting. Source translations appear below the original lines. Hiding lyrics centers the artwork.
+
 ## [v1.7.7] — 2027-01-01
 
 ### Sonara 1.7.7 (33) · Sw1m813, Rhinemor & 9mb-Project

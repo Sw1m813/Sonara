@@ -1,0 +1,585 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0F492AEB7883AAEAAC6DD824 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C26D45BC19CC006FFE6F42CA /* Foundation.framework */; };
+		14632B15A7BF5EDA78451033 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C26D45BC19CC006FFE6F42CA /* Foundation.framework */; };
+		50DC9D768AC4F5CE272D50BB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C26D45BC19CC006FFE6F42CA /* Foundation.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		72FEBFC5FFAE72D6561D6B5C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5CF91A2A7455464DBECE2607 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F44D5E627DFA7A7BE2D569F1;
+			remoteInfo = SonaraTV;
+		};
+		A9789C2DC9C1A8B0EE5C4FCD /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5CF91A2A7455464DBECE2607 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F44D5E627DFA7A7BE2D569F1;
+			remoteInfo = SonaraTV;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		22D4E6A124BCE22E2A8E8B36 /* SonaraTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SonaraTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		3C816CCEA7354D2B1FE182B7 /* SonaraTVUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SonaraTVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C080141ACEA7754C67E5F366 /* SonaraTVTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SonaraTVTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C26D45BC19CC006FFE6F42CA /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		5543D52151F840A66E81233F /* SonaraTVTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = SonaraTVTests;
+			sourceTree = "<group>";
+		};
+		92D969217F94FBE3175DB30E /* SonaraTV */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = SonaraTV;
+			sourceTree = "<group>";
+		};
+		FAA5711E71C89B2F71D49537 /* SonaraTVUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = SonaraTVUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		65EFDC7B9460067F24E6ACEA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0F492AEB7883AAEAAC6DD824 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		921FE197F1523E23E94CE1CF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				50DC9D768AC4F5CE272D50BB /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F129E9E7DA0F408556F45DB0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				14632B15A7BF5EDA78451033 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		082FE29C4EF99BF0A6ADCB82 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				22D4E6A124BCE22E2A8E8B36 /* SonaraTV.app */,
+				3C816CCEA7354D2B1FE182B7 /* SonaraTVUITests.xctest */,
+				C080141ACEA7754C67E5F366 /* SonaraTVTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		50D03299CCD85E5474D501E1 /* tvOS */ = {
+			isa = PBXGroup;
+			children = (
+				C26D45BC19CC006FFE6F42CA /* Foundation.framework */,
+			);
+			name = tvOS;
+			sourceTree = "<group>";
+		};
+		C1693CF256335C8C9E1F146F /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				50D03299CCD85E5474D501E1 /* tvOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		F84C1A30DA0564CD7527D22C = {
+			isa = PBXGroup;
+			children = (
+				082FE29C4EF99BF0A6ADCB82 /* Products */,
+				C1693CF256335C8C9E1F146F /* Frameworks */,
+				92D969217F94FBE3175DB30E /* SonaraTV */,
+				FAA5711E71C89B2F71D49537 /* SonaraTVUITests */,
+				5543D52151F840A66E81233F /* SonaraTVTests */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		27CF96A32942457077794C73 /* SonaraTVTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 10381A1C196630C7B81CB0D2 /* Build configuration list for PBXNativeTarget "SonaraTVTests" */;
+			buildPhases = (
+				62FF9A7919FFED4FD4595E48 /* Sources */,
+				F129E9E7DA0F408556F45DB0 /* Frameworks */,
+				1A6172E302AA853DBBFEFA67 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				002FBC374E0CDA9CC7DA013C /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				5543D52151F840A66E81233F /* SonaraTVTests */,
+			);
+			name = SonaraTVTests;
+			productName = SonaraTVTests;
+			productReference = C080141ACEA7754C67E5F366 /* SonaraTVTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		4862DC6E90DB18C9AD9BCEFB /* SonaraTVUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D43CB9960A006581008F8D4E /* Build configuration list for PBXNativeTarget "SonaraTVUITests" */;
+			buildPhases = (
+				749FFAC6780141B3F1CA291D /* Sources */,
+				921FE197F1523E23E94CE1CF /* Frameworks */,
+				BBEB06C076F52F733DF0DB2E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				EC8A583E88BABBE5C96B36D9 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				FAA5711E71C89B2F71D49537 /* SonaraTVUITests */,
+			);
+			name = SonaraTVUITests;
+			productName = SonaraTVUITests;
+			productReference = 3C816CCEA7354D2B1FE182B7 /* SonaraTVUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		F44D5E627DFA7A7BE2D569F1 /* SonaraTV */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AEE4D8A44C5B381BD3A48EDB /* Build configuration list for PBXNativeTarget "SonaraTV" */;
+			buildPhases = (
+				067DD7879548C26D9748CF2E /* Sources */,
+				65EFDC7B9460067F24E6ACEA /* Frameworks */,
+				C5647C0ED73EB0A26BEB541F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				92D969217F94FBE3175DB30E /* SonaraTV */,
+			);
+			name = SonaraTV;
+			productName = SonaraTV;
+			productReference = 22D4E6A124BCE22E2A8E8B36 /* SonaraTV.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5CF91A2A7455464DBECE2607 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1630;
+				LastUpgradeCheck = 1630;
+			};
+			buildConfigurationList = 08FD8995CAFC5820984B9A5A /* Build configuration list for PBXProject "SonaraTV" */;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				en,
+				Base,
+			);
+			mainGroup = F84C1A30DA0564CD7527D22C;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 082FE29C4EF99BF0A6ADCB82 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F44D5E627DFA7A7BE2D569F1 /* SonaraTV */,
+				4862DC6E90DB18C9AD9BCEFB /* SonaraTVUITests */,
+				27CF96A32942457077794C73 /* SonaraTVTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1A6172E302AA853DBBFEFA67 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BBEB06C076F52F733DF0DB2E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C5647C0ED73EB0A26BEB541F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		067DD7879548C26D9748CF2E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		62FF9A7919FFED4FD4595E48 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		749FFAC6780141B3F1CA291D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		002FBC374E0CDA9CC7DA013C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = SonaraTV;
+			target = F44D5E627DFA7A7BE2D569F1 /* SonaraTV */;
+			targetProxy = A9789C2DC9C1A8B0EE5C4FCD /* PBXContainerItemProxy */;
+		};
+		EC8A583E88BABBE5C96B36D9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = SonaraTV;
+			target = F44D5E627DFA7A7BE2D569F1 /* SonaraTV */;
+			targetProxy = 72FEBFC5FFAE72D6561D6B5C /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0D2A9C548EA4A892F4E644FD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		23F2A410B8BCFAF0687ECEF7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 25;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.7.8;
+				PRODUCT_BUNDLE_IDENTIFIER = com.Fclosesource.sonara.tv.experimental.uitests;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_TARGET_NAME = SonaraTV;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Debug;
+		};
+		24E51ADCB758208233DC3A1C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		4AFF76917516FA186FB2B2F3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 25;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Sonara;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "连接已配对的手机或电脑，浏览共享插件，接收音频和播放队列。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "仅在你开始扫频校准后，使用所选 iPhone 或 iPad 的麦克风测量房间响应。声音在内存中分析，不保存录音。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.7.8;
+				PRODUCT_BUNDLE_IDENTIFIER = com.Fclosesource.sonara.tv.experimental;
+				SWIFT_OBJC_BRIDGING_HEADER = SonaraTV/PluginRuntime.h;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		6DFEF372AAFD0C6F12707D5E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 25;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.7.8;
+				PRODUCT_BUNDLE_IDENTIFIER = com.Fclosesource.sonara.tv.experimental.uitests;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_TARGET_NAME = SonaraTV;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A83BBDC1EB4FBDAEF3B76194 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 25;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Sonara;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "连接已配对的手机或电脑，浏览共享插件，接收音频和播放队列。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "仅在你开始扫频校准后，使用所选 iPhone 或 iPad 的麦克风测量房间响应。声音在内存中分析，不保存录音。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.7.8;
+				PRODUCT_BUNDLE_IDENTIFIER = com.Fclosesource.sonara.tv.experimental;
+				SWIFT_OBJC_BRIDGING_HEADER = SonaraTV/PluginRuntime.h;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Debug;
+		};
+		A9958A0DAB01331E9FB89C24 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 25;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.7.8;
+				PRODUCT_BUNDLE_IDENTIFIER = com.Fclosesource.sonara.tv.experimental.tests;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SonaraTV.app/SonaraTV";
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Debug;
+		};
+		F2CA1993446E82D92B457BDE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 25;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.7.8;
+				PRODUCT_BUNDLE_IDENTIFIER = com.Fclosesource.sonara.tv.experimental.tests;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SonaraTV.app/SonaraTV";
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		08FD8995CAFC5820984B9A5A /* Build configuration list for PBXProject "SonaraTV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0D2A9C548EA4A892F4E644FD /* Debug */,
+				24E51ADCB758208233DC3A1C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		10381A1C196630C7B81CB0D2 /* Build configuration list for PBXNativeTarget "SonaraTVTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F2CA1993446E82D92B457BDE /* Release */,
+				A9958A0DAB01331E9FB89C24 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AEE4D8A44C5B381BD3A48EDB /* Build configuration list for PBXNativeTarget "SonaraTV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4AFF76917516FA186FB2B2F3 /* Release */,
+				A83BBDC1EB4FBDAEF3B76194 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D43CB9960A006581008F8D4E /* Build configuration list for PBXNativeTarget "SonaraTVUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6DFEF372AAFD0C6F12707D5E /* Release */,
+				23F2A410B8BCFAF0687ECEF7 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 5CF91A2A7455464DBECE2607 /* Project object */;
+}

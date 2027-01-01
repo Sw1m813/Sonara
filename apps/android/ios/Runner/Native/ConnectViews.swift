@@ -1,4 +1,21 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+extension ConnectState.Peer {
+    var deviceSymbol: String {
+        // tvPlugin can also be negotiated by a Mac. Prefer the TV client ID.
+        let words = name.lowercased().split { !$0.isLetter && !$0.isNumber }
+        if name.localizedCaseInsensitiveContains("Android TV") { return "tv" }
+        if id.hasPrefix("tv-") || words.contains("appletv") ||
+            zip(words, words.dropFirst()).contains(where: { $0 == "apple" && $1 == "tv" }) {
+            return "appletv"
+        }
+        if words.contains("macbook") || words.contains("mac") || words.contains("macos") {
+            return "laptopcomputer"
+        }
+        return "hifispeaker.2"
+    }
+}
 
 struct ConnectView: View {
     @Environment(SonaraStore.self) private var store
@@ -114,7 +131,9 @@ struct ConnectView: View {
             }
             ForEach(state.peers) { peer in
                 HStack(spacing: 12) {
-                    Image(systemName: peer.id == state.active && state.controlling ? "hifispeaker.2.fill" : "hifispeaker.2")
+                    Image(systemName: peer.deviceSymbol)
+                        .symbolVariant(peer.id == state.active && state.controlling ? .fill : .none)
+                        .frame(width: 32)
                         .font(.title2).foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: peer.name).font(.sonara(15, .heading)).lineLimit(2)
@@ -124,7 +143,7 @@ struct ConnectView: View {
                     Spacer()
                     if peer.paired {
                         Menu {
-                            if state.active.isEmpty {
+                            if state.active.isEmpty || (peer.deviceSymbol == "appletv" && !peer.online) {
                                 Button("Reconnect", systemImage: "link") {
                                     store.choose("connect.reconnect", peer.id)
                                 }
@@ -145,6 +164,7 @@ struct ConnectView: View {
                     }
                 }
                 .frame(minHeight: 65)
+                if peer.tvPlugin == true { SendTVPlugin(peer: peer) }
                 Divider()
             }
             Button("Find Devices", systemImage: "arrow.clockwise") { store.command("connect.scan") }
@@ -229,6 +249,64 @@ struct ConnectView: View {
     }
 }
 
+private struct SendTVPlugin: View {
+    @Environment(SonaraStore.self) private var store
+    let peer: ConnectState.Peer
+    @State private var choosing = false
+    @State private var busy = false
+    @State private var sent: Bool?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(peer.tvSources ?? []) { item in
+                Button {
+                    busy = true
+                    sent = nil
+                    Task {
+                        defer { busy = false }
+                        do {
+                            let result = try await store.request("connect.tvInstalledPlugin", ["id":peer.id, "value":item.id])
+                            sent = result == "sent"
+                        } catch { sent = false; store.report(error) }
+                    }
+                } label: {
+                    Label(item.name, systemImage: item.relay ? "airplayaudio" : "tv")
+                    Spacer()
+                    Text(item.relay ? "Relay via this device" : "Send to TV").font(.footnote)
+                }.disabled(busy)
+            }
+            Button("Send Plugin ZIP to TV", systemImage: "shippingbox") { choosing = true }
+                .buttonStyle(.glass)
+                .disabled(busy)
+                .accessibilityIdentifier("connect.sendTVPlugin")
+            Text("TV session privacy").font(.footnote).foregroundStyle(.secondary)
+            if busy { ProgressView() }
+            else if sent == false { Text("Check the ZIP and TV connection.") }
+            else if let result = peer.tvInstalled {
+                Text(result ? "Plugin installed on TV" : "Plugin not installed on TV")
+            } else if sent == true { Text("Confirm installation on the TV.") }
+        }
+        .padding(.bottom, 12)
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.zip]) { result in
+            do {
+                let url = try result.get()
+                busy = true
+                sent = nil
+                Task {
+                    defer { busy = false }
+                    do {
+                        let staged = try await Task.detached { try Importer.stage(url) }.value
+                        defer { try? FileManager.default.removeItem(at: staged.deletingLastPathComponent()) }
+                        let response = try await store.request("connect.tvPlugin",
+                            ["id": peer.id, "value": staged.path(percentEncoded: false)])
+                        sent = response == "sent"
+                    } catch { store.report(error) }
+                }
+            } catch { store.report(error) }
+        }
+    }
+}
+
 private struct MyPairingCode: View {
     @Environment(SonaraStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -275,6 +353,7 @@ struct PairingLink {
     let name: String
     let hosts: String
     let fingerprint: String
+    let code: String
 
     init?(_ raw: String) {
         guard raw.utf8.count <= 4096,
@@ -293,36 +372,53 @@ struct PairingLink {
         name = values["name"]?.replacingOccurrences(of: "+", with: " ").nilIfEmpty ?? id
         hosts = address
         fingerprint = fp
+        self.code = code
     }
 }
 
 private struct PairDevice: View {
     @Environment(SonaraStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     let peer: ConnectState.Peer?
     @State private var input = ""
     @State private var scanner = false
     @State private var busy = false
     @State private var error: String?
+    @State private var television: TVPairing?
+    @State private var sending: Task<Void, Never>?
+    @State private var delivered = false
     private var valid: Bool {
         if peer != nil { return input.count == 6 && input.allSatisfy(\.isNumber) }
-        return PairingLink(input) != nil
+        return television != nil || PairingLink(input) != nil
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                if let peer {
+                if delivered {
+                    Section {
+                        Label("Confirm pairing on Apple TV.", systemImage: "appletv")
+                            .accessibilityIdentifier("connect.tv.delivered")
+                    }
+                } else if let peer {
                     Section {
                         Text(verbatim: peer.name).font(.headline)
                         Button("Request Code") { store.choose("connect.request", peer.id) }
                         TextField("Six-digit Code", text: $input).keyboardType(.numberPad)
                             .textContentType(.oneTimeCode)
                     }
+                } else if let television {
+                    Section {
+                        LabeledContent("Device") { Label { Text(verbatim: "Apple TV") } icon: { Image(systemName: "appletv") } }
+                        LabeledContent("Addresses", value: television.host).privacySensitive()
+                            .accessibilityIdentifier("connect.tv.host")
+                    } footer: { Text("Check these details on the other device before pairing.") }
+                    Button("Scan Pairing Code", systemImage: "qrcode.viewfinder") { scanner = true }
                 } else {
                     Section {
                         Button("Scan Pairing Code", systemImage: "qrcode.viewfinder") { scanner = true }
-                        TextField("Pairing Link", text: $input, axis: .vertical)
+                        TextField("Pairing Link", text: Binding(get: { input }, set: readLink), axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().lineLimit(1...4)
                             .privacySensitive().accessibilityIdentifier("connect.link")
                     }
@@ -339,22 +435,91 @@ private struct PairDevice: View {
                 if let error { Text(verbatim: error).foregroundStyle(.red) }
                 if busy { ProgressView() }
             }
+            .disabled(busy)
             .navigationTitle("Pair a Device").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() }.disabled(busy) }
+                if !delivered {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .cancel) { sending?.cancel(); dismiss() }
+                            .disabled(busy && television == nil)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Pair") { pair() }.disabled(!valid || busy)
+                    if delivered {
+                        Button("Done") { dismiss() }
+                    } else if television != nil {
+                        Button("Confirm Pairing") { pair() }.disabled(busy)
+                            .accessibilityIdentifier("connect.tv.confirm")
+                    } else {
+                        Button("Pair") { pair() }.disabled(!valid || busy)
+                    }
                 }
             }
             .sheet(isPresented: $scanner) {
-                ModalNavigation { QRScanner { input = $0 } }
+                ModalNavigation { QRScanner(onScan: readLink) }
             }
-        }.interactiveDismissDisabled(busy)
+        }
+        .interactiveDismissDisabled(busy)
+        .onDisappear { sending?.cancel() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { sending?.cancel() }
+        }
+    }
+
+    private func readLink(_ value: String) {
+        guard !busy else { return }
+        error = nil
+        television = TVPairing(value)
+        // Never place TV secrets, including malformed QR payloads, in the
+        // editable field, accessibility tree or ordinary Connect bridge.
+        if television != nil || value.localizedCaseInsensitiveContains("ypmconnect://tv1") ||
+            value.localizedCaseInsensitiveContains("key=") {
+            input = ""
+            if television == nil { error = "Invalid pairing link".localized }
+        } else {
+            input = value
+        }
+    }
+
+    private func freshInvitation() async throws -> String {
+        let previous = store.connect.pin
+        try await store.request("connect.rotate")
+        // Dart coalesces Connect state changes. Its method reply can arrive
+        // before Swift sees a new URI, so never fall back to the old code.
+        for _ in 0..<60 {
+            try Task.checkCancellation()
+            let state = store.connect
+            guard state.enabled, state.running else { break }
+            if state.pin != previous, let uri = state.uri, PairingLink(uri)?.code == state.pin {
+                return uri
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw URLError(.notConnectedToInternet)
     }
 
     private func pair() {
         guard valid, !busy else { return }
         busy = true
+        error = nil
+        if let television {
+            sending = Task {
+                defer { busy = false; sending = nil }
+                do {
+                    let uri = try await freshInvitation()
+                    try Task.checkCancellation()
+                    try await television.send(uri: uri)
+                    try Task.checkCancellation()
+                    self.television = nil
+                    delivered = true
+                } catch {
+                    if !Task.isCancelled {
+                        self.error = "Check your Wi-Fi connection and scan the Apple TV code again.".localized
+                    }
+                }
+            }
+            return
+        }
         Task {
             defer { busy = false }
             do {

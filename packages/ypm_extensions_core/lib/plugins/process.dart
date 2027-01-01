@@ -154,7 +154,11 @@ class PluginProcess {
             ..write(t.substring(t.length - _maxErr));
         }
       }, onError: (_) {});
-      proc.exitCode.then((_) => _eof());
+      proc.exitCode.then((_) {
+        _mediaBase = null;
+        _exited = true;
+        _eof();
+      });
     }, onError: (Object e) => _eof());
   }
 
@@ -163,6 +167,8 @@ class PluginProcess {
   late final Future<Process> _started;
   Process? _proc;
   var _killed = false, _done = false;
+  var _firstLine = true, _exited = false;
+  String? _mediaBase;
   final _lines = Queue<String>();
   final _readers = Queue<Completer<String?>>();
   final _err = StringBuffer();
@@ -172,11 +178,52 @@ class PluginProcess {
   String get errorOutput => _err.toString();
 
   void _line(String l) {
+    // A media helper announces its private HTTP listener in the first
+    // line of stdout. Never accept this binding from a JS stream result.
+    if (_firstLine) {
+      _firstLine = false;
+      if (!_killed && !_exited && l.length <= 4096 && l.startsWith('{')) {
+        try {
+          final hello = jsonDecode(l);
+          if (hello case {'port': int port, 'secret': String key}) {
+            if (port >= 1024 &&
+                port <= 65535 &&
+                RegExp(r'^[0-9a-f]{32}$').hasMatch(key)) {
+              _mediaBase = 'http://127.0.0.1:$port/$key/';
+            }
+          }
+        } on FormatException {
+          // Ordinary command output is not a media handshake.
+        }
+      }
+    }
     if (_readers.isNotEmpty) {
       _readers.removeFirst().complete(l);
     } else if (_lines.length < _maxLines) {
       _lines.add(l);
     }
+  }
+
+  /// Only audio files in this running child's announced namespace qualify.
+  /// Exclude control routes, encoded separators, userinfo and arbitrary queries.
+  bool ownsHelperMedia(Uri uri, {String? pluginId}) {
+    final base = _mediaBase;
+    if (_killed || _exited || base == null) return false;
+    final url = uri.toString();
+    if (!url.startsWith(base) || url.length > 1024) return false;
+    final route = url.substring(base.length);
+    // This helper serves an extensionless audio resource. Match the entire
+    // route inside its live private namespace, never arbitrary local queries.
+    if (pluginId == 'jdxb.apple-music' &&
+        RegExp(
+          r'^apple-music/stream-amdl\?adamId=[0-9]{1,20}&level=[A-Za-z0-9_-]{1,32}$',
+        ).hasMatch(route)) {
+      return true;
+    }
+    return RegExp(
+      r'^(?:[a-zA-Z0-9_-]+/){0,3}[a-zA-Z0-9_-][a-zA-Z0-9_.-]*'
+      r'\.(?:m4a|aac|wav|flac|mp3|aiff?)(?:\?v=[a-zA-Z0-9_-]+)?$',
+    ).hasMatch(route);
   }
 
   void _eof() {
@@ -215,6 +262,7 @@ class PluginProcess {
 
   void kill() {
     _killed = true;
+    _mediaBase = null;
     _proc?.kill();
   }
 }

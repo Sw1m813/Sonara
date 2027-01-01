@@ -244,6 +244,38 @@ struct NativeModelTests {
         #expect(clock.lyricClock == .stopped)
     }
 
+    @Test func appleTVPairingRequiresCanonicalPrivateAddressAndKey() throws {
+        let key = String(repeating: "ab", count: 32)
+        func link(_ host: String, _ port: String = "1024") -> String {
+            "ypmconnect://tv1?host=\(host)&port=\(port)&key=\(key)"
+        }
+        for address in ["10.0.0.1", "172.16.0.1", "172.31.255.254", "192.168.1.15"] {
+            let tv = try #require(TVPairing(link(address)))
+            #expect(tv.host == address)
+            #expect(tv.port == 1024)
+            #expect(PairingLink(link(address)) == nil)
+        }
+        for host in ["localhost", "tv.local", "::1", "127.0.0.1", "169.254.1.2", "8.8.8.8",
+                     "172.15.0.1", "172.32.0.1", "192.169.0.1", "10.0.0", "10.00.0.1",
+                     "10.0.0.256", "10.0.0.1:1024", "10.0.0.%31", "10.0.0.1@8.8.8.8"] {
+            #expect(TVPairing(link(host)) == nil)
+        }
+        let host = "192.168.1.8"
+        let valid = link(host, "65535")
+        #expect(TVPairing(valid)?.port == 65535)
+        for port in ["0", "1023", "65536", "01024", "+1024", "-1"] {
+            #expect(TVPairing(link(host, port)) == nil)
+        }
+        for invalid in [valid + "&host=10.0.0.2", valid + "&port=1234", valid + "&key=\(key)",
+                        valid + "&extra=1", valid + "#more", valid + "&", valid + "0", String(valid.dropLast()),
+                        valid.replacingOccurrences(of: key, with: key.uppercased()),
+                        valid.replacingOccurrences(of: "tv1?", with: "tv1/?"),
+                        valid.replacingOccurrences(of: "tv1?", with: "user@tv1?"),
+                        valid.replacingOccurrences(of: "tv1?", with: "v1?")] {
+            #expect(TVPairing(invalid) == nil)
+        }
+    }
+
     @Test func pairingPreviewValidatesLinkBeforeConnecting() {
         let fp = String(repeating: "ab", count: 32)
         let url = "ypmconnect://v1?hosts=192.0.2.1&port=9090&fp=\(fp)&code=123456&id=test&name=Test+Device"
