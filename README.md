@@ -7,7 +7,7 @@
   Pick up where you left off on your computer or phone. Control playback from Apple Watch.
 </p>
 <p align="center">
-  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="https://github.com/Sw1m813/Sonara/releases/latest">Releases</a> · <a href="./CHANGELOG.md">Changelog</a>
+  <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="#运行截图--screenshots">运行截图 / Screenshots</a> · <a href="https://github.com/Sw1m813/Sonara/releases/latest">Releases</a> · <a href="./CHANGELOG.md">Changelog</a>
 </p>
 <p align="center">
   <a href="https://github.com/Sw1m813/Sonara/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Sw1m813/Sonara" /></a>
@@ -19,6 +19,38 @@
 > **上游项目 / Upstream projects**<br />
 > Sonara 基于 [qier222/YesPlayMusic][ypm]（Flutter 版 `v3.1.1`）和 [zhuzhengjundev/JMusic][jmusic]（`v3.1.2`）开发。原项目版权归各自作者所有。<br />
 > Sonara builds on [qier222/YesPlayMusic][ypm] (Flutter `v3.1.1`) and [zhuzhengjundev/JMusic][jmusic] (`v3.1.2`). The original authors retain copyright in their work.
+
+## 运行截图 / Screenshots
+
+<table>
+  <tr>
+    <th colspan="2" width="50%">macOS</th>
+    <th colspan="2" width="50%">Windows</th>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><a href="./docs/screenshots/macos.webp"><img src="./docs/screenshots/macos.webp" alt="macOS 上的专辑架与播放栏 / Album shelf and playback controls on macOS" width="100%" /></a></td>
+    <td colspan="2" align="center"><a href="./docs/screenshots/windows.webp"><img src="./docs/screenshots/windows.webp" alt="Windows 上的歌曲列表 / Song library on Windows" width="100%" /></a></td>
+  </tr>
+  <tr>
+    <th colspan="2">iOS</th>
+    <th colspan="2">iPadOS</th>
+  </tr>
+  <tr>
+    <td rowspan="3" align="center" width="25%"><a href="./docs/screenshots/ios-albums.webp"><img src="./docs/screenshots/ios-albums.webp" alt="iPhone 专辑库与迷你播放器 / Albums and mini player on iPhone" width="100%" /></a></td>
+    <td rowspan="3" align="center" width="25%"><a href="./docs/screenshots/ios-player.webp"><img src="./docs/screenshots/ios-player.webp" alt="iPhone 正在播放 / Now Playing on iPhone" width="100%" /></a></td>
+    <td colspan="2" align="center"><a href="./docs/screenshots/ipados.webp"><img src="./docs/screenshots/ipados.webp" alt="iPad 横屏音乐库 / Music library in landscape on iPad" width="100%" /></a></td>
+  </tr>
+  <tr>
+    <th colspan="2">watchOS</th>
+  </tr>
+  <tr>
+    <td align="center" width="25%"><a href="./docs/screenshots/watchos-albums.webp"><img src="./docs/screenshots/watchos-albums.webp" alt="在 Apple Watch 上浏览专辑 / Browsing albums on Apple Watch" width="100%" /></a></td>
+    <td align="center" width="25%"><a href="./docs/screenshots/watchos-playing.webp"><img src="./docs/screenshots/watchos-playing.webp" alt="Apple Watch 播放遥控 / Playback remote on Apple Watch" width="100%" /></a></td>
+  </tr>
+</table>
+
+<p>点击图片可放大查看。桌面截图来自 macOS 和 Windows 11，iPhone、iPad 和 Apple Watch 截图来自模拟器。所有画面均使用示例曲目。<br />
+Select an image to enlarge it. Sonara is shown with a sample library on macOS, Windows 11, and the iPhone, iPad and Apple Watch simulators.</p>
 
 ## 简体中文
 
