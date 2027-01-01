@@ -3,6 +3,7 @@
 export 'package:prism_ui/liquid_glass.dart'
     show LiquidGlassPage, LiquidGlassSiblings;
 
+export 'ui/app_icon_anim.dart';
 export 'ui/buttons.dart';
 export 'ui/liquid_glass.dart';
 export 'ui/dialog.dart';
