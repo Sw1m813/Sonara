@@ -54,6 +54,7 @@ enum Modal: String, Identifiable {
 final class SonaraStore {
     @ObservationIgnored private let engine = FlutterEngine(name: "sonara.audio", project: nil, allowHeadlessExecution: true)
     @ObservationIgnored private var channel: FlutterMethodChannel?
+    @ObservationIgnored private var lyricFiles: LyricFileObserver?
     @ObservationIgnored private var microphone: RoomMicrophone?
     @ObservationIgnored private var links: FlutterMethodChannel?
     @ObservationIgnored lazy var watch = WatchBridge(store: self)
@@ -181,6 +182,17 @@ final class SonaraStore {
                     player = try decoder.decode(PlayerState.self, from: data)
                     if player.track?.id != prior.track?.id { playhead.reset() }
                     if player.track == nil { showingPlayer = false }
+                    if player.track?.file != prior.track?.file || player.hasImportedLyrics != prior.hasImportedLyrics {
+                        lyricFiles = nil
+                        if !player.hasImportedLyrics, let key = player.lyricImportKey,
+                           let path = player.track?.file, !path.isEmpty {
+                            let song = URL.documentsDirectory.appending(path: path)
+                            lyricFiles = LyricFileObserver(song: song) { [weak self] in
+                                guard let self, player.lyricImportKey == key, !player.hasImportedLyrics else { return }
+                                command("reloadLyrics", ["id": key])
+                            }
+                        }
+                    }
                     media.update(prior: prior)
                     watch.publish()
                 case "library":

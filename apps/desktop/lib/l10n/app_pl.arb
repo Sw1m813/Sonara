@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "Podczas odtwarzania Sonara krótko próbkuje dźwięk i szacuje charakterystykę częstotliwościową na tym urządzeniu. Nagrania nie są zapisywane.",
   "roomSweepButton": "Kalibracja sygnałem przestrajanym",
   "roomPreparing": "Przygotowywanie mikrofonu…",
-  "roomAnalyzing": "Analizowanie charakterystyki częstotliwościowej…"
+  "roomAnalyzing": "Analizowanie charakterystyki częstotliwościowej…",
+  "lyricLrcImport": "Importuj tekst LRC…",
+  "lyricLrcRestore": "Przywróć domyślny tekst",
+  "lyricLrcImported": "Zaimportowano tekst tego utworu",
+  "lyricLrcRestored": "Przywrócono domyślny tekst",
+  "lyricLrcInvalid": "Wybierz prawidłowy plik LRC o rozmiarze do 2 MB.",
+  "lyricLrcChanged": "Utwór się zmienił. Spróbuj ponownie."
 }

@@ -15,6 +15,7 @@ import '../extensions/connect_ui.dart';
 import '../extensions/explicit_badge.dart';
 import '../extensions/ext_settings_widgets.dart';
 import '../extensions/karaoke_lyric_text.dart';
+import '../extensions/lyrics_import.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
 import '../shell.dart';
@@ -721,6 +722,10 @@ class _BigInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final app = context.app;
+    final importKey = track.key == app.track.key
+        ? macLyricImportKey(app)
+        : null;
     return Align(
       alignment: const Alignment(-1, -0.02),
       child: Column(
@@ -749,6 +754,20 @@ class _BigInfo extends StatelessWidget {
               style: ts(24, w: w700, f: F.semi, c: wa(0.75)),
             ),
           ),
+          if (importKey != null) ...[
+            const SizedBox(height: 22),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CoverPill(
+                  label: context.l10n.lyricLrcImport,
+                  active: false,
+                  compact: true,
+                  onTap: () => changeCurrentLrc(app, importKey),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

@@ -41,10 +41,7 @@ struct LyricsView: View {
                 VStack(spacing: 13) {
                     Image(systemName: "quote.bubble").font(.largeTitle).foregroundStyle(.secondary)
                     Text("No Lyrics").font(.title3.bold())
-                    if let song = store.player.track, !song.file.isEmpty {
-                        ImportButton(.lyrics, "Add LRC File", "doc.badge.plus")
-                            .buttonStyle(.glass)
-                    }
+                    CurrentLRCButton().buttonStyle(.glass)
                     Button("Reload Lyrics") { store.command("reloadLyrics") }.font(.subheadline)
                 }
             } else {
@@ -353,9 +350,22 @@ private struct LyricDisplayLink: UIViewRepresentable {
 struct LyricsOptions: View {
     @Environment(SonaraStore.self) private var store
     @State private var copied = false
+    @State private var removalTarget: String?
 
     var body: some View {
         Form {
+            if let key = store.player.lyricImportKey, let song = store.player.track {
+                Section {
+                    CurrentLRCButton()
+                    if store.player.hasImportedLyrics {
+                        Button("Remove Imported Lyrics", systemImage: "trash", role: .destructive) {
+                            removalTarget = key
+                        }
+                        .disabled(store.importProgress != nil)
+                        .accessibilityIdentifier("lyrics.removeLRC")
+                    }
+                } header: { Text(verbatim: song.title) }
+            }
             Section {
                 Picker("Lyrics", selection: Binding(get: { store.player.lyricMode }, set: { store.choose("lyricMode", $0) })) {
                     Text("Original").tag("original")
@@ -385,8 +395,8 @@ struct LyricsOptions: View {
                     if store.player.offset != 0 { Button("Reset Timing") { store.set("offset", 0) } }
                 } footer: { Text("Positive values show lyrics earlier. Timing is saved for each song.") }
                 Section {
-                    if let song = store.player.track, !song.file.isEmpty {
-                        ImportButton(.lyrics, "Add LRC File", "doc.badge.plus")
+                    if let song = store.player.track, !song.file.isEmpty, store.player.lyricImportKey != nil {
+                        ImportButton(.lyrics, "Save LRC Files Beside Audio", "folder.badge.plus")
                     }
                     Button("Reload Lyrics", systemImage: "arrow.clockwise") { store.command("reloadLyrics") }
                     Button(copied ? "Copied" : "Copy Lyrics", systemImage: copied ? "checkmark" : "doc.on.doc") {
@@ -404,6 +414,13 @@ struct LyricsOptions: View {
             }
             LyricStyleSection()
         }.navigationTitle("Lyrics Options").navigationBarTitleDisplayMode(.inline)
+        .modifier(CurrentLRCImporter())
+        .confirmationDialog("Remove Imported Lyrics", isPresented: Binding(
+            get: { removalTarget != nil }, set: { if !$0 { removalTarget = nil } }
+        ), titleVisibility: .visible, presenting: removalTarget) { key in
+            Button("Remove", role: .destructive) { store.updateCurrentLRC(key: key, file: nil) }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 }
 

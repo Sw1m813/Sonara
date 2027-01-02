@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "During playback, Sonara briefly samples audio to estimate frequency response on this device. No recordings are saved.",
   "roomSweepButton": "Sweep calibration",
   "roomPreparing": "Preparing microphone…",
-  "roomAnalyzing": "Analyzing frequency response…"
+  "roomAnalyzing": "Analyzing frequency response…",
+  "lyricLrcImport": "Import LRC lyrics…",
+  "lyricLrcRestore": "Restore default lyrics",
+  "lyricLrcImported": "Lyrics imported for this track",
+  "lyricLrcRestored": "Default lyrics restored",
+  "lyricLrcInvalid": "Choose a valid LRC file up to 2 MB.",
+  "lyricLrcChanged": "The track changed. Try again."
 }

@@ -238,7 +238,7 @@ struct CardLibrary: View {
             } else {
                 List(Array(results.enumerated()), id: \.offset) { _, item in
                     ItemLink(item: item, source: source ?? store.collection.source)
-                }.listStyle(.plain)
+                }.listStyle(.plain).modifier(SonaraSinglePane())
             }
         }
         .navigationTitle(cardName(kind))
@@ -319,6 +319,7 @@ struct SongList: View {
             }
         }
         .listStyle(.plain)
+        .modifier(SonaraSinglePane())
         .navigationTitle(title)
         .searchable(text: $query)
         .toolbar {
@@ -507,6 +508,7 @@ struct ItemDetail: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
         }
+        .modifier(SonaraSinglePane())
         .navigationTitle(scrollOffset > 333 || editMode.isEditing ? title : "")
         .onScrollGeometryChange(for: CGFloat.self) { metrics in
             min(500, max(-150, metrics.contentOffset.y + metrics.contentInsets.top)).rounded()

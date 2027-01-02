@@ -20,9 +20,12 @@ struct SettingsView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let layout = SettingsLayout(size: geo.size, type: type, division: .active(in: geo))
+            let book = SonaraDivision.book(in: geo)
+            let layout = SettingsLayout(size: geo.size, type: type, division: book)
             VStack(alignment: .leading, spacing: layout.largeHeading ? 22 : 4) {
                 SonaraHeading(title: "Settings", wide: layout.largeHeading)
+                    .frame(maxWidth: book?.first, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, layout.largeHeading ? 14 : layout.rail == nil ? 0 : 6)
                     .accessibilityIdentifier("settings.heading")
                     .padding(.top, layout.largeHeading ? 16 : 0)

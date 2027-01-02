@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "Khi phát nhạc, Sonara thu một đoạn âm thanh ngắn để ước tính đáp tuyến tần số trên thiết bị này. Bản ghi không được lưu.",
   "roomSweepButton": "Hiệu chỉnh bằng quét tần số",
   "roomPreparing": "Đang chuẩn bị micrô…",
-  "roomAnalyzing": "Đang phân tích đáp tuyến tần số…"
+  "roomAnalyzing": "Đang phân tích đáp tuyến tần số…",
+  "lyricLrcImport": "Nhập lời bài hát LRC…",
+  "lyricLrcRestore": "Khôi phục lời mặc định",
+  "lyricLrcImported": "Đã nhập lời cho bài hát này",
+  "lyricLrcRestored": "Đã khôi phục lời mặc định",
+  "lyricLrcInvalid": "Chọn tệp LRC hợp lệ có dung lượng tối đa 2 MB.",
+  "lyricLrcChanged": "Bài hát đã thay đổi. Hãy thử lại."
 }

@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "Durante a reprodução, o Sonara capta uma breve amostra do áudio para estimar a resposta em frequência neste dispositivo. Nenhuma gravação é salva.",
   "roomSweepButton": "Calibração por varredura",
   "roomPreparing": "Preparando o microfone…",
-  "roomAnalyzing": "Analisando a resposta em frequência…"
+  "roomAnalyzing": "Analisando a resposta em frequência…",
+  "lyricLrcImport": "Importar letra LRC…",
+  "lyricLrcRestore": "Restaurar letra padrão",
+  "lyricLrcImported": "Letra importada para esta música",
+  "lyricLrcRestored": "Letra padrão restaurada",
+  "lyricLrcInvalid": "Escolha um arquivo LRC válido de até 2 MB.",
+  "lyricLrcChanged": "A música mudou. Tente novamente."
 }

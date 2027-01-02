@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "再生中に短時間だけ集音し、このデバイス上で周波数特性を推定します。録音は保存しません。",
   "roomSweepButton": "スイープ補正",
   "roomPreparing": "マイクを準備中…",
-  "roomAnalyzing": "周波数特性を解析中…"
+  "roomAnalyzing": "周波数特性を解析中…",
+  "lyricLrcImport": "LRC 歌詞を読み込む…",
+  "lyricLrcRestore": "元の歌詞に戻す",
+  "lyricLrcImported": "この曲の歌詞を読み込みました",
+  "lyricLrcRestored": "元の歌詞に戻しました",
+  "lyricLrcInvalid": "2 MB 以下の有効な LRC ファイルを選んでください。",
+  "lyricLrcChanged": "曲が変わりました。もう一度お試しください。"
 }

@@ -1,4 +1,4 @@
-# Sonara for Apple TV · 1.7.8
+# Sonara for Apple TV · 1.8.0
 
 原生 SwiftUI 播放器，面向 tvOS 17 及以上。用 Siri Remote 在「正在播放」「播放队列」「连接」「设置」间移动。请保留仓库中的 packages/sonara_native，电视工程从这里编译 QuickJS。电视工程不需要安装 Flutter、CocoaPods 或第三方 Swift 包。
 

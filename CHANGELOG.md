@@ -4,29 +4,43 @@
 
 ## [未发布 / Unreleased]
 
-## [v1.7.8]
+## [v1.8.0] — 开发中 / In development
 
-### 播放页 / Now Playing
+### Sonara 1.8.0 · Sw1m813, Rhinemor & 9mb-Project
 
-- 桌面端、iPhone、iPad 和 Android 播放页采用 Apple TV 风格的专辑封面高斯模糊背景。保留自定义歌词背景和减少模糊设置。
-- Desktop, iPhone, iPad and Android now use a blurred album cover behind playback controls and lyrics, respecting custom lyric backgrounds and reduced blur.
+本节汇总自 `v1.7.7` 标签以来的改动，包含 1.7.8 开发构建。部分 Windows 和 Android 改动已随 1.7.7 安装包提供。
 
-### macOS · Build 43
+- **歌词**
+  - iPhone、iPad 和 Mac 可从播放页为本地或在线歌曲导入、替换和移除 LRC。手动选择的歌词保存在本机，优先使用，原音频和同名歌词文件保持不变。
+  - 同目录的 `歌名.lrc` 和 `歌名.trans.lrc` 分别用作原文和译文。播放时可识别新增、修改或删除的歌词。导入撞名歌曲时，随附歌词跟随新文件名。
+  - Apple TV 接力沿用当前已加载的歌词、译文和逐字时间。
+- **iOS 与 iPadOS**
+  - 根据 iPhone、iPad 和 iPhone Duo 的窗口尺寸与折叠姿态调整导航、资料库、发现、搜索和设置。播放控件避开折叠区域，关闭歌词时封面居中，切换歌词时保留播放进度。
+- **桌面与移动端**
+  - 播放页可用模糊专辑封面作为背景，保留自定义歌词背景和减少模糊设置。
+  - Mac 恢复控件形状选择。切换网络后，Connect 刷新配对地址。
+  - Windows 使用原生 Acrylic 安装程序并支持迁移旧安装目录。Windows 和 Android 支持调节液态玻璃强度，悬停或轻点可预览图标动画。
+- **电视与 Sonara Connect**
+  - 新增 [Apple TV 客户端](apps/tvos/README.md)，支持双语歌词、逐字高亮、房间校正及多来源连接。可从手机或电脑发起重连、在局域网发送插件包。断开后清除来源设备共享的登录状态。
+  - 新增 Android TV 客户端，支持遥控器操作、同步歌词、房间声学和多种配对方式。Android 手机可扫码配对并接力播放，Connect 支持转发音频、封面和歌词。
 
-- 恢复「设置 → 外观 → 控件形状」。播放栏、迷你播放器、侧栏和标签可切换圆形与胶囊形或圆角矩形。切换形状时保留播放进度、按钮位置和玻璃效果设置。
-- Restored the control shape selector in Settings → Appearance. Switching between circles and capsules or rounded rectangles keeps playback progress, button positions and glass preferences intact.
+### English · Sonara 1.8.0
 
-### Apple TV 与 Sonara Connect
+This section covers changes since the `v1.7.7` tag, including the 1.7.8 development builds. Some Windows and Android changes were already available in the 1.7.7 installers.
 
-- 新增 [tvOS 客户端](apps/tvos/README.md)。可同时连接已配对的手机和电脑，支持从来源设备发起重连。iPhone 恢复前台时会检查本机监听服务。
-- 支持通过局域网发送完整插件 ZIP。电视保留安装的插件和本机账号，断开连接时清除来源设备同步的登录状态。
-- 电视歌词使用与 Mac 相同的 Archivo Expanded 字体和逐字辉光。音源提供译文时，原文下方同步显示翻译。关闭歌词后封面居中。
-
-### Apple TV and Sonara Connect
-
-- The [tvOS client](apps/tvos/README.md) connects to multiple paired sources. A phone or computer can request a new connection. iPhone checks its listener when returning to the foreground.
-- Send complete plugin archives over the LAN. Disconnecting clears the shared session while keeping installed plugins and accounts signed in on the TV.
-- TV lyrics use the Mac’s Archivo Expanded fonts and word highlighting. Source translations appear below the original lines. Hiding lyrics centers the artwork.
+- **Lyrics**
+  - Import, replace or remove timed LRC lyrics for local and online tracks on iPhone, iPad and Mac. Your choice takes priority on this device and leaves the audio and existing lyric files intact.
+  - Place `Song.lrc` and `Song.trans.lrc` beside the audio for original and translated lyrics. Playback picks up additions, edits and removals. When a track is renamed to avoid an import conflict, its lyrics follow it.
+  - Apple TV handoff carries the loaded lyrics, translations and word timings.
+- **iOS and iPadOS**
+  - Navigation, library, discovery, search and settings adapt to window size and fold position on iPhone, iPad and iPhone Duo. Player controls avoid the fold. Hiding lyrics centers the artwork without interrupting playback.
+- **Desktop and mobile**
+  - Now Playing can blur the album cover behind the controls while respecting custom backgrounds and reduced blur.
+  - Mac restores the control shape selector and refreshes Connect pairing addresses when the network changes.
+  - The native Windows Acrylic installer migrates older installation paths. Windows and Android offer a glass intensity slider and animated icon previews on hover or tap.
+- **TV and Sonara Connect**
+  - The new [Apple TV client](apps/tvos/README.md) supports bilingual lyrics, word highlighting, room correction and multiple sources. Reconnect from a phone or computer and send plugin packages over the LAN. Disconnecting clears the shared sign-in session.
+  - The new Android TV client supports remote controls, synced lyrics, room acoustics and several pairing methods. Android phones can pair by QR code and hand off playback. Connect can relay audio, artwork and lyrics.
 
 ## [v1.7.7] — 2027-01-01
 

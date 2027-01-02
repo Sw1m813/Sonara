@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "Saat pemutaran, Sonara mengambil sampel audio singkat untuk memperkirakan respons frekuensi di perangkat ini. Rekaman tidak disimpan.",
   "roomSweepButton": "Kalibrasi sapuan frekuensi",
   "roomPreparing": "Menyiapkan mikrofon…",
-  "roomAnalyzing": "Menganalisis respons frekuensi…"
+  "roomAnalyzing": "Menganalisis respons frekuensi…",
+  "lyricLrcImport": "Impor lirik LRC…",
+  "lyricLrcRestore": "Pulihkan lirik bawaan",
+  "lyricLrcImported": "Lirik lagu ini telah diimpor",
+  "lyricLrcRestored": "Lirik bawaan dipulihkan",
+  "lyricLrcInvalid": "Pilih berkas LRC yang valid hingga 2 MB.",
+  "lyricLrcChanged": "Lagu telah berganti. Coba lagi."
 }

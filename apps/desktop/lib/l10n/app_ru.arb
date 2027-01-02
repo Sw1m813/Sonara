@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "Во время воспроизведения Sonara ненадолго включает микрофон, чтобы оценить АЧХ на этом устройстве. Записи не сохраняются.",
   "roomSweepButton": "Калибровка свип-сигналом",
   "roomPreparing": "Подготовка микрофона…",
-  "roomAnalyzing": "Анализ АЧХ…"
+  "roomAnalyzing": "Анализ АЧХ…",
+  "lyricLrcImport": "Импорт текста LRC…",
+  "lyricLrcRestore": "Вернуть исходный текст",
+  "lyricLrcImported": "Текст трека импортирован",
+  "lyricLrcRestored": "Исходный текст восстановлен",
+  "lyricLrcInvalid": "Выберите корректный файл LRC размером до 2 МБ.",
+  "lyricLrcChanged": "Трек изменился. Повторите попытку."
 }

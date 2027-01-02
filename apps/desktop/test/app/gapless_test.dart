@@ -189,6 +189,95 @@ void main() {
     }
   }
 
+  test(
+    'late LRC files, manual overrides and same-name tracks stay separate',
+    () async {
+      final music = await Directory.systemTemp.createTemp('sonara_lrc_');
+      addTearDown(() => music.delete(recursive: true));
+      final folder = Directory(p.join(music.path, 'Other'))..createSync();
+      final first = wav(p.join(music.path, 'Song.v2.wav'), ms: 180000);
+      final second = wav(p.join(folder.path, 'Song.v2.wav'));
+      final sidecar = File(p.join(music.path, 'Song.v2.LRC'));
+      await app.sources.remove('local');
+      app.musicFolders = [music.path];
+      expect(await app.loadLibrary(), isTrue);
+      app.playTrack(_t(first.path));
+      await _tick();
+      await waitForLyrics();
+      expect(app.lyricLines, isEmpty);
+      engine.at(30);
+      sidecar.writeAsStringSync('[00:02.30]Sidecar');
+      File(p.join(music.path, 'Song.v2.trans.lrc'))
+          .writeAsStringSync('[00:02.30]Translation');
+      // No audio data has changed, so the incremental scan keeps its source.
+      final source = app.local;
+      expect(await app.loadLibrary(), isTrue);
+      expect(app.local, same(source));
+      await waitForLyrics();
+      expect(app.lyricLines.single.text, 'Sidecar');
+      expect(app.lyricLines.single.trans, 'Translation');
+      final key = app.lyricImportKey!;
+      await app.importCurrentLrc(key, '[00:00.00]Manual'.codeUnits);
+      expect(app.hasImportedLyrics, isTrue);
+      await expectLater(
+        app.importCurrentLrc(key, 'invalid'.codeUnits),
+        throwsFormatException,
+      );
+      sidecar.writeAsStringSync('[00:02.30]Updated');
+      await app.loadLibrary();
+      expect(app.lyricLines.single.text, 'Manual');
+      expect(app.position, 30);
+      expect(app.playing, isTrue);
+      expect(engine.opened, [_key(first.path)]);
+      app.playTrack(_t(second.path));
+      await _tick();
+      await waitForLyrics();
+      expect(app.hasImportedLyrics, isFalse);
+      expect(app.lyricLines, isEmpty);
+      await expectLater(
+        app.importCurrentLrc(key, '[00:01]Stale'.codeUnits),
+        throwsStateError,
+      );
+      app.playTrack(_t(first.path));
+      await _tick();
+      await waitForLyrics();
+      expect(app.lyricLines.single.text, 'Manual');
+      await app.removeCurrentLrc(key);
+      expect(app.hasImportedLyrics, isFalse);
+      expect(app.lyricLines.single.text, 'Updated');
+      expect(sidecar.readAsStringSync(), '[00:02.30]Updated');
+    },
+  );
+
+  test('playing local song follows sidecar changes without a rescan', () async {
+    final music = await Directory.systemTemp.createTemp('sonara_lrc_watch_');
+    addTearDown(() => music.delete(recursive: true));
+    final song = wav(p.join(music.path, 'Song.wav'));
+    final sidecar = File(p.join(music.path, 'Song.Lrc'));
+    await app.sources.remove('local');
+    app.musicFolders = [music.path];
+    expect(await app.loadLibrary(), isTrue);
+    app.playTrack(_t(song.path));
+    await _tick();
+    await waitForLyrics();
+    expect(app.lyricLines, isEmpty);
+    final ready = Completer<void>();
+    void changed() {
+      if (!ready.isCompleted && app.lyricLines.firstOrNull?.text == 'Added') {
+        ready.complete();
+      }
+    }
+
+    app.addListener(changed);
+    try {
+      sidecar.writeAsStringSync('[00:00.00]Added');
+      await ready.future.timeout(const Duration(seconds: 8));
+      expect(engine.opened, [_key(song.path)]);
+    } finally {
+      app.removeListener(changed);
+    }
+  }, skip: !Platform.isMacOS);
+
   test('rescan refreshes cached and currently playing local lyrics', () async {
     final music = await Directory.systemTemp.createTemp('ypm_rescan_');
     addTearDown(() => music.delete(recursive: true));

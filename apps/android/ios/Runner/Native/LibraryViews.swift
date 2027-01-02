@@ -47,30 +47,29 @@ struct HomeView: View {
                     WelcomeView()
                 }
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 29) {
-                        Greeting()
-                        if !store.recents.isEmpty {
-                            Shelf(title: "Recently Played", songs: store.recents, kind: "recents")
+                SonaraFeed(spacing: 29) {
+                    Greeting()
+                    if !store.recents.isEmpty {
+                        Shelf(title: "Recently Played", songs: store.recents, kind: "recents")
+                    }
+                    if !store.favorites.isEmpty {
+                        Shelf(title: "Favorites", songs: store.favorites, kind: "liked")
+                    }
+                } secondary: {
+                    let albums = recentAlbums
+                    if !albums.isEmpty { ItemShelf(title: "Recently Added", cards: albums) }
+                    let playlists = store.library.cards.filter { $0.kind == "playlist" }
+                    if !playlists.isEmpty { ItemShelf(title: "Playlists", cards: playlists) }
+                    HomePluginActions()
+                    VStack(alignment: .leading, spacing: 12) {
+                        NavigationLink {
+                            SongList(kind: "all", title: "Songs".localized)
+                        } label: { HeaderLink(title: "Songs") }.buttonStyle(.plain)
+                        PlayButtons(songs: store.library.songs, name: "Songs".localized)
+                        ForEach(Array(store.library.songs.prefix(10).enumerated()), id: \.offset) { i, song in
+                            SongRow(song: song) { store.play(store.library.songs, at: i) }
                         }
-                        if !store.favorites.isEmpty {
-                            Shelf(title: "Favorites", songs: store.favorites, kind: "liked")
-                        }
-                        let albums = recentAlbums
-                        if !albums.isEmpty { ItemShelf(title: "Recently Added", cards: albums) }
-                        let playlists = store.library.cards.filter { $0.kind == "playlist" }
-                        if !playlists.isEmpty { ItemShelf(title: "Playlists", cards: playlists) }
-                        HomePluginActions()
-                        VStack(alignment: .leading, spacing: 12) {
-                            NavigationLink {
-                                SongList(kind: "all", title: "Songs".localized)
-                            } label: { HeaderLink(title: "Songs") }.buttonStyle(.plain)
-                            PlayButtons(songs: store.library.songs, name: "Songs".localized)
-                            ForEach(Array(store.library.songs.prefix(10).enumerated()), id: \.offset) { i, song in
-                                SongRow(song: song) { store.play(store.library.songs, at: i) }
-                            }
-                        }.padding(.horizontal, 18)
-                    }.padding(.bottom, 30)
+                    }.padding(.horizontal, 18)
                 }
                 .refreshable { _ = try? await store.request("rescan") }
             }
@@ -168,10 +167,31 @@ struct LibraryView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let division = SonaraDivision.active(in: geometry)
-            let book = division?.axis == .horizontal ? division : nil
+            let book = SonaraDivision.book(in: geometry)
             let centered = horizontalSize == .regular && geometry.size.width >= 560
-            page(centered: centered, firstPane: book?.first)
+            if let book, ["songs", "folders", "artists"].contains(section) {
+                HStack(alignment: .top, spacing: book.gap) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            SonaraHeading(title: "Library")
+                            SonaraTabs(items: choices, selected: $section, prefix: "library")
+                            controls(centered: false)
+                            libraryMenu.padding(.horizontal, 16)
+                            if !lib.error.isEmpty { Text(verbatim: lib.error).font(.footnote) }
+                        }
+                    }.frame(width: book.first)
+                    Group {
+                        switch section {
+                        case "songs": LibrarySongs(sort: sort, reverse: descending)
+                        case "artists": LibraryArtists(artists: artists)
+                        default: FolderList()
+                        }
+                    }.frame(width: book.second)
+                }
+            } else {
+                page(centered: centered, firstPane: book?.first)
+            }
+
         }
         .modifier(SonaraPageInsets())
         .background { LibraryBackdrop() }

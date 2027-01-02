@@ -79,7 +79,7 @@ class _Provider extends Source {
     String album = '',
     int durationMs = 0,
   }) {
-    requested.complete(title);
+    if (!requested.isCompleted) requested.complete(title);
     return reply.future;
   }
 }
@@ -599,6 +599,98 @@ void main() {
       provider.reply.complete(const m.Lyrics(lrc: '[00:00.00]Late'));
       await _tick();
       expect(app.lyricLines.single.text, 'Catalog');
+    },
+  );
+
+  test(
+    'late LRC files, manual overrides and same-name tracks stay separate',
+    () async {
+      final music = await Directory.systemTemp.createTemp('sonara_lrc_');
+      addTearDown(() => music.delete(recursive: true));
+      final folder = Directory(p.join(music.path, 'Other'))..createSync();
+      final first = wav(p.join(music.path, 'Song.v2.wav'), ms: 180000);
+      final second = wav(p.join(folder.path, 'Song.v2.wav'));
+      final sidecar = File(p.join(music.path, 'Song.v2.LRC'));
+      await app.sources.remove('local');
+      app.musicFolders = [music.path];
+      expect(await app.loadLibrary(), isTrue);
+      app.playTrack(_t(first.path));
+      await _tick();
+      await waitForLyrics();
+      expect(app.lyricLines, isEmpty);
+      engine.at(30);
+      sidecar.writeAsStringSync('[00:02.30]Sidecar');
+      File(p.join(music.path, 'Song.v2.trans.lrc'))
+          .writeAsStringSync('[00:02.30]Translation');
+      // No audio data has changed, so the incremental scan keeps its source.
+      final source = app.local;
+      expect(await app.loadLibrary(), isTrue);
+      expect(app.local, same(source));
+      await waitForLyrics();
+      expect(app.lyricLines.single.text, 'Sidecar');
+      expect(app.lyricLines.single.trans, 'Translation');
+      final key = app.lyricImportKey!;
+      await app.importCurrentLrc(key, '[00:00.00]Manual'.codeUnits);
+      expect(app.hasImportedLyrics, isTrue);
+      await expectLater(
+        app.importCurrentLrc(key, 'invalid'.codeUnits),
+        throwsFormatException,
+      );
+      sidecar.writeAsStringSync('[00:02.30]Updated');
+      await app.loadLibrary();
+      expect(app.lyricLines.single.text, 'Manual');
+      expect(app.position, 30);
+      expect(app.playing, isTrue);
+      expect(engine.opened, [_key(first.path)]);
+      app.playTrack(_t(second.path));
+      await _tick();
+      await waitForLyrics();
+      expect(app.hasImportedLyrics, isFalse);
+      expect(app.lyricLines, isEmpty);
+      await expectLater(
+        app.importCurrentLrc(key, '[00:01]Stale'.codeUnits),
+        throwsStateError,
+      );
+      app.playTrack(_t(first.path));
+      await _tick();
+      await waitForLyrics();
+      expect(app.lyricLines.single.text, 'Manual');
+      await app.removeCurrentLrc(key);
+      expect(app.hasImportedLyrics, isFalse);
+      expect(app.lyricLines.single.text, 'Updated');
+      expect(sidecar.readAsStringSync(), '[00:02.30]Updated');
+    },
+  );
+
+  test(
+    'a late online provider cannot replace an explicit LRC import',
+    () async {
+      final catalog = _Catalog();
+      final provider = _Provider();
+      app.sources.add(catalog);
+      app.sources.add(provider);
+      app.setLyricsSourceId(provider.id);
+      app.playList([
+        Track.of(
+          const m.Track(
+            id: 'online',
+            name: 'Test',
+            source: 'catalog',
+            duration: 180000,
+          ),
+        ),
+      ]);
+      await provider.requested.future.timeout(const Duration(seconds: 3));
+      final key = app.lyricImportKey!;
+      await app.importCurrentLrc(key, '[00:00.00]Manual'.codeUnits);
+      provider.reply.complete(const m.Lyrics(lrc: '[00:00.00]Provider'));
+      await _tick();
+      expect(app.lyricLines.single.text, 'Manual');
+      await app.reloadLyrics();
+      expect(app.lyricLines.single.text, 'Manual');
+      await app.removeCurrentLrc(key);
+      expect(app.lyricLines.single.text, 'Provider');
+      app.setLyricsSourceId('');
     },
   );
 

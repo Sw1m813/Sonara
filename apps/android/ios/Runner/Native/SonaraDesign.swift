@@ -365,6 +365,27 @@ struct SonaraDivision: Equatable {
         second = span - center - distance
     }
 
+    // The inactive hinge remains at the physical midpoint on the flat inner
+    // display. Its frame is already in stage coordinates, including bar insets.
+    static func unfoldedCenter(in stage: GeometryProxy) -> CGFloat? {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            for division in stage.reservedRegions(kind: .division, options: .includeInactive) {
+                let frame = division.frame
+                if frame.height > frame.width, frame.midX > 0, frame.midX < stage.size.width {
+                    return frame.midX
+                }
+            }
+        }
+        #endif
+        return nil
+    }
+
+    static func book(in proxy: GeometryProxy) -> Self? {
+        guard let split = active(in: proxy), split.axis == .horizontal else { return nil }
+        return split
+    }
+
     // A flat inner screen still reports an inactive division, with no exclusion gap.
     static func hasFold(in proxy: GeometryProxy) -> Bool {
         #if compiler(>=6.4.1)
@@ -425,6 +446,62 @@ struct SettingsLayout: Equatable {
             spacing = hasRail ? (desktop ? 16 : 8) : 0
             let remaining = room - (rail ?? 0) - inset - spacing
             columns = remaining >= (expandedText ? 830 : 654) && !type.isAccessibilitySize ? 2 : 1
+        }
+    }
+}
+
+// Keep the two scroll regions independent across an active hinge. On a
+// continuous display the sections share one scrolling surface.
+struct SonaraFeed<Primary: View, Secondary: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let primary: () -> Primary
+    @ViewBuilder let secondary: () -> Secondary
+
+    var body: some View {
+        GeometryReader { geo in
+            if let split = SonaraDivision.active(in: geo), min(split.first, split.second) >= 210 {
+                let book = split.axis == .horizontal
+                let layout = book ? AnyLayout(HStackLayout(spacing: split.gap))
+                                  : AnyLayout(VStackLayout(spacing: split.gap))
+                layout {
+                    column(primary)
+                        .frame(width: book ? split.first : nil, height: book ? nil : split.first)
+                    column(secondary)
+                        .frame(width: book ? split.second : nil, height: book ? nil : split.second)
+                }
+            } else {
+                column {
+                    primary()
+                    secondary()
+                }
+            }
+        }
+    }
+
+    private func column<C: View>(@ViewBuilder _ items: () -> C) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: spacing, content: items)
+                .padding(.top, 8).padding(.bottom, 24)
+        }
+        .clipped()
+    }
+}
+
+// System sheets usually already fit one pane. Only constrain a surface
+// when the hinge actually intersects its own coordinate space.
+struct SonaraSinglePane: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { geo in
+            let split = SonaraDivision.active(in: geo)
+            let first = split?.first ?? 0
+            let second = split?.second ?? 0
+            let span = max(first, second)
+            let offset = second > first ? first + (split?.gap ?? 0) : 0
+            let book = split?.axis == .horizontal
+            content
+                .frame(width: split != nil && book ? span : geo.size.width,
+                       height: split != nil && !book ? span : geo.size.height)
+                .offset(x: book ? offset : 0, y: book ? 0 : offset)
         }
     }
 }

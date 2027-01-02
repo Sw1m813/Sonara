@@ -85,6 +85,12 @@ Sonara 可以播放本地音乐，也可以通过插件接入在线音源。用 
 - **Apple Watch**　从手表控制 iPhone，或通过局域网直连已配对的 Mac，浏览歌单和专辑。初次同步后，直连 Mac 时手机可以锁屏。[配对和使用说明][watch]
 - **音频与信号链**　在桌面端按输出设备保存 10 段均衡器设置和音量上限。信号链会显示音源、解码、音效处理、重采样和输出。Windows 和 Mac 还可尝试独占输出。
 
+### 导入 LRC 歌词（1.8.0 开发版）
+
+iPhone 和 iPad 在「正在播放 → ⋯」选择「导入 LRC 歌词」，Mac 在「正在播放 → ⋯ → 歌词管理」操作。可为本地或在线歌曲指定带时间戳的 LRC（UTF-8 或带 BOM 的 UTF-16，最大 2 MiB）。手动选择优先，移除后恢复默认歌词。
+
+自动匹配时，把 `歌名.flac`、`歌名.lrc` 和可选的 `歌名.trans.lrc` 放在同一目录。若 iOS 文件提供商只允许访问选中的文件，请同时选择音频和歌词，或导入整个文件夹。
+
 ### 房间声学
 
 在常听的位置测量音箱的频响，比较原声与校准效果。可在本机做单点或三点扫频，也可以按房间单独开启随音乐自动感知。
@@ -162,6 +168,12 @@ Desktop and Android builds with an updater can check for updates under **Setting
 - **iPhone and iPad** — Swipe across the mini player's artwork or title to change tracks. Tap the progress bar to jump, or drag to preview and release to seek. Seeking while paused keeps playback paused. Save diagnostics under **Settings → About → Export Logs** and review song titles and plugin messages before sharing.
 - **Apple Watch** — Control an iPhone or connect directly to a paired Mac to browse playlists and albums. After the initial sync, the phone can stay locked while the watch controls the Mac. [Pairing and controls][watch].
 - **Audio and signal path** — On desktop, save 10-band EQ settings and volume limits per output device. Inspect the source, decoding, processing, resampling and output stages. Windows and Mac also offer exclusive output.
+
+### Import LRC lyrics (1.8.0 development build)
+
+On iPhone and iPad, choose **Now Playing → ⋯ → Import LRC Lyrics**. On Mac, use **Now Playing → ⋯ → Lyrics Management**. Choose a timed LRC file for a local or online track (UTF-8 or UTF-16 with BOM, up to 2 MiB). Remove the imported lyrics to restore the default.
+
+For automatic matching, put `Song.flac`, `Song.lrc` and optionally `Song.trans.lrc` in the same folder. If an iOS file provider restricts access to selected files, select both the audio and lyrics or import the folder.
 
 ### Room acoustics
 

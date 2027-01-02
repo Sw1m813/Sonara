@@ -2177,5 +2177,29 @@
   "roomAnalyzing": "正在分析频响…",
   "@roomAnalyzing": {
     "description": "Status while computing the room response"
+  },
+  "lyricLrcImport": "导入 LRC 歌词…",
+  "@lyricLrcImport": {
+    "description": "Open an LRC file for the currently playing track"
+  },
+  "lyricLrcRestore": "恢复默认歌词",
+  "@lyricLrcRestore": {
+    "description": "Remove the current track’s imported lyrics and return to its default lyrics"
+  },
+  "lyricLrcImported": "已为当前歌曲导入歌词",
+  "@lyricLrcImported": {
+    "description": "Confirmation after importing an LRC file for this track"
+  },
+  "lyricLrcRestored": "已恢复默认歌词",
+  "@lyricLrcRestored": {
+    "description": "Confirmation after restoring the default lyrics source"
+  },
+  "lyricLrcInvalid": "请选择有效的 LRC 歌词文件，大小不超过 2 MB。",
+  "@lyricLrcInvalid": {
+    "description": "Unsupported or oversized lyric file. The maximum file size is 2 MiB."
+  },
+  "lyricLrcChanged": "歌曲已切换，请重试。",
+  "@lyricLrcChanged": {
+    "description": "Playback advanced while selecting a file. No change was made."
   }
 }

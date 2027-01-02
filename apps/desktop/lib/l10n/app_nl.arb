@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "Tijdens het afspelen meet Sonara kort het geluid om de frequentierespons op dit apparaat te schatten. Er worden geen opnamen bewaard.",
   "roomSweepButton": "Kalibratie met sweep",
   "roomPreparing": "Microfoon voorbereiden…",
-  "roomAnalyzing": "Frequentierespons analyseren…"
+  "roomAnalyzing": "Frequentierespons analyseren…",
+  "lyricLrcImport": "LRC-bestand importeren…",
+  "lyricLrcRestore": "Standaardtekst herstellen",
+  "lyricLrcImported": "Songtekst voor dit nummer geïmporteerd",
+  "lyricLrcRestored": "Standaardtekst hersteld",
+  "lyricLrcInvalid": "Kies een geldig LRC-bestand van maximaal 2 MB.",
+  "lyricLrcChanged": "Het nummer is gewijzigd. Probeer het opnieuw."
 }

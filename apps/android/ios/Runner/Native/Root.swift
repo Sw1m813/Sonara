@@ -38,6 +38,13 @@ struct SonaraRoot: View {
                 }
             }
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .task(id: store.ready && store.player.track != nil) {
+            guard CommandLine.arguments.contains("--sonara-open-player"),
+                  store.ready, store.player.track != nil else { return }
+            store.showingPlayer = true
+        }
+        #endif
         .tint(tint)
         .preferredColorScheme(mode == "system" ? nil : mode == "dark" ? .dark : .light)
         .overlay(alignment: .top) {
@@ -152,6 +159,7 @@ struct ModalNavigation<Content: View>: View {
                     }
                 }
         }
+        .modifier(SonaraSinglePane())
     }
 }
 
@@ -223,9 +231,11 @@ struct MiniPlayer: View {
     @Environment(SonaraStore.self) private var store
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     private var compact: Bool { placement == .inline }
+    @State private var accessoryWidth: CGFloat = 0
 
     var body: some View {
         if let track = store.player.track {
+            let balanced = !compact && accessoryWidth >= 540
             HStack(spacing: compact ? 2 : 8) {
                 Button { store.showingPlayer = true } label: {
                     HStack(spacing: 8) {
@@ -244,6 +254,7 @@ struct MiniPlayer: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
+                .frame(maxWidth: balanced ? .infinity : nil)
                 .modifier(MiniPlayerSwipe())
                 .matchedTransitionSource(id: "playing", in: transition)
                 .accessibilityLabel(Text(verbatim: track.title + ", " + (store.player.remote.isEmpty ? track.subtitle : store.player.remote)))
@@ -258,11 +269,13 @@ struct MiniPlayer: View {
                     Button("Next", systemImage: "forward.fill") { store.command("next") }
                         .labelStyle(.iconOnly).frame(minWidth: 42, minHeight: 44)
                         .accessibilityIdentifier("mini.next")
+                        .frame(maxWidth: balanced ? .infinity : nil, alignment: .trailing)
                 }
             }
             .font(.title3.weight(.semibold))
             .buttonStyle(.plain)
-            .padding(.trailing, compact ? 2 : 8)
+            .padding(.trailing, balanced ? 0 : compact ? 2 : 8)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { accessoryWidth = $0 }
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
     }

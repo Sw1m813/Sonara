@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "Sonara çalma sırasında kısa bir ses örneği alıp frekans yanıtını bu aygıtta tahmin eder. Ses kaydı saklanmaz.",
   "roomSweepButton": "Frekans taramasıyla kalibrasyon",
   "roomPreparing": "Mikrofon hazırlanıyor…",
-  "roomAnalyzing": "Frekans yanıtı analiz ediliyor…"
+  "roomAnalyzing": "Frekans yanıtı analiz ediliyor…",
+  "lyricLrcImport": "LRC sözlerini içe aktar…",
+  "lyricLrcRestore": "Varsayılan sözlere dön",
+  "lyricLrcImported": "Bu parçanın sözleri içe aktarıldı",
+  "lyricLrcRestored": "Varsayılan sözler geri yüklendi",
+  "lyricLrcInvalid": "En fazla 2 MB boyutunda geçerli bir LRC dosyası seçin.",
+  "lyricLrcChanged": "Parça değişti. Tekrar deneyin."
 }

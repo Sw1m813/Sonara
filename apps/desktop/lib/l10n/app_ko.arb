@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "재생 중 잠시 소리를 수집해 이 기기에서 주파수 응답을 추정합니다. 녹음은 저장하지 않습니다.",
   "roomSweepButton": "스윕 보정",
   "roomPreparing": "마이크 준비 중…",
-  "roomAnalyzing": "주파수 응답 분석 중…"
+  "roomAnalyzing": "주파수 응답 분석 중…",
+  "lyricLrcImport": "LRC 가사 가져오기…",
+  "lyricLrcRestore": "기본 가사 복원",
+  "lyricLrcImported": "이 곡의 가사를 가져왔습니다",
+  "lyricLrcRestored": "기본 가사를 복원했습니다",
+  "lyricLrcInvalid": "2 MB 이하의 올바른 LRC 파일을 선택하세요.",
+  "lyricLrcChanged": "곡이 변경되었습니다. 다시 시도하세요."
 }
