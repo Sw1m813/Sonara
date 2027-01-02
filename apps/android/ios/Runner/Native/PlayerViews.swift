@@ -6,9 +6,15 @@ private enum PlayerPanel: String, Identifiable {
     var id: String { rawValue }
 }
 
+private struct PlayerControlSlot {
+    enum Layout { case wide, folded, portrait(compact: Bool) }
+    let bounds: Anchor<CGRect>
+    let layout: Layout
+}
+
 private struct DuoControlSlot: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? { nil }
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    static var defaultValue: PlayerControlSlot? { nil }
+    static func reduce(value: inout PlayerControlSlot?, nextValue: () -> PlayerControlSlot?) {
         value = nextValue() ?? value
     }
 }
@@ -92,9 +98,14 @@ struct PlayerView: View {
         .overlayPreferenceValue(DuoControlSlot.self) { slot in
             if let slot, let song = store.player.track {
                 GeometryReader { screen in
-                    let row = screen[slot]
-                    let width = max(row.width, bottomRight(in: screen, row: row) - row.minX - 24)
-                    wideControls(song, width: width)
+                    let row = screen[slot.bounds]
+                    let inset: CGFloat = switch slot.layout {
+                    case .wide: 24
+                    case .folded: 16
+                    case .portrait: min(32, row.minX)
+                    }
+                    let width = max(row.width, bottomRight(in: screen, row: row) - row.minX - inset)
+                    controls(song, layout: slot.layout, width: width)
                         .foregroundStyle(foreground)
                         .frame(width: width, height: row.height)
                         .position(x: row.minX + width / 2, y: row.midY)
@@ -246,7 +257,9 @@ struct PlayerView: View {
                 }
                 if !tablet && geo.size.width - 48 >= 735 {
                     Color.clear.frame(height: 52)
-                        .anchorPreference(key: DuoControlSlot.self, value: .bounds) { $0 }
+                        .anchorPreference(key: DuoControlSlot.self, value: .bounds) {
+                            PlayerControlSlot(bounds: $0, layout: .wide)
+                        }
                 } else {
                     wideControls(song, width: geo.size.width - 48)
                         .frame(maxWidth: 1100)
@@ -290,12 +303,11 @@ struct PlayerView: View {
             VStack(spacing: 12) {
                 artwork(song, side: side, interactive: false)
                     .frame(maxHeight: .infinity)
-                HStack(spacing: 8) {
-                    transportAndRepeat
-                    queueButton
-                }
-                .font(.system(size: 19, weight: .semibold)).buttonStyle(.plain)
-                .frame(height: 52)
+                Color.clear.frame(height: 52)
+                    .anchorPreference(key: DuoControlSlot.self, value: .bounds) {
+                        PlayerControlSlot(bounds: $0, layout: .folded)
+                    }
+                    .padding(.horizontal, 10)
             }
             .frame(width: fold.second)
         }
@@ -385,7 +397,18 @@ struct PlayerView: View {
                 GeometryReader { geo in
                     portraitPages(song, in: geo)
                 }
-                deck(song, compact: size.height < 585)
+                let compact = size.height < 585
+                Group {
+                    if UIDevice.current.userInterfaceIdiom == .phone && size.width < 650 {
+                        // Reserve the slider and two button rows inside navigation.
+                        Color.clear.frame(height: 52 + 44 * 2 + (compact ? 12 : 18))
+                            .anchorPreference(key: DuoControlSlot.self, value: .bounds) {
+                                PlayerControlSlot(bounds: $0, layout: .portrait(compact: compact))
+                            }
+                    } else {
+                        deck(song, compact: compact)
+                    }
+                }
                     .padding(.horizontal, min(32, size.width * 0.053))
                     .padding(.bottom, 4)
                     .fixedSize(horizontal: false, vertical: true)
@@ -583,9 +606,13 @@ struct PlayerView: View {
     }
 
     @ViewBuilder private var transportAndRepeat: some View {
-        let player = store.player
         transportKeys(50)
-        wideButton("Repeat", player.loop == "one" ? "repeat.1" : "repeat",
+        repeatButton
+    }
+
+    private var repeatButton: some View {
+        let player = store.player
+        return wideButton("Repeat", player.loop == "one" ? "repeat.1" : "repeat",
                    "repeat", active: player.loop != "off") { store.command("repeat") }
             .glassEffect(.regular, in: .circle)
     }
@@ -603,6 +630,23 @@ struct PlayerView: View {
     private var queueButton: some View {
         wideButton("Playing Queue", "list.bullet", "queue") { panel = .queue }
             .glassEffect(.regular, in: .circle)
+    }
+
+    @ViewBuilder private func controls(_ song: Song, layout: PlayerControlSlot.Layout, width: CGFloat) -> some View {
+        switch layout {
+        case .wide:
+            wideControls(song, width: width)
+        case .portrait(let compact):
+            deck(song, compact: compact)
+        case .folded:
+            HStack(spacing: 8) {
+                transportKeys(50)
+                Spacer(minLength: 0)
+                repeatButton
+                queueButton
+            }
+            .font(.system(size: 19, weight: .semibold)).buttonStyle(.plain)
+        }
     }
 
     private func wideControls(_ song: Song, width: CGFloat) -> some View {
