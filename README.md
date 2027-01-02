@@ -14,10 +14,7 @@
   <a href="./skills/sonara-theme-and-plugin/references/plugin-api-3.2.md"><img alt="Plugin API 3.2.0" src="https://img.shields.io/badge/Plugin_API-3.2.0-8A2BE2.svg" /></a>
   <a href="./LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" /></a>
   <a href="https://discord.gg/rQKvzzxzvU"><img alt="Discord" src="https://img.shields.io/badge/Discord-Join-5865F2.svg?logo=discord&logoColor=white" /></a>
-  <img alt="QQ 交流群 1140138671" src="https://img.shields.io/badge/QQ_%E4%BA%A4%E6%B5%81%E7%BE%A4-1140138671-12B7F5.svg?logo=tencentqq&logoColor=white" />
-</p>
-<p align="center">
-  QQ 交流群：<code>1140138671</code> · <a href="https://discord.gg/rQKvzzxzvU">Discord</a>
+  QQ 交流群：<code>1140138671</code>
 </p>
 <p align="center">Sw1m813, Rhinemor &amp; 9mb-Project</p>
 
