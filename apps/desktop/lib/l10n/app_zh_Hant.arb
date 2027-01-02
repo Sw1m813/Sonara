@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "播放時短暫收音，在本機估算頻率響應，不會儲存錄音。",
   "roomSweepButton": "掃頻校正",
   "roomPreparing": "正在準備麥克風…",
-  "roomAnalyzing": "正在分析頻率響應…"
+  "roomAnalyzing": "正在分析頻率響應…",
+  "lyricLrcImport": "匯入 LRC 歌詞…",
+  "lyricLrcRestore": "還原預設歌詞",
+  "lyricLrcImported": "已為這首歌匯入歌詞",
+  "lyricLrcRestored": "已還原預設歌詞",
+  "lyricLrcInvalid": "請選擇有效的 LRC 歌詞檔，大小不超過 2 MB。",
+  "lyricLrcChanged": "歌曲已切換，請再試一次。"
 }

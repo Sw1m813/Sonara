@@ -11,6 +11,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
+import 'package:sonara_flutter/music/imported_lyrics.dart';
 import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'analytics.dart';
@@ -25,6 +26,7 @@ import 'l10n/l10n.dart';
 import 'library_pagination.dart';
 import 'music/local/local_index.dart';
 import 'music/local/local_source.dart';
+import 'music/local/lyric_sidecar_watch.dart';
 import 'music/lrc.dart' as lrc;
 import 'cache/audio_cache.dart';
 import 'cache/image_cache.dart';
@@ -656,15 +658,16 @@ class AppState extends ChangeNotifier {
       showToast(L.sourceFoldersUnreadable(src.unreadable.length));
     }
 
-    // Nothing changed on an incremental scan: keep the hydrated shelf without rebuilding UI.
-    if (!forceFull && entriesUnchanged && unreadableUnchanged) {
+    // Sidecars can change independently of the indexed audio files.
+    final unchanged = !forceFull && entriesUnchanged && unreadableUnchanged;
+    if (!unchanged) {
+      if (local != null) await sources.remove(local!.id);
+      if (gen != _scanGen) return false;
+      local = src;
+      sources.add(src);
+    } else if (!_supportsLrcImport) {
       return true;
     }
-
-    if (local != null) await sources.remove(local!.id);
-    if (gen != _scanGen) return false;
-    local = src;
-    sources.add(src);
     final lyricsPrefix = '${src.id}/lyrics/';
     _direct.removeWhere((key, _) => key.startsWith(lyricsPrefix));
     _directInflight.removeWhere((key, _) => key.startsWith(lyricsPrefix));
@@ -672,12 +675,13 @@ class AppState extends ChangeNotifier {
     final ref = current.ref;
     if (ref != null &&
         ref.source == src.id &&
+        !(unchanged && hasImportedLyrics) &&
         !src.unreadable.any((folder) => p.isWithin(folder, ref.id))) {
       _lyricsKey = null;
       unawaited(_loadLyrics(current));
     }
 
-    _publishLocalShelf(_buildLocalShelf(src));
+    if (!unchanged) _publishLocalShelf(_buildLocalShelf(src));
     return true;
   }
 
@@ -4715,6 +4719,7 @@ class AppState extends ChangeNotifier {
     _lyricsRaw = null;
     _lyricsKey = null;
     _lyricsRequests.clear();
+    _sidecarWatch.stop();
     _stopEngine();
     _playbackSoon();
     _broadcastLyricsChanged();
@@ -5641,6 +5646,68 @@ class AppState extends ChangeNotifier {
   final Map<String, int> _lyricsRequests = {};
   int _lyricsRequestSerial = 0;
 
+  late final _imports = ImportedLyrics(supportDir());
+
+  final _sidecarWatch = LyricSidecarWatch();
+  bool get _supportsLrcImport => Platform.isMacOS || _testRoot != null;
+
+  void _watchLocalLyrics(Track t) {
+    if (!_supportsLrcImport || _disposed || t.key != track.key) return;
+    final ref = t.ref;
+    final path =
+        ref != null &&
+            ref.source == 'local' &&
+            local != null &&
+            p.isAbsolute(ref.id)
+        ? ref.id
+        : null;
+    _sidecarWatch.follow(path, () {
+      if (_disposed || track.key != t.key || hasImportedLyrics) return;
+      if (unreadableFolders.any((folder) => p.isWithin(folder, path!))) return;
+      unawaited(reloadLyrics());
+    });
+  }
+
+  String? _importKeyFor(Track t) {
+    if (!_supportsLrcImport) return null;
+    final ref = t.ref;
+    if (ref == null ||
+        ref.id.isEmpty ||
+        ref.source == ConnectController.l3SourceId) {
+      return null;
+    }
+    return _imports.keyFor(ref.source, ref.id);
+  }
+
+  /// Capture this opaque identity before presenting the system file picker.
+  String? get lyricImportKey =>
+      _disposed || connect.shouldShowRemotePlayer ? null : _importKeyFor(track);
+
+  bool get hasImportedLyrics {
+    final key = lyricImportKey;
+    return key != null && _imports.contains(key);
+  }
+
+  Future<void> importCurrentLrc(String expectedKey, List<int> bytes) async {
+    bool current() => lyricImportKey == expectedKey;
+    if (!current()) throw StateError('Song changed');
+    final lyrics = await _imports.save(
+      expectedKey,
+      bytes,
+      stillCurrent: current,
+    );
+    if (!current()) return;
+    _lyricsRequests.remove(track.key);
+    _settleLyrics(track, lyrics);
+  }
+
+  Future<void> removeCurrentLrc(String expectedKey) async {
+    if (lyricImportKey != expectedKey) throw StateError('Song changed');
+    _imports.remove(expectedKey);
+    _lyricsRequests.remove(track.key);
+    await reloadLyrics();
+  }
+
   /// Lyrics for the current song, loaded from the source (async, empty before loading).
   List<LyricLine> get lyricLines =>
       _lyricsKey == track.key ? _lyrics : const [];
@@ -5650,6 +5717,7 @@ class AppState extends ChangeNotifier {
   /// Lyrics for the current song are still being fetched from the source (the source supports lyrics and isn't done yet).
   bool get lyricsLoading {
     if (_lyricsKey == track.key) return false;
+    if (hasImportedLyrics) return true;
     final ref = track.ref;
     if (ref == null) return false;
     final src = sources[ref.source];
@@ -5785,7 +5853,10 @@ class AppState extends ChangeNotifier {
   }
 
   bool _applyCachedLyrics(Track t) {
+    _watchLocalLyrics(t);
     if (_lyricsKey == t.key) return false;
+    final imported = _importKeyFor(t);
+    if (imported != null && _imports.contains(imported)) return false;
     final ref = t.ref;
     if (ref == null) return false;
     final src = sources[ref.source];
@@ -5855,7 +5926,9 @@ class AppState extends ChangeNotifier {
     final t = track;
     final ref = t.ref;
     if (ref != null) {
-      dropData(DataReq.lyrics(ref.source, ref.id));
+      final request = DataReq.lyrics(ref.source, ref.id);
+      _directInflight.remove('${request.source}/${request.path}');
+      dropData(request);
     }
     _lyricsKey = null;
     _lyrics = const [];
@@ -5928,6 +6001,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadLyrics(Track t) async {
+    _watchLocalLyrics(t);
     final ref = t.ref;
     if (_disposed || ref == null || _lyricsKey == t.key) return;
     final useProvider =
@@ -5944,6 +6018,15 @@ class AppState extends ChangeNotifier {
     _lyricsRequests[t.key] = request;
     bool currentRequest() => current() && _lyricsRequests[t.key] == request;
     try {
+      final imported = _importKeyFor(t);
+      if (imported != null && _imports.contains(imported)) {
+        final saved = await _imports.read(imported);
+        if (!currentRequest()) return;
+        if (saved != null) {
+          _settleLyrics(t, saved);
+          return;
+        }
+      }
       if (ref.source == ConnectController.l3SourceId) {
         final rawLrc = connect.resolveL3Lyrics(ref.id);
         if (currentRequest()) {
@@ -6829,6 +6912,7 @@ class AppState extends ChangeNotifier {
     // flight before disposing the desktop overlay and player listeners.
     _syncGeneration++;
     _lyricsRequests.clear();
+    _sidecarWatch.stop();
     _scanGen++;
     _scanSrc?.cancelScan();
     _pluginGen++; // plugins being auto-restarted aren't put back

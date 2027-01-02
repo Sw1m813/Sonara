@@ -670,5 +670,11 @@
   "roomMusicPrivacy": "Während der Wiedergabe misst Sonara kurz den Frequenzgang auf diesem Gerät. Es werden keine Aufnahmen gespeichert.",
   "roomSweepButton": "Sweep-Kalibrierung",
   "roomPreparing": "Mikrofon wird vorbereitet…",
-  "roomAnalyzing": "Frequenzgang wird analysiert…"
+  "roomAnalyzing": "Frequenzgang wird analysiert…",
+  "lyricLrcImport": "LRC-Datei importieren…",
+  "lyricLrcRestore": "Standardtext wiederherstellen",
+  "lyricLrcImported": "Liedtext für diesen Titel importiert",
+  "lyricLrcRestored": "Standardtext wiederhergestellt",
+  "lyricLrcInvalid": "Wähle eine gültige LRC-Datei mit maximal 2 MB.",
+  "lyricLrcChanged": "Der Titel hat gewechselt. Versuche es erneut."
 }

@@ -4,6 +4,7 @@ import 'package:ypm_extensions_core/ypm_extensions_core.dart';
 
 import 'data.dart';
 import 'extensions/audio_pro_ui.dart' show showSignalPathDialog;
+import 'extensions/lyrics_import.dart';
 import 'extensions/lyrics_manage_panel.dart' show showLyricsManagePanel;
 import 'l10n/l10n.dart';
 import 'music/models.dart' as m;
@@ -562,6 +563,20 @@ MenuSpec npMoreMenu(BuildContext context) {
           '',
           es.lyricsManagement,
           subGroups: [
+            if (macLyricImportKey(app) case final key?)
+              [
+                MenuItem(
+                  '',
+                  l.lyricLrcImport,
+                  onTap: () => changeCurrentLrc(app, key),
+                ),
+                if (app.hasImportedLyrics)
+                  MenuItem(
+                    '',
+                    l.lyricLrcRestore,
+                    onTap: () => changeCurrentLrc(app, key, remove: true),
+                  ),
+              ],
             [
               MenuItem(
                 '',

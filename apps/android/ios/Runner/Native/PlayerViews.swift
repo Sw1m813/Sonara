@@ -7,7 +7,13 @@ private enum PlayerPanel: String, Identifiable {
 }
 
 private struct PlayerControlSlot {
-    enum Layout { case wide, folded, portrait(compact: Bool) }
+    enum Layout {
+        case wide, folded, portrait(compact: Bool)
+        var isFolded: Bool {
+            if case .folded = self { return true }
+            return false
+        }
+    }
     let bounds: Anchor<CGRect>
     let layout: Layout
 }
@@ -45,6 +51,8 @@ struct PlayerView: View {
     @Environment(\.layoutDirection) private var readingDirection
     @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.24)))
     private var pageDrag: CGFloat = 0
+    @State private var hingeX: CGFloat?
+    @State private var headerMidX: CGFloat?
     @State private var minimizeDistance: CGFloat = 88
     private var local: Bool { store.player.remote.isEmpty }
     // A direct iPad shortcut can open lyrics without changing the saved page.
@@ -78,6 +86,12 @@ struct PlayerView: View {
                             .offset(y: reduceMotion ? 0 : pullDown)
                     }
                     .foregroundStyle(foreground)
+                    .onGeometryChange(for: CGFloat?.self) { proxy in
+                        guard UIDevice.current.userInterfaceIdiom == .phone,
+                              SonaraDivision.active(in: proxy) == nil,
+                              let center = SonaraDivision.unfoldedCenter(in: proxy) else { return nil }
+                        return proxy.frame(in: .global).minX + center
+                    } action: { hingeX = $0 }
                     .background { PlayerBackground(song: song) }
                     .toolbarBackground(.hidden, for: .navigationBar)
                     .toolbar { bar(song) }
@@ -104,11 +118,14 @@ struct PlayerView: View {
                     case .folded: 16
                     case .portrait: min(32, row.minX)
                     }
-                    let width = max(row.width, bottomRight(in: screen, row: row) - row.minX - inset)
+                    let left = slot.layout.isFolded ? row.minX : min(row.minX, inset)
+                    let available = max(0, bottomRight(in: screen, row: row) - left - inset)
+                    // Keep the folded controls aligned with the cover inside the navigation safe area.
+                    let width = slot.layout.isFolded ? min(row.width, available) : max(row.width, available)
                     controls(song, layout: slot.layout, width: width)
                         .foregroundStyle(foreground)
                         .frame(width: width, height: row.height)
-                        .position(x: row.minX + width / 2, y: row.midY)
+                        .position(x: left + width / 2, y: row.midY)
                 }
                 .ignoresSafeArea(.container, edges: .horizontal)
             }
@@ -122,6 +139,7 @@ struct PlayerView: View {
             if panel == nil, songSheet == nil, store.pendingPackage == nil { StatusBanner() }
         }
         .accessibilityAction(.escape) { dismiss() }
+        .modifier(CurrentLRCImporter())
         .sheet(item: $panel) { item in
             ModalNavigation {
                 switch item {
@@ -154,6 +172,11 @@ struct PlayerView: View {
             }
     }
 
+    private var headerCorrection: CGFloat {
+        guard let hingeX, let headerMidX else { return 0 }
+        return hingeX - headerMidX
+    }
+
     @ToolbarContentBuilder private func bar(_ song: Song) -> some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
             Button("Minimize", systemImage: "chevron.down") { dismiss() }
@@ -181,6 +204,12 @@ struct PlayerView: View {
             .simultaneousGesture(minimizeGesture)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("player.header")
+            // Measure the toolbar slot outside the correction to avoid feedback.
+            .offset(x: headerCorrection)
+            .padding(.horizontal, hingeX == nil ? 0 : 64)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: {
+                headerMidX = $0
+            }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if local {
@@ -195,6 +224,7 @@ struct PlayerView: View {
                 if local {
                     SongActions(song: song, sheet: $songSheet)
                     Section {
+                        CurrentLRCButton()
                         Button("Lyrics Options", systemImage: "quote.bubble") { panel = .lyrics }
                         Button("Audio Settings", systemImage: "slider.horizontal.3") { panel = .audio }
                         Button("Signal Path", systemImage: "waveform.path.ecg") { panel = .signal }
@@ -224,7 +254,10 @@ struct PlayerView: View {
             VStack(spacing: 12) {
                 GeometryReader { stage in
                     let size = stage.size
-                    let full = min(size.width * 0.78, max(80, size.height - 138), 570)
+                    let centerX = tablet ? size.width / 2 : (SonaraDivision.unfoldedCenter(in: stage) ?? size.width / 2)
+                    // Keep long titles and the cover clear of either side toolbar.
+                    let centeredWidth = max(0, 2 * min(centerX, size.width - centerX))
+                    let full = min(max(1, centeredWidth), size.width * 0.78, max(80, size.height - 138), 570)
                     let small = min(size.width * 0.42, size.height * 0.76, full * 0.86)
                     let shift = reduceMotion ? 0 : min(48, size.width * 0.06)
                     ZStack(alignment: .leading) {
@@ -241,14 +274,14 @@ struct PlayerView: View {
                                 title(song, compact: false)
                                 if local { signal }
                             }
-                            .frame(width: size.width, height: 110, alignment: .top)
-                            .position(x: size.width / 2, y: (size.height + full) / 2 + 12)
+                            .frame(width: centeredWidth, height: 110, alignment: .top)
+                            .position(x: centerX, y: (size.height + full) / 2 + 12)
                             .transition(.opacity)
                         }
                         // Keep one artwork view so interrupted transitions reverse in place.
                         artwork(song, side: full)
                             .scaleEffect(lyrics ? small / full : 1)
-                            .position(x: lyrics ? size.width - small / 2 : size.width / 2,
+                            .position(x: lyrics ? size.width - small / 2 : centerX,
                                       y: size.height / 2 - (lyrics ? 0 : 56))
                     }
                     .frame(width: size.width, height: size.height, alignment: .leading)
@@ -595,11 +628,13 @@ struct PlayerView: View {
     }
 
     private func wideButton(_ label: LocalizedStringKey, _ symbol: String, _ id: String,
-                            active: Bool = false, diameter: CGFloat = 50, action: @escaping () -> Void) -> some View {
+                            active: Bool = false, diameter: CGFloat = 50, expand: Bool = false,
+                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .foregroundStyle(active ? store.appearance.brand(.dark) : foreground)
-                .frame(width: diameter, height: diameter).contentShape(Circle())
+                .frame(minWidth: diameter, maxWidth: expand ? .infinity : diameter)
+                .frame(height: diameter).contentShape(Rectangle())
         }
         .accessibilityLabel(Text(label)).accessibilityIdentifier("player." + id)
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -610,43 +645,96 @@ struct PlayerView: View {
         repeatButton
     }
 
-    private var repeatButton: some View {
+    private var repeatButton: some View { repeatControl(50) }
+
+    private func repeatControl(_ diameter: CGFloat) -> some View {
         let player = store.player
         return wideButton("Repeat", player.loop == "one" ? "repeat.1" : "repeat",
-                   "repeat", active: player.loop != "off") { store.command("repeat") }
+                   "repeat", active: player.loop != "off", diameter: diameter) { store.command("repeat") }
             .glassEffect(.regular, in: .circle)
     }
 
-    private func transportKeys(_ diameter: CGFloat) -> some View {
+    private func transportKeys(_ diameter: CGFloat, expand: Bool = false) -> some View {
         let player = store.player
         return HStack(spacing: 0) {
-            wideButton("Previous", "backward.fill", "prev", diameter: diameter) { store.command("prev") }
+            wideButton("Previous", "backward.fill", "prev", diameter: diameter, expand: expand) { store.command("prev") }
             wideButton(player.playing ? "Pause" : "Play", player.playing ? "pause.fill" : "play.fill",
-                       "toggle", diameter: diameter) { store.command("toggle") }
-            wideButton("Next", "forward.fill", "next", diameter: diameter) { store.command("next") }
+                       "toggle", diameter: diameter, expand: expand) { store.command("toggle") }
+            wideButton("Next", "forward.fill", "next", diameter: diameter, expand: expand) { store.command("next") }
         }.glassEffect(.regular, in: .capsule)
     }
 
-    private var queueButton: some View {
-        wideButton("Playing Queue", "list.bullet", "queue") { panel = .queue }
+    private var queueButton: some View { queueControl(50) }
+
+    private func queueControl(_ diameter: CGFloat) -> some View {
+        wideButton("Playing Queue", "list.bullet", "queue", diameter: diameter) { panel = .queue }
             .glassEffect(.regular, in: .circle)
     }
 
     @ViewBuilder private func controls(_ song: Song, layout: PlayerControlSlot.Layout, width: CGFloat) -> some View {
         switch layout {
         case .wide:
-            wideControls(song, width: width)
+            centeredControls(song, width: width)
         case .portrait(let compact):
             deck(song, compact: compact)
         case .folded:
-            HStack(spacing: 8) {
-                transportKeys(50)
-                Spacer(minLength: 0)
-                repeatButton
-                queueButton
+            let expanded = width >= 332
+            let diameter: CGFloat = expanded && width < 382 ? 44 : 50
+            HStack(spacing: diameter == 44 ? 6 : 8) {
+                repeatControl(diameter)
+                if expanded { shuffleControl(diameter) }
+                transportKeys(diameter, expand: true)
+                if expanded { volumeControl(diameter) }
+                queueControl(diameter)
             }
             .font(.system(size: 19, weight: .semibold)).buttonStyle(.plain)
         }
+    }
+
+    private func shuffleControl(_ diameter: CGFloat) -> some View {
+        wideButton("Shuffle", "shuffle", "shuffle", active: store.player.shuffle, diameter: diameter) {
+            store.command("shuffle")
+        }.glassEffect(.regular, in: .circle)
+    }
+
+    private func volumeControl(_ diameter: CGFloat) -> some View {
+        wideButton("Playback Volume", store.player.muted ? "speaker.slash" : "speaker.wave.2",
+                   "volumeButton", diameter: diameter) { panel = .volume }
+            .glassEffect(.regular, in: .circle)
+    }
+
+    @ViewBuilder private func outputControls(showRoute: Bool) -> some View {
+        volumeControl(50)
+        queueButton
+        wideButton("Sonara Connect", "hifispeaker.2", "connect") { panel = .connect }
+            .glassEffect(.regular, in: .circle)
+        if local {
+            wideButton("Lyrics", lyrics ? "quote.bubble.fill" : "quote.bubble",
+                       "lyrics", active: lyrics) { toggleLyrics() }
+                .glassEffect(.regular, in: .circle)
+                .contextMenu { Button("Lyrics Options", systemImage: "slider.horizontal.3") { panel = .lyrics } }
+            if showRoute {
+                RoutePicker().frame(width: 50, height: 50).glassEffect(.regular, in: .circle)
+            }
+        }
+    }
+
+    private func centeredControls(_ song: Song, width: CGFloat) -> some View {
+        let side = (width - 150) / 2
+        let showRoute = local && side >= 348
+        let count: CGFloat = local ? (showRoute ? 6 : 5) : 4
+        let gap = max(0, (side - count * 50) / count)
+        return HStack(spacing: gap) {
+            HStack(spacing: gap) {
+                TimeSlider(song: song, targetPeer: store.player.peer ?? "")
+                    .id(song.id).id(store.player.peer)
+                shuffleControl(50)
+            }.frame(width: side - gap)
+            transportKeys(50)
+            repeatButton
+            outputControls(showRoute: showRoute)
+        }
+        .font(.system(size: 19, weight: .semibold)).buttonStyle(.plain)
     }
 
     private func wideControls(_ song: Song, width: CGFloat) -> some View {
@@ -656,24 +744,9 @@ struct PlayerView: View {
             TimeSlider(song: song, targetPeer: player.peer ?? "")
                 .id(song.id).id(player.peer)
             HStack(spacing: 8) {
-                wideButton("Shuffle", "shuffle", "shuffle", active: player.shuffle) { store.command("shuffle") }
-                    .glassEffect(.regular, in: .circle)
+                shuffleControl(50)
                 transportAndRepeat
-                wideButton("Playback Volume", player.muted ? "speaker.slash" : "speaker.wave.2",
-                           "volumeButton") { panel = .volume }
-                    .glassEffect(.regular, in: .circle)
-                queueButton
-                wideButton("Sonara Connect", "hifispeaker.2", "connect") { panel = .connect }
-                    .glassEffect(.regular, in: .circle)
-                if local {
-                    wideButton("Lyrics", lyrics ? "quote.bubble.fill" : "quote.bubble",
-                               "lyrics", active: lyrics) { toggleLyrics() }
-                        .glassEffect(.regular, in: .circle)
-                        .contextMenu { Button("Lyrics Options", systemImage: "slider.horizontal.3") { panel = .lyrics } }
-                    if width >= 840 {
-                        RoutePicker().frame(width: 50, height: 50).glassEffect(.regular, in: .circle)
-                    }
-                }
+                outputControls(showRoute: width >= 840)
             }
             .font(.system(size: 19, weight: .semibold)).buttonStyle(.plain)
         }
@@ -696,9 +769,7 @@ struct PlayerView: View {
                         Button("Shuffle", systemImage: "shuffle") { store.command("shuffle") }
                         Button("Repeat", systemImage: "repeat") { store.command("repeat") }
                     }
-                Spacer(minLength: 0)
-                transportKeys(44)
-                Spacer(minLength: 0)
+                transportKeys(44, expand: true)
                 wideButton("Playing Queue", "list.bullet", "queue", diameter: 44) { panel = .queue }
                     .glassEffect(.regular, in: .circle)
             }

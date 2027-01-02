@@ -1,7 +1,7 @@
 name: sonara
 description: "Sonara — a cross-device desktop music player with Connect & themes."
 publish_to: 'none'
-version: 1.7.8+43
+version: 1.8.0+46
 
 environment:
   sdk: ^3.14.0

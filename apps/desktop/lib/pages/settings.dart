@@ -59,6 +59,8 @@ enum SettingsTab {
 // Changing the theme rebuilds the whole tree, so the selected category lives outside
 final _nav = ValueNotifier(SettingsTab.general);
 
+bool get lyricsSettingsSelected => _nav.value == SettingsTab.lyrics;
+
 /// Opens Settings at [tab] (navigating to `/settings` if needed).
 void openSettings(AppState app, [SettingsTab tab = SettingsTab.general]) {
   _nav.value = tab;

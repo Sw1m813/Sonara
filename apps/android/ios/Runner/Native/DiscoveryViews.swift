@@ -57,61 +57,60 @@ struct SourceHome: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
-                Greeting()
-                if canHome && canBrowse {
-                    Picker("Discover", selection: $browse) {
-                        Text("For You").tag(false)
-                        Text("Browse").tag(true)
-                    }
-                    .pickerStyle(.segmented).padding(.horizontal, 20)
-                    .onChange(of: browse) { _, _ in route = "" }
+        SonaraFeed(spacing: 24) {
+            Greeting()
+            if canHome && canBrowse {
+                Picker("Discover", selection: $browse) {
+                    Text("For You").tag(false)
+                    Text("Browse").tag(true)
                 }
-                HomePluginActions()
-                if !content.tabs.isEmpty { choices(content.tabs) }
-                if !content.filters.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 10) {
-                            ForEach(Array(content.filters.enumerated()), id: \.offset) { _, row in
-                                if let first = row.first {
-                                    Menu {
-                                        ForEach(Array(row.enumerated()), id: \.offset) { _, choice in
-                                            Button {
-                                                route = choice.page
-                                            } label: {
-                                                if choice.selected { Label(choice.title, systemImage: "checkmark") }
-                                                else { Text(verbatim: choice.title) }
-                                            }
+                .pickerStyle(.segmented).padding(.horizontal, 20)
+                .onChange(of: browse) { _, _ in route = "" }
+            }
+            HomePluginActions()
+            if !content.tabs.isEmpty { choices(content.tabs) }
+            if !content.filters.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(content.filters.enumerated()), id: \.offset) { _, row in
+                            if let first = row.first {
+                                Menu {
+                                    ForEach(Array(row.enumerated()), id: \.offset) { _, choice in
+                                        Button {
+                                            route = choice.page
+                                        } label: {
+                                            if choice.selected { Label(choice.title, systemImage: "checkmark") }
+                                            else { Text(verbatim: choice.title) }
                                         }
-                                    } label: {
-                                        HStack {
-                                            Text(verbatim: (row.first(where: \.selected) ?? first).title)
-                                            Image(systemName: "chevron.up.chevron.down").font(.caption)
-                                        }
-                                    }.buttonStyle(.glass)
-                                }
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text(verbatim: (row.first(where: \.selected) ?? first).title)
+                                        Image(systemName: "chevron.up.chevron.down").font(.caption)
+                                    }
+                                }.buttonStyle(.glass)
                             }
-                        }.padding(.horizontal, 20)
-                    }.scrollIndicators(.hidden)
-                }
-                if loading {
-                    ProgressView().frame(maxWidth: .infinity).padding()
-                } else if let failure {
-                    LoadFailure(detail: failure) { reload += 1 }
-                } else if content.sections.allSatisfy(\.isEmpty) {
-                    fallback
-                } else {
-                    ForEach(Array(content.sections.enumerated()), id: \.offset) { _, section in
-                        if !section.cards.isEmpty {
-                            ItemShelf(title: "\(section.title)", cards: section.cards)
                         }
-                        if !section.songs.isEmpty {
-                            DiscoverySongs(page: section)
-                        }
+                    }.padding(.horizontal, 20)
+                }.scrollIndicators(.hidden)
+            }
+        } secondary: {
+            if loading {
+                ProgressView().frame(maxWidth: .infinity).padding()
+            } else if let failure {
+                LoadFailure(detail: failure) { reload += 1 }
+            } else if content.sections.allSatisfy(\.isEmpty) {
+                fallback
+            } else {
+                ForEach(Array(content.sections.enumerated()), id: \.offset) { _, section in
+                    if !section.cards.isEmpty {
+                        ItemShelf(title: "\(section.title)", cards: section.cards)
+                    }
+                    if !section.songs.isEmpty {
+                        DiscoverySongs(page: section)
                     }
                 }
-            }.padding(.vertical, 12)
+            }
         }
         .refreshable { await load(key) }
         .onChange(of: [store.collection.source, store.collection.account]) { _, _ in

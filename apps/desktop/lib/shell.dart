@@ -2672,6 +2672,12 @@ class NowPlayingHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final page = RepaintBoundary(
+      child: Focus(
+        autofocus: true,
+        child: NowPlayingPage(transition: controller),
+      ),
+    );
     return AnimatedBuilder(
       animation: controller,
       builder: (context, child) {
@@ -2683,24 +2689,22 @@ class NowPlayingHost extends StatelessWidget {
           child: child,
         );
       },
-      child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-        },
-        child: Actions(
-          actions: {
-            DismissIntent: CallbackAction<DismissIntent>(
-              onInvoke: (_) => context.appRead.closeNowPlaying(),
+      // On Mac, ShortcutHandler waits for the focused overlay to handle Esc.
+      child: Platform.isMacOS
+          ? page
+          : Shortcuts(
+              shortcuts: const {
+                SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+              },
+              child: Actions(
+                actions: {
+                  DismissIntent: CallbackAction<DismissIntent>(
+                    onInvoke: (_) => context.appRead.closeNowPlaying(),
+                  ),
+                },
+                child: page,
+              ),
             ),
-          },
-          child: RepaintBoundary(
-            child: Focus(
-              autofocus: true,
-              child: NowPlayingPage(transition: controller),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

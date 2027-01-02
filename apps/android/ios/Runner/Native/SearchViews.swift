@@ -34,8 +34,7 @@ struct SearchView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let division = SonaraDivision.active(in: geo)
-            let book = division?.axis == .horizontal ? division : nil
+            let book = SonaraDivision.book(in: geo)
             let layout = book.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
                 ?? AnyLayout(VStackLayout(spacing: 0))
             // Retain field identity and its keyboard focus across a fold.

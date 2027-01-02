@@ -123,6 +123,8 @@ struct PlayerState: Decodable {
     var peer: String?
     var offset = 0
     var loadingLyrics = false
+    var lyricImportKey: String?
+    var hasImportedLyrics = false
     var lyricMode = "both"
     var karaoke = true
     var sleepAt: Int64?

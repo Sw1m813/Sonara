@@ -57,6 +57,29 @@ final class SonaraUITests: XCTestCase {
         return song
     }
 
+    func testCurrentLRCMenu() throws {
+        start()
+        if !control("library.songs").isHittable { tab("Library", shows: "library.songs") }
+        tap("library.songs")
+        tap("sort.title")
+        try fixtureSong().tap()
+        wait(control("mini.open"), "label CONTAINS 'Aurora 01'")
+        tap("mini.open")
+        tap("player.menu")
+        let action = app.buttons.matching(NSPredicate(
+            format: "identifier == 'lyrics.importLRC' OR label == 'Import LRC Lyrics'")).firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        action.tap()
+        let cancel = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Cancel", "Close"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(control("player.menu").waitForExistence(timeout: 7))
+        tap("player.close")
+        wait(control("mini.open"), "label CONTAINS 'Aurora 01'")
+        if control("mini.toggle").label == "Pause" { tap("mini.toggle") }
+    }
+
     func testPadTransport() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires iPadOS") }
         XCUIDevice.shared.orientation = .landscapeLeft

@@ -93,16 +93,84 @@ struct ImportTests {
         try staging { from, docs in
             try fixture(from.appending(path: "Disc 1/Music.WAV"), "one")
             try fixture(from.appending(path: "Disc 2/Music.WAV"), "two")
+            try fixture(from.appending(path: "Disc 2/Music.LRC"), "[00:05]Two")
             try fixture(from.appending(path: "Disc 2/Folder.JPG"), "cover")
             try fixture(from.appending(path: "Disc 2/notes.pdf"), "unrelated")
             try fixture(from.appending(path: ".hidden/hidden.mp3"), "unrelated")
             let result = try Importer.importMusic([from], into: docs)
-            #expect(result.copied == 3)
+            #expect(result.copied == 4 && result.unchanged == 0)
             #expect(result.failed.isEmpty)
             #expect(try String(contentsOf: docs.appending(path: "External/Disc 2/Music.WAV"), encoding: .utf8) == "two")
+            #expect(try String(contentsOf: docs.appending(path: "External/Disc 2/Music.lrc"), encoding: .utf8) == "[00:05]Two")
             let again = try Importer.importMusic([docs.appending(path: "External")], into: docs)
             #expect(again.unchanged == 1)
             #expect(again.copied == 0)
+        }
+    }
+
+    @Test func audioImportFindsSiblingLyricsAndKeepsCollisionNamesPaired() throws {
+        try staging { from, docs in
+            try fixture(docs.appending(component: "One.flac"), "old audio")
+            try fixture(docs.appending(component: "One.lrc"), "[00:05]Old")
+            let song = try fixture(from.appending(component: "One.flac"), "new audio")
+            try fixture(from.appending(component: "One.LRC"), "[00:05]New")
+            try fixture(from.appending(component: "One.trans.lrc"), "[00:05]译文")
+            try fixture(from.appending(component: "Other.lrc"), "[00:05]Not selected")
+            let result = try Importer.importMusic([song], into: docs)
+            #expect(result.copied == 3 && result.unchanged == 0 && result.failed.isEmpty)
+            #expect(try String(contentsOf: docs.appending(component: "One.lrc"), encoding: .utf8) == "[00:05]Old")
+            #expect(try String(contentsOf: docs.appending(component: "One (2).lrc"), encoding: .utf8) == "[00:05]New")
+            #expect(try String(contentsOf: docs.appending(component: "One (2).trans.lrc"), encoding: .utf8) == "[00:05]译文")
+            #expect(!manager.fileExists(atPath: docs.appending(component: "Other.lrc").path))
+            let again = try Importer.importMusic([song], into: docs)
+            #expect(again.copied == 0 && again.unchanged == 3 && again.failed.isEmpty)
+        }
+    }
+
+    @Test func sameNameAcrossFoldersAndFormatsKeepsLyricsSeparate() throws {
+        try staging { from, docs in
+            let a = try fixture(from.appending(path: "A/Song.flac"), "audio A")
+            let b = try fixture(from.appending(path: "B/Song.mp3"), "audio B")
+            try fixture(from.appending(path: "A/Song.lrc"), "[00:00]A")
+            let explicit = try fixture(from.appending(path: "B/Song.lrc"), "[00:00]B")
+            let result = try Importer.importMusic([explicit, a, b], into: docs)
+            #expect(result.copied == 4 && result.failed.isEmpty)
+            #expect(try String(contentsOf: docs.appending(component: "Song.lrc"), encoding: .utf8) == "[00:00]A")
+            #expect(try String(contentsOf: docs.appending(component: "Song (2).mp3"), encoding: .utf8) == "audio B")
+            #expect(try String(contentsOf: docs.appending(component: "Song (2).lrc"), encoding: .utf8) == "[00:00]B")
+            let again = try Importer.importMusic([b, a], into: docs)
+            #expect(again.copied == 0 && again.unchanged == 4 && again.failed.isEmpty)
+        }
+    }
+
+    @Test func audioImportIgnoresSymlinksAndDoesNotDuplicateExplicitLyrics() throws {
+        try staging { from, docs in
+            let song = try fixture(from.appending(component: "Two.wav"), "audio")
+            let original = try fixture(from.appending(component: "Two.lrc"), "[00:00]Original")
+            let outside = try fixture(docs.appending(component: "Unrelated.lrc"), "unrelated")
+            try manager.createSymbolicLink(at: from.appending(component: "Two.trans.lrc"), withDestinationURL: outside)
+            let result = try Importer.importMusic([original, song], into: docs)
+            #expect(result.copied == 2 && result.unchanged == 0 && result.failed.isEmpty)
+            #expect(!manager.fileExists(atPath: docs.appending(component: "Two.trans.lrc").path))
+            try fixture(original, "[00:00]Updated")
+            let again = try Importer.importMusic([song], into: docs)
+            #expect(again.copied == 0 && again.unchanged == 1 && again.failed.isEmpty)
+            #expect(try String(contentsOf: docs.appending(component: "Two.lrc"), encoding: .utf8) == "[00:00]Original")
+        }
+    }
+
+    @Test func currentLRCReadsOnlyBoundedRegularFiles() throws {
+        try staging { from, _ in
+            let line = "[00:01.00]测试"
+            let lrc = try fixture(from.appending(component: "Other Name.LRC"), line)
+            #expect(try Importer.readLRC(lrc) == Data(line.utf8))
+            let text = try fixture(from.appending(component: "Lyrics.txt"), line)
+            let empty = try fixture(from.appending(component: "Empty.lrc"), "")
+            let large = from.appending(component: "Large.lrc")
+            try Data(count: 2 * 1024 * 1024 + 1).write(to: large)
+            for url in [text, empty, large] {
+                #expect(throws: SonaraError.self) { try Importer.readLRC(url) }
+            }
         }
     }
 
@@ -370,6 +438,55 @@ struct NativePlaybackTests {
         try await waitFor { session.player.playing && session.playhead.position > 22 }
         try await session.request("pause")
         try await waitFor { !session.player.playing }
+    }
+
+    @Test func addingLyricsToPlayingAudio() async throws {
+        let session = try await getSession()
+        let song = try #require(session.library.songs.first { $0.file == "Sonara QA/Waveform Check.wav" })
+        let file = URL.documentsDirectory.appending(path: song.file).deletingPathExtension().appendingPathExtension("lrc")
+        try #require(!FileManager.default.fileExists(atPath: file.path))
+        session.play([song])
+        defer {
+            session.command("pause")
+            try? FileManager.default.removeItem(at: file)
+        }
+        try await waitFor { session.player.track?.id == song.id && session.player.playing && !session.player.loadingLyrics }
+        #expect(session.lyrics.isEmpty)
+        try Data("[00:00.00]Added".utf8).write(to: file, options: .atomic)
+        try await waitFor { session.lyrics.first?.text == "Added" }
+        try Data("[00:00.00]Edited in place".utf8).write(to: file)
+        try await waitFor { session.lyrics.first?.text == "Edited in place" }
+        try FileManager.default.removeItem(at: file)
+        try await waitFor { session.lyrics.isEmpty && !session.player.loadingLyrics }
+        #expect(session.player.playing && session.player.track?.id == song.id)
+    }
+
+    @Test func importCurrentLyrics() async throws {
+        let session = try await getSession()
+        let song = try #require(session.library.songs.first { $0.file == "Sonara QA/Aurora/Aurora 02.flac" })
+        let file = URL.temporaryDirectory.appending(component: "\(UUID().uuidString).lrc")
+        defer { try? FileManager.default.removeItem(at: file) }
+        session.play([song])
+        defer { session.command("pause") }
+        try await waitFor { session.player.track?.id == song.id && session.player.playing && session.lyrics.count == 30 }
+        try await session.request("pause")
+        try await waitFor { !session.player.playing }
+        let key = try #require(session.player.lyricImportKey)
+        try #require(!session.player.hasImportedLyrics)
+        let original = session.lyrics
+        let time = session.playhead.position
+        try Data("[00:00.00]Custom A\n[00:04.25]Custom B".utf8).write(to: file)
+        await #expect(throws: SonaraError.self) { try await session.applyCurrentLRC(key: "stale", file: file) }
+        try await session.applyCurrentLRC(key: key, file: file)
+        defer { if session.player.hasImportedLyrics { session.command("removeLrc", ["id": key]) } }
+        try await waitFor { session.player.hasImportedLyrics && session.lyrics.first?.text == "Custom A" }
+        #expect(session.lyrics.last?.start == 4250)
+        #expect(!session.player.playing && abs(session.playhead.position - time) < 0.5)
+        try Data([0, 0, 0]).write(to: file)
+        await #expect(throws: SonaraError.self) { try await session.applyCurrentLRC(key: key, file: file) }
+        #expect(session.player.hasImportedLyrics && session.lyrics.first?.text == "Custom A")
+        try await session.applyCurrentLRC(key: key, file: nil)
+        try await waitFor { !session.player.hasImportedLyrics && session.lyrics == original }
     }
 
     @Test func watchCompanionPlayback() async throws {

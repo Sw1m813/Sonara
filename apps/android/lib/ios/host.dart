@@ -285,6 +285,8 @@ class _IOSHost {
       'peer': remote ? c.connectedPeerId : null,
       'offset': app.lyricOffsetMs,
       'loadingLyrics': app.lyricsLoading,
+      'lyricImportKey': remote ? null : app.lyricImportKey,
+      'hasImportedLyrics': !remote && app.hasImportedLyrics,
       'lyricMode': app.lyricMode.name,
       'karaoke': app.simulateKaraokeLrc,
       'sleepAt': app.sleepAt?.millisecondsSinceEpoch,
@@ -557,7 +559,30 @@ class _IOSHost {
       case 'lyricSource':
         app.setLyricsSourceId(id);
       case 'reloadLyrics':
-        await app.reloadLyrics();
+        if (id.isEmpty ||
+            (id == app.lyricImportKey && !app.hasImportedLyrics)) {
+          await app.reloadLyrics();
+        }
+      case 'importLrc':
+      case 'removeLrc':
+        if (app.connect.shouldShowRemotePlayer || id != app.lyricImportKey) {
+          return 'changed';
+        }
+        try {
+          if (method == 'importLrc') {
+            if (value is! Uint8List) return 'invalid';
+            await app.importCurrentLrc(id, value);
+          } else {
+            await app.removeCurrentLrc(id);
+          }
+          return 'ok';
+        } on FormatException {
+          return 'invalid';
+        } on StateError {
+          return 'changed';
+        } on FileSystemException {
+          return 'failed';
+        }
       case 'copyLyrics':
         return app.formatCurrentLyricsForCopy();
       case 'eq':
