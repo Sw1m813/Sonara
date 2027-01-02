@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.sw1m813.sonara.tv"
     compileSdk = 35
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.sw1m813.sonara.tv"
@@ -14,6 +15,16 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "0.1.5"
+        ndk {
+            abiFilters += listOf("x86_64", "x86", "arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildTypes {
@@ -57,6 +68,7 @@ dependencies {
     implementation("androidx.tv:tv-material:1.0.0")
 
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-common:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
 

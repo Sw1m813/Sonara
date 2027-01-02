@@ -15,7 +15,13 @@ import com.sw1m813.sonara.tv.connect.ConnectFailure
 import com.sw1m813.sonara.tv.connect.ConnectQueue
 import com.sw1m813.sonara.tv.connect.ConnectTrack
 import com.sw1m813.sonara.tv.connect.ConnectTransport
+import com.sw1m813.sonara.tv.connect.DirectRoute
 import com.sw1m813.sonara.tv.connect.RelayAsset
+import com.sw1m813.sonara.tv.plugin.TvPlugin
+import com.sw1m813.sonara.tv.plugin.TvPluginSong
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -38,6 +44,7 @@ import kotlin.math.min
 
 enum class TVTab(val title: String) {
     PLAYER("正在播放"),
+    DISCOVER("发现"),
     QUEUE("播放队列"),
     CONNECT("连接"),
     SETTINGS("设置"),
@@ -64,6 +71,9 @@ data class TVPlayerUiState(
     val playNext: Boolean = true,
     val skipSeconds: Int = 10,
     val liquidGlass: Boolean = false,
+    val simulateKaraokeLrc: Boolean = true,
+    val karaokeGlow: Boolean = true,
+    val karaokeWordFloat: Boolean = true,
 ) {
     val current: ConnectTrack?
         get() = queue?.tracks?.getOrNull(index)
@@ -91,14 +101,23 @@ class TVPlayer(context: Context) {
     val connect = ConnectClient(appContext)
 
     private val demoArtwork: Bitmap? = BitmapFactory.decodeResource(appContext.resources, R.drawable.after_the_tide)
+    private val demoLyrics: List<LyricLine> = LrcParser.parse(DEMO_LYRICS_YRC, DEMO_LYRICS_TRANSLATION)
+    private val coverHttp = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
 
     private val _state = MutableStateFlow(
         TVPlayerUiState(
             artwork = demoArtwork,
+            lyrics = demoLyrics,
             preloadNext = prefs.getBoolean("preloadNext", true),
             playNext = prefs.getBoolean("autoNext", true),
             skipSeconds = prefs.getInt("skipSeconds", 10).takeIf { it in listOf(10, 15, 30) } ?: 10,
             liquidGlass = prefs.getBoolean("liquidGlass", false),
+            simulateKaraokeLrc = prefs.getBoolean("simulateKaraokeLrc", true),
+            karaokeGlow = prefs.getBoolean("karaokeGlow", true),
+            karaokeWordFloat = prefs.getBoolean("karaokeWordFloat", true),
         ),
     )
     val state: StateFlow<TVPlayerUiState> = _state.asStateFlow()
@@ -126,7 +145,7 @@ class TVPlayer(context: Context) {
     private var stallSinceMs: Long? = null
 
     val queueAvailable: Boolean
-        get() = _state.value.queue?.let { connect.canFetch(it) } == true
+        get() = _state.value.queue?.tracks?.any { connect.findActivePlugin(it.sourceId) != null } == true
 
     val nextAvailable: Boolean
         get() {
@@ -150,6 +169,12 @@ class TVPlayer(context: Context) {
         connect.onSourceChange = {
             if (_state.value.queue != null) clearQueue() else cancelLoad()
         }
+        connect.onPluginEnd = {
+            if (_state.value.queue != null) clearQueue()
+            if (_state.value.tab == TVTab.DISCOVER && connect.state.value.installedPlugins.none { it.valid }) {
+                selectTab(TVTab.PLAYER)
+            }
+        }
         connect.onCommand = { command ->
             val st = _state.value
             if (st.queue != null && st.loadingTitle == null) {
@@ -170,6 +195,11 @@ class TVPlayer(context: Context) {
             connect.state.collect { conn ->
                 if (lastConnected && !conn.isConnected) {
                     disconnected()
+                }
+                if ((!conn.isConnected || conn.installedPlugins.none { it.valid }) &&
+                    _state.value.tab == TVTab.DISCOVER
+                ) {
+                    selectTab(TVTab.PLAYER)
                 }
                 lastConnected = conn.isConnected
             }
@@ -208,6 +238,21 @@ class TVPlayer(context: Context) {
     fun setLiquidGlass(enabled: Boolean) {
         prefs.edit().putBoolean("liquidGlass", enabled).apply()
         updateState { it.copy(liquidGlass = enabled) }
+    }
+
+    fun setSimulateKaraokeLrc(enabled: Boolean) {
+        prefs.edit().putBoolean("simulateKaraokeLrc", enabled).apply()
+        updateState { it.copy(simulateKaraokeLrc = enabled) }
+    }
+
+    fun setKaraokeGlow(enabled: Boolean) {
+        prefs.edit().putBoolean("karaokeGlow", enabled).apply()
+        updateState { it.copy(karaokeGlow = enabled) }
+    }
+
+    fun setKaraokeWordFloat(enabled: Boolean) {
+        prefs.edit().putBoolean("karaokeWordFloat", enabled).apply()
+        updateState { it.copy(karaokeWordFloat = enabled) }
     }
 
     fun setForeground(active: Boolean) {
@@ -407,7 +452,7 @@ class TVPlayer(context: Context) {
                 duration = 48.0,
                 position = 0.0,
                 artwork = demoArtwork,
-                lyrics = emptyList(),
+                lyrics = demoLyrics,
             )
         }
     }
@@ -450,97 +495,9 @@ class TVPlayer(context: Context) {
     }
 
     private fun refreshPreload() {
-        val st = _state.value
-        if (st.loadingTitle != null) return
-        val q = st.queue
-        if (!st.preloadNext || st.repeatOne || !foreground || q == null || !nextAvailable) {
-            if (standbyAsset != null || standbyDirect != null || attemptedPreloadId != null) {
-                discardPreload()
-            }
-            return
-        }
-        val targetIndex = st.index + 1
-        val track = q.tracks[targetIndex]
-        val currentEngine = engine
-        val currentAsset = activeAsset
-
-        if (currentEngine != null && currentEngine.isDirect) {
-            val ahead = currentEngine.secondsAhead
-            if (ahead < 8.0) {
-                if (ahead < 2.0 && standbyDirect != null && st.preloadingIndex != null) discardPreload()
-                return
-            }
-        } else if (currentAsset != null) {
-            val p = currentAsset.progress
-            val ahead = p.availableFrames / 48_000.0 - st.position
-            if (!p.complete && ahead < 8.0) {
-                if (ahead < 2.0) {
-                    if (standbyAsset != null && standbyAsset?.second?.complete != true) discardPreload()
-                    else if (standbyDirect != null && st.preloadingIndex != null) discardPreload()
-                }
-                return
-            }
-        } else {
-            return
-        }
-
-        if (attemptedPreloadId == track.id) return
-        discardPreload()
-        attemptedPreloadId = track.id
-
-        val directRoute = track.direct
-        if (directRoute != null) {
-            val r = room.state.value
-            val prepared = Media3PlayerEngine.forDirectUrl(
-                appContext,
-                directRoute.url,
-                track.duration,
-                r.plan,
-                r.bypass,
-            )
-            standbyDirect = track.id to prepared
-            updateState { it.copy(preloadingIndex = targetIndex, preloadedIndex = null) }
-            preloadJob = scope.launch {
-                try {
-                    withTimeout(20_000L) { prepared.prepare() }
-                } catch (_: Throwable) {
-                    if (standbyDirect?.second === prepared) {
-                        standbyDirect = null
-                        updateState { it.copy(preloadingIndex = null) }
-                    }
-                    prepared.release()
-                    return@launch
-                }
-                if (standbyDirect?.second !== prepared) return@launch
-                updateState { it.copy(preloadingIndex = null, preloadedIndex = targetIndex) }
-                nextCoverJob = fetchCoverAsync(track)
-            }
-            return
-        }
-
-        val audio = try {
-            connect.openAudio(track, prefetch = true)
-        } catch (_: Exception) {
-            return
-        }
-        standbyAsset = track.id to audio
-        updateState { it.copy(preloadingIndex = targetIndex, preloadedIndex = null) }
-        preloadJob = scope.launch {
-            while (isActive) {
-                if (standbyAsset?.second !== audio) return@launch
-                if (audio.failure != null) {
-                    standbyAsset = null
-                    updateState { it.copy(preloadingIndex = null) }
-                    audio.cancel()
-                    return@launch
-                }
-                if (audio.complete) {
-                    updateState { it.copy(preloadingIndex = null, preloadedIndex = targetIndex) }
-                    nextCoverJob = fetchCoverAsync(track)
-                    return@launch
-                }
-                delay(150L)
-            }
+        // TV executes synced plugins directly on demand without pulling audio from the phone.
+        if (standbyAsset != null || standbyDirect != null || attemptedPreloadId != null) {
+            discardPreload()
         }
     }
 
@@ -611,6 +568,47 @@ class TVPlayer(context: Context) {
         }
     }
 
+    fun playPluginSong(plugin: TvPlugin, song: TvPluginSong) {
+        playPluginQueue(plugin, listOf(song), startIndex = 0)
+    }
+
+    fun playPluginQueue(plugin: TvPlugin, songs: List<TvPluginSong>, startIndex: Int = 0) {
+        if (!foreground || songs.isEmpty() || !plugin.valid) return
+        val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
+        val sessionId = UUID.randomUUID()
+        val tracks = songs.map { song ->
+            ConnectTrack(
+                id = "tvp-" + UUID.randomUUID().toString().lowercase(),
+                isLocal = false,
+                sourceId = plugin.id,
+                trackId = song.id,
+                title = song.title,
+                artist = song.artist,
+                album = song.album,
+                duration = song.durationSec,
+                streamId = null,
+                direct = null,
+                hasArtwork = false,
+                hasLyrics = true,
+                mimeType = "",
+                sessionId = sessionId,
+                coverUrl = song.coverUrl,
+                locallyResolved = true,
+            )
+        }
+        val queue = ConnectQueue(
+            tracks = tracks,
+            index = safeIndex,
+            position = 0.0,
+            playing = true,
+            id = "tvp-" + UUID.randomUUID().toString().lowercase(),
+            sessionId = sessionId,
+            omittedPlugins = 0,
+            initialAge = 0.0,
+        )
+        loadLocalPlugin(plugin, tracks[safeIndex], queue, index = safeIndex, handoff = false, resumeAt = 0.0, allowFallback = false)
+    }
+
     private fun load(incoming: ConnectQueue, index: Int, handoff: Boolean, resumeAt: Double = 0.0) {
         if (!foreground) {
             if (handoff) connect.acknowledge(incoming, accepted = false, error = "播放器忙")
@@ -622,11 +620,153 @@ class TVPlayer(context: Context) {
         }
         offer = if (handoff) incoming else null
         val track = incoming.tracks[index]
-        val route = track.direct
-        if (route != null) {
-            loadDirect(route.url, track, incoming, index, handoff, resumeAt)
+        val localPlugin = if (!track.isLocal) {
+            connect.findActivePlugin(track.sourceId)
         } else {
-            loadRelay(track, incoming, index, handoff, resumeAt)
+            null
+        }
+        if (localPlugin != null) {
+            loadLocalPlugin(localPlugin, track, incoming, index, handoff, resumeAt, allowFallback = false)
+            return
+        }
+        val msg = if (track.isLocal) {
+            "电视端不接收手机本地音频，请在手机「连接」中发送在线音源插件。"
+        } else {
+            "请先在手机端发送「${track.sourceId}」插件到电视，电视端将直接获取在线音源。"
+        }
+        if (handoff) connect.acknowledge(incoming, accepted = false, error = msg, tier = "L1")
+        updateState { it.copy(alert = msg) }
+    }
+
+    private fun loadLocalPlugin(
+        plugin: TvPlugin,
+        track: ConnectTrack,
+        incoming: ConnectQueue,
+        index: Int,
+        handoff: Boolean,
+        resumeAt: Double,
+        allowFallback: Boolean,
+    ) {
+        discardPreload()
+        attemptedPreloadId = track.id
+        pendingTrackId = track.id
+        updateState { it.copy(loadingTitle = track.title, loadingIsDirect = true) }
+
+        transferJob = scope.launch {
+            var fellBack = false
+            val timeoutMs = if (handoff) max(1_000L, ((25.0 - incoming.age) * 1000.0).toLong()) else 25_000L
+            try {
+                val resolved = withTimeout(timeoutMs) { plugin.resolveStream(track.trackId) }
+                if (!foreground) return@launch
+                val r = room.state.value
+                val localEngine = if (resolved.localFile != null) {
+                    Media3PlayerEngine.forFile(appContext, resolved.localFile, track.duration, r.plan, r.bypass)
+                } else {
+                    Media3PlayerEngine.forDirectUrl(
+                        context = appContext,
+                        url = resolved.url,
+                        durationHint = track.duration,
+                        plan = r.plan,
+                        bypass = r.bypass,
+                        headers = resolved.headers,
+                        mimeType = resolved.mimeType,
+                    )
+                }
+                pendingDirect = localEngine
+                withTimeout(20_000L) { localEngine.prepare() }
+                if (!foreground) return@launch
+
+                val dur = localEngine.duration.takeIf { it > 0.0 } ?: track.duration
+                val offset = if (handoff) {
+                    incoming.startPosition(incoming.age, dur)
+                } else {
+                    min(resumeAt, max(0.0, dur - 0.1))
+                }
+                pause()
+                val oldEngine = engine
+                val oldAsset = activeAsset
+                engine = localEngine
+                activeAsset = null
+                pendingDirect = null
+                attemptedPreloadId = null
+
+                val updatedTrack = track.copy(
+                    direct = DirectRoute(resolved.url, resolved.mimeType, dur, resolved.headers),
+                    locallyResolved = true,
+                )
+                val updatedTracks = incoming.tracks.toMutableList().also { it[index] = updatedTrack }
+                val updatedQueue = ConnectQueue(
+                    tracks = updatedTracks,
+                    index = index,
+                    position = offset,
+                    playing = !handoff || incoming.playing,
+                    id = incoming.id,
+                    sessionId = incoming.sessionId,
+                    omittedPlugins = incoming.omittedPlugins,
+                    initialAge = 0.0,
+                )
+
+                updateState {
+                    it.copy(
+                        queue = updatedQueue,
+                        index = index,
+                        position = offset,
+                        duration = dur,
+                        bufferedFraction = localEngine.bufferedFraction,
+                        tab = TVTab.PLAYER,
+                        artwork = null,
+                        lyrics = emptyList(),
+                    )
+                }
+                oldEngine?.release()
+                oldAsset?.cancel()
+
+                if (!handoff || incoming.playing) {
+                    startEngine(localEngine, offset)
+                }
+                if (handoff) connect.acknowledge(incoming, accepted = true, tier = "L1")
+                publish()
+                attachCover(updatedTrack, null)
+                attachLyrics(updatedTrack, preferredPlugin = plugin)
+            } catch (t: Throwable) {
+                if (t is CancellationException) return@launch
+                pendingDirect?.release()
+                pendingDirect = null
+                if (allowFallback && (track.direct != null || track.streamId != null)) {
+                    fellBack = true
+                    transferJob = null
+                    pendingTrackId = null
+                    val fallbackRoute = track.direct
+                    if (fallbackRoute != null) {
+                        loadDirect(
+                            fallbackRoute.url,
+                            track,
+                            incoming,
+                            index,
+                            handoff,
+                            resumeAt,
+                            fallbackRoute.headers,
+                            fallbackRoute.mimeType,
+                        )
+                    } else {
+                        loadRelay(track, incoming, index, handoff, resumeAt)
+                    }
+                    return@launch
+                }
+                val msg = (t as? ConnectFailure)?.message ?: "电视插件无法解析该歌曲"
+                if (handoff) connect.acknowledge(incoming, accepted = false, error = msg, tier = "L1")
+                updateState { it.copy(alert = "无法播放《${track.title}》。$msg") }
+            } finally {
+                if (!fellBack) {
+                    offer = null
+                    pendingTrackId = null
+                    transferJob = null
+                    updateState { it.copy(loadingTitle = null, loadingIsDirect = false) }
+                    if (engine?.streamFailure == null && _state.value.current?.id == track.id) {
+                        refreshPreload()
+                    }
+                }
+            }
         }
     }
 
@@ -732,6 +872,8 @@ class TVPlayer(context: Context) {
         index: Int,
         handoff: Boolean,
         resumeAt: Double,
+        headers: Map<String, String> = emptyMap(),
+        mimeType: String = "",
     ) {
         val reuse = !handoff && standbyDirect?.first == track.id && standbyDirect?.second?.streamFailure == null
         val prepared = if (reuse) standbyDirect?.second else null
@@ -743,7 +885,15 @@ class TVPlayer(context: Context) {
         discardPreload()
         attemptedPreloadId = track.id
         val r = room.state.value
-        val directPlayer = prepared ?: Media3PlayerEngine.forDirectUrl(appContext, url, track.duration, r.plan, r.bypass)
+        val directPlayer = prepared ?: Media3PlayerEngine.forDirectUrl(
+            appContext,
+            url,
+            track.duration,
+            r.plan,
+            r.bypass,
+            headers = headers,
+            mimeType = mimeType,
+        )
         pendingDirect = directPlayer
         pendingTrackId = track.id
         updateState { it.copy(loadingTitle = track.title, loadingIsDirect = true) }
@@ -830,14 +980,19 @@ class TVPlayer(context: Context) {
         }
     }
 
-    private fun attachLyrics(track: ConnectTrack) {
+    private fun attachLyrics(track: ConnectTrack, preferredPlugin: TvPlugin? = null) {
         lyricsJob?.cancel()
-        if (!track.hasLyrics) {
+        val plugin = preferredPlugin ?: if (!track.isLocal) connect.findActivePlugin(track.sourceId) else null
+        if (plugin == null) {
             updateState { it.copy(lyrics = emptyList()) }
             return
         }
         lyricsJob = scope.launch {
-            val raw = connect.lyrics(track)
+            val raw = if (plugin.valid && track.trackId.isNotEmpty()) {
+                plugin.fetchLyrics(track.trackId)
+            } else {
+                null
+            }
             val parsed = withContext(Dispatchers.Default) { LrcParser.parse(raw) }
             if (_state.value.current?.id == track.id) {
                 updateState { it.copy(lyrics = parsed) }
@@ -846,10 +1001,16 @@ class TVPlayer(context: Context) {
     }
 
     private fun fetchCoverAsync(track: ConnectTrack): Deferred<Bitmap?>? {
-        if (!track.hasArtwork) return null
+        val directCover = track.coverUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            ?: return null
         return scope.async {
             try {
-                val bytes = connect.artwork(track) ?: return@async null
+                val bytes = withContext(Dispatchers.IO) {
+                    val req = Request.Builder().url(directCover).build()
+                    coverHttp.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) null else resp.body?.bytes()
+                    }
+                } ?: return@async null
                 withContext(Dispatchers.Default) { decodeScaledBitmap(bytes, 1280) }
             } catch (_: Throwable) {
                 null
@@ -889,6 +1050,31 @@ class TVPlayer(context: Context) {
         activeAsset = null
         room.stopMonitoring()
         connect.disconnect()
+        coverHttp.dispatcher.executorService.shutdown()
+        coverHttp.connectionPool.evictAll()
         scope.cancel()
+    }
+
+    companion object {
+        // Built-in word-by-word demo lyrics for `潮汐之后` showcasing desktop sweep & soft glow.
+        private val DEMO_LYRICS_YRC = """
+            [0,6000](0,800,0)海(800,900,0)风(1700,800,0)轻(2500,1100,0)轻(3600,900,0)抚(4500,1100,0)过
+            [6000,6000](6000,700,0)暮(6700,900,0)色(7600,800,0)渐(8400,1000,0)渐(9400,900,0)沉(10300,1200,0)落
+            [12000,6000](12000,900,0)潮(12900,900,0)汐(13800,700,0)退(14500,1000,0)去(15500,800,0)之(16300,1200,0)后
+            [18000,6500](18000,800,0)留(18800,800,0)下(19600,900,0)微(20500,1200,0)光(21700,900,0)闪(22600,1400,0)烁
+            [24500,6500](24500,900,0)听(25400,800,0)见(26200,1100,0)远(27300,900,0)方(28200,1000,0)回(29200,1300,0)声
+            [31000,6500](31000,900,0)穿(31900,800,0)过(32700,1100,0)静(33800,1100,0)谧(34900,900,0)夜(35800,1400,0)空
+            [37500,10000](37500,1100,0)让(38600,1100,0)这(39700,1200,0)旋(40900,1400,0)律(42300,1300,0)伴(43600,1400,0)你(45000,1900,0)入(46900,900,0)梦
+        """.trimIndent()
+
+        private val DEMO_LYRICS_TRANSLATION = """
+            [00:00.00]The sea breeze softly brushes past
+            [00:06.00]As twilight slowly settles down
+            [00:12.00]After the tide pulls back away
+            [00:18.00]A gentle shimmer stays behind
+            [00:24.50]Hearing the echoes from afar
+            [00:31.00]Drifting across the quiet sky
+            [00:37.50]Let this melody carry you to sleep
+        """.trimIndent()
     }
 }

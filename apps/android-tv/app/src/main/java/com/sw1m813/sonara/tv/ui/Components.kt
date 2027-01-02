@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -422,34 +423,35 @@ fun CapsuleSegmentButton(
 
 /**
  * Top centered connected capsule housing all 4 primary sections:
- * 正在播放 | 播放队列 | 连接 | 设置
- * Uses a single translucent sliding pill indicator that smoothly glides to the
- * active tab even when navigated from bottom-right utility buttons.
+ * 正在播放 | (发现) | 播放队列 | 连接 | 设置
+ * Uses a single translucent sliding pill indicator keyed by [TVTab] so it glides
+ * smoothly even when `发现` dynamically appears or disappears.
  */
 @Composable
 fun TopTabBar(
     selectedTab: TVTab,
+    showDiscover: Boolean,
     onSelectTab: (TVTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val liquidGlass = LocalLiquidGlass.current
     val density = LocalDensity.current
-    val items = remember {
-        listOf(
-            TVTab.PLAYER to Icons.Rounded.PlayCircle,
-            TVTab.QUEUE to Icons.AutoMirrored.Rounded.QueueMusic,
-            TVTab.CONNECT to Icons.Rounded.Devices,
-            TVTab.SETTINGS to Icons.Rounded.Settings,
-        )
+    val items = remember(showDiscover) {
+        buildList {
+            add(TVTab.PLAYER to Icons.Rounded.PlayCircle)
+            if (showDiscover) add(TVTab.DISCOVER to Icons.Rounded.Explore)
+            add(TVTab.QUEUE to Icons.AutoMirrored.Rounded.QueueMusic)
+            add(TVTab.CONNECT to Icons.Rounded.Devices)
+            add(TVTab.SETTINGS to Icons.Rounded.Settings)
+        }
     }
-    val selectedIdx = items.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
-    val tabBounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
+    val tabBounds = remember { mutableStateMapOf<TVTab, Pair<Float, Float>>() }
     val indicatorX = remember { Animatable(0f) }
     val indicatorW = remember { Animatable(0f) }
     var initialized by remember { mutableStateOf(false) }
 
-    val target = tabBounds[selectedIdx]
-    LaunchedEffect(selectedIdx, target) {
+    val target = tabBounds[selectedTab]
+    LaunchedEffect(selectedTab, showDiscover, target) {
         val (tx, tw) = target ?: return@LaunchedEffect
         if (!initialized || tw <= 0f) {
             indicatorX.snapTo(tx)
@@ -487,7 +489,7 @@ fun TopTabBar(
                         val divAlpha by animateFloatAsState(
                             targetValue = if (hideDivider) 0f else 1f,
                             animationSpec = tween(durationMillis = 180),
-                            label = "divAlpha$idx",
+                            label = "divAlpha${tab.name}",
                         )
                         Box(
                             modifier = Modifier
@@ -507,9 +509,9 @@ fun TopTabBar(
                         modifier = Modifier.onGloballyPositioned { coords ->
                             val x = coords.positionInParent().x
                             val w = coords.size.width.toFloat()
-                            val prev = tabBounds[idx]
+                            val prev = tabBounds[tab]
                             if (prev == null || prev.first != x || prev.second != w) {
-                                tabBounds[idx] = x to w
+                                tabBounds[tab] = x to w
                             }
                         },
                         onClick = { onSelectTab(tab) },

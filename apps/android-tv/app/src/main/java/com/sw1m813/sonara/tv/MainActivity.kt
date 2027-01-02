@@ -9,10 +9,20 @@ import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -23,13 +33,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.sw1m813.sonara.tv.plugin.TvPluginOffer
+import com.sw1m813.sonara.tv.plugin.TvPluginSyncOffer
+import com.sw1m813.sonara.tv.ui.TvActionButton
+import com.sw1m813.sonara.tv.ui.RequestInitialFocus
 import com.sw1m813.sonara.tv.player.TVPlayer
 import com.sw1m813.sonara.tv.player.TVTab
 import com.sw1m813.sonara.tv.ui.BlurBackground
 import com.sw1m813.sonara.tv.ui.ConnectScreen
+import com.sw1m813.sonara.tv.ui.DiscoverScreen
 import com.sw1m813.sonara.tv.ui.GlassBackdropState
 import com.sw1m813.sonara.tv.ui.LocalGlassBackdrop
 import com.sw1m813.sonara.tv.ui.NowPlayingScreen
@@ -142,6 +165,8 @@ private fun SonaraTVRoot(player: TVPlayer) {
         ) {
             BlurBackground(artwork = backdropArt)
 
+            val hasOnlinePlugin = connectState.isConnected && connectState.installedPlugins.any { it.valid }
+
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
@@ -150,6 +175,7 @@ private fun SonaraTVRoot(player: TVPlayer) {
                 ) {
                     TopTabBar(
                         selectedTab = state.tab,
+                        showDiscover = hasOnlinePlugin,
                         onSelectTab = { player.selectTab(it) },
                     )
                 }
@@ -160,6 +186,11 @@ private fun SonaraTVRoot(player: TVPlayer) {
                             state = state,
                             room = player.room,
                             roomState = roomState,
+                        )
+                        TVTab.DISCOVER -> DiscoverScreen(
+                            player = player,
+                            playerState = state,
+                            connectState = connectState,
                         )
                         TVTab.QUEUE -> PlayQueueScreen(player = player, state = state, connectState = connectState)
                         TVTab.CONNECT -> ConnectScreen(
@@ -178,6 +209,24 @@ private fun SonaraTVRoot(player: TVPlayer) {
                 }
             }
 
+            connectState.pendingSyncOffer?.let { syncOffer ->
+                TvPluginSyncOfferDialog(
+                    offer = syncOffer,
+                    onAccept = { player.connect.reviewSyncOffer(syncOffer, accept = true) },
+                    onDecline = { player.connect.reviewSyncOffer(syncOffer, accept = false) },
+                )
+            }
+
+            if (connectState.pendingSyncOffer == null) {
+                connectState.pendingPluginOffer?.let { offer ->
+                    TvPluginOfferDialog(
+                        offer = offer,
+                        onAccept = { player.connect.reviewPluginOffer(offer, accept = true) },
+                        onDecline = { player.connect.reviewPluginOffer(offer, accept = false) },
+                    )
+                }
+            }
+
             state.alert?.let { message ->
                 TvConfirmDialog(
                     title = "Sonara",
@@ -186,6 +235,132 @@ private fun SonaraTVRoot(player: TVPlayer) {
                     cancelText = "关闭",
                     onConfirm = { player.dismissAlert() },
                     onDismiss = { player.dismissAlert() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvPluginSyncOfferDialog(
+    offer: TvPluginSyncOffer,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val acceptFocus = remember { FocusRequester() }
+    RequestInitialFocus(acceptFocus, offer.id)
+    val previewNames = offer.plugins.take(4).joinToString("、") { it.name } +
+        if (offer.plugins.size > 4) " 等" else ""
+    Dialog(
+        onDismissRequest = onDecline,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .width(560.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF171A22))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+                .padding(horizontal = 32.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "同步在线音源插件",
+                color = SonaraColors.TextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "是否允许将「${offer.sender}」上的在线音源插件（共 ${offer.plugins.size} 个）及登录状态同步到电视？",
+                color = SonaraColors.TextPrimary.copy(alpha = 0.94f),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 23.sp,
+            )
+            Text(
+                text = "包含：$previewNames",
+                color = SonaraColors.Accent.copy(alpha = 0.92f),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+            Text(
+                text = "电视端将直接获取在线音源和歌词；断开连接后会自动删除所有插件和登录状态。",
+                color = SonaraColors.TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
+            ) {
+                TvActionButton(text = "拒绝", onClick = onDecline)
+                TvActionButton(
+                    text = "允许并同步",
+                    prominent = true,
+                    modifier = Modifier.focusRequester(acceptFocus),
+                    onClick = onAccept,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvPluginOfferDialog(
+    offer: TvPluginOffer,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val acceptFocus = remember { FocusRequester() }
+    RequestInitialFocus(acceptFocus, offer.id)
+    val loginNote = if (offer.plugin.hasLoginState) {
+        "包含来源设备的登录状态与插件设置，电视本机将直接获取在线音源和歌词。断开连接后将自动删除插件和登录状态。"
+    } else {
+        "将在电视本机运行该插件以直接获取在线音源和歌词。断开连接后将自动删除该插件。"
+    }
+    Dialog(
+        onDismissRequest = onDecline,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .width(520.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF171A22))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+                .padding(horizontal = 32.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "同步电视插件",
+                color = SonaraColors.TextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "${offer.sender} 想要发送插件「${offer.plugin.name}」(${offer.plugin.version})",
+                color = SonaraColors.TextPrimary.copy(alpha = 0.92f),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = loginNote,
+                color = SonaraColors.TextSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
+            ) {
+                TvActionButton(text = "拒绝", onClick = onDecline)
+                TvActionButton(
+                    text = "安装并同步",
+                    prominent = true,
+                    modifier = Modifier.focusRequester(acceptFocus),
+                    onClick = onAccept,
                 )
             }
         }

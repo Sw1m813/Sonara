@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -83,11 +84,14 @@ import com.sw1m813.sonara.tv.connect.ConnectDiscovery
 import com.sw1m813.sonara.tv.connect.ConnectInvitation
 import com.sw1m813.sonara.tv.connect.ConnectUiState
 import com.sw1m813.sonara.tv.connect.PluginRow
+import com.sw1m813.sonara.tv.plugin.TvPlugin
+import com.sw1m813.sonara.tv.plugin.TvPluginSong
 import com.sw1m813.sonara.tv.player.TVPlayer
 import com.sw1m813.sonara.tv.player.TVPlayerUiState
+import com.sw1m813.sonara.tv.player.TVTab
 import kotlinx.coroutines.launch
 
-private enum class ConnectPage { MAIN, DEVICES, ADD, QR, PLUGINS, SEARCH }
+private enum class ConnectPage { MAIN, DEVICES, ADD, QR, PLUGINS, SEARCH, TV_PLUGINS, TV_PLUGIN_SEARCH }
 
 @Composable
 fun ConnectScreen(
@@ -103,6 +107,7 @@ fun ConnectScreen(
 
     var page by remember { mutableStateOf(ConnectPage.MAIN) }
     var activePlugin by remember { mutableStateOf<PluginRow?>(null) }
+    var activeTvPlugin by remember { mutableStateOf<TvPlugin?>(null) }
     var showForget by remember { mutableStateOf(false) }
 
     var host by remember { mutableStateOf("") }
@@ -167,13 +172,16 @@ fun ConnectScreen(
                     client.endSearch()
                     page = ConnectPage.PLUGINS
                 }
+                ConnectPage.TV_PLUGIN_SEARCH -> {
+                    page = ConnectPage.TV_PLUGINS
+                }
                 ConnectPage.QR -> page = ConnectPage.ADD
                 ConnectPage.ADD -> {
                     client.cancelPairing()
                     clearForm()
                     page = if (connectState.devices.isEmpty()) ConnectPage.MAIN else ConnectPage.DEVICES
                 }
-                ConnectPage.DEVICES, ConnectPage.PLUGINS -> page = ConnectPage.MAIN
+                ConnectPage.DEVICES, ConnectPage.PLUGINS, ConnectPage.TV_PLUGINS -> page = ConnectPage.MAIN
                 ConnectPage.MAIN -> Unit
             }
         }
@@ -298,6 +306,28 @@ fun ConnectScreen(
                 )
             }
         }
+        ConnectPage.TV_PLUGINS -> TvPluginsPage(
+            connectState = connectState,
+            client = client,
+            onBack = { page = ConnectPage.MAIN },
+            onOpenSearch = { plugin ->
+                activeTvPlugin = plugin
+                page = ConnectPage.TV_PLUGIN_SEARCH
+            },
+        )
+        ConnectPage.TV_PLUGIN_SEARCH -> {
+            val plugin = activeTvPlugin
+            if (plugin == null || !plugin.valid) {
+                page = ConnectPage.TV_PLUGINS
+            } else {
+                TvPluginSearchPage(
+                    player = player,
+                    playerState = playerState,
+                    plugin = plugin,
+                    onBack = { page = ConnectPage.TV_PLUGINS },
+                )
+            }
+        }
         ConnectPage.MAIN -> {
             if (connectState.devices.isEmpty()) {
                 PairingPage(
@@ -367,6 +397,8 @@ fun ConnectScreen(
                     connectState = connectState,
                     onChooseDevice = { page = ConnectPage.DEVICES },
                     onOpenPlugins = { page = ConnectPage.PLUGINS },
+                    onOpenTvPlugins = { page = ConnectPage.TV_PLUGINS },
+                    onRequestSync = { client.requestPluginSync() },
                     onPull = {
                         scope.launch {
                             try {
@@ -415,6 +447,8 @@ private fun MainConnectionPage(
     connectState: ConnectUiState,
     onChooseDevice: () -> Unit,
     onOpenPlugins: () -> Unit,
+    onOpenTvPlugins: () -> Unit,
+    onRequestSync: () -> Unit,
     onPull: () -> Unit,
     onDisconnect: () -> Unit,
     onReconnect: () -> Unit,
@@ -441,10 +475,16 @@ private fun MainConnectionPage(
             }
             Text(connectState.status, color = SonaraColors.TextSecondary, fontSize = 14.sp)
             Text(
-                "可以接力当前队列，或从共享插件点歌。请让手机或电脑上的 Sonara 保持运行。",
+                "手机仅发送插件和登录状态，电视本机直接获取在线音源与歌词。断开连接后将自动删除已同步插件和登录状态。",
                 color = SonaraColors.TextMuted,
                 fontSize = 13.sp,
             )
+            if (connectState.syncProgressText != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SmallSpinner()
+                    Text(connectState.syncProgressText, color = SonaraColors.Accent, fontSize = 13.sp)
+                }
+            }
             if (playerState.loadingTitle != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SmallSpinner()
@@ -465,22 +505,31 @@ private fun MainConnectionPage(
                 enabled = !connectState.isBusy,
                 onClick = onChooseDevice,
             )
-            PanelHeader("音乐", topPadding = 14.dp)
-            if (connectState.isConnected && connectState.supportsPluginRelay) {
+            PanelHeader("在线音源", topPadding = 14.dp)
+            if (connectState.installedPlugins.isNotEmpty()) {
                 TvRow(
-                    title = "共享插件",
-                    leadingIcon = Icons.Rounded.Extension,
+                    title = "前往发现",
+                    leadingIcon = Icons.Rounded.Explore,
+                    trailingText = "专辑与歌单",
                     showChevron = true,
-                    enabled = !connectState.isBusy,
-                    onClick = onOpenPlugins,
+                    onClick = { player.selectTab(TVTab.DISCOVER) },
+                )
+                TvRow(
+                    title = "电视插件",
+                    leadingIcon = Icons.Rounded.Extension,
+                    trailingText = "${connectState.installedPlugins.size} 个 · 断开自动清除",
+                    showChevron = true,
+                    onClick = onOpenTvPlugins,
+                )
+            } else if (connectState.isConnected && connectState.syncProgressText == null) {
+                TvRow(
+                    title = "同步手机插件",
+                    leadingIcon = Icons.Rounded.Extension,
+                    trailingText = "含登录状态",
+                    showChevron = true,
+                    onClick = onRequestSync,
                 )
             }
-            TvRow(
-                title = "接力播放队列",
-                leadingIcon = Icons.Rounded.PlayCircle,
-                enabled = !connectState.isBusy && playerState.loadingTitle == null,
-                onClick = onPull,
-            )
             if (connectState.isConnected) {
                 TvRow(title = "断开连接", enabled = !connectState.isBusy, onClick = onDisconnect)
             } else {
@@ -814,6 +863,12 @@ private fun SharedPluginsPage(
                 color = SonaraColors.TextSecondary,
                 fontSize = 13.sp,
             )
+            if (connectState.syncProgressText != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SmallSpinner()
+                    Text(connectState.syncProgressText, color = SonaraColors.Accent, fontSize = 13.sp)
+                }
+            }
             if (playerState.loadingTitle != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SmallSpinner()
@@ -920,6 +975,12 @@ private fun PluginSearchPage(
                 enabled = !busy && query.isNotBlank(),
                 onClick = { doSearch() },
             )
+            if (connectState.syncProgressText != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SmallSpinner()
+                    Text(connectState.syncProgressText, color = SonaraColors.Accent, fontSize = 13.sp)
+                }
+            }
             if (playerState.loadingTitle != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SmallSpinner()
@@ -959,7 +1020,171 @@ private fun PluginSearchPage(
 }
 
 @Composable
-private fun TvTextField(
+private fun TvPluginsPage(
+    connectState: ConnectUiState,
+    client: ConnectClient,
+    onBack: () -> Unit,
+    onOpenSearch: (TvPlugin) -> Unit,
+) {
+    val firstFocus = remember { FocusRequester() }
+    RequestInitialFocus(firstFocus, connectState.installedPlugins.isNotEmpty())
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 52.dp, vertical = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.width(340.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            TvActionButton(text = "返回", leadingIcon = Icons.Rounded.ArrowBack, onClick = onBack)
+            Text("电视插件", color = SonaraColors.TextPrimary, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "手机同步的插件与登录状态直接在电视本机运行，可直接解析在线音源和逐字歌词，无需经手机中转。",
+                color = SonaraColors.TextSecondary,
+                fontSize = 13.sp,
+            )
+            if (connectState.status.isNotEmpty()) {
+                Text(connectState.status, color = SonaraColors.TextMuted, fontSize = 12.sp)
+            }
+        }
+
+        SettingsPanel(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                item { PanelHeader("已同步 / 已安装插件", topPadding = 0.dp) }
+                if (connectState.installedPlugins.isEmpty()) {
+                    item {
+                        Text(
+                            text = "尚未收到插件。请在手机 Sonara 的「连接」页面发送插件与登录状态。断开连接后会自动清除。",
+                            color = SonaraColors.TextSecondary,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                } else {
+                    items(connectState.installedPlugins, key = { it.id }) { plugin ->
+                        val badge = if (plugin.hasLoginState) "已同步登录 · 断开自动清除" else "本次会话 · 断开自动清除"
+                        TvRow(
+                            title = "${plugin.name} · ${plugin.version}",
+                            modifier = if (plugin === connectState.installedPlugins.first()) Modifier.focusRequester(firstFocus) else Modifier,
+                            subtitle = badge,
+                            leadingIcon = Icons.Rounded.Extension,
+                            showChevron = true,
+                            onClick = { onOpenSearch(plugin) },
+                        )
+                        TvRow(
+                            title = "移除 ${plugin.name}",
+                            destructive = true,
+                            onClick = { client.removePlugin(plugin) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvPluginSearchPage(
+    player: TVPlayer,
+    playerState: TVPlayerUiState,
+    plugin: TvPlugin,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<TvPluginSong>>(emptyList()) }
+    val searchFocus = remember { FocusRequester() }
+    RequestInitialFocus(searchFocus, Unit)
+    val busy = searching || playerState.loadingTitle != null
+
+    fun doSearch() {
+        if (busy || query.isBlank()) return
+        searching = true
+        status = "正在搜索…"
+        scope.launch {
+            try {
+                val found = plugin.search(query.trim())
+                results = found
+                status = if (found.isEmpty()) "未找到相关歌曲" else "找到 ${found.size} 首歌曲"
+            } catch (t: Throwable) {
+                status = t.message ?: "搜索失败"
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 52.dp, vertical = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.width(340.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            TvActionButton(text = "返回", leadingIcon = Icons.Rounded.ArrowBack, onClick = onBack)
+            Text(plugin.name, color = SonaraColors.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+            Text(
+                if (plugin.sessionOnly && plugin.hasLoginState) "已使用手机同步的登录状态直连音源" else "电视本机直连音源",
+                color = SonaraColors.Accent.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+            )
+            TvTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = "歌曲或歌手",
+                modifier = Modifier.focusRequester(searchFocus),
+                onDone = { doSearch() },
+            )
+            TvActionButton(
+                text = "搜索",
+                leadingIcon = Icons.Rounded.Search,
+                prominent = true,
+                enabled = !busy && query.isNotBlank(),
+                onClick = { doSearch() },
+            )
+            if (playerState.loadingTitle != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SmallSpinner()
+                    Text(playerState.loadingStatus, color = SonaraColors.TextSecondary, fontSize = 13.sp)
+                }
+                TvActionButton(text = "取消", onClick = { player.cancelLoad() })
+            } else if (searching) {
+                SmallSpinner()
+            } else if (status.isNotEmpty()) {
+                Text(status, color = SonaraColors.TextSecondary, fontSize = 13.sp)
+            }
+        }
+
+        SettingsPanel(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            PanelHeader("直连搜索结果", topPadding = 0.dp)
+            if (results.isEmpty() && !busy) {
+                Text(
+                    text = status.ifEmpty { "输入歌名或歌手名开始搜索" },
+                    color = SonaraColors.TextSecondary,
+                    modifier = Modifier.padding(16.dp),
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(results, key = { it.id }) { song ->
+                        TvRow(
+                            title = song.title,
+                            subtitle = song.artist.ifEmpty { null },
+                            leadingIcon = Icons.Rounded.PlayArrow,
+                            enabled = !busy,
+                            onClick = { player.playPluginSong(plugin, song) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TvTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,

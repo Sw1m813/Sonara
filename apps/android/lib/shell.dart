@@ -351,7 +351,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           // app dialogs opened as overlay entries stay above them instead of being removed or replaced.
           const Positioned.fill(child: PluginDialogLayer()),
           const Positioned.fill(child: SignInPromptLayer()),
-          Positioned.fill(child: ConnectPinPromptOverlay(connect: app.connect)),
           // Toasts sit at the bottom, 12 above the player bar, centered in the page area like the player bar:
           // floating player bar bottom 16 + height 64; on Now Playing the bar's bottom is 32 + height 72.
           Positioned(
@@ -449,9 +448,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               Positioned.fill(child: NowPlayingHost(controller: _npController)),
               const Positioned.fill(child: PluginDialogLayer()),
               const Positioned.fill(child: SignInPromptLayer()),
-              Positioned.fill(
-                child: ConnectPinPromptOverlay(connect: app.connect),
-              ),
               Positioned(
                 left: 0,
                 right: 0,

@@ -5,6 +5,12 @@
 package com.sw1m813.sonara.tv.connect
 
 import android.content.Context
+import com.sw1m813.sonara.tv.plugin.TvArchive
+import com.sw1m813.sonara.tv.plugin.TvArchiveTransfer
+import com.sw1m813.sonara.tv.plugin.TvPlugin
+import com.sw1m813.sonara.tv.plugin.TvPluginOffer
+import com.sw1m813.sonara.tv.plugin.TvPluginSyncOffer
+import com.sw1m813.sonara.tv.plugin.TvSyncPluginSummary
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +69,7 @@ data class ConnectUiState(
     val pairingRevision: Int = 0,
     val isConnected: Boolean = false,
     val supportsPluginRelay: Boolean = false,
+    val supportsTvPlugin: Boolean = false,
     val isBusy: Boolean = false,
     val awaitingCode: Boolean = false,
     val pairingDeviceName: String? = null,
@@ -72,10 +79,15 @@ data class ConnectUiState(
     val pluginSongs: List<PluginRow> = emptyList(),
     val catalogStatus: String = "",
     val catalogBusy: Boolean = false,
+    val installedPlugins: List<TvPlugin> = emptyList(),
+    val pendingPluginOffer: TvPluginOffer? = null,
+    val pendingSyncOffer: TvPluginSyncOffer? = null,
+    val syncProgressText: String? = null,
 )
 
 class ConnectClient(context: Context) {
-    private val cacheDir = context.applicationContext.cacheDir
+    private val appContext = context.applicationContext
+    private val cacheDir = appContext.cacheDir
     private val store = PeerStore(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -85,6 +97,15 @@ class ConnectClient(context: Context) {
     var onHandoff: ((ConnectQueue) -> Unit)? = null
     var onCommand: ((ConnectCommand) -> Unit)? = null
     var onSourceChange: (() -> Unit)? = null
+    var onPluginEnd: (() -> Unit)? = null
+
+    private var installingPlugin: TvPlugin? = null
+    private var archiveTransfer: TvArchiveTransfer? = null
+    private var archiveTimeout: Job? = null
+    private var inspectingArchive = false
+    private var autoAcceptSyncTotal = 0
+    private var autoAcceptSyncRemaining = 0
+    private var autoAcceptTimeout: Job? = null
 
     private var peers: List<ConnectPeer> = emptyList()
     private val currentPeer: ConnectPeer? get() = peers.firstOrNull()
@@ -121,15 +142,184 @@ class ConnectClient(context: Context) {
     }
 
     init {
+        // Session-only guarantee: purge any leftover plugins or login state on startup.
+        TvPlugin.purgeAll(appContext)
         try {
             peers = store.loadAll()
             updateState {
-                syncPeersLocked(it).copy(status = if (currentPeer != null) "已配对" else "尚未配对")
+                syncPeersLocked(it).copy(
+                    installedPlugins = emptyList(),
+                    status = if (currentPeer != null) "已配对" else "尚未配对",
+                )
             }
         } catch (t: Throwable) {
             storeError = t
-            updateState { it.copy(status = t.message ?: "无法读取配对") }
+            updateState {
+                it.copy(
+                    installedPlugins = emptyList(),
+                    status = t.message ?: "无法读取配对",
+                )
+            }
         }
+    }
+
+    fun findActivePlugin(sourceId: String): TvPlugin? {
+        if (sourceId.isEmpty() || sourceId == "local" || sourceId == "plugin") return null
+        return _state.value.installedPlugins.firstOrNull { it.id == sourceId && it.valid }
+    }
+
+    fun reviewSyncOffer(offer: TvPluginSyncOffer, accept: Boolean) {
+        if (!_state.value.isConnected) {
+            updateState { it.copy(pendingSyncOffer = null) }
+            return
+        }
+        updateState { it.copy(pendingSyncOffer = null) }
+        if (!accept) {
+            autoAcceptSyncTotal = 0
+            autoAcceptSyncRemaining = 0
+            autoAcceptTimeout?.cancel()
+            autoAcceptTimeout = null
+            send(
+                "tvPlugin",
+                JSONObject().put("action", "syncAccept").put("accepted", false),
+                offer.id,
+            )
+            updateState {
+                it.copy(
+                    syncProgressText = null,
+                    status = "已取消同步插件，可随时在连接页点击「同步手机插件」",
+                )
+            }
+            return
+        }
+        val total = offer.plugins.size.coerceAtLeast(1)
+        autoAcceptSyncTotal = total
+        autoAcceptSyncRemaining = total
+        autoAcceptTimeout?.cancel()
+        val activeSession = sessionId
+        autoAcceptTimeout = scope.launch {
+            delay(90_000L)
+            if (sessionId == activeSession && autoAcceptSyncTotal > 0) {
+                autoAcceptSyncTotal = 0
+                autoAcceptSyncRemaining = 0
+                updateState { it.copy(syncProgressText = null) }
+            }
+        }
+        updateState {
+            it.copy(
+                syncProgressText = "正在同步在线音源插件 (0/$total)…",
+                status = "正在同步在线音源插件与登录状态…",
+            )
+        }
+        send(
+            "tvPlugin",
+            JSONObject().put("action", "syncAccept").put("accepted", true),
+            offer.id,
+        )
+    }
+
+    fun requestPluginSync() {
+        if (!_state.value.isConnected || !_state.value.supportsTvPlugin) return
+        updateState { it.copy(status = "正在请求手机同步插件…") }
+        send("tvPlugin", JSONObject().put("action", "syncRequest"))
+    }
+
+    fun reviewPluginOffer(offer: TvPluginOffer, accept: Boolean, fromBatch: Boolean = false) {
+        if (!_state.value.isConnected || !offer.plugin.valid) {
+            updateState { it.copy(pendingPluginOffer = null) }
+            return
+        }
+        if (!fromBatch) updateState { it.copy(pendingPluginOffer = null) }
+        if (!accept) {
+            offer.plugin.revoke()
+            send(
+                "tvPlugin",
+                JSONObject().put("action", "result").put("installed", false),
+                offer.id,
+            )
+            return
+        }
+        val activeSession = sessionId
+        installingPlugin = offer.plugin
+        scope.launch {
+            var success = false
+            try {
+                if (offer.plugin.relayHandle == null) {
+                    val ok = offer.plugin.check()
+                    if (!ok) throw ConnectFailure("无法识别插件入口")
+                }
+                if (sessionId != activeSession) return@launch
+                activateSessionPlugin(offer.plugin)
+                success = true
+                val count = _state.value.installedPlugins.size
+                val loginNote = if (offer.plugin.hasLoginState) "（含登录状态）" else ""
+                updateState {
+                    it.copy(status = "已同步 $count 个插件：${offer.plugin.name}$loginNote，可在「发现」浏览专辑和歌单")
+                }
+            } catch (t: Throwable) {
+                if (sessionId == activeSession) {
+                    updateState { it.copy(status = t.message ?: "插件安装失败") }
+                }
+            } finally {
+                if (installingPlugin === offer.plugin) installingPlugin = null
+                if (!_state.value.installedPlugins.any { it === offer.plugin }) {
+                    offer.plugin.revoke()
+                }
+            }
+            if (sessionId == activeSession) {
+                if (fromBatch && autoAcceptSyncTotal > 0) {
+                    autoAcceptSyncRemaining = (autoAcceptSyncRemaining - 1).coerceAtLeast(0)
+                    val done = (autoAcceptSyncTotal - autoAcceptSyncRemaining).coerceAtLeast(0)
+                    if (autoAcceptSyncRemaining <= 0) {
+                        autoAcceptSyncTotal = 0
+                        autoAcceptTimeout?.cancel()
+                        autoAcceptTimeout = null
+                        updateState { it.copy(syncProgressText = null) }
+                    } else {
+                        updateState {
+                            it.copy(syncProgressText = "正在同步在线音源插件 ($done/$autoAcceptSyncTotal)…")
+                        }
+                    }
+                }
+                // Clear installingPlugin above BEFORE sending result so the next batch zipPart isn't rejected.
+                send(
+                    "tvPlugin",
+                    JSONObject().put("action", "result").put("installed", success),
+                    offer.id,
+                )
+            }
+        }
+    }
+
+    private fun activateSessionPlugin(plugin: TvPlugin) {
+        if (!plugin.valid) throw ConnectFailure("插件已取消")
+        val current = _state.value.installedPlugins
+        val kept = current.filter { it.id != plugin.id }
+        if (kept.sumOf { it.archiveSize.toLong() } + plugin.archiveSize.toLong() > 96L shl 20) {
+            throw ConnectFailure("插件占用过多，请先移除其他插件")
+        }
+        if (kept.size >= 12) throw ConnectFailure("插件数量已达上限")
+        current.firstOrNull { it.id == plugin.id }?.let { old ->
+            old.revoke(removeData = true)
+            onPluginEnd?.invoke()
+        }
+        // Keep strictly in memory + session scratch dir; never persist to disk.
+        updateState { it.copy(installedPlugins = kept + plugin) }
+    }
+
+    fun removePlugin(plugin: TvPlugin) {
+        val current = _state.value.installedPlugins
+        if (current.none { it === plugin }) return
+        plugin.revoke(removeData = true)
+        val remaining = current.filter { p -> p !== plugin }
+        if (remaining.isEmpty()) TvPlugin.purgeAll(appContext)
+        updateState {
+            it.copy(
+                installedPlugins = remaining,
+                status = "已移除 ${plugin.name} 及其登录状态",
+            )
+        }
+        onPluginEnd?.invoke()
     }
 
     private fun updateState(transform: (ConnectUiState) -> ConnectUiState) {
@@ -410,13 +600,31 @@ class ConnectClient(context: Context) {
                 throw ConnectFailure("发送握手信息失败")
             }
             val relay = ConnectHello.canRelayPlugins(hello)
+            val tvPluginCap = ConnectHello.supportsTvPlugin(hello)
             updateState {
                 it.copy(
                     isConnected = true,
                     supportsPluginRelay = relay,
-                    status = if (relay) "已连接，可接力本地和插件歌曲"
-                    else "已连接，可接力本地歌曲。要共享插件，请更新来源设备上的 Sonara。",
+                    supportsTvPlugin = tvPluginCap,
+                    status = when {
+                        tvPluginCap -> "已连接，请在手机「连接」中发送插件与登录状态"
+                        else -> "来源设备暂不支持发送电视插件，请更新来源设备上的 Sonara"
+                    },
                 )
+            }
+            if (socket === ws && tvPluginCap) {
+                val readyMsg = JSONObject()
+                    .put("type", "tvPlugin")
+                    .put("id", UUID.randomUUID().toString())
+                    .put(
+                        "payload",
+                        JSONObject()
+                            .put("action", "ready")
+                            .put("sessionOnly", true)
+                            .put("zipV1", true)
+                            .put("autoSync", true),
+                    )
+                ws.send(readyMsg.toString())
             }
         } catch (t: Throwable) {
             if (socket === ws) disconnect()
@@ -563,14 +771,33 @@ class ConnectClient(context: Context) {
         offeredId = null
         lastState = null
         publishedTracks = ArrayList()
+        archiveTimeout?.cancel()
+        archiveTimeout = null
+        archiveTransfer = null
+        inspectingArchive = false
+        autoAcceptTimeout?.cancel()
+        autoAcceptTimeout = null
+        autoAcceptSyncTotal = 0
+        autoAcceptSyncRemaining = 0
+        val currentPlugins = _state.value.installedPlugins
+        if (currentPlugins.isNotEmpty()) {
+            currentPlugins.forEach { it.revoke(removeData = true) }
+        }
+        TvPlugin.purgeAll(appContext)
         updateState {
             it.copy(
                 isConnected = false,
                 supportsPluginRelay = false,
+                supportsTvPlugin = false,
                 pluginSources = emptyList(),
-                status = if (currentPeer == null) "尚未配对" else "已断开连接",
+                pendingPluginOffer = null,
+                pendingSyncOffer = null,
+                syncProgressText = null,
+                installedPlugins = emptyList(),
+                status = if (currentPeer == null) "尚未配对" else "已断开连接（已清除插件与登录状态）",
             )
         }
+        onPluginEnd?.invoke()
     }
 
     fun forget() {
@@ -697,12 +924,24 @@ class ConnectClient(context: Context) {
     private fun handle(kind: String, id: String, payload: JSONObject) {
         syncRevision(payload)
         when (kind) {
-            "helloAck" -> updateState { it.copy(supportsPluginRelay = ConnectHello.canRelayPlugins(payload)) }
+            "helloAck" -> updateState {
+                it.copy(
+                    supportsPluginRelay = ConnectHello.canRelayPlugins(payload),
+                    supportsTvPlugin = ConnectHello.supportsTvPlugin(payload),
+                )
+            }
+            "tvPlugin" -> handleTvPluginMessage(id, payload)
             "libraryResponse" -> receiveCatalog(payload, id)
             "handoffRequest" -> {
                 pullTimer?.cancel()
                 try {
-                    val queue = ConnectQueue.parse(payload, sessionId, _state.value.supportsPluginRelay)
+                    val localIds = _state.value.installedPlugins.filter { it.valid }.map { it.id }.toSet()
+                    val queue = ConnectQueue.parse(
+                        payload,
+                        sessionId,
+                        _state.value.supportsPluginRelay,
+                        localPluginIds = localIds,
+                    )
                     val handler = onHandoff ?: throw ConnectFailure("播放器尚未就绪")
                     if (offeredId == queue.id) return
                     if (activeId == queue.id) {
@@ -713,6 +952,7 @@ class ConnectClient(context: Context) {
                     offeredId = queue.id
                     val selected = queue.tracks[queue.index]
                     val msg = when {
+                        selected.sourceId in localIds -> "正在通过电视插件直连音源"
                         selected.direct != null -> "正在连接电视直连音频"
                         selected.isLocal -> "正在接收本地歌曲"
                         else -> "正在接收来源设备解码的音频"
@@ -738,6 +978,127 @@ class ConnectClient(context: Context) {
                 for (t in publishedTracks) arr.put(t)
                 copy.put("queue", arr)
                 send("queueResponse", JSONObject().put("snapshot", copy), id)
+            }
+        }
+    }
+
+    private fun handleTvPluginMessage(id: String, payload: JSONObject) {
+        if (!_state.value.isConnected || id.isEmpty() || id.toByteArray(Charsets.UTF_8).size > 64) return
+        fun reject() {
+            send("tvPlugin", JSONObject().put("action", "result").put("installed", false), id)
+        }
+        val action = payload.optString("action", "")
+        if (action == "scene") return
+        if (action == "syncEmpty") {
+            autoAcceptSyncTotal = 0
+            autoAcceptSyncRemaining = 0
+            autoAcceptTimeout?.cancel()
+            autoAcceptTimeout = null
+            updateState {
+                it.copy(
+                    syncProgressText = null,
+                    status = "来源设备暂无可同步的在线音源插件，请先在手机启用音乐插件",
+                )
+            }
+            return
+        }
+        if (action == "syncDone") {
+            autoAcceptSyncTotal = 0
+            autoAcceptSyncRemaining = 0
+            autoAcceptTimeout?.cancel()
+            autoAcceptTimeout = null
+            val sent = payload.optInt("sent", 0)
+            updateState {
+                it.copy(
+                    syncProgressText = null,
+                    status = if (sent <= 0 && it.installedPlugins.isEmpty()) {
+                        "未能同步插件，请检查手机端插件状态并重试"
+                    } else {
+                        it.status
+                    },
+                )
+            }
+            return
+        }
+        if (action == "syncOffer") {
+            if (_state.value.pendingSyncOffer != null || _state.value.pendingPluginOffer != null || autoAcceptSyncTotal > 0) {
+                return
+            }
+            val arr = payload.optJSONArray("plugins") ?: return
+            val list = ArrayList<TvSyncPluginSummary>()
+            for (i in 0 until minOf(arr.length(), 12)) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val pid = obj.optString("id", "").trim()
+                val pname = obj.optString("name", "").trim()
+                if (pid.isNotEmpty() && pname.isNotEmpty()) {
+                    list.add(TvSyncPluginSummary(pid, pname))
+                }
+            }
+            if (list.isEmpty()) return
+            val senderName = _state.value.deviceName ?: "手机"
+            updateState {
+                it.copy(pendingSyncOffer = TvPluginSyncOffer(id = id, sender = senderName, plugins = list))
+            }
+            return
+        }
+        if (_state.value.pendingPluginOffer != null || installingPlugin != null || inspectingArchive) {
+            reject()
+            return
+        }
+        if (action == "zipPart") {
+            val offset = payload.optInt("offset", -1)
+            if (offset == 0) {
+                val size = payload.optInt("length", -1)
+                archiveTransfer = TvArchiveTransfer(id, size)
+                archiveTimeout?.cancel()
+                archiveTimeout = scope.launch {
+                    delay(90_000L)
+                    if (archiveTransfer?.id == id) archiveTransfer = null
+                }
+            }
+            val current = archiveTransfer
+            if (current == null || current.id != id || !current.append(payload)) {
+                if (current?.id == id) archiveTransfer = null
+                reject()
+                return
+            }
+            return
+        }
+        if (action != "offer") {
+            reject()
+            return
+        }
+        val received = archiveTransfer
+        if (received == null || received.id != id) {
+            reject()
+            return
+        }
+        archiveTransfer = null
+        archiveTimeout?.cancel()
+        archiveTimeout = null
+        inspectingArchive = true
+        val activeSession = sessionId
+        val senderName = _state.value.deviceName ?: "来源设备"
+        scope.launch {
+            val plugin = withContext(Dispatchers.Default) {
+                TvPlugin.fromOffer(appContext, payload, received)
+            }
+            if (sessionId != activeSession || !_state.value.isConnected) {
+                plugin?.revoke()
+                inspectingArchive = false
+                return@launch
+            }
+            inspectingArchive = false
+            if (plugin == null) {
+                updateState { it.copy(status = "插件 ZIP 校验失败或格式不受支持") }
+                reject()
+                return@launch
+            }
+            val offer = TvPluginOffer(id = id, plugin = plugin, sender = senderName)
+            if (autoAcceptSyncTotal > 0 && autoAcceptSyncRemaining > 0) {
+                reviewPluginOffer(offer, accept = true, fromBatch = true)
+            } else {
+                updateState { it.copy(pendingPluginOffer = offer) }
             }
         }
     }
