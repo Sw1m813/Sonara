@@ -53,13 +53,15 @@ try {
     if ($WithSetup) {
         $installer = "Sonara-$version-windows-$Arch-setup"
         $setup = (Join-Path (Resolve-Path $packages).Path "$installer.exe")
-        Invoke-Checked (Join-Path $PSScriptRoot 'build-installer.ps1') @(
-            '-Arch', $Arch,
-            '-SourceDir', (Resolve-Path $bundle).Path,
-            '-Version', $version,
-            '-OutputExe', $setup,
-            '-WriteSha256'
-        )
+        # PowerShell scripts need named parameters, not a native argv array.
+        $installerParams = @{
+            Arch = $Arch
+            SourceDir = (Resolve-Path $bundle).Path
+            Version = $version
+            OutputExe = $setup
+            WriteSha256 = $true
+        }
+        & (Join-Path $PSScriptRoot 'build-installer.ps1') @installerParams
     }
 } finally {
     Pop-Location
