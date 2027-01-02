@@ -13,6 +13,11 @@
   <a href="https://github.com/Sw1m813/Sonara/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Sw1m813/Sonara" /></a>
   <a href="./skills/sonara-theme-and-plugin/references/plugin-api-3.2.md"><img alt="Plugin API 3.2.0" src="https://img.shields.io/badge/Plugin_API-3.2.0-8A2BE2.svg" /></a>
   <a href="./LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" /></a>
+  <a href="https://discord.gg/rQKvzzxzvU"><img alt="Discord" src="https://img.shields.io/badge/Discord-Join-5865F2.svg?logo=discord&logoColor=white" /></a>
+  <img alt="QQ 交流群 1140138671" src="https://img.shields.io/badge/QQ_%E4%BA%A4%E6%B5%81%E7%BE%A4-1140138671-12B7F5.svg?logo=tencentqq&logoColor=white" />
+</p>
+<p align="center">
+  QQ 交流群：<code>1140138671</code> · <a href="https://discord.gg/rQKvzzxzvU">Discord</a>
 </p>
 <p align="center">Sw1m813, Rhinemor &amp; 9mb-Project</p>
 
@@ -32,25 +37,27 @@
     <td colspan="2" align="center"><a href="./docs/screenshots/windows.webp"><img src="./docs/screenshots/windows.webp" alt="Windows 上的歌曲列表 / Song library on Windows" width="100%" /></a></td>
   </tr>
   <tr>
-    <th colspan="2">iOS</th>
-    <th colspan="2">iPadOS</th>
+    <th colspan="2" width="50%">iOS</th>
+    <th colspan="2" width="50%">Android</th>
   </tr>
   <tr>
-    <td rowspan="3" align="center" width="25%"><a href="./docs/screenshots/ios-albums.webp"><img src="./docs/screenshots/ios-albums.webp" alt="iPhone 专辑库与迷你播放器 / Albums and mini player on iPhone" width="100%" /></a></td>
-    <td rowspan="3" align="center" width="25%"><a href="./docs/screenshots/ios-player.webp"><img src="./docs/screenshots/ios-player.webp" alt="iPhone 正在播放 / Now Playing on iPhone" width="100%" /></a></td>
-    <td colspan="2" align="center"><a href="./docs/screenshots/ipados.webp"><img src="./docs/screenshots/ipados.webp" alt="iPad 横屏音乐库 / Music library in landscape on iPad" width="100%" /></a></td>
+    <td align="center" width="25%"><a href="./docs/screenshots/ios-albums.webp"><img src="./docs/screenshots/ios-albums.webp" alt="iPhone 专辑库与迷你播放器 / Albums and mini player on iPhone" width="100%" /></a></td>
+    <td align="center" width="25%"><a href="./docs/screenshots/ios-player.webp"><img src="./docs/screenshots/ios-player.webp" alt="iPhone 正在播放 / Now Playing on iPhone" width="100%" /></a></td>
+    <td colspan="2" align="center" width="50%"><a href="./docs/screenshots/android-home.webp"><img src="./docs/screenshots/android-home.webp" alt="Android 首页与悬浮迷你播放器 / Home and floating mini player on Android" width="50%" /></a></td>
   </tr>
   <tr>
-    <th colspan="2">watchOS</th>
+    <th colspan="2" width="50%">iPadOS</th>
+    <th colspan="2" width="50%">watchOS</th>
   </tr>
   <tr>
+    <td colspan="2" align="center" width="50%"><a href="./docs/screenshots/ipados.webp"><img src="./docs/screenshots/ipados.webp" alt="iPad 横屏音乐库 / Music library in landscape on iPad" width="100%" /></a></td>
     <td align="center" width="25%"><a href="./docs/screenshots/watchos-albums.webp"><img src="./docs/screenshots/watchos-albums.webp" alt="在 Apple Watch 上浏览专辑 / Browsing albums on Apple Watch" width="100%" /></a></td>
     <td align="center" width="25%"><a href="./docs/screenshots/watchos-playing.webp"><img src="./docs/screenshots/watchos-playing.webp" alt="Apple Watch 播放遥控 / Playback remote on Apple Watch" width="100%" /></a></td>
   </tr>
 </table>
 
-<p>点击图片可放大查看。桌面截图来自 macOS 和 Windows 11，iPhone、iPad 和 Apple Watch 截图来自模拟器。所有画面均使用示例曲目。<br />
-Select an image to enlarge it. Sonara is shown with a sample library on macOS, Windows 11, and the iPhone, iPad and Apple Watch simulators.</p>
+<p>点击图片可放大查看。桌面截图来自 macOS 和 Windows 11，iPhone、iPad 和 Apple Watch 截图来自模拟器，Android 截图由 Flutter 手机分辨率渲染。所有画面均使用示例曲目。<br />
+Select an image to enlarge it. Sonara is shown with a sample library on macOS, Windows 11, the iPhone, iPad and Apple Watch simulators, and an Android phone render.</p>
 
 ## 简体中文
 
