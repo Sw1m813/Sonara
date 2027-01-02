@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'analytics.dart';
 import 'binding.dart';
 import 'cover_color.dart';
+import 'extensions/connect_ui.dart' show ConnectPinPromptOverlay;
 import 'global_shortcuts.dart';
 import 'ios/host.dart';
 import 'l10n/l10n.dart';
@@ -294,6 +295,10 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
   /// Playing, then walk the stack. Returns false when already at the root, which
   /// lets Android send the task to the background instead of finishing it.
   Future<bool> handleBack() async {
+    if (state.connect.activePairPrompt != null) {
+      state.connect.dismissPairPrompt(reject: true);
+      return true;
+    }
     if (closeOpenMenu()) return true;
     if (closeDialogCard()) return true;
     if (BackDismissRegistry.dismissTop()) return true;
@@ -359,9 +364,18 @@ class _SonaraState extends State<Sonara> with WidgetsBindingObserver {
                     child: GlassHost(
                       mode: state.themeEngine.prefs.effectiveGlassMode,
                       intensity: state.themeEngine.prefs.glassIntensity,
-                      child: Overlay(
-                        initialEntries: [
-                          OverlayEntry(builder: (_) => const Shell()),
+                      child: Stack(
+                        children: [
+                          Overlay(
+                            initialEntries: [
+                              OverlayEntry(builder: (_) => const Shell()),
+                            ],
+                          ),
+                          Positioned.fill(
+                            child: ConnectPinPromptOverlay(
+                              connect: state.connect,
+                            ),
+                          ),
                         ],
                       ),
                     ),

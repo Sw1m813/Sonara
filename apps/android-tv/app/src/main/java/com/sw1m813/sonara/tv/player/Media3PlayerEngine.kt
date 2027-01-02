@@ -18,9 +18,9 @@ import androidx.media3.datasource.RawResourceDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.sw1m813.sonara.tv.R
 import com.sw1m813.sonara.tv.audio.RoomEqAudioProcessor
@@ -275,19 +275,36 @@ class Media3PlayerEngine private constructor(
             durationHint: Double,
             plan: RoomPlan,
             bypass: Boolean,
+            headers: Map<String, String> = emptyMap(),
+            mimeType: String = "",
         ): Media3PlayerEngine {
             val appCtx = context.applicationContext
-            // Never allow cross-protocol redirects (HTTPS -> HTTP/file).
+            val cleanHeaders = LinkedHashMap<String, String>()
+            var userAgent = "SonaraTV/0.1.5 (Android)"
+            for ((k, v) in headers) {
+                if (k.equals("user-agent", ignoreCase = true)) {
+                    userAgent = v
+                } else {
+                    cleanHeaders[k] = v
+                }
+            }
             val httpFactory = DefaultHttpDataSource.Factory()
                 .setConnectTimeoutMs(10_000)
                 .setReadTimeoutMs(15_000)
-                .setAllowCrossProtocolRedirects(false)
-                .setUserAgent("SonaraTV/0.1.5 (Android)")
+                .setAllowCrossProtocolRedirects(url.startsWith("http://", ignoreCase = true))
+                .setUserAgent(userAgent)
+            if (cleanHeaders.isNotEmpty()) {
+                httpFactory.setDefaultRequestProperties(cleanHeaders)
+            }
+            val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(url))
+            if (mimeType.isNotEmpty()) {
+                mediaItemBuilder.setMimeType(mimeType)
+            }
+            val mediaItem = mediaItemBuilder.build()
             return Media3PlayerEngine(
                 context = appCtx,
                 mediaSourceFactory = {
-                    ProgressiveMediaSource.Factory(httpFactory)
-                        .createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+                    DefaultMediaSourceFactory(httpFactory).createMediaSource(mediaItem)
                 },
                 durationHintSeconds = durationHint,
                 isDirect = true,

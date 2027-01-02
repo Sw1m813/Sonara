@@ -91,18 +91,14 @@ fun PlayQueueScreen(
                 )
                 if (!player.queueAvailable) {
                     Text(
-                        text = if (state.bufferedFraction == 1.0) {
-                            "当前歌曲仍可播放。请重新接力队列以切换歌曲。"
-                        } else {
-                            "请重新连接来源设备并接力队列。"
-                        },
+                        text = "请先连接手机并发送插件后在「发现」中点播。",
                         color = SonaraColors.TextMuted,
                         fontSize = 13.sp,
                     )
                 }
             } else {
                 Text(
-                    text = "连接手机或电脑上的 Sonara，接力播放队列或从共享插件点歌。",
+                    text = "连接手机发送插件和登录状态后，在「发现」选择专辑或歌单直接播放。",
                     color = SonaraColors.TextSecondary,
                     fontSize = 15.sp,
                 )
@@ -134,7 +130,7 @@ fun PlayQueueScreen(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val queue = state.queue
                 if (queue != null) {
-                    item { PanelHeader("来自 Sonara Connect", topPadding = 0.dp) }
+                    item { PanelHeader("电视本机插件直连队列", topPadding = 0.dp) }
                     itemsIndexed(queue.tracks, key = { _, t -> t.id }) { i, track ->
                         val isCurrent = i == state.index
                         val targetIdx = if (state.index in queue.tracks.indices) state.index else 0

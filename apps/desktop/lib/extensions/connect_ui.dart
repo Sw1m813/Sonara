@@ -277,7 +277,9 @@ class ConnectPinPromptOverlay extends StatelessWidget {
         final formatted = code.length == 6
             ? '${code.substring(0, 3)} ${code.substring(3)}'
             : code;
-        return Positioned.fill(
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
           child: ColoredBox(
             color: const Color(0x99000000),
             child: Center(

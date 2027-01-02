@@ -4,8 +4,11 @@
 package com.sw1m813.sonara.tv.ui
 
 import android.os.Build
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,6 +64,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -72,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sw1m813.sonara.tv.audio.ListeningRoom
 import com.sw1m813.sonara.tv.audio.ListeningRoomState
+import com.sw1m813.sonara.tv.player.KaraokeMath
 import com.sw1m813.sonara.tv.player.LrcParser
 import com.sw1m813.sonara.tv.player.LyricLine
 import com.sw1m813.sonara.tv.player.TVPlayer
@@ -250,6 +255,11 @@ fun NowPlayingScreen(
                 LyricsStage(
                     lyrics = state.lyrics,
                     positionSec = state.position,
+                    playing = state.playing,
+                    buffering = state.buffering,
+                    simulateKaraoke = state.simulateKaraokeLrc,
+                    glowEnabled = state.karaokeGlow,
+                    wordFloatEnabled = state.karaokeWordFloat,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -276,10 +286,29 @@ fun NowPlayingScreen(
 private fun LyricsStage(
     lyrics: List<LyricLine>,
     positionSec: Double,
+    playing: Boolean,
+    buffering: Boolean,
+    simulateKaraoke: Boolean,
+    glowEnabled: Boolean,
+    wordFloatEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val activeIdx = remember(lyrics, (positionSec * 4).toInt()) {
-        LrcParser.activeIndex(lyrics, positionSec)
+    // High-refresh interpolated playhead matching desktop's frame-accurate karaoke sweep.
+    var smoothPosMs by remember { mutableStateOf((positionSec * 1000.0).toInt()) }
+    LaunchedEffect(playing, buffering, positionSec) {
+        val anchorMs = (positionSec * 1000.0).toInt()
+        smoothPosMs = anchorMs
+        if (!playing || buffering) return@LaunchedEffect
+        val startNanos = withFrameNanos { it }
+        while (true) {
+            val nowNanos = withFrameNanos { it }
+            val elapsedMs = ((nowNanos - startNanos) / 1_000_000L).toInt().coerceIn(0, 1200)
+            smoothPosMs = anchorMs + elapsedMs
+        }
+    }
+
+    val activeIdx = remember(lyrics, smoothPosMs / 40) {
+        LrcParser.activeIndexMs(lyrics, smoothPosMs)
     }
     val listState = rememberLazyListState()
     LaunchedEffect(activeIdx) {
@@ -288,38 +317,110 @@ private fun LyricsStage(
         }
     }
 
+    val desktopEase = remember { CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f) }
+
     LazyColumn(
         state = listState,
-        modifier = modifier,
-        contentPadding = PaddingValues(vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.graphicsLayer { clip = false },
+        contentPadding = PaddingValues(vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(lyrics) { i, line ->
             val distance = if (activeIdx < 0) i else abs(i - activeIdx)
             val isActive = i == activeIdx || (activeIdx < 0 && i == 0)
             // Exact desktop opacity falloff: 1.0 / 0.50 / 0.30 / 0.18
-            val alpha = when (distance) {
-                0 -> 1.00f
-                1 -> 0.50f
-                2 -> 0.30f
-                else -> 0.18f
-            }
-            val blurRadius = distance.coerceAtMost(3).dp
-            val textMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isActive && blurRadius > 0.dp) {
-                Modifier.alpha(alpha).blur(blurRadius)
-            } else {
-                Modifier.alpha(alpha)
-            }
-            Text(
-                text = line.text,
-                color = Color.White,
-                fontSize = if (isActive) 28.sp else 20.sp,
-                fontWeight = FontWeight.Black,
-                lineHeight = if (isActive) 34.sp else 26.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = textMod,
+            val alpha by animateFloatAsState(
+                targetValue = when (distance) {
+                    0 -> 1.00f
+                    1 -> 0.50f
+                    2 -> 0.30f
+                    else -> 0.18f
+                },
+                animationSpec = tween(durationMillis = 260),
+                label = "lyricAlpha",
             )
+            val rowScale by animateFloatAsState(
+                targetValue = if (isActive) 1.0f else 0.88f,
+                animationSpec = tween(durationMillis = 520, easing = desktopEase),
+                label = "lyricScale",
+            )
+            val blurRadius = distance.coerceAtMost(3).dp
+            val rowMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isActive && blurRadius > 0.dp) {
+                Modifier
+                    .alpha(alpha)
+                    .blur(blurRadius)
+                    .graphicsLayer {
+                        scaleX = rowScale
+                        scaleY = rowScale
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        clip = false
+                    }
+            } else {
+                Modifier
+                    .alpha(alpha)
+                    .graphicsLayer {
+                        scaleX = rowScale
+                        scaleY = rowScale
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        clip = false
+                    }
+            }
+
+            val displayWords = remember(line, simulateKaraoke) {
+                when {
+                    line.words.isNotEmpty() -> KaraokeMath.expandWordTimingsForDisplay(line.words, line.endMs)
+                    simulateKaraoke && line.startMs != null -> KaraokeMath.buildSimulatedWordTimings(
+                        text = line.text,
+                        lineStartMs = line.startMs,
+                        lineEndMs = line.endMs,
+                    )
+                    else -> emptyList()
+                }
+            }
+
+            Column(
+                modifier = rowMod
+                    .fillMaxWidth()
+                    .graphicsLayer { clip = false },
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (isActive && displayWords.isNotEmpty()) {
+                    KaraokeLyricText(
+                        words = displayWords,
+                        positionMs = smoothPosMs,
+                        fontSize = 31.sp,
+                        lineHeight = 40.sp,
+                        activeColor = Color.White,
+                        inactiveColor = Color.White.copy(alpha = 0.42f),
+                        glowEnabled = glowEnabled,
+                        glowRadiusDp = 16.dp,
+                        glowIntensity = 0.70f,
+                        wordFloatEnabled = wordFloatEnabled,
+                    )
+                } else {
+                    Text(
+                        text = line.text,
+                        color = Color.White,
+                        fontSize = if (isActive) 31.sp else 23.sp,
+                        fontWeight = FontWeight.Black,
+                        lineHeight = if (isActive) 38.sp else 30.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = if (isActive) 4.dp else 2.dp),
+                    )
+                }
+                if (line.translation.isNotBlank()) {
+                    Text(
+                        text = line.translation,
+                        color = Color.White.copy(alpha = if (isActive) 0.78f else 0.72f),
+                        fontSize = if (isActive) 16.sp else 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = if (isActive) 22.sp else 19.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

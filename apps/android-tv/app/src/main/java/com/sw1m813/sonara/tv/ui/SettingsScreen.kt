@@ -102,6 +102,32 @@ fun SettingsScreen(
                     )
                 }
 
+                item { PanelHeader("歌词", topPadding = 12.dp) }
+                item {
+                    TvToggleRow(
+                        title = "模拟逐字歌词",
+                        subtitle = "为普通 LRC 歌词生成平滑逐字扫光",
+                        checked = state.simulateKaraokeLrc,
+                        onCheckedChange = { player.setSimulateKaraokeLrc(it) },
+                    )
+                }
+                item {
+                    TvToggleRow(
+                        title = "歌词柔光",
+                        subtitle = "当前逐字歌词双层柔光晕染效果",
+                        checked = state.karaokeGlow,
+                        onCheckedChange = { player.setKaraokeGlow(it) },
+                    )
+                }
+                item {
+                    TvToggleRow(
+                        title = "逐字上浮",
+                        subtitle = "唱到每个字时轻盈上浮",
+                        checked = state.karaokeWordFloat,
+                        onCheckedChange = { player.setKaraokeWordFloat(it) },
+                    )
+                }
+
                 item { PanelHeader("音频", topPadding = 12.dp) }
                 item {
                     TvRow(

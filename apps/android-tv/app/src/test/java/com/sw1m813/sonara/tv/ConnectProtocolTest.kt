@@ -124,7 +124,7 @@ class ConnectProtocolTest {
     }
 
     @Test
-    fun queuePrefersDirectAndIgnoresInvalidDirect() {
+    fun queueAcceptsOnlySyncedLocalPluginsAndRejectsPhoneRelay() {
         val sessionId = UUID.randomUUID()
         val payload = JSONObject()
             .put("handoffId", "h-1")
@@ -137,8 +137,8 @@ class ConnectProtocolTest {
                     .put(
                         "queue",
                         JSONArray()
-                            .put(JSONObject().put("title", "Track 1").put("sourceId", "p1").put("isLocal", false).put("durationMs", 120000))
-                            .put(JSONObject().put("title", "Track 2").put("sourceId", "p1").put("isLocal", false).put("durationMs", 150000)),
+                            .put(JSONObject().put("title", "Track 1").put("sourceId", "p1").put("trackId", "t1").put("isLocal", false).put("durationMs", 120000))
+                            .put(JSONObject().put("title", "Track 2").put("sourceId", "p2").put("trackId", "t2").put("isLocal", false).put("durationMs", 150000)),
                     ),
             )
             .put(
@@ -147,23 +147,27 @@ class ConnectProtocolTest {
                     .put(JSONObject().put("queueIndex", 0).put("streamPath", "/stream/s0").put("lyricsPath", "/lyrics/s0"))
                     .put(JSONObject().put("queueIndex", 1).put("streamPath", "/stream/s1")),
             )
-            .put(
-                "l1Tracks",
-                JSONArray()
-                    .put(JSONObject().put("queueIndex", 0).put("url", "https://cdn.example.com/t1.mp3"))
-                    .put(JSONObject().put("queueIndex", 1).put("url", "http://insecure.example.com/t2.mp3")),
-            )
 
-        val queue = ConnectQueue.parse(payload, sessionId, supportsPluginRelay = true)
-        assertEquals(2, queue.tracks.size)
-        assertEquals(1, queue.directCount)
-        assertNotNull(queue.tracks[0].direct)
-        assertNull(queue.tracks[1].direct)
-        assertNotNull(queue.tracks[1].streamId)
-        assertTrue(queue.tracks[0].hasLyrics)
-        assertFalse(queue.tracks[1].hasLyrics)
+        // Without p1 synced locally, phone-relayed L3 tracks must be rejected.
+        val rejected = runCatching {
+            ConnectQueue.parse(payload, sessionId, supportsPluginRelay = true, localPluginIds = emptySet())
+        }.isFailure
+        assertTrue(rejected)
+
+        // With p1 synced locally, only p1 is kept (and phone streamId is ignored).
+        val queue = ConnectQueue.parse(
+            payload,
+            sessionId,
+            supportsPluginRelay = true,
+            localPluginIds = setOf("p1"),
+        )
+        assertEquals(1, queue.tracks.size)
+        assertEquals("p1", queue.tracks[0].sourceId)
+        assertEquals("t1", queue.tracks[0].trackId)
+        assertNull(queue.tracks[0].streamId)
+        assertNull(queue.tracks[0].direct)
+        assertTrue(ConnectHello.CAPABILITIES.contains("tvPlugin"))
         assertTrue(ConnectHello.CAPABILITIES.contains("pluginDirect"))
-        assertTrue(ConnectHello.CAPABILITIES.contains("lyricsProxy"))
         assertEquals(ConnectCommand.Seek(12.5), ConnectCommand.parse(JSONObject().put("action", "seek").put("value", 12.5)))
     }
 

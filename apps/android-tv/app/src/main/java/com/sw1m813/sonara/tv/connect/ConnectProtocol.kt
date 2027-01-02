@@ -19,7 +19,20 @@ object ConnectHello {
      * pluginDirect announces L1 handoff support: the television opens an HTTPS
      * URL supplied by the source instead of receiving decoded PCM from it.
      */
-    val CAPABILITIES: List<String> = listOf("l3Stream", "artworkProxy", "lyricsProxy", "pluginRelay", "pluginDirect")
+    /**
+     * `l3Stream` / `pluginRelay` stay in capabilities strictly so unmodified
+     * Phone/Desktop Sonara clients unlock `sendTVPlugin` via `_relayPeer`.
+     * Android TV itself never pulls audio from the phone; it executes synced
+     * plugins locally with their synced login state.
+     */
+    val CAPABILITIES: List<String> = listOf(
+        "l3Stream",
+        "artworkProxy",
+        "lyricsProxy",
+        "pluginRelay",
+        "pluginDirect",
+        "tvPlugin",
+    )
 
     fun canRelayPlugins(hello: JSONObject): Boolean {
         val arr = hello.optJSONArray("capabilities") ?: return false
@@ -32,6 +45,14 @@ object ConnectHello {
             }
         }
         return hasRelay && hasStream
+    }
+
+    fun supportsTvPlugin(hello: JSONObject): Boolean {
+        val arr = hello.optJSONArray("capabilities") ?: return false
+        for (i in 0 until arr.length()) {
+            if (arr.optString(i) == "tvPlugin") return true
+        }
+        return false
     }
 }
 
@@ -350,6 +371,7 @@ data class DirectRoute(
     val url: String,
     val mimeType: String,
     val duration: Double,
+    val headers: Map<String, String> = emptyMap(),
 ) {
     companion object {
         fun parse(route: JSONObject): DirectRoute? {
@@ -420,6 +442,8 @@ data class ConnectTrack(
     val hasLyrics: Boolean = false,
     val mimeType: String,
     val sessionId: UUID,
+    val coverUrl: String? = null,
+    val locallyResolved: Boolean = false,
 ) {
     val sourceLabel: String
         get() = when {
@@ -508,13 +532,19 @@ data class ConnectTrack(
             ) stream else null
         }
 
-        fun create(info: JSONObject, l3: JSONObject?, direct: DirectRoute?, sessionId: UUID): ConnectTrack? {
+        fun create(
+            info: JSONObject,
+            l3: JSONObject?,
+            direct: DirectRoute?,
+            sessionId: UUID,
+            allowLocalPlugin: Boolean = false,
+        ): ConnectTrack? {
             val stream = if (l3 != null) {
                 streamIdFromPath(l3.optString("streamPath", "")) ?: return null
             } else {
                 null
             }
-            if (stream == null && direct == null) return null
+            if (stream == null && direct == null && !allowLocalPlugin) return null
             val hasArtwork = stream != null && l3?.optString("artworkPath") == "/artwork/$stream"
             val hasLyrics = stream != null && l3?.optString("lyricsPath") == "/lyrics/$stream"
             val mimeType = l3?.optString("mimeType", "").orEmpty().ifEmpty { direct?.mimeType.orEmpty() }
@@ -641,66 +671,55 @@ class ConnectQueue(
     }
 
     companion object {
-        fun parse(payload: JSONObject, sessionId: UUID, supportsPluginRelay: Boolean = false): ConnectQueue {
-            val unplayable = ConnectFailure("当前歌曲没有可用的接力音频，请选择队列前 200 首中的可播放歌曲。")
+        fun parse(
+            payload: JSONObject,
+            sessionId: UUID,
+            supportsPluginRelay: Boolean = false,
+            localPluginIds: Set<String> = emptySet(),
+        ): ConnectQueue {
+            val needSyncMsg = ConnectFailure("电视仅通过已同步插件直连在线音源。请先在手机「连接」中发送该音源插件到电视。")
             val handoff = payload.optString("handoffId", "")
-            if (handoff.toByteArray(Charsets.UTF_8).size !in 1..128) throw unplayable
-            val snapshot = payload.optJSONObject("snapshot") ?: throw unplayable
+            if (handoff.toByteArray(Charsets.UTF_8).size !in 1..128) throw needSyncMsg
+            val snapshot = payload.optJSONObject("snapshot") ?: throw needSyncMsg
             val selected = snapshot.optInt("queueIndex", -1)
-            if (selected !in 0 until 200) throw unplayable
-
-            val routes = HashMap<Int, JSONObject>()
-            val l3Array = payload.optJSONArray("l3Tracks") ?: JSONArray()
-            for (k in 0 until min(200, l3Array.length())) {
-                val route = l3Array.optJSONObject(k) ?: continue
-                val i = route.optInt("queueIndex", -1)
-                if (i !in 0 until 200) continue
-                if (ConnectTrack.streamIdFromPath(route.optString("streamPath", "")) == null) continue
-                routes[i] = route
-            }
-            if (!routes.containsKey(selected)) {
-                val legacyPath = payload.optString("l3StreamPath", "")
-                if (ConnectTrack.streamIdFromPath(legacyPath) != null) {
-                    routes[selected] = JSONObject()
-                        .put("streamPath", legacyPath)
-                        .put("artworkPath", payload.optString("l3ArtworkPath", ""))
-                }
-            }
-
-            val direct = HashMap<Int, DirectRoute>()
-            val l1Array = payload.optJSONArray("l1Tracks") ?: JSONArray()
-            for (k in 0 until min(200, l1Array.length())) {
-                val route = l1Array.optJSONObject(k) ?: continue
-                val i = route.optInt("queueIndex", -1)
-                if (i !in 0 until 200) continue
-                DirectRoute.parse(route)?.let { direct[i] = it }
-            }
+            if (selected !in 0 until 200) throw needSyncMsg
 
             val queueArray = snapshot.optJSONArray("queue") ?: JSONArray()
-            val allIndices = (routes.keys + direct.keys).filter { it in 0 until 200 }.toSortedSet()
+            val localIndices = sortedSetOf<Int>()
+            for (i in 0 until min(200, queueArray.length())) {
+                val info = queueArray.optJSONObject(i) ?: continue
+                if (!ConnectTrack.isLocalInfo(info) && info.optString("sourceId", "") in localPluginIds) {
+                    localIndices.add(i)
+                }
+            }
+            if (selected !in localIndices) {
+                val selInfo = if (selected < queueArray.length()) queueArray.optJSONObject(selected)
+                else snapshot.optJSONObject("currentTrack")
+                if (selInfo != null && !ConnectTrack.isLocalInfo(selInfo) &&
+                    selInfo.optString("sourceId", "") in localPluginIds
+                ) {
+                    localIndices.add(selected)
+                }
+            }
             val result = ArrayList<ConnectTrack>()
             var current: Int? = null
-            for (i in allIndices) {
+            for (i in localIndices) {
                 val info = when {
                     i < queueArray.length() -> queueArray.optJSONObject(i)
                     i == selected -> snapshot.optJSONObject("currentTrack")
                     else -> null
                 } ?: continue
-                val track = ConnectTrack.create(info, routes[i], direct[i], sessionId) ?: continue
+                val track = ConnectTrack.create(
+                    info,
+                    l3 = null,
+                    direct = null,
+                    sessionId = sessionId,
+                    allowLocalPlugin = true,
+                ) ?: continue
                 if (i == selected) current = result.size
                 result.add(track)
             }
-            val currentIndex = current ?: run {
-                val info = if (selected < queueArray.length()) queueArray.optJSONObject(selected)
-                else snapshot.optJSONObject("currentTrack")
-                if (info != null && !ConnectTrack.isLocalInfo(info)) {
-                    throw ConnectFailure(
-                        if (supportsPluginRelay) "此插件歌曲没有可用的接力音频，请在来源设备上检查播放权限或更换音源。"
-                        else "请更新来源设备上的 Sonara 并确认解码器可用，或选择本地歌曲。",
-                    )
-                }
-                throw unplayable
-            }
+            val currentIndex = current ?: throw needSyncMsg
 
             var totalPlugins = 0
             for (i in 0 until min(200, queueArray.length())) {

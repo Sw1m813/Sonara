@@ -437,6 +437,8 @@ class ConnectController extends ChangeNotifier {
           for (final previous in serverPeers) {
             if (!peers.contains(previous)) {
               _pendingInstall.remove(previous);
+              _installWaiters.remove(previous)?.complete(false);
+              _batchSyncing.remove(previous);
               _installResult.remove(previous.record.deviceId);
               _sessionTVs.remove(previous);
               _releaseOfferedRoutes(previous.record.deviceId);
@@ -653,7 +655,10 @@ class ConnectController extends ChangeNotifier {
   Timer? _listenerTimer;
   Future<void>? _repairing;
   Future<void> ensureListener() {
-    if (!Platform.isIOS || !config.enabled || _disposed || _appInBackground) {
+    if (!(Platform.isIOS || Platform.isAndroid) ||
+        !config.enabled ||
+        _disposed ||
+        _appInBackground) {
       return Future.value();
     }
     final generation = _serviceGeneration;
@@ -1802,7 +1807,90 @@ class ConnectController extends ChangeNotifier {
 
   final _sessionTVs = <ConnectedPeerSession>{};
   final _pendingInstall = <ConnectedPeerSession, String>{};
+  final _installWaiters = <ConnectedPeerSession, Completer<bool>>{};
+  final _batchSyncing = <ConnectedPeerSession>{};
   final _installResult = <String, bool>{};
+
+  void _sendTVSyncOffer(
+    ConnectedPeerSession peer, {
+    bool explicitRequest = false,
+  }) {
+    final id = peer.record.deviceId;
+    if (!identical(_relayPeer(id), peer) || !_sessionTVs.contains(peer)) return;
+    final list = tvPlugins.where((p) => !p.relay).take(12).toList();
+    if (list.isEmpty) {
+      if (explicitRequest) {
+        _server?.sendTo(
+          id,
+          ConnectMessage(
+            type: ConnectMessageType.tvPlugin,
+            id: _randomId('sync'),
+            payload: const {'action': 'syncEmpty'},
+          ),
+        );
+      }
+      return;
+    }
+    _server?.sendTo(
+      id,
+      ConnectMessage(
+        type: ConnectMessageType.tvPlugin,
+        id: _randomId('sync'),
+        payload: {
+          'action': 'syncOffer',
+          'plugins': [
+            for (final p in list) {'id': p.id, 'name': p.name},
+          ],
+        },
+      ),
+    );
+  }
+
+  Future<void> _syncAllTVPlugins(ConnectedPeerSession peer) async {
+    if (!_batchSyncing.add(peer)) return;
+    try {
+      final list = tvPlugins.where((p) => !p.relay).take(12).toList();
+      var sentCount = 0;
+      for (final item in list) {
+        final id = peer.record.deviceId;
+        if (!identical(_relayPeer(id), peer) || !_sessionTVs.contains(peer)) {
+          break;
+        }
+        final waiter = Completer<bool>();
+        _installWaiters[peer] = waiter;
+        final started = await sendInstalledTVPlugin(peer, item.id);
+        if (!started) {
+          if (identical(_installWaiters[peer], waiter)) {
+            _installWaiters.remove(peer);
+          }
+          continue;
+        }
+        final ok = await waiter.future.timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => false,
+        );
+        if (ok) sentCount++;
+      }
+      final id = peer.record.deviceId;
+      if (identical(_relayPeer(id), peer)) {
+        _server?.sendTo(
+          id,
+          ConnectMessage(
+            type: ConnectMessageType.tvPlugin,
+            id: _randomId('sync'),
+            payload: {
+              'action': 'syncDone',
+              'sent': sentCount,
+              'total': list.length,
+            },
+          ),
+        );
+      }
+    } finally {
+      _installWaiters.remove(peer);
+      _batchSyncing.remove(peer);
+    }
+  }
 
   bool? tvInstallResult(String id) => _installResult[id];
 
@@ -1825,11 +1913,7 @@ class ConnectController extends ChangeNotifier {
         continue;
       }
       final relay = _relayOnly(source);
-      if (!relay &&
-          (m.process.isNotEmpty ||
-              m.ipc.isNotEmpty ||
-              m.ui.isNotEmpty ||
-              m.theme.isNotEmpty)) {
+      if (!relay && (m.process.isNotEmpty || m.ipc.isNotEmpty)) {
         continue;
       }
       yield (id: source.id, name: source.info.name, relay: relay);
@@ -1897,8 +1981,6 @@ class ConnectController extends ChangeNotifier {
           payload['relayHandle'] = catalog.shortcut(source);
         } else if (m.process.isNotEmpty ||
             m.ipc.isNotEmpty ||
-            m.ui.isNotEmpty ||
-            m.theme.isNotEmpty ||
             !(m.main.endsWith('.js') || m.main.endsWith('.mjs'))) {
           return false;
         }
@@ -2134,8 +2216,28 @@ class ConnectController extends ChangeNotifier {
       final i = (anchor + step) % total;
       if (queue[i].ref?.source != 'local' && !legacy) {
         if (canRelay && !disabled.contains(queue[i].ref?.source)) {
-          final plugin = _registerPluginTrack(queue[i], i, relay, routes);
-          if (plugin != null) out.add(plugin);
+          if (Platform.isAndroid) {
+            final l3 = _preparePluginProxyL3Payload(
+              queue[i],
+              tvLyricsFormat:
+                  session?.supports(ConnectCapability.tvPlugin) == true,
+            );
+            if (l3.token.isNotEmpty && l3.streamPath.isNotEmpty) {
+              out.add(
+                HandoffL3Track(
+                  queueIndex: i,
+                  streamToken: l3.token,
+                  streamPath: l3.streamPath,
+                  artworkPath: l3.artPath,
+                  lyricsPath: l3.lyrPath,
+                  mimeType: l3.mimeType,
+                ),
+              );
+            }
+          } else {
+            final plugin = _registerPluginTrack(queue[i], i, relay, routes);
+            if (plugin != null) out.add(plugin);
+          }
         }
         continue;
       }
@@ -2309,7 +2411,7 @@ class ConnectController extends ChangeNotifier {
     String lyrPath,
     String mimeType,
   })
-  _preparePluginProxyL3Payload(Track current) {
+  _preparePluginProxyL3Payload(Track current, {bool tvLyricsFormat = false}) {
     final ref = current.ref;
     if (ref == null || ref.source.isEmpty || ref.source == 'local') {
       return (
@@ -2321,7 +2423,12 @@ class ConnectController extends ChangeNotifier {
       );
     }
     final artworkUrl = current.cover.startsWith('http') ? current.cover : null;
-    final loadedLyrics = _formatCurrentLyrics(current);
+    final loadedLyrics =
+        tvLyricsFormat &&
+            current.key == app.track.key &&
+            app.lyricLines.isNotEmpty
+        ? _tvCurrentLyrics()
+        : _formatCurrentLyrics(current);
     final src = app.sources[ref.source];
     final canFetchLyrics = src != null && src.can(Op.lyrics);
     final streamId = mediaWhitelist.registerProxy(
@@ -2340,6 +2447,13 @@ class ConnectController extends ChangeNotifier {
       resolveLyrics: canFetchLyrics
           ? () async {
               final l = await src.lyrics(ref.id);
+              if (tvLyricsFormat) {
+                return tvLyrics(
+                  l.lines,
+                  lrc: l.lrc,
+                  translation: l.translation,
+                );
+              }
               return l.lrc.isNotEmpty ? l.lrc : null;
             }
           : null,
@@ -3114,12 +3228,25 @@ class ConnectController extends ChangeNotifier {
         if (msg.payload['sessionOnly'] == true &&
             msg.payload['zipV1'] == true) {
           _sessionTVs.add(peer);
+          if (msg.payload['autoSync'] == true) {
+            _sendTVSyncOffer(peer);
+          }
         }
         notifyListeners();
+      } else if (msg.payload['action'] == 'syncRequest') {
+        if (_sessionTVs.contains(peer)) {
+          _sendTVSyncOffer(peer, explicitRequest: true);
+        }
+      } else if (msg.payload['action'] == 'syncAccept') {
+        if (_sessionTVs.contains(peer) && msg.payload['accepted'] == true) {
+          unawaited(_syncAllTVPlugins(peer));
+        }
       } else if (msg.payload['action'] == 'result' &&
           _pendingInstall[peer] == msg.id) {
         _pendingInstall.remove(peer);
-        _installResult[id] = msg.payload['installed'] == true;
+        final ok = msg.payload['installed'] == true;
+        _installResult[id] = ok;
+        _installWaiters.remove(peer)?.complete(ok);
         notifyListeners();
       }
       return;

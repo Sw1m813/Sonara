@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Allow public HTTP CDN media URLs returned by synced music plugins;
+         Connect LAN transport continues to enforce pinned TLS via OkHttp. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
