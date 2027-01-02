@@ -92,7 +92,7 @@ jobs:
         run: ./scripts/build-windows.ps1 -Arch '${{ matrix.arch }}' -WithSetup:('${{ matrix.arch }}' -eq 'x64')
       - name: Test native Windows installer end-to-end
         if: matrix.arch == 'x64'
-        run: python -m unittest test/windows_installer_test.py -v
+        run: python test/windows_installer_test.py -v
       - name: Exercise Windows update staging, installation and rollback
         run: |
           $arch = '${{ matrix.arch }}'
