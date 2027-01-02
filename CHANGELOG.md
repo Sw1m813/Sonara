@@ -18,7 +18,7 @@
   - 根据 iPhone、iPad 和 iPhone Duo 的窗口尺寸与折叠姿态调整导航、资料库、发现、搜索和设置。播放控件避开折叠区域，关闭歌词时封面居中，切换歌词时保留播放进度。
 - **桌面与移动端**
   - 播放页可用模糊专辑封面作为背景，保留自定义歌词背景和减少模糊设置。
-  - Mac 恢复控件形状选择。切换网络后，Connect 刷新配对地址。
+  - Mac 恢复控件形状选择。在播放歌词页或「歌词与悬浮窗」设置页按 Esc 可返回上一层。切换网络后，Connect 刷新配对地址。
   - Windows 使用原生 Acrylic 安装程序并支持迁移旧安装目录。Windows 和 Android 支持调节液态玻璃强度，悬停或轻点可预览图标动画。
 - **电视与 Sonara Connect**
   - 新增 [Apple TV 客户端](apps/tvos/README.md)，支持双语歌词、逐字高亮、房间校正及多来源连接。可从手机或电脑发起重连、在局域网发送插件包。断开后清除来源设备共享的登录状态。
@@ -36,7 +36,7 @@ This section covers changes since the `v1.7.7` tag, including the 1.7.8 developm
   - Navigation, library, discovery, search and settings adapt to window size and fold position on iPhone, iPad and iPhone Duo. Player controls avoid the fold. Hiding lyrics centers the artwork without interrupting playback.
 - **Desktop and mobile**
   - Now Playing can blur the album cover behind the controls while respecting custom backgrounds and reduced blur.
-  - Mac restores the control shape selector and refreshes Connect pairing addresses when the network changes.
+  - Mac restores the control shape selector and refreshes Connect pairing addresses when the network changes. Press Escape to return from Now Playing or Lyrics & Overlay settings.
   - The native Windows Acrylic installer migrates older installation paths. Windows and Android offer a glass intensity slider and animated icon previews on hover or tap.
 - **TV and Sonara Connect**
   - The new [Apple TV client](apps/tvos/README.md) supports bilingual lyrics, word highlighting, room correction and multiple sources. Reconnect from a phone or computer and send plugin packages over the LAN. Disconnecting clears the shared sign-in session.

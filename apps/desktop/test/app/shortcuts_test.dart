@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:sonara/pages/settings.dart' show SettingsTab, openSettings;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonara/global_shortcuts.dart';
@@ -355,6 +359,50 @@ void main() {
   });
 
   group('ShortcutHandler dynamic in-app dispatch', () {
+    testWidgets(
+      'Mac Escape returns one level from lyrics and respects focused controls',
+      (t) async {
+        final app = AppState();
+        final handler = ShortcutHandler(app)..attach();
+        addTearDown(() {
+          handler.detach();
+          app.dispose();
+        });
+        app.go('/library');
+        openSettings(app, SettingsTab.lyrics);
+        app.openNowPlaying(NpTab.lyrics);
+        var popup = true;
+        await t.pumpWidget(
+          Focus(
+            autofocus: true,
+            onKeyEvent: (_, event) {
+              if (popup &&
+                  event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape) {
+                popup = false;
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: const SizedBox(),
+          ),
+        );
+        await t.pump();
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        expect(popup, isFalse);
+        expect(app.npOpen, isTrue);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        expect(app.npOpen, isFalse);
+        expect(app.path, '/settings');
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        expect(app.path, '/library');
+        openSettings(app);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        expect(app.path, '/settings');
+      },
+      skip: !Platform.isMacOS,
+    );
+
     testWidgets('Windows mute fires once and volume keys repeat by one step', (
       t,
     ) async {

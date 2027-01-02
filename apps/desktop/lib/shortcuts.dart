@@ -5,8 +5,10 @@ import 'package:flutter/widgets.dart';
 
 import 'extensions/connect_ui.dart' show ConnectPanelAnchor;
 import 'l10n/l10n.dart';
+import 'pages/settings.dart' show lyricsSettingsSelected;
 import 'shortcut_config.dart';
 import 'state.dart';
+import 'ui/modal_depth.dart';
 
 export 'shortcut_config.dart';
 
@@ -197,8 +199,40 @@ class ShortcutHandler {
   ShortcutHandler(this.app);
   final AppState app;
 
-  void attach() => HardwareKeyboard.instance.addHandler(_onKey);
-  void detach() => HardwareKeyboard.instance.removeHandler(_onKey);
+  void attach() {
+    HardwareKeyboard.instance.addHandler(_onKey);
+    if (_mac) FocusManager.instance.addLateKeyEventHandler(_dismissLyrics);
+  }
+
+  void detach() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    if (_mac) FocusManager.instance.removeLateKeyEventHandler(_dismissLyrics);
+  }
+
+  // Let focused menus and dialogs dismiss themselves before returning to
+  // the previous page. HardwareKeyboard handlers also see consumed events.
+  KeyEventResult _dismissLyrics(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        app.editingShortcut ||
+        appModalDepth.value > 0 ||
+        _typing ||
+        ConnectPanelAnchor.hasPanelFocus ||
+        !const SingleActivator(LogicalKeyboardKey.escape)
+            .accepts(event, HardwareKeyboard.instance)) {
+      return KeyEventResult.ignored;
+    }
+    if (app.npOpen) {
+      app.closeNowPlaying();
+    } else if (app.path == '/settings' &&
+        lyricsSettingsSelected &&
+        app.canBack) {
+      app.back();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
 
   bool _onKey(KeyEvent e) {
     if (e is KeyUpEvent) return false;
@@ -227,6 +261,7 @@ class ShortcutHandler {
 
     // 2. Remaining built-in in-app shortcuts.
     for (final s in builtInShortcuts) {
+      if (_mac && s.id == 'dismiss') continue;
       if (typing && !s.whileTyping) continue;
       for (final a in s.activators) {
         if (!a.accepts(e, HardwareKeyboard.instance)) continue;
