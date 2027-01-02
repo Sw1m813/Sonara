@@ -24,6 +24,8 @@ jobs:
           sdk: "3.14.0"
       - run: dart pub get
       - run: dart analyze
+      - name: Install FFmpeg for PCM decoding tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: dart test
 
   desktop:

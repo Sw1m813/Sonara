@@ -44,7 +44,7 @@ void _suite(
     test('bundled MP3 yields 48 seconds of non-silent stereo PCM', () async {
       await decode(bundled.path, output.path);
       _checkWave(output, 2, 48 * 48000);
-    }, skip: !bundled.existsSync());
+    }, skip: bundled.existsSync() ? null : 'Bundled MP3 unavailable');
 
     test('resamples a 44.1 kHz diagnostic signal', () async {
       final source = _tone();
