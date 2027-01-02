@@ -3,8 +3,8 @@
 </p>
 <h1 align="center">Sonara</h1>
 <p align="center">
-  在电脑和手机之间接着听，用 Apple Watch 控制播放。<br />
-  Pick up where you left off on your computer or phone. Control playback from Apple Watch.
+  在电脑和手机之间接着听。<br />
+  Pick up where you left off on your computer or phone. 
 </p>
 <p align="center">
   <a href="#简体中文">简体中文</a> · <a href="#english">English</a> · <a href="#运行截图--screenshots">运行截图 / Screenshots</a> · <a href="https://github.com/Sw1m813/Sonara/releases/latest">Releases</a> · <a href="./CHANGELOG.md">Changelog</a>
